@@ -2189,6 +2189,8 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(renderCharts, 120);
   }).observe(byId("main"));
+  // shell.js shows one page at a time: charts drawn while their page was hidden are redrawn when it shows.
+  window.deskRedraw = renderCharts;
 
   // ------------------------------------------------------------------ broker settings, live updates & search
 
@@ -3226,7 +3228,7 @@
     btn.textContent = connected ? "Execute Real (Groww)" : "Execute Real (Connect Groww)";
     btn.title = connected
       ? "Preview margin & execute real F&O orders via Groww"
-      : "Click to open Groww Orders tab & connect your Groww Trading API token";
+      : "Connect Groww in Settings to place real orders";
   }
 
   function renderGroww(snap) {

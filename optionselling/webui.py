@@ -81,6 +81,7 @@ from .feeds import (
 from .groww import GrowwTrader
 from .model import ChainFrame, ChainRow, Kind, finite
 from .pricing import price_chain
+from .desk_merge import MAX_IMPORT_BYTES, export_bundle, import_bundle
 from .private_files import broker_file, write_private
 from .session_store import SESSION_ATTRS, restore_session, save_session
 from .simlab import SimulationSession
@@ -93,6 +94,7 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "ui_static"
 STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
+                "/shell.js": "shell.js",
                 "/login": "login.html", "/login.html": "login.html", "/login.js": "login.js"}
 OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
 MAX_BODY_BYTES = 1_000_000
@@ -213,6 +215,7 @@ class DeskState:
         # even then every order request must carry "confirm": true (the page sends it only after
         # the person confirms). Reading the account (margins, orders, positions) is always allowed.
         self.live_orders = bool(live_orders)
+        self.session_path: Path | None = None   # where the session is saved (set by serve / the phone build)
         self.db_path = db_path or cfg.sqlite_path
         self.lock = threading.RLock()
         self.market = dict(DEFAULT_MARKET)
@@ -306,6 +309,105 @@ class DeskState:
         else:
             raise ValueError("action must be test or categories")
         return self.notify_status()
+
+    # ---- opening-price model and desk health --------------------------------------------------
+
+    def _opening_payload(self, preds, extra: dict | None = None) -> dict:
+        from .opening import summarize
+
+        return jsonable({**(extra or {}), "predictions": [p.to_dict() for p in preds], "summary": summarize(preds)})
+
+    def opening_runs(self) -> dict:
+        from .opening import model_version, runs
+
+        store = self.sim.store if self.sim is not None else None
+        with self.lock:
+            listed = runs(store.conn) if store is not None else []
+        return {"runs": list(reversed(listed))[:50], "model_version": model_version()}
+
+    def opening_action(self, body: dict) -> dict:
+        """POST /data/opening: predict (and log) an open, score a logged run, or show the built-in case."""
+        from .opening import (OpeningParams, first_prints_from_store, load_run, log_run, muhurat_case,
+                              predict_open, score_run, spec_from_store)
+
+        action = str(body.get("action") or "")
+        params = OpeningParams()
+        if action == "case":
+            return self._opening_payload(predict_open(muhurat_case(), params),
+                                         {"label": "Diwali Muhurat open, 8 Nov 2026 (in-sample)"})
+        store = self.sim.store if self.sim is not None else None
+        if store is None:
+            raise ValueError("this desk has no database")
+
+        def num(name):
+            value = body.get(name)
+            return None if value in (None, "") else float(value)
+
+        with self.lock:
+            if action == "predict":
+                if not body.get("open_date") or num("fut_preopen") is None:
+                    raise ValueError("give the open date and the futures pre-open price")
+                spec = spec_from_store(store, date.fromisoformat(str(body["open_date"])), num("fut_preopen"),
+                                       vix_now=num("vix_now"), fut_close=num("fut_close"),
+                                       strikes_each_side=int(body.get("strikes") or 6), cfg=self.cfg)
+                preds = predict_open(spec, params)
+                made_at = now_local(self.cfg)
+                run_id = log_run(store.conn, spec, preds, params, made_at)
+                late = made_at.replace(tzinfo=None) >= spec.open_time
+                return self._opening_payload(preds, {
+                    "run_id": run_id, "late": late, "open_time": spec.open_time.isoformat(),
+                    "inputs": {"fut_close": spec.fut_close, "fut_preopen": spec.fut_preopen,
+                               "parity_forward": spec.parity_forward(), "vix_ref": spec.vix_ref,
+                               "vix_now": spec.vix_now, "expiry": spec.expiry, "closes": len(spec.closes)}})
+            if action == "score":
+                run_id = int(body.get("run_id") or 0)
+                spec, _, meta = load_run(store.conn, run_id)
+                truth = body.get("truth")
+                if truth:
+                    prints, source = {str(k): float(v) for k, v in truth.items()}, "entered on the desk"
+                else:
+                    prints, source = first_prints_from_store(store, spec.open_time.date(), 3.0, self.cfg)
+                    if not prints:
+                        raise ValueError("no snapshot within 3 minutes of the open; enter the first prints")
+                return self._opening_payload(score_run(store.conn, run_id, prints, source),
+                                             {"run_id": run_id, "source": source, **meta})
+        raise ValueError("action must be case, predict or score")
+
+    def health(self) -> dict:
+        """Desk status for Settings: data logger, orders, notifications, broker connections."""
+        from .watchdog import check
+
+        db_ok = str(self.db_path) != ":memory:"
+        logger = check(self.db_path, cfg=self.cfg) if db_ok else None
+        with self.lock:
+            feed = self.live_feed
+            open_n = sum(1 for p in self.sim.positions.values() if p.status == "open") if self.sim else 0
+        return jsonable({
+            "live_orders": self.live_orders,
+            "telegram": self.notifier is not None,
+            "background": self.background,
+            "broker": self.broker_name,
+            "broker_connected": feed is not None,
+            "groww_connected": self.groww_trader is not None,
+            "open_positions": open_n,
+            "db": str(self.db_path),
+            "logger": None if logger is None else {"ok": logger.ok, "in_session": logger.in_session,
+                                                   "reason": logger.reason, "last": logger.last_capture},
+        })
+
+    def trade_history(self, limit: int = 200) -> dict:
+        """Paper trades in the database, newest first: this desk's and any imported ones."""
+        store = self.sim.store if self.sim is not None else None
+        if store is None:
+            return {"trades": []}
+        with self.lock:
+            rows = store.conn.execute(
+                "SELECT trade_id, opened_local, strategy, entry_premium, status, closed_local, exit_reason, gd "
+                "FROM sim_trades ORDER BY opened_ts DESC LIMIT ?", (max(1, min(limit, 2000)),)).fetchall()
+        trades = [dict(r) for r in rows]
+        closed = [t for t in trades if t["status"] != "open" and t["gd"] is not None]
+        return jsonable({"trades": trades, "closed": len(closed), "open": sum(t["status"] == "open" for t in trades),
+                         "net": sum(t["gd"] for t in closed), "wins": sum(t["gd"] > 0 for t in closed)})
 
     def close(self) -> None:
         if self.notifier is not None:
@@ -459,7 +561,7 @@ class DeskState:
         with self.lock:
             trader = self.groww_trader
         if trader is None:
-            raise BrokerConfigError("Groww order execution is not connected. Connect Groww in Broker settings first.")
+            raise BrokerConfigError("Groww order execution is not connected. Connect Groww in Settings first.")
         return trader
 
     def groww_action(self, body: dict) -> dict:
@@ -1429,7 +1531,7 @@ class DeskState:
         with self.lock:
             feed = self.live_feed
         if feed is None:
-            raise BrokerConfigError("No live broker connected. Connect Indstocks in Broker settings first.")
+            raise BrokerConfigError("No live broker connected. Connect your data broker in Settings first.")
         now = now_local(self.cfg)
         with self.lock:
             stale = (
@@ -1976,7 +2078,7 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
     path = url.path
 
     def read_json() -> dict:
-        if len(body) > MAX_BODY_BYTES:
+        if len(body) > (MAX_IMPORT_BYTES if path == "/data/import" else MAX_BODY_BYTES):
             raise ValueError("request too large")
         return json.loads(body or b"{}")
 
@@ -2021,6 +2123,14 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
             if path == "/data/captures":
                 day = _first(query, "day")
                 return HTTPStatus.OK, state.captures(date.fromisoformat(day) if day else None)
+            if path == "/data/opening":
+                return HTTPStatus.OK, state.opening_runs()
+            if path == "/data/health":
+                return HTTPStatus.OK, state.health()
+            if path == "/data/export":
+                return HTTPStatus.OK, export_bundle(state, _first(query, "source", "desk"))
+            if path == "/data/trades":
+                return HTTPStatus.OK, state.trade_history(int(_first(query, "limit", 200)))
             if path == "/data/coverage":
                 start, end = _first(query, "start"), _first(query, "end")
                 return HTTPStatus.OK, state.coverage(date.fromisoformat(start) if start else None,
@@ -2040,6 +2150,11 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 return HTTPStatus.OK, state.watch_action(read_json())
             if path == "/data/notify":
                 return HTTPStatus.OK, state.notify_action(read_json())
+            if path == "/data/opening":
+                return HTTPStatus.OK, state.opening_action(read_json())
+            if path == "/data/import":
+                req = read_json()
+                return HTTPStatus.OK, import_bundle(state, req.get("bundle") or req, req.get("prefix") or "P-")
             if path == "/data/fill-demo":
                 days = max(1, min(int(_first(query, "days", 3)), 20))
                 return HTTPStatus.OK, state.fill_demo(days)
@@ -2211,7 +2326,7 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
                 if url.path == "/auth/logout":
                     return self._auth_logout()
                 length = int(self.headers.get("Content-Length") or 0)
-                if length > MAX_BODY_BYTES:
+                if length > (MAX_IMPORT_BYTES if url.path == "/data/import" else MAX_BODY_BYTES):
                     return self._error(HTTPStatus.BAD_REQUEST, "request too large")
                 result = handle_request(state, "POST", self.path, self.rfile.read(length))
                 state.dirty = True
@@ -2355,6 +2470,7 @@ def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db
         if written:
             print(f"filled demo history for {', '.join(written)}")
     session_path = None if str(state.db_path) == ":memory:" else Path(state.db_path).with_suffix(".session.pickle")
+    state.session_path = session_path
     if session_path is not None and restore_session(state, session_path, SERVER_SESSION_ATTRS):
         print(f"carried on from the saved session: market clock {state.clock:%Y-%m-%d %H:%M}, "
               f"server auto step {'on' if state.autorun.get('on') else 'off'}", flush=True)

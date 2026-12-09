@@ -72,8 +72,10 @@ def main() -> None:
     # The page: unchanged app.js/style.css, index.html pointed at relative files + the bridge
     shutil.copy2(UI / "app.js", OUT / "app.js")
     shutil.copy2(UI / "style.css", OUT / "style.css")
+    shutil.copy2(UI / "shell.js", OUT / "shell.js")
     html = (UI / "index.html").read_text(encoding="utf-8")
     html = html.replace('href="/style.css"', 'href="style.css"')
+    html = html.replace('<script src="/shell.js"></script>', '<script src="shell.js"></script>')
     html = html.replace(
         '<script src="/app.js"></script>',
         '<script src="relay-config.js"></script>\n<script src="bridge.js"></script>\n<script src="app.js"></script>',
@@ -84,7 +86,7 @@ def main() -> None:
         '<link rel="apple-touch-icon" href="icon-180.png">\n<title>',
         1,
     )
-    assert "bridge.js" in html and 'href="style.css"' in html, "index.html patch did not apply"
+    assert "bridge.js" in html and 'href="style.css"' in html and '"shell.js"' in html, "index.html patch did not apply"
     (OUT / "index.html").write_text(html, encoding="utf-8")
 
     for name in ("bridge.js", "worker.js"):

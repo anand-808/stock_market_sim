@@ -70,3 +70,31 @@
   - `runs`: list the logged runs;
   - `case`: the built-in Muhurat case;
   - `calibrate`: a grid search over scored runs that only reports, and warns below 10 opens.
+
+## One trade store: phone trades move to the laptop
+
+- The laptop desk is the one place paper trades live; the phone opens it over Tailscale
+  (`start_desk.ps1` on Windows, `start_desk.sh` on Linux). The desk's data now sits in `data/`
+  inside the repo folder (ignored by git).
+- `desk_merge.py`: Settings › Export trades writes the desk's paper trades to a file: the trade
+  history tables and the positions themselves, including sessions set aside by an older version.
+  Settings › Import trades adds them to another desk, renamed `P-…` so ids never clash.
+  - Open positions keep being marked and managed by the importing desk.
+  - Importing the same file twice adds nothing.
+  - Endpoints: `GET /data/export`, `POST /data/import` (up to 20 MB), `GET /data/trades`.
+- A saved session from a different code version is now kept as `<name>.set-aside-<time>`
+  (the newest 5), not deleted, so its trades can still be exported.
+
+## New layout
+
+- Side menu with pages: Market, Strategies, Positions, Simulation, Groww orders, Opening model,
+  News and Settings. On phones the menu is a drawer, with a bottom bar for the main pages.
+- Settings holds the broker connections (data broker and Groww), Telegram, every input, desk
+  status (`GET /data/health`), trade export/import, theme and log out.
+- New in the page:
+  - trade history with closed P&L and win rate (Positions);
+  - the opening-price model: predict and log, score logged runs, worked example
+    (`GET`/`POST /data/opening`);
+  - whether real orders are on.
+- Groww-style look: white cards, green accent, dark mode kept. Page frame in `ui_static/shell.js`;
+  `app.js` is unchanged apart from a redraw hook and two messages.
