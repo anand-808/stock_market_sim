@@ -1275,7 +1275,7 @@ def _cmd_opening(args) -> None:
             if args.truth:
                 prints, source = _json.loads(Path(args.truth).read_text(encoding="utf-8")), f"file {args.truth}"
             else:
-                prints, source = first_prints_from_store(store, spec.open_time.date(), args.within, cfg)
+                prints, source = first_prints_from_store(store, spec.open_time.date(), args.within, cfg, spec.expiry)
                 if not prints:
                     raise SystemExit(f"no snapshot within {args.within:g} min of {spec.open_time:%Y-%m-%d %H:%M}; "
                                      "give the first prints with --truth FILE ({\"25000CE\": 159.0, ...})")

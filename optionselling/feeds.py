@@ -373,6 +373,7 @@ class IndstocksFeed(_APIFeed):
         self.underlying_id = str(underlying_id)
         self.cache_dir = Path(cache_dir)
         self._http_get = http_get
+        self._sleep = _wallclock.sleep   # replaced in tests
         self._ws_factory = ws_factory
         self._on_tick = on_tick
         self.auto_stream = auto_stream
@@ -485,19 +486,31 @@ class IndstocksFeed(_APIFeed):
 
     # ---- HTTP client ---------------------------------------------------------------------
 
+    RATE_LIMIT_RETRIES = (1.0, 2.5, 5.0)   # seconds to wait after each HTTP 429 before trying again
+    EXPIRY_GAP_SECONDS = 0.35               # pause between the option-chain calls of one snapshot
+
     def _get(self, path: str, params: dict | None = None, timeout: float = 20.0):
         token = self._require_token()
-        if self._http_get is not None:
-            resp = self._http_get(self.BASE_URL + path, headers={"Authorization": token}, params=params, timeout=timeout)
-        else:
-            import requests
+        for wait in (*self.RATE_LIMIT_RETRIES, None):
+            if self._http_get is not None:
+                resp = self._http_get(self.BASE_URL + path, headers={"Authorization": token}, params=params, timeout=timeout)
+            else:
+                import requests
 
-            resp = requests.get(
-                self.BASE_URL + path,
-                headers={"Authorization": token},
-                params=params,
-                timeout=timeout,
-            )
+                resp = requests.get(
+                    self.BASE_URL + path,
+                    headers={"Authorization": token},
+                    params=params,
+                    timeout=timeout,
+                )
+            if getattr(resp, "status_code", 200) != 429 or wait is None:
+                break
+            # Rate limited: wait (as the broker asks, when it says) and try again.
+            try:
+                asked = float((getattr(resp, "headers", None) or {}).get("Retry-After") or 0)
+            except (TypeError, ValueError):
+                asked = 0.0
+            self._sleep(min(max(wait, asked), 10.0))
         if getattr(resp, "status_code", 200) in (401, 403):
             self._mark_token_rejected(f"HTTP {resp.status_code}: token rejected or expired")
             raise TokenExpiredError(
@@ -1008,7 +1021,9 @@ class IndstocksFeed(_APIFeed):
         watch_contracts: list[dict] = []
         spot = futures = vix = math.nan
 
-        for expiry in expiries:
+        for n, expiry in enumerate(expiries):
+            if n:
+                self._sleep(self.EXPIRY_GAP_SECONDS)   # stay under the broker's rate limit
             resp = self._get(
                 "/market/option-chain",
                 params={

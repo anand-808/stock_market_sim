@@ -526,29 +526,54 @@
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Opening price model</div>
-            <div class="note">Where each Nifty option should open at 9:15, from the futures pre-open price, last close and the smile. Make the prediction before the open; it is logged so you can score it after.</div>
+            <div class="note">Where every Nifty option should open at 9:15, for every expiry. The desk runs it by itself at
+              <b>09:10</b> on trading days, once the futures pre-open price has settled, and scores it against the first trades.</div>
           </div>
+          <span id="op-auto" class="status-pill">Automatic run</span>
         </div>
-        <div class="fields opening-form">
-          <label class="inp"><span>Open date</span><input id="op-date" type="date"></label>
-          <label class="inp"><span>Futures pre-open</span><input id="op-fut" type="number" step="0.05" placeholder="e.g. 24650"></label>
-          <label class="inp"><span>Futures last close (optional)</span><input id="op-close" type="number" step="0.05" placeholder="from history"></label>
-          <label class="inp"><span>India VIX now (optional)</span><input id="op-vix" type="number" step="0.05" placeholder="from history"></label>
-          <label class="inp"><span>Strikes each side</span><input id="op-strikes" type="number" min="1" max="20" step="1" value="6"></label>
-        </div>
-        <div class="actions-row">
-          <button id="op-predict" type="button" class="primary">Predict &amp; log</button>
-          <button id="op-example" type="button" class="quiet">Show worked example</button>
-        </div>
-        <div id="op-msg" class="note"></div>
-        <div id="op-summary" class="tiles" hidden></div>
-        <div class="table-wrap"><table id="op-table" class="num"></table></div>
+        <div id="op-auto-note" class="note"></div>
       </section>
+
       <section class="card" data-page="opening">
         <div class="card-head">
           <div>
-            <div class="h2" role="heading" aria-level="2">Logged predictions</div>
-            <div class="note">Score a run after 9:15: the desk uses the first snapshot within 3 minutes of the open (an approximation of the first trade).</div>
+            <div class="h2" role="heading" aria-level="2">Inputs</div>
+            <div class="note">Fetched for you: previous closes from the desk's last snapshot, the futures pre-open price from the live broker. Type a value only to override it.</div>
+          </div>
+          <button id="op-fetch" type="button" class="quiet">Fetch again</button>
+        </div>
+        <div class="fields opening-form">
+          <label class="inp"><span>Open date</span><input id="op-date" type="date"></label>
+          <label class="inp"><span>Futures pre-open</span><input id="op-fut" type="number" step="0.05" placeholder="from the broker"></label>
+          <label class="inp"><span>Futures last close</span><input id="op-close" type="number" step="0.05" placeholder="from history"></label>
+          <label class="inp"><span>India VIX now (optional)</span><input id="op-vix" type="number" step="0.05" placeholder="starts at 9:15"></label>
+        </div>
+        <div id="op-inputs" class="op-inputs"></div>
+        <div class="actions-row">
+          <button id="op-predict" type="button" class="primary">Predict whole chain now</button>
+          <button id="op-example" type="button" class="quiet">Show worked example</button>
+        </div>
+        <div id="op-msg" class="note"></div>
+      </section>
+
+      <section class="card" data-page="opening" id="op-result-card" hidden>
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2" id="op-result-title">Predicted opening prices</div>
+            <div class="note" id="op-result-note"></div>
+          </div>
+          <button id="op-score" type="button" class="quiet" hidden>Score now</button>
+        </div>
+        <div class="tabs-scroll"><div class="seg" id="op-expiries" role="tablist" aria-label="Expiry"></div></div>
+        <div id="op-summary" class="tiles" hidden></div>
+        <div class="table-wrap"><table id="op-table" class="num op-chain"></table></div>
+      </section>
+
+      <section class="card" data-page="opening">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Past predictions</div>
+            <div class="note">Every run is kept with its inputs and the time it was made, so the score is honest.</div>
           </div>
           <button id="op-runs-refresh" type="button" class="quiet">Refresh</button>
         </div>

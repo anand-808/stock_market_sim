@@ -787,6 +787,13 @@ small, .small { font-size: 11px; }
 .actions-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .opening-form { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .opening-form input { width: 100%; }
+.op-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.op-chip { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--wash); min-width: 0; }
+.op-chip span { font-size: 11px; color: var(--text-muted); }
+.op-chip b { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.op-chain td small { font-size: 11px; font-weight: 500; }
+.op-chain td.muted { color: var(--text-muted); font-size: 12px; }
+#op-auto-note:empty { display: none; }
 
 .settings-stack { display: flex; flex-direction: column; gap: 14px; }
 .settings-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }

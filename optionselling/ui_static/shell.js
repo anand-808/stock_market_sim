@@ -244,68 +244,174 @@
 
   // ---------------------------------------------------------------- opening-price model
 
+  const op = { batch: null, expiry: null, fetched: false };
+  const num = (id) => (byId(id).value === "" ? null : Number(byId(id).value));
+  const opMsg = (html) => { byId("op-msg").innerHTML = html; };
+  const opErr = (err) => opMsg(`<span class="error">${esc(err.message || err)}</span>`);
+  const hhmm = (iso) => String(iso || "").replace("T", " ").slice(0, 16);
+  const dayLabel = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
   onShow.opening = () => {
-    if (!byId("op-date").value) {
-      const d = new Date();
-      if (d.getHours() >= 16) d.setDate(d.getDate() + 1);
-      while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
-      byId("op-date").value = d.toISOString().slice(0, 10);
-    }
+    if (!op.fetched) fetchInputs();
     loadRuns();
   };
 
-  function showPredictions(r, message) {
-    byId("op-msg").innerHTML = message;
-    const preds = r.predictions || [];
-    const scored = preds.some((p) => p.truth !== null && p.truth !== undefined);
-    const sm = r.summary || {};
+  function overrides() {
+    return { open_date: byId("op-date").value || null, fut_preopen: num("op-fut"), fut_close: num("op-close"),
+      vix_now: num("op-vix") };
+  }
+
+  async function fetchInputs() {
+    op.fetched = true;
+    byId("op-inputs").innerHTML = '<span class="muted">Fetching inputs…</span>';
+    try {
+      const r = await api("/data/opening", Object.assign({ action: "inputs" }, overrides()));
+      const i = r.inputs;
+      byId("op-date").value = i.open_date;
+      const fill = (id, v) => { if (byId(id).value === "" && v !== null && v !== undefined) byId(id).placeholder = fmt(v); };
+      fill("op-fut", i.fut_preopen);
+      fill("op-close", i.fut_close);
+      const src = i.sources || {};
+      const chips = [
+        ["Futures close", i.fut_close === null ? "—" : fmt(i.fut_close), src.fut_close],
+        ["Futures pre-open", i.fut_preopen === null ? "from 9:08" : fmt(i.fut_preopen), src.fut_preopen],
+        ["Gap", i.fut_preopen === null ? "—" : (i.fut_preopen - i.fut_close >= 0 ? "+" : "") + fmt(i.fut_preopen - i.fut_close), ""],
+        ["VIX (prev close)", i.vix_ref === null ? "—" : fmt(i.vix_ref), src.vix],
+        ["Expiries", i.expiries.map(dayLabel).join(", "), ""],
+        ["Contracts", String(i.contracts), "every strike, calls and puts"],
+      ];
+      byId("op-inputs").innerHTML = '<div class="op-chips">' + chips.map(([l, v, t]) =>
+        `<div class="op-chip" title="${esc(t || "")}"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join("") + "</div>" +
+        (i.warnings.length ? `<div class="note bad">${i.warnings.map(esc).join("<br>")}</div>` : "") +
+        (r.missing ? `<div class="note">${i.warnings.some((w) => w.startsWith("live chain not fetched"))
+          ? "The live chain could not be fetched just now (above): try Fetch again, or type the futures pre-open price."
+          : esc(r.missing)}</div>` : "");
+    } catch (err) {
+      byId("op-inputs").innerHTML = `<div class="note error">${esc(err.message)}</div>`;
+    }
+  }
+  byId("op-fetch").addEventListener("click", fetchInputs);
+
+  function setAuto(a) {
+    const pill = byId("op-auto");
+    const on = a.enabled && a.live;
+    pill.textContent = !a.enabled ? "Automatic: needs the desk server" : on ? `Automatic at ${a.at}: on` : `Automatic at ${a.at}: waiting for broker`;
+    pill.className = "status-pill " + (on ? "ok" : "");
+    const last = a.state && a.state !== "waiting" ? ` Last run: ${esc(a.state)}, ${esc(a.message || "")}.` : "";
+    byId("op-auto-note").innerHTML = (a.enabled
+      ? (a.live ? "The live broker is connected: tomorrow's run will fetch the pre-open price by itself."
+        : "Connect the live broker in Settings before 9:10, or the automatic run cannot get the pre-open price.")
+      : "The automatic run happens on the laptop desk server (it is not available in the offline phone app).") + last;
+  }
+
+  function showBatch(b) {
+    op.batch = b;
+    const card = byId("op-result-card");
+    card.hidden = false;
+    const runs = b.runs || [];
+    if (!runs.some((r) => r.expiry === op.expiry)) op.expiry = runs.length ? runs[0].expiry : null;
+    byId("op-result-title").textContent = `Predicted opening prices · ${dayLabel(b.open_time.slice(0, 10))} open`;
+    const inp = b.inputs || {};
+    byId("op-result-note").innerHTML = `Made ${esc(hhmm(b.made_at))} (${b.source === "auto" ? "automatic" : "by hand"}). ` +
+      `Futures ${fmt(inp.fut_close)} → ${fmt(inp.fut_preopen)}.` +
+      (b.scored_at ? ` Scored ${esc(hhmm(b.scored_at))} from ${esc(b.score_source || "")}.` : "") +
+      (b.made_at >= b.open_time ? ' <b class="bad">Made after the open: not a fair test.</b>' : "");
+    byId("op-score").hidden = !!b.scored_at;
+    byId("op-expiries").innerHTML = runs.map((r) =>
+      `<button type="button" role="tab" data-exp="${esc(r.expiry)}" aria-selected="${r.expiry === op.expiry}">${esc(dayLabel(r.expiry))}</button>`).join("");
+    drawExpiry();
+  }
+
+  function drawExpiry() {
+    const run = (op.batch.runs || []).find((r) => r.expiry === op.expiry);
+    const rows = run ? run.rows : [];
+    const sm = run ? run.summary : { scored: 0 };
     const sumBox = byId("op-summary");
     sumBox.hidden = !sm.scored;
     if (sm.scored) {
+      const better = sm.mae.model < sm.mae.prev_close;
       sumBox.innerHTML = [
-        ["Scored contracts", String(sm.scored)], ["Model error (avg)", fmt(sm.mae.model)],
-        ["Last close error", fmt(sm.mae.prev_close)], ["Inside the band", `${sm.in_band}/${sm.scored}`],
-      ].map(([l, v]) => `<div class="tile"><span class="label">${l}</span><span class="value">${v}</span></div>`).join("");
+        ["Contracts traded", String(sm.scored)],
+        ["Model error (avg ₹)", fmt(sm.mae.model), better ? "tile-pos" : "tile-neg"],
+        ["Previous close error", fmt(sm.mae.prev_close)],
+        ["Inside the range", `${sm.in_band}/${sm.scored}`],
+      ].map(([l, v, c]) => `<div class="tile ${c || ""}"><span class="label">${l}</span><span class="value">${v}</span></div>`).join("");
     }
-    const head = "<thead><tr><th class='text'>Contract</th><th>Last close</th><th>Predicted open</th><th>Likely range</th>" +
-      "<th>IV</th><th>Delta</th>" + (scored ? "<th>Actual</th><th>Error</th>" : "") + "</tr></thead>";
-    const body = preds.map((p) => {
-      const kind = p.kind === "U" ? "CE" : "PE";
-      const chg = p.point - p.prev_close;
-      return `<tr><td class="text"><b>${fmt(p.strike, 0)} ${kind}</b></td><td>${fmt(p.prev_close)}</td>` +
-        `<td class="hl">${fmt(p.point)} <span class="${chg >= 0 ? "gd-pos" : "gd-neg"} small">${chg >= 0 ? "+" : ""}${fmt(chg)}</span></td>` +
-        `<td>${fmt(p.p10)} – ${fmt(p.p90)}</td><td>${fmt(100 * p.iv, 1)}%</td><td>${fmt(p.delta)}</td>` +
-        (scored ? `<td>${fmt(p.truth)}</td><td>${p.truth === null ? "—" : fmt(p.point - p.truth)}</td>` : "") + "</tr>";
-    }).join("");
-    byId("op-table").innerHTML = preds.length ? head + "<tbody>" + body + "</tbody>" : "";
+    const by = {};
+    for (const r of rows) (by[r.strike] = by[r.strike] || {})[r.kind] = r;
+    const strikes = Object.keys(by).map(Number).sort((a, b) => a - b);
+    const fwd = (op.batch.inputs || {}).fut_preopen;
+    const atm = strikes.reduce((best, k) => (best === null || Math.abs(k - fwd) < Math.abs(best - fwd) ? k : best), null);
+    const scored = rows.some((r) => r.actual !== null);
+    const cell = (r, side) => {
+      if (!r) return side === "CE" ? "<td></td><td></td><td></td>" + (scored ? "<td></td>" : "") : (scored ? "<td></td>" : "") + "<td></td><td></td><td></td>";
+      const chg = r.point - r.prev_close;
+      const pred = `<td class="hl">${fmt(r.point)}<small class="${chg >= 0 ? "gd-pos" : "gd-neg"}"> ${chg >= 0 ? "+" : ""}${fmt(chg)}</small></td>`;
+      const range = `<td class="muted">${fmt(r.p10)}–${fmt(r.p90)}</td>`;
+      const prev = `<td>${fmt(r.prev_close)}</td>`;
+      let act = "";
+      if (scored) {
+        const hit = r.actual !== null && r.p10 <= r.actual && r.actual <= r.p90;
+        act = `<td class="${r.actual === null ? "muted" : hit ? "gd-pos" : "gd-neg"}">${r.actual === null ? "—" : fmt(r.actual)}</td>`;
+      }
+      return side === "CE" ? prev + range + pred + act : act + pred + range + prev;
+    };
+    const head = "<thead><tr>" + "<th class='side' colspan='" + (scored ? 4 : 3) + "'>CALLS</th><th></th><th class='side' colspan='" + (scored ? 4 : 3) + "'>PUTS</th></tr><tr>" +
+      "<th>Prev close</th><th>Likely range</th><th>Predicted open</th>" + (scored ? "<th>Actual</th>" : "") +
+      "<th class='side'>Strike</th>" + (scored ? "<th>Actual</th>" : "") + "<th>Predicted open</th><th>Likely range</th><th>Prev close</th></tr></thead>";
+    byId("op-table").innerHTML = rows.length ? head + "<tbody>" + strikes.map((k) =>
+      `<tr class="${k === atm ? "center" : ""}">${cell(by[k].CE, "CE")}<td class="strike-cell">${fmt(k, 0)}</td>${cell(by[k].PE, "PE")}</tr>`).join("") + "</tbody>" : "";
+    const center = byId("op-table").querySelector("tr.center");
+    if (center) center.scrollIntoView({ block: "nearest", inline: "center" });
   }
+  byId("op-expiries").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-exp]");
+    if (!b) return;
+    op.expiry = b.dataset.exp;
+    byId("op-expiries").querySelectorAll("[data-exp]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    drawExpiry();
+  });
 
   byId("op-predict").addEventListener("click", async () => {
-    const num = (id) => (byId(id).value === "" ? null : Number(byId(id).value));
-    if (!byId("op-date").value || num("op-fut") === null) {
-      byId("op-msg").textContent = "Enter the open date and the futures pre-open price.";
-      return;
-    }
-    byId("op-msg").textContent = "Predicting…";
+    opMsg("Predicting every strike of every expiry…");
+    byId("op-predict").disabled = true;
     try {
-      const r = await api("/data/opening", { action: "predict", open_date: byId("op-date").value,
-        fut_preopen: num("op-fut"), fut_close: num("op-close"), vix_now: num("op-vix"), strikes: num("op-strikes") || 6 });
-      const i = r.inputs || {};
-      showPredictions(r, `Logged as run <b>#${r.run_id}</b> for the ${esc(r.open_time.replace("T", " ").slice(0, 16))} open. ` +
-        `Futures ${fmt(i.fut_close)} → ${fmt(i.fut_preopen)}, VIX ${fmt(i.vix_ref)} → ${fmt(i.vix_now ?? i.vix_ref)}.` +
-        (r.late ? ' <b class="bad">Made after the open: not a fair test.</b>' : ""));
+      const b = await api("/data/opening", Object.assign({ action: "predict" }, overrides()));
+      showBatch(b);
+      opMsg(`Saved as batch #${b.batch_id}: ${b.runs.reduce((n, r) => n + r.rows.length, 0)} contracts over ${b.runs.length} expiries.`);
+      loadRuns();
+      byId("op-result-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      opErr(err);
+    } finally {
+      byId("op-predict").disabled = false;
+    }
+  });
+
+  byId("op-score").addEventListener("click", async () => {
+    try {
+      showBatch(await api("/data/opening", { action: "score", batch_id: op.batch.batch_id }));
       loadRuns();
     } catch (err) {
-      byId("op-msg").innerHTML = `<span class="error">${esc(err.message)}</span>`;
+      byId("op-result-note").innerHTML += ` <span class="error">${esc(err.message)}</span>`;
     }
   });
 
   byId("op-example").addEventListener("click", async () => {
     try {
       const r = await api("/data/opening", { action: "case" });
-      showPredictions(r, `${esc(r.label)}: the model's opens next to the real first prints.`);
+      // The worked example is one expiry, shown in the same chain layout.
+      const rows = r.predictions.map((p) => ({ strike: p.strike, kind: p.kind === "U" ? "CE" : "PE", point: p.point,
+        p10: p.p10, p90: p.p90, prev_close: p.prev_close, actual: p.truth }));
+      const sm = r.summary;
+      showBatch({ batch_id: 0, made_at: "2026-11-08T14:00", open_time: "2026-11-08T14:20", source: "example",
+        inputs: { fut_close: 25032.4, fut_preopen: 25055.0 }, scored_at: "2026-11-08T14:20", score_source: "real first prints",
+        runs: [{ expiry: "2026-11-09", rows, summary: sm.scored ? { scored: sm.scored, mae: sm.mae, in_band: sm.in_band } : { scored: 0 } }] });
+      byId("op-result-title").textContent = "Worked example · Diwali Muhurat open, 8 Nov 2026";
+      byId("op-score").hidden = true;
+      byId("op-result-card").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
-      byId("op-msg").innerHTML = `<span class="error">${esc(err.message)}</span>`;
+      opErr(err);
     }
   });
 
@@ -313,26 +419,30 @@
     const table = byId("op-runs");
     try {
       const r = await api("/data/opening");
-      table.innerHTML = r.runs.length
-        ? "<thead><tr><th class='text'>Run</th><th class='text'>Made</th><th class='text'>For the open</th><th></th></tr></thead><tbody>" +
-          r.runs.map((x) => `<tr><td class="text">#${x.run_id}</td><td class="text">${esc(String(x.made_at).replace("T", " ").slice(0, 16))}</td>` +
-            `<td class="text">${esc(String(x.open_time).replace("T", " ").slice(0, 16))}</td>` +
-            `<td><button type="button" class="row-btn" data-score="${x.run_id}">Score</button></td></tr>`).join("") + "</tbody>"
-        : "<tbody><tr><td class='text muted'>No predictions logged yet.</td></tr></tbody>";
+      setAuto(r.auto || {});
+      const list = r.batches || [];
+      table.innerHTML = list.length
+        ? "<thead><tr><th class='text'>For the open</th><th class='text'>Made</th><th class='text'>How</th><th>Expiries</th>" +
+          "<th class='text'>Score</th><th></th></tr></thead><tbody>" +
+          list.map((b) => `<tr><td class="text">${esc(dayLabel(b.open_time.slice(0, 10)))}</td><td class="text">${esc(hhmm(b.made_at))}</td>` +
+            `<td class="text">${b.source === "auto" ? '<span class="chip">auto</span>' : "by hand"}</td><td>${b.runs.length}</td>` +
+            `<td class="text">${b.scored_at ? "scored" : '<span class="muted">not yet</span>'}</td>` +
+            `<td><button type="button" class="row-btn" data-batch="${b.batch_id}">View</button></td></tr>`).join("") + "</tbody>"
+        : "<tbody><tr><td class='text muted'>No predictions yet. The first automatic one runs at 09:10 on the next trading day.</td></tr></tbody>";
+      if (!op.batch && list.length) showBatch(await api("/data/opening", { action: "batch", batch_id: list[0].batch_id }));
     } catch (err) {
       table.innerHTML = `<tbody><tr><td class="text error">${esc(err.message)}</td></tr></tbody>`;
     }
   }
   byId("op-runs-refresh").addEventListener("click", loadRuns);
   byId("op-runs").addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-score]");
+    const b = e.target.closest("[data-batch]");
     if (!b) return;
     try {
-      const r = await api("/data/opening", { action: "score", run_id: Number(b.dataset.score) });
-      showPredictions(r, `Run #${r.run_id} scored against the first prints (${esc(r.source)}).`);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      showBatch(await api("/data/opening", { action: "batch", batch_id: Number(b.dataset.batch) }));
+      byId("op-result-card").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
-      byId("op-msg").innerHTML = `<span class="error">${esc(err.message)}</span>`;
+      opErr(err);
     }
   });
 

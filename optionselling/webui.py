@@ -82,6 +82,7 @@ from .groww import GrowwTrader
 from .model import ChainFrame, ChainRow, Kind, finite
 from .pricing import price_chain
 from .desk_merge import MAX_IMPORT_BYTES, export_bundle, import_bundle
+from .opening_auto import OpeningAuto
 from .private_files import broker_file, write_private
 from .session_store import SESSION_ATTRS, restore_session, save_session
 from .simlab import SimulationSession
@@ -216,6 +217,7 @@ class DeskState:
         # the person confirms). Reading the account (margins, orders, positions) is always allowed.
         self.live_orders = bool(live_orders)
         self.session_path: Path | None = None   # where the session is saved (set by serve / the phone build)
+        self.opening_auto = OpeningAuto(cfg)     # the 9:10 opening-price prediction (server only)
         self.db_path = db_path or cfg.sqlite_path
         self.lock = threading.RLock()
         self.market = dict(DEFAULT_MARKET)
@@ -319,22 +321,61 @@ class DeskState:
 
     def opening_runs(self) -> dict:
         from .opening import model_version, runs
+        from .opening_auto import AUTO_AT, batches
 
         store = self.sim.store if self.sim is not None else None
         with self.lock:
             listed = runs(store.conn) if store is not None else []
-        return {"runs": list(reversed(listed))[:50], "model_version": model_version()}
+            grouped = batches(store.conn) if store is not None else []
+        return jsonable({"batches": grouped, "runs": [r for r in reversed(listed) if not r.get("batch_id")][:30],
+                         "model_version": model_version(), "auto": dict(self.opening_auto.status,
+                         enabled=self.opening_auto.enabled and self.background, at=AUTO_AT.strftime("%H:%M"),
+                         live=self.live_feed is not None)})
+
+    def _opening_rows(self, run_id: int) -> list[dict]:
+        rows = self.sim.store.conn.execute(
+            "SELECT contract, point, p10, p50, p90, prev_close, base_delta, iv, actual FROM opening_predictions "
+            "WHERE run_id = ?", (run_id,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(zip(("contract", "point", "p10", "p50", "p90", "prev_close", "base_delta", "iv", "actual"), r))
+            d["strike"], d["kind"] = float(d["contract"][:-2]), d["contract"][-2:]
+            out.append(d)
+        return sorted(out, key=lambda d: (d["strike"], d["kind"]))
+
+    def _opening_batch(self, batch_id: int) -> dict:
+        from .opening_auto import batches
+
+        conn = self.sim.store.conn
+        item = next((b for b in batches(conn, 500) if b["batch_id"] == batch_id), None)
+        if item is None:
+            raise ValueError(f"no opening batch {batch_id}")
+        for run in item["runs"]:
+            rows = self._opening_rows(run["run_id"])
+            run["rows"] = rows
+            scored = [r for r in rows if r["actual"] is not None]
+            if scored:
+                n = len(scored)
+                run["summary"] = {"scored": n,
+                                  "mae": {"model": sum(abs(r["point"] - r["actual"]) for r in scored) / n,
+                                          "prev_close": sum(abs(r["prev_close"] - r["actual"]) for r in scored) / n},
+                                  "in_band": sum(r["p10"] <= r["actual"] <= r["p90"] for r in scored)}
+            else:
+                run["summary"] = {"scored": 0}
+        return item
 
     def opening_action(self, body: dict) -> dict:
-        """POST /data/opening: predict (and log) an open, score a logged run, or show the built-in case."""
-        from .opening import (OpeningParams, first_prints_from_store, load_run, log_run, muhurat_case,
-                              predict_open, score_run, spec_from_store)
+        """POST /data/opening: inputs (fetch them), predict (whole chain, every expiry), batch (show
+        one), score (first trades), case (the guide's worked example)."""
+        from .opening import OpeningParams, muhurat_case, predict_open, summarize
+        from .opening_auto import fetch_live, first_prints_by_expiry, gather_inputs, predict_batch, \
+            prints_from_frame, score_batch
 
         action = str(body.get("action") or "")
-        params = OpeningParams()
         if action == "case":
-            return self._opening_payload(predict_open(muhurat_case(), params),
-                                         {"label": "Diwali Muhurat open, 8 Nov 2026 (in-sample)"})
+            preds = predict_open(muhurat_case(), OpeningParams())
+            return jsonable({"label": "Diwali Muhurat open, 8 Nov 2026 (in-sample)",
+                             "predictions": [p.to_dict() for p in preds], "summary": summarize(preds)})
         store = self.sim.store if self.sim is not None else None
         if store is None:
             raise ValueError("this desk has no database")
@@ -343,35 +384,58 @@ class DeskState:
             value = body.get(name)
             return None if value in (None, "") else float(value)
 
-        with self.lock:
-            if action == "predict":
-                if not body.get("open_date") or num("fut_preopen") is None:
-                    raise ValueError("give the open date and the futures pre-open price")
-                spec = spec_from_store(store, date.fromisoformat(str(body["open_date"])), num("fut_preopen"),
-                                       vix_now=num("vix_now"), fut_close=num("fut_close"),
-                                       strikes_each_side=int(body.get("strikes") or 6), cfg=self.cfg)
-                preds = predict_open(spec, params)
-                made_at = now_local(self.cfg)
-                run_id = log_run(store.conn, spec, preds, params, made_at)
-                late = made_at.replace(tzinfo=None) >= spec.open_time
-                return self._opening_payload(preds, {
-                    "run_id": run_id, "late": late, "open_time": spec.open_time.isoformat(),
-                    "inputs": {"fut_close": spec.fut_close, "fut_preopen": spec.fut_preopen,
-                               "parity_forward": spec.parity_forward(), "vix_ref": spec.vix_ref,
-                               "vix_now": spec.vix_now, "expiry": spec.expiry, "closes": len(spec.closes)}})
-            if action == "score":
-                run_id = int(body.get("run_id") or 0)
-                spec, _, meta = load_run(store.conn, run_id)
-                truth = body.get("truth")
-                if truth:
-                    prints, source = {str(k): float(v) for k, v in truth.items()}, "entered on the desk"
+        now = now_local(self.cfg)
+        feed = self.live_feed
+        if action in ("inputs", "predict"):
+            open_date = date.fromisoformat(str(body["open_date"])) if body.get("open_date") else None
+            live = None
+            if feed is not None:
+                try:
+                    live = fetch_live(feed, now)   # network: outside the desk lock
+                except Exception as err:
+                    live, fetch_error = None, f"{type(err).__name__}: {err}"
                 else:
-                    prints, source = first_prints_from_store(store, spec.open_time.date(), 3.0, self.cfg)
-                    if not prints:
-                        raise ValueError("no snapshot within 3 minutes of the open; enter the first prints")
-                return self._opening_payload(score_run(store.conn, run_id, prints, source),
-                                             {"run_id": run_id, "source": source, **meta})
-        raise ValueError("action must be case, predict or score")
+                    fetch_error = None
+            else:
+                fetch_error = None
+            kw = dict(fut_preopen=num("fut_preopen"), fut_close=num("fut_close"), vix_now=num("vix_now"), live=live)
+            with self.lock:
+                try:
+                    inputs = gather_inputs(store, feed if live is not None else None, now, open_date, self.cfg, **kw)
+                    missing = None
+                except ValueError as err:
+                    if action == "predict" or "pre-open" not in str(err):
+                        raise
+                    # Show what is known; the pre-open price has to be typed (no live broker).
+                    kw["fut_preopen"] = 0.0
+                    inputs = gather_inputs(store, feed if live is not None else None, now, open_date, self.cfg, **kw)
+                    inputs.fut_preopen, inputs.sources["fut_preopen"] = None, str(err)
+                    missing = str(err)
+                if fetch_error:
+                    inputs.warnings.append("live chain not fetched: " + fetch_error)
+                if action == "inputs":
+                    return jsonable({"inputs": inputs.describe(), "missing": missing})
+                result = predict_batch(store.conn, store, inputs, now, "manual", cfg=self.cfg)
+                return jsonable(dict(self._opening_batch(result["batch_id"]), late=result["late"]))
+        if action == "batch":
+            with self.lock:
+                return jsonable(self._opening_batch(int(body.get("batch_id") or 0)))
+        if action == "score":
+            batch_id = int(body.get("batch_id") or 0)
+            prints, source = {}, ""
+            if feed is not None:
+                frame = fetch_live(feed, now)
+                prints, source = prints_from_frame(frame), f"live chain at {frame.ts:%H:%M:%S}"
+            with self.lock:
+                if not any(prints.values()):
+                    item = self._opening_batch(batch_id)
+                    prints, source = first_prints_by_expiry(store, date.fromisoformat(item["open_time"][:10]), self.cfg)
+                if not any(prints.values()):
+                    raise ValueError("no first trades found: connect the live broker after 9:15, or let the "
+                                     "logger store a snapshot within 3 minutes of the open")
+                score_batch(store.conn, batch_id, prints, source, now)
+                return jsonable(self._opening_batch(batch_id))
+        raise ValueError("action must be inputs, predict, batch, score or case")
 
     def health(self) -> dict:
         """Desk status for Settings: data logger, orders, notifications, broker connections."""
@@ -1238,6 +1302,10 @@ class DeskState:
                 self._tick_seq += 1
                 self._tick_cond.notify_all()
         self._simlab_background_check(now_wall)
+        try:
+            self.opening_auto.tick(self)
+        except Exception:
+            log.exception("opening model timer failed")
         return stepped
 
     def _simlab_background_check(self, now_wall: float) -> None:

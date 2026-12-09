@@ -400,9 +400,9 @@ def predict_contract(spec: OpeningSpec, strike: float, kind: Kind, p: OpeningPar
                              tau * MIN_PER_YEAR, prev, base_delta, base_calendar, spec.truth.get(tag))
 
 
-def predict_open(spec: OpeningSpec, p: OpeningParams = OpeningParams()) -> list[OpeningPrediction]:
+def predict_open(spec: OpeningSpec, p: OpeningParams = OpeningParams(), n_mc: int = 4000) -> list[OpeningPrediction]:
     """One prediction per strike with a previous close, calls then puts."""
-    return [predict_contract(spec, k, kind, p)
+    return [predict_contract(spec, k, kind, p, n_mc=n_mc)
             for kind, book in ((Kind.UPPER, spec.ce), (Kind.LOWER, spec.pe)) for k in sorted(book)]
 
 
@@ -465,11 +465,30 @@ CREATE TABLE IF NOT EXISTS opening_predictions (
     actual_source TEXT,
     PRIMARY KEY (run_id, contract)
 );
+CREATE TABLE IF NOT EXISTS opening_batches (
+    batch_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    made_at TEXT NOT NULL,
+    open_time TEXT NOT NULL,
+    source TEXT NOT NULL,           -- "auto" (the desk at 9:10) or "manual"
+    inputs TEXT NOT NULL,           -- what was fetched or typed, and where it came from
+    scored_at TEXT,
+    score_source TEXT
+);
 """
 
 
+def ensure_log_schema(conn) -> None:
+    """The log tables, with the columns later versions added (one run per expiry, in a batch)."""
+    conn.executescript(LOG_SCHEMA)
+    have = {r[1] for r in conn.execute("PRAGMA table_info(opening_runs)")}
+    for column in ("batch_id INTEGER", "expiry TEXT"):
+        if column.split()[0] not in have:
+            conn.execute(f"ALTER TABLE opening_runs ADD COLUMN {column}")
+    conn.commit()
+
+
 def spec_from_store(store, open_date: date, fut_preopen: float, vix_now: float | None = None,
-                    fut_close: float | None = None, expiry: date | None = None, strikes_each_side: int = 6,
+                    fut_close: float | None = None, expiry: date | None = None, strikes_each_side: int | None = 6,
                     cfg: Settings = DEFAULT) -> OpeningSpec:
     """Build the spec from the last snapshot before the open: its calls and puts of the nearest
     expiry (last traded prices), futures and VIX, plus the store's daily closes and holidays."""
@@ -500,7 +519,7 @@ def spec_from_store(store, open_date: date, fut_preopen: float, vix_now: float |
     atm = common[0]
     ladder = sorted(set(ce) | set(pe))
     i = ladder.index(atm)
-    keep = set(ladder[max(0, i - strikes_each_side): i + strikes_each_side + 1])
+    keep = set(ladder if strikes_each_side is None else ladder[max(0, i - strikes_each_side): i + strikes_each_side + 1])
     bars = store.daily_bars(end=open_date - timedelta(days=1))
     closes = [b["close"] for b in bars[-51:] if b.get("close")]
     vix_ref = frame.vix if math.isfinite(frame.vix) else None
@@ -510,13 +529,15 @@ def spec_from_store(store, open_date: date, fut_preopen: float, vix_now: float |
 
 
 def log_run(conn, spec: OpeningSpec, preds: list[OpeningPrediction], p: OpeningParams,
-            made_at: datetime) -> int:
-    conn.executescript(LOG_SCHEMA)
+            made_at: datetime, batch_id: int | None = None) -> int:
+    ensure_log_schema(conn)
     with conn:
         cur = conn.execute(
-            "INSERT INTO opening_runs (made_at, open_time, spec_id, model_version, params, spec) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO opening_runs (made_at, open_time, spec_id, model_version, params, spec, batch_id, expiry) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (_naive(made_at).isoformat(timespec="seconds"), _naive(spec.open_time).isoformat(), spec.id,
-             model_version(), json.dumps(asdict(p)), json.dumps(spec.to_dict())))
+             model_version(), json.dumps(asdict(p)), json.dumps(spec.to_dict()), batch_id,
+             spec.expiry.isoformat() if spec.expiry else None))
         run_id = int(cur.lastrowid)
         conn.executemany(
             "INSERT INTO opening_predictions (run_id, contract, point, p10, p50, p90, prev_close, base_delta, "
@@ -526,15 +547,20 @@ def log_run(conn, spec: OpeningSpec, preds: list[OpeningPrediction], p: OpeningP
     return run_id
 
 
+RUN_FIELDS = ("run_id", "made_at", "open_time", "spec_id", "model_version", "batch_id", "expiry", "contracts", "scored")
+
+
 def runs(conn) -> list[dict]:
-    conn.executescript(LOG_SCHEMA)
-    rows = conn.execute("SELECT run_id, made_at, open_time, spec_id, model_version FROM opening_runs "
-                        "ORDER BY run_id").fetchall()
-    return [dict(zip(("run_id", "made_at", "open_time", "spec_id", "model_version"), r)) for r in rows]
+    ensure_log_schema(conn)
+    rows = conn.execute(
+        "SELECT r.run_id, r.made_at, r.open_time, r.spec_id, r.model_version, r.batch_id, r.expiry, "
+        "COUNT(p.contract), COUNT(p.actual) FROM opening_runs r LEFT JOIN opening_predictions p ON p.run_id = r.run_id "
+        "GROUP BY r.run_id ORDER BY r.run_id").fetchall()
+    return [dict(zip(RUN_FIELDS, r)) for r in rows]
 
 
 def load_run(conn, run_id: int) -> tuple[OpeningSpec, OpeningParams, dict]:
-    conn.executescript(LOG_SCHEMA)
+    ensure_log_schema(conn)
     row = conn.execute("SELECT made_at, model_version, params, spec FROM opening_runs WHERE run_id = ?",
                        (run_id,)).fetchone()
     if row is None:
@@ -547,7 +573,7 @@ def load_run(conn, run_id: int) -> tuple[OpeningSpec, OpeningParams, dict]:
 
 
 def first_prints_from_store(store, open_date: date, within_minutes: float = 3.0,
-                            cfg: Settings = DEFAULT) -> tuple[dict[str, float], str]:
+                            cfg: Settings = DEFAULT, expiry: date | None = None) -> tuple[dict[str, float], str]:
     """Last traded prices in the first snapshot at or after 9:15, if it is within `within_minutes`
     of the open. Only an approximation of the first print: say so in the score."""
     open_dt = datetime.combine(open_date, cfg.market_open)
@@ -555,11 +581,13 @@ def first_prints_from_store(store, open_date: date, within_minutes: float = 3.0,
     if not caps:
         return {}, ""
     frame = store.load_frame(caps[0]["capture_id"])
-    prints = {contract_tag(r.strike, r.kind): r.ltp for r in frame.rows if math.isfinite(r.ltp) and r.ltp > 0}
+    expiry = expiry or frame.nearest_expiry(open_date)
+    prints = {contract_tag(r.strike, r.kind): r.ltp for r in frame.rows
+              if r.expiry == expiry and math.isfinite(r.ltp) and r.ltp > 0}
     return prints, f"snapshot {frame.ts:%H:%M:%S}"
 
 
-def score_run(conn, run_id: int, prints: dict[str, float], source: str) -> list[OpeningPrediction]:
+def score_run(conn, run_id: int, prints: dict[str, float], source: str, n_mc: int = 4000) -> list[OpeningPrediction]:
     """Store the first prints for a run and return its predictions, scored."""
     spec, p, _ = load_run(conn, run_id)
     tags = {r[0] for r in conn.execute("SELECT contract FROM opening_predictions WHERE run_id = ?", (run_id,))}
@@ -573,7 +601,7 @@ def score_run(conn, run_id: int, prints: dict[str, float], source: str) -> list[
         conn.executemany("UPDATE opening_predictions SET actual = ?, actual_source = ? WHERE run_id = ? AND contract = ?",
                          [(px, source, run_id, t) for t, px in wanted.items()])
     spec.truth.update(wanted)
-    return predict_open(spec, p)
+    return predict_open(spec, p, n_mc)
 
 
 # --------------------------------------------------------------------------------------------
