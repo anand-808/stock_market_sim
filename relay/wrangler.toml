@@ -1,0 +1,8 @@
+# Cloudflare Worker that relays the phone app's read-only broker calls. Deploy with ../deploy_phone.sh.
+name = "option-desk-relay"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+# ALLOWED_ORIGIN (your site's address) is passed at deploy time by deploy_phone.sh.
+# RELAY_KEY is a secret, never stored here: deploy_phone.sh sets it with `wrangler secret put`.

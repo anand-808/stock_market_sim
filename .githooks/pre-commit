@@ -1,0 +1,13 @@
+#!/bin/sh
+# Blocks commits that contain anything that looks like a key, and Python that fails ruff.
+# Turned on per clone with:  git config core.hooksPath .githooks
+set -e
+files=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$files" ] && exit 0
+PY=python
+command -v "$PY" >/dev/null 2>&1 || PY=python3
+echo "$files" | tr '\n' '\0' | xargs -0 "$PY" tools/check_secrets.py
+py=$(echo "$files" | grep '\.py$' || true)
+if [ -n "$py" ]; then
+  echo "$py" | tr '\n' '\0' | xargs -0 "$PY" -m ruff check --force-exclude
+fi

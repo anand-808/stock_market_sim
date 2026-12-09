@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "optionselling-desk",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "optionselling.cli", "ui", "--port", "8765", "--db", "data/desk.db", "--fill-days", "3"],
+      "port": 8765
+    }
+  ]
+}

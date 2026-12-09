@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "optionselling"
+version = "0.1.0"
+description = "Option selling simulator and decision system, first sprint: data logger, pricing engine, strategy library, chain analyzer."
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+fast = ["scipy>=1.10"]
+live = ["requests>=2.31", "websocket-client>=1.8"]
+parquet = ["pandas>=2.0", "pyarrow>=14"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+optionselling = "optionselling.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["optionselling*"]
+
+[tool.setuptools.package-data]
+optionselling = ["ui_static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["web", "web_vendor", "relay", "site", "data"]
+
+[tool.ruff.lint]
+# Start with the rules that catch real mistakes (syntax, undefined or unused names). Widen gradually.
+select = ["E4", "E7", "E9", "F"]
+# Style choices the existing code makes on purpose: short names like `l` for legs, one-line setups.
+ignore = ["E741", "E702", "E731"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402"]

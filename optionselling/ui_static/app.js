@@ -1,0 +1,3663 @@
+"use strict";
+
+(function () {
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const byId = (id) => document.getElementById(id);
+  const CUSTOM = "custom";
+  const EMPTY_STORE = "No stored snapshots yet. Use Fill demo history, or start the data logger.";
+  const ui = {
+    mode: "synthetic",
+    data: null,
+    strategy: "short_straddle",
+    chainView: "prices",
+    captures: [],
+    captureIndex: -1,
+    timer: null,
+    busy: false,
+    queued: null,
+    seed: 7,
+    marketValues: null,
+    marketDefaults: null,
+    settings: {},
+    edits: {},
+    custom: null,
+    inputsFor: null,
+    family: "selling",
+    afterDays: 1,
+    holding: "intraday",
+    riskLimits: {},
+    edgeWindow: 1,
+    pickRank: false,
+    generator: { show: false },
+    newsImportance: "auto",
+    exitManager: { on: false, wall_break: "exit", event_action: "tighten" },
+    brokerInfo: null,
+    watched: [],
+    eventSource: null,
+    liveLastRefresh: 0,
+    lastStreamSeq: -1,
+    liveTimer: null,
+    basket: [],
+    basketTitle: "",
+    basketExitRules: null,
+    basketSLOverride: null,
+    basketTargetOverride: null,
+    basketTrailingSL: true,
+    gttLoadedLegs: null,
+    gttLoadedTitle: "",
+    simlab: null,
+    simlabPrevMode: "synthetic",
+    groww: null,
+    autoStep: false,
+  };
+
+  // ------------------------------------------------------------------ keep choices across reloads
+  // The page's own choices (tab, strategy, inputs, holding, basket, auto step) are kept in this
+  // browser's localStorage, so a refresh continues where you were. Nothing leaves the device.
+  const UI_STORE = "desk.ui.v1";
+  const UI_KEEP = ["mode", "strategy", "chainView", "settings", "edits", "custom", "family", "afterDays",
+    "holding", "riskLimits", "edgeWindow", "pickRank", "basket", "basketTitle", "basketExitRules",
+    "basketSLOverride", "basketTargetOverride", "basketTrailingSL", "gttLoadedLegs", "gttLoadedTitle",
+    "simlabPrevMode", "autoStep"];
+  const UI_MODES = ["synthetic", "live", "stored", "simlab", "groww"];
+  let uiConfirmed = false;  // becomes true once a request with the restored choices has worked
+
+  function saveUi() {
+    try {
+      const keep = {};
+      for (const k of UI_KEEP) keep[k] = ui[k];
+      localStorage.setItem(UI_STORE, JSON.stringify(keep));
+    } catch (e) { /* storage full or turned off: the page still works, it just will not remember */ }
+  }
+
+  function restoreUi() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(UI_STORE) || "null");
+      if (!saved || typeof saved !== "object") return false;
+      for (const k of UI_KEEP) {
+        if (!(k in saved) || saved[k] === undefined) continue;
+        if (k === "mode" && !UI_MODES.includes(saved[k])) continue;
+        ui[k] = saved[k];
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function forgetUiAndReload() {
+    // Saved choices that the desk now rejects (for example after an update): start clean, once.
+    try {
+      if (sessionStorage.getItem("desk.ui.reset")) return;
+      sessionStorage.setItem("desk.ui.reset", "1");
+      localStorage.removeItem(UI_STORE);
+    } catch (e) { return; }
+    location.reload();
+  }
+
+  const uiRestored = restoreUi();
+
+  // ------------------------------------------------------------------ formatting
+
+  const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+
+  function num(v, digits = 0) {
+    if (!isNum(v)) return "–";
+    if (Number(v.toFixed(digits)) === 0) v = 0; // no "-0" for values that round to zero
+    return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  function signed(v, digits = 0) {
+    if (!isNum(v)) return "–";
+    const sign = v > 0 ? "+" : v < 0 ? "−" : "±";
+    return sign + num(Math.abs(v), digits);
+  }
+
+  const ivPct = (v, digits = 2) => (isNum(v) ? num(v * 100, digits) : "–");
+  const money = (v) => (isNum(v) ? num(v, 0) : "unbounded");
+  const clock = (ts) => (ts ? ts.slice(11, 16) : "");
+  const stamp = (ts) => (ts ? ts.slice(0, 10) + " " + ts.slice(11, 16) : "");
+
+  // One style per axis: in full under 10,000, compact on an axis that reaches it.
+  function axisFormat(values) {
+    const big = values.some((v) => Math.abs(v) >= 10000);
+    return (v) => {
+      if (v === 0) return "0";
+      if (!big) return num(v, Math.abs(v) < 10 && v % 1 !== 0 ? 1 : 0);
+      const a = Math.abs(v);
+      if (a >= 1e6) return (v / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "M";
+      return (v / 1e3).toFixed(a >= 1e5 || v % 1000 === 0 ? 0 : 1).replace(/\.0$/, "") + "K";
+    };
+  }
+
+  // ------------------------------------------------------------------ small DOM helpers
+
+  function div(cls, text) {
+    const item = document.createElement("div");
+    if (cls) item.className = cls;
+    if (text !== undefined) item.textContent = text;
+    return item;
+  }
+
+  function button(text, onClick, cls, label) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    if (cls) b.className = cls;
+    if (label) b.setAttribute("aria-label", label);
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  // ------------------------------------------------------------------ svg helpers
+
+  function svgEl(tag, attrs, parent) {
+    const item = document.createElementNS(SVG_NS, tag);
+    if (attrs) for (const key of Object.keys(attrs)) item.setAttribute(key, attrs[key]);
+    if (parent) parent.appendChild(item);
+    return item;
+  }
+
+  function svgText(parent, x, y, str, attrs) {
+    const t = svgEl("text", Object.assign({ x, y }, attrs || {}), parent);
+    t.textContent = str;
+    return t;
+  }
+
+  function linear(d0, d1, r0, r1) {
+    const k = (r1 - r0) / ((d1 - d0) || 1);
+    const f = (v) => r0 + (v - d0) * k;
+    f.invert = (p) => d0 + (p - r0) / k;
+    return f;
+  }
+
+  function niceTicks(min, max, count) {
+    const span = max - min || Math.abs(max) || 1;
+    const raw = span / Math.max(1, count);
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+    const out = [];
+    for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-6; v += step) out.push(Math.round(v / step) * step);
+    return out;
+  }
+
+  // Column with a 4px rounded data end, square at the zero line.
+  function columnPath(x, w, y0, y1) {
+    const h = Math.abs(y1 - y0);
+    if (h < 0.5) return "";
+    const r = Math.min(4, w / 2, h);
+    if (y1 < y0) {
+      return `M${x},${y0}V${y1 + r}Q${x},${y1} ${x + r},${y1}H${x + w - r}Q${x + w},${y1} ${x + w},${y1 + r}V${y0}Z`;
+    }
+    return `M${x},${y0}V${y1 - r}Q${x},${y1} ${x + r},${y1}H${x + w - r}Q${x + w},${y1} ${x + w},${y1 - r}V${y0}Z`;
+  }
+
+  function linePath(xs, ys, sx, sy) {
+    let path = "";
+    let pen = false;
+    xs.forEach((x, i) => {
+      if (!isNum(ys[i])) { pen = false; return; }
+      path += (pen ? "L" : "M") + sx(x).toFixed(1) + "," + sy(ys[i]).toFixed(1);
+      pen = true;
+    });
+    return path;
+  }
+
+  function newChart(box, label, aspect, minH, maxH) {
+    box.replaceChildren();
+    const w = Math.max(260, Math.floor(box.clientWidth));
+    const h = Math.round(Math.min(maxH, Math.max(minH, w * aspect)));
+    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: "img", "aria-label": label }, box);
+    return { svg, w, h };
+  }
+
+  function svgPointX(svg, w, evt) {
+    const rect = svg.getBoundingClientRect();
+    return (evt.clientX - rect.left) * (w / rect.width);
+  }
+
+  // ------------------------------------------------------------------ tooltip and legend
+
+  const tip = byId("tip");
+
+  function lineKey(series) {
+    const s = svgEl("svg", { width: 14, height: 6, "aria-hidden": "true" });
+    svgEl("line", { x1: 1, x2: 13, y1: 3, y2: 3, class: "line l" + series }, s);
+    return s;
+  }
+
+  function showTip(pos, head, rows) {
+    tip.replaceChildren(div("t-head", head));
+    for (const r of rows) {
+      const row = div("t-row");
+      const value = document.createElement("b");
+      value.textContent = r.value;
+      const key = document.createElement("span");
+      key.className = "t-key";
+      if (r.series) key.append(lineKey(r.series));
+      key.append(r.label);
+      row.append(value, key);
+      tip.append(row);
+    }
+    tip.hidden = false;
+    const box = tip.getBoundingClientRect();
+    let x = pos.x + 14;
+    let y = pos.y + 14;
+    if (x + box.width > window.innerWidth - 8) x = pos.x - box.width - 14;
+    if (y + box.height > window.innerHeight - 8) y = pos.y - box.height - 14;
+    tip.style.left = Math.max(8, x) + "px";
+    tip.style.top = Math.max(8, y) + "px";
+  }
+
+  function hideTip() { tip.hidden = true; }
+
+  // Hover with a mouse, tap or drag on touch, and the same readout on keyboard focus.
+  function bindHover(item, build, onLeave) {
+    item.setAttribute("tabindex", "0");
+    const show = (e) => {
+      const t = build(e);
+      showTip({ x: e.clientX, y: e.clientY }, t.head, t.rows);
+    };
+    item.addEventListener("pointermove", show);
+    item.addEventListener("pointerdown", show);
+    item.addEventListener("focus", () => {
+      const t = build(null);
+      const r = item.getBoundingClientRect();
+      showTip({ x: r.left + r.width / 2, y: r.top + 10 }, t.head, t.rows);
+    });
+    const leave = () => { hideTip(); if (onLeave) onLeave(); };
+    item.addEventListener("pointerleave", leave);
+    item.addEventListener("blur", leave);
+  }
+
+  function legend(box, items) {
+    box.replaceChildren();
+    for (const it of items) {
+      const key = document.createElement("span");
+      key.className = "key";
+      const s = svgEl("svg", { width: 14, height: 10, "aria-hidden": "true" });
+      if (it.mark === "line") svgEl("line", { x1: 1, x2: 13, y1: 5, y2: 5, class: "line l" + it.series }, s);
+      else if (it.mark === "dot") svgEl("circle", { cx: 7, cy: 5, r: 4, class: "s" + it.series }, s);
+      else svgEl("rect", { x: 2, y: 0, width: 10, height: 10, rx: 2, class: "s" + it.series }, s);
+      key.append(s, it.label);
+      box.append(key);
+    }
+  }
+
+  // ------------------------------------------------------------------ input fields
+
+  const MARKET_FIELDS = [
+    { name: "spot", label: "Spot", step: 10, min: 100, max: 1e7 },
+    { name: "vix", label: "VIX", step: 0.5, min: 1, max: 150 },
+    { name: "strike_step", label: "Strike step", step: 1, min: 0.5, max: 1e5 },
+    { name: "strikes_each_side", label: "Strikes each side", step: 1, min: 5, max: 60, int: true },
+    { name: "expiry_days", label: "1st expiry, days ahead", step: 1, min: 0, max: 60, int: true },
+    { name: "second_expiry_days", label: "2nd expiry, days ahead", step: 1, min: 1, max: 120, int: true },
+    { name: "slope", label: "Curve slope", step: 0.05, min: -5, max: 5 },
+    { name: "curvature", label: "Curve curvature", step: 0.5, min: 0, max: 50 },
+    { name: "seed", label: "Seed", step: 1, min: 0, max: 1e6, int: true },
+  ];
+  const SETTING_FIELDS = [
+    { name: "unit_multiple", label: "Unit multiple", step: 1, min: 1, max: 100000, int: true },
+    { name: "carry_rate", label: "Carry rate %", step: 0.25, min: 0, max: 50, scale: 100 },
+    { name: "scan_move_pct", label: "Margin scan move %", step: 0.5, min: 0.5, max: 50, scale: 100 },
+    { name: "exposure_pct", label: "Exposure add-on %", step: 0.25, min: 0, max: 50, scale: 100 },
+  ];
+  const COST_FIELDS = [
+    { name: "fee_per_order", label: "Brokerage per order", step: 1, min: 0, max: 1000 },
+    { name: "levy_pct", label: "Taxes % of premium", step: 0.01, min: 0, max: 5, scale: 100 },
+    { name: "slippage_points", label: "Slippage, points", step: 0.05, min: 0, max: 50 },
+  ];
+  const RISK_FIELDS = [
+    { name: "capital", label: "Capital", step: 10000, min: 1000, max: 1e10 },
+    { name: "risk_per_trade_pct", label: "Risk per trade %", step: 0.1, min: 0.01, max: 10, scale: 100 },
+    { name: "max_premium_per_trade", label: "Max premium per trade", step: 1000, min: 0, max: 1e9 },
+    { name: "daily_loss_limit", label: "Daily loss limit", step: 1000, min: 0, max: 1e9 },
+    { name: "weekly_loss_limit", label: "Weekly loss limit", step: 1000, min: 0, max: 1e9 },
+    { name: "max_open_carry_trades", label: "Max open carry trades", step: 1, min: 0, max: 50, int: true },
+  ];
+  const AFTER_FIELD = { name: "after_days", label: "Payoff after N days", step: 1, min: 0, max: 60 };
+  const EDGE_FIELD = { name: "edge_window_days", label: "Holding window, days (edge check)", step: 0.25, min: 0.05, max: 30 };
+  const UNITS_FIELD = { name: "units", label: "Units", step: 1, min: 1, max: 1000, int: true };
+  const EXIT_FIELDS = [
+    { name: "sl_multiple", label: "SL × net premium", step: 0.05, min: 0.01, max: 20 },
+    { name: "target_fraction", label: "Target × max profit", step: 0.05, min: 0.01, max: 1 },
+    { name: "time_exit_minutes", label: "Time exit, min before close", step: 5, min: 0, max: 600, int: true },
+  ];
+  const fieldInputs = {};
+
+  function validNumber(raw, f) {
+    if (raw === "") return f.allowEmpty ? "" : null;
+    const v = Number(raw);
+    if (!Number.isFinite(v)) return null;
+    if (isNum(f.min) && v < f.min) return null;
+    if (isNum(f.max) && v > f.max) return null;
+    if (f.int && !Number.isInteger(v)) return null;
+    return v;
+  }
+
+  function setFieldValue(input, value, f) {
+    if (document.activeElement === input) return;
+    if (!isNum(value)) { input.value = ""; return; }
+    const shown = f.scale ? value * f.scale : value;
+    input.value = String(Number(shown.toFixed(6)));
+    input.setAttribute("aria-invalid", "false");
+  }
+
+  function numberInput(f, value, onChange) {
+    const input = document.createElement("input");
+    input.type = "number";
+    input.inputMode = f.int ? "numeric" : "decimal";
+    input.step = String(f.step || "any");
+    if (isNum(f.min)) input.min = String(f.min);
+    if (isNum(f.max)) input.max = String(f.max);
+    if (f.placeholder) input.placeholder = f.placeholder;
+    if (f.aria) input.setAttribute("aria-label", f.aria);
+    setFieldValue(input, value, f);
+    input.addEventListener("input", () => {
+      const v = validNumber(input.value.trim(), f);
+      input.setAttribute("aria-invalid", String(v === null));
+      if (v !== null) onChange(v === "" ? "" : f.scale ? v / f.scale : v);
+    });
+    return input;
+  }
+
+  function numberField(container, f, value, onChange) {
+    const wrap = document.createElement("label");
+    wrap.className = "inp";
+    const caption = document.createElement("span");
+    caption.textContent = f.label;
+    const input = numberInput(f, value, onChange);
+    wrap.append(caption, input);
+    container.append(wrap);
+    return input;
+  }
+
+  function buildStaticFields() {
+    const market = byId("market-fields");
+    for (const f of MARKET_FIELDS) {
+      fieldInputs["market." + f.name] = numberField(market, f, null, (v) => {
+        if (f.name === "seed") ui.seed = v;
+        else {
+          ui.marketValues = ui.marketValues || {};
+          ui.marketValues[f.name] = v;
+        }
+        schedule("reset");
+      });
+    }
+    const settings = byId("settings-fields");
+    for (const f of SETTING_FIELDS) {
+      fieldInputs["settings." + f.name] = numberField(settings, f, null, (v) => {
+        ui.settings[f.name] = v;
+        schedule("none");
+      });
+    }
+    const costs = byId("cost-fields");
+    for (const f of COST_FIELDS) {
+      fieldInputs["settings." + f.name] = numberField(costs, f, null, (v) => {
+        ui.settings[f.name] = v;
+        schedule("none");
+      });
+    }
+    const risk = byId("risk-fields");
+    for (const f of RISK_FIELDS) {
+      fieldInputs["risk." + f.name] = numberField(risk, f, null, (v) => {
+        ui.riskLimits[f.name] = v;
+        schedule("none");
+      });
+    }
+  }
+
+  function syncStaticFields(d) {
+    if (d.mode === "synthetic" && d.market) {
+      ui.marketDefaults = d.market_defaults || ui.marketDefaults;
+      if (!pendingAction) {
+        ui.marketValues = Object.assign({}, d.market);
+        ui.seed = d.seed;
+        for (const f of MARKET_FIELDS) {
+          setFieldValue(fieldInputs["market." + f.name], f.name === "seed" ? d.seed : d.market[f.name], f);
+        }
+      }
+    }
+    for (const f of SETTING_FIELDS.concat(COST_FIELDS)) setFieldValue(fieldInputs["settings." + f.name], d.settings[f.name], f);
+    const limits = d.simulator && d.simulator.risk ? d.simulator.risk.limits : null;
+    for (const f of RISK_FIELDS) {
+      const input = fieldInputs["risk." + f.name];
+      if (limits) setFieldValue(input, limits[f.name], f);
+      input.disabled = !limits;
+    }
+    const nonSynth = ui.mode !== "synthetic";
+    for (const f of MARKET_FIELDS) fieldInputs["market." + f.name].disabled = nonSynth;
+    byId("market-note").textContent = ui.mode === "stored"
+      ? "Market inputs apply to the synthetic market; stored history shows what was captured."
+      : ui.mode === "live"
+      ? "Market inputs apply to the synthetic market; live market uses the connected broker."
+      : "Changing these starts a fresh synthetic market.";
+  }
+
+  // ------------------------------------------------------------------ requests
+
+  const RANK = { none: 0, step: 1, reset: 2 };
+  const merge = (a, b) => (!a ? b : !b ? a : RANK[b] > RANK[a] ? b : a);
+  let pendingTimer = null;
+  let pendingAction = null;
+
+  function schedule(action) {
+    pendingAction = merge(pendingAction, ui.mode === "stored" && action === "reset" ? "none" : action);
+    setStatus("Waiting for input…");
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(() => {
+      const a = pendingAction;
+      pendingAction = null;
+      refresh(a);
+    }, 350);
+  }
+
+  function setNotice(text) {
+    const n = byId("notice");
+    n.textContent = text || "";
+    n.hidden = !text;
+  }
+
+  function setStatus(text) {
+    const s = byId("status");
+    s.textContent = text || "";
+    s.hidden = !text;
+  }
+
+  function toLogin() {
+    window.location.replace("/login");
+  }
+
+  async function getJson(url, opts) {
+    const res = await fetch(url, Object.assign({ cache: "no-store" }, opts || {}));
+    const body = await res.json();
+    if (res.status === 401 && body.login) {   // session ended (logout elsewhere, age limit or restart)
+      toLogin();
+      throw new Error("login needed");
+    }
+    if (!res.ok) throw new Error(body.error || res.statusText);
+    return body;
+  }
+
+  function requestBody(action) {
+    saveUi();
+    const templates = {};
+    for (const key of Object.keys(ui.edits)) {
+      templates[key] = Object.assign({}, ui.edits[key].template, { units: ui.edits[key].units });
+    }
+    const body = { settings: ui.settings, templates, custom: ui.custom, after_days: ui.afterDays,
+      risk_limits: ui.riskLimits, edge_window_days: ui.edgeWindow, carry_sessions: carrySessions(),
+      evaluate: { key: ui.strategy, holding: ui.holding }, picker: { rank: ui.pickRank },
+      generator: Object.assign({}, ui.generator) };
+    if (ui.mode === "synthetic") {
+      body.source = { mode: "synthetic", action };
+      if (action === "reset") {
+        body.source.seed = ui.seed;
+        body.source.market = Object.assign({}, ui.marketValues || {});
+      }
+    } else if (ui.mode === "live") {
+      body.source = { mode: "live", action };
+    } else {
+      const cap = ui.captures[ui.captureIndex];
+      body.source = { mode: "stored", at: cap ? cap.ts : null };
+    }
+    return body;
+  }
+
+  async function refresh(action = "none", extra, opts) {
+    const silent = !!(opts && opts.silent);
+    if (ui.busy) {
+      if (silent) return;
+      if (extra) { setTimeout(() => refresh(action, extra, opts), 150); return; }
+      ui.queued = merge(ui.queued, action);
+      return;
+    }
+    ui.busy = true;
+    if (!silent) {
+      byId("main").classList.add("loading");
+      setStatus("Updating…");
+    }
+    try {
+      const d = await getJson("/data/view", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign(requestBody(action), extra || {})),
+      });
+      uiConfirmed = true;
+      if (d.broker) syncBrokerUI(d.broker);
+      if (d.mode === "live" && !d.live_ready) {
+        byId("stamp").textContent = "Live market · waiting for broker data";
+        if (d.needs_token) {
+          showTokenBanner(d.error || "Enter today's broker access token to stream live prices.");
+          setNotice("");
+        } else {
+          hideTokenBanner();
+          setNotice(d.error || "Live market unavailable.");
+        }
+      } else if (d.empty) {
+        hideTokenBanner();
+        setNotice(EMPTY_STORE);
+      } else {
+        hideTokenBanner();
+        setNotice("");
+        ui.data = d;
+        if (d.mode === "live") ui.liveLastRefresh = Date.now();
+        renderAll();
+        syncStaticFields(d);
+      }
+    } catch (err) {
+      if (uiRestored && !uiConfirmed && ui.mode === "synthetic") return forgetUiAndReload();
+      if (!silent) setNotice("Could not update: " + err.message);
+    } finally {
+      ui.busy = false;
+      byId("main").classList.remove("loading");
+      if (!silent) setStatus(pendingAction ? "Waiting for input…" : "");
+      if (ui.queued) {
+        const q = ui.queued;
+        ui.queued = null;
+        refresh(q);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ tiles
+
+  function tile(label, value, sub) {
+    const item = div("tile");
+    item.append(div("label", label), div("value", value), div("sub", sub || ""));
+    return item;
+  }
+
+  function drawTiles(d) {
+    const f = d.features;
+    const dist = (pts, pc) => (isNum(pts) ? `${signed(pts)} pts · ${signed(pc, 2)}%` : "");
+    byId("tiles").replaceChildren(
+      tile("Spot", num(d.spot, 2), isNum(d.prev_spot) ? `${signed(d.spot - d.prev_spot, 2)} since last snapshot` : "first snapshot"),
+      tile("VIX", num(d.vix, 2), isNum(d.prev_vix) ? `${signed(d.vix - d.prev_vix, 2)} since last` : ""),
+      tile("Expiry", d.expiry, `${num(d.days_to_expiry, 2)} days · futures ${num(d.futures, 2)}`),
+      ...regimeTiles(d),
+      ...volatilityTiles(d),
+      tile("Implied move", d.implied_move ? `±${num(d.implied_move.points, 1)}` : "–",
+        d.implied_move ? `${num(d.implied_move.pct, 2)}% to expiry · 1 day ±${num(d.implied_move_day.points, 1)}` : ""),
+      tile("Call wall", num(f.call_wall), dist(f.call_wall_distance, f.call_wall_distance_pct)),
+      tile("Put wall", num(f.put_wall), dist(f.put_wall_distance, f.put_wall_distance_pct)),
+      tile("PCR by OI", num(f.pcr_oi, 2), `by volume ${num(f.pcr_volume, 2)}`),
+      tile("Max pain", num(f.max_pain), `${signed(f.max_pain_distance)} pts from spot`),
+      tile("IV skew", isNum(f.asymmetry) ? signed(f.asymmetry * 100, 2) : "–",
+        isNum(f.asymmetry) ? `IV pts · ${f.asymmetry > 0 ? "lower richer" : "upper richer"}` : ""),
+      tile("Market depth imbalance", signed(f.queue_imbalance, 2),
+        isNum(f.queue_imbalance) ? (f.queue_imbalance > 0 ? "bid heavier" : "ask heavier") : ""),
+    );
+  }
+
+  function regimeTiles(d) {
+    const sc = d.regime;
+    if (!sc) return [];
+    return [tile("Regime", `${sc.regime} ${num(sc.probability * 100)}%`,
+      `hidden Markov model · rules say ${sc.rules || "–"}`)];
+  }
+
+  const STATUS_TEXT = { pass: "✓ pass", warn: "• warn", fail: "✗ fail", breach: "✗ hard rule" };
+
+  function chip(label, value) {
+    const c = div("chip");
+    const b = document.createElement("b");
+    b.textContent = value;
+    c.append(label + " ", b);
+    return c;
+  }
+
+  function drawPicks(d) {
+    const box = byId("pick-box");
+    const all = d.picks;
+    const p = all && all[ui.family];
+    box.hidden = !p;
+    if (!p) return;
+    byId("pick-rank").checked = !!all.rank;
+    byId("pick-title").textContent = `Strategy picker: what fits now for ${ui.family === "selling" ? "selling" : "buying"}`;
+    const s = p.situation;
+    const trend = s.trend > 0 ? "up" : s.trend < 0 ? "down" : "none";
+    const sit = byId("pick-situation");
+    sit.replaceChildren(
+      chip("Regime", `${s.regime}${isNum(s.regime_probability) ? " " + num(s.regime_probability * 100) + "%" : ""} (${s.regime_source})`),
+      chip("Trend", `${trend}${isNum(s.trend_z) ? " · z " + signed(s.trend_z, 2) : ""}`),
+      chip("IV vs forecast", `${ivPct(s.iv, 1)} / ${ivPct(s.forecast, 1)} · ${s.iv_verdict}`),
+      chip("Put wall / wall", `${num(s.put_wall)} / ${num(s.call_wall)}${s.inside_range ? " · inside" : " · outside"}`),
+      chip("Event ahead", s.event || "none"),
+    );
+    if (s.sharp_fall) sit.append(chip("Shock", "sharp fall"));
+    if (s.iv_spiked) sit.append(chip("IV", "already spiked"));
+    const list = byId("pick-list");
+    list.replaceChildren();
+    for (const c of p.candidates) {
+      const row = div("pick-row" + (c.key === ui.strategy ? " current" : ""));
+      const meter = div("meter");
+      const fill = document.createElement("span");
+      fill.style.width = `${Math.round(c.score * 100)}%`;
+      meter.append(fill);
+      meter.title = `rule score ${num(c.score, 2)}`;
+      const why = div("pick-why", c.reasons.join(" · "));
+      let action;
+      if (c.key === "no_trade") {
+        action = div("pick-eval", "");
+      } else if (c.evaluation && c.evaluation.take !== undefined && p.candidates.some((x) => x.evaluation)) {
+        const e = c.evaluation;
+        action = div("pick-eval " + (e.take ? "take" : "skip"),
+          (e.take ? "✓ take" : "✗ skip") + (isNum(e.expected_value) ? ` · EV ${num(e.expected_value)}` : ""));
+        action.append(" ", button("Select", () => selectStrategy(c.key), "quiet row-btn", `Select ${c.title}`));
+      } else {
+        action = button("Select", () => selectStrategy(c.key), "quiet row-btn", `Select ${c.title}`);
+      }
+      row.append(div("pick-name" + (c.key === "no_trade" ? " none" : ""), c.title), meter, why, action);
+      list.append(row);
+    }
+  }
+
+  byId("pick-rank").addEventListener("change", () => { ui.pickRank = byId("pick-rank").checked; schedule("none"); });
+
+  function drawEvaluation(d) {
+    const box = byId("eval-box");
+    const e = d.evaluation;
+    box.hidden = !e;
+    if (!e) return;
+    const verdict = byId("eval-verdict");
+    if (e.error) {
+      verdict.className = "carry-verdict skip";
+      verdict.textContent = e.error;
+      byId("eval-stats").replaceChildren();
+      byId("eval-checks").replaceChildren();
+      byId("eval-reasons").textContent = "";
+      return;
+    }
+    verdict.className = "carry-verdict " + (e.take ? "carry" : "no");
+    verdict.textContent = `${e.take ? "✓ Take" : "✗ Avoid"}: ${e.title} (${e.side}${e.side === "buying" ? ", " + e.holding : ""})`;
+    const n = e.numbers;
+    const items = [
+      stat("Chance of profit", `${num(n.prob_profit * 100)}%`),
+      stat("Chance of SL", `${num(n.prob_sl * 100)}%`),
+      stat("Expected value", num(n.expected_value)),
+      stat("Tail loss (worst 5%)", num(n.tail_loss)),
+      stat("Worst case", num(n.worst_case)),
+      stat("Margin used", num(n.margin_used)),
+      stat("Risk-reward", `${num(n.planned_risk_reward, 2)} planned · ${num(n.win_loss_ratio, 2)} simulated`),
+      stat("Planned loss", num(n.planned_loss)),
+    ];
+    if (e.side === "buying") {
+      items.push(
+        stat("Past breakeven in window", `${num(n.prob_past_balance_in_window * 100)}%`),
+        stat("Premium at risk", num(n.premium_at_risk)),
+        stat("Scenario best / worst", `${num(n.scenario_best)} / ${num(n.scenario_worst)}`),
+        stat("Latent vs forecast move", `${num(n.implied_move, 1)} / ${num(n.forecast_move, 1)}`),
+      );
+    }
+    byId("eval-stats").replaceChildren(...items);
+    const checks = byId("eval-checks");
+    checks.replaceChildren();
+    const rows = e.breaches.map((b) => ({ status: "breach", name: "Hard rule", detail: b })).concat(e.checks);
+    if (!e.take && Array.isArray(e.reasons)) {
+      const shown = new Set(rows.map((r) => `${r.name}: ${r.detail}`).concat(e.breaches));
+      for (const r of e.reasons) {
+        if (!shown.has(r)) rows.unshift({ status: "fail", name: "Avoid rule", detail: r });
+      }
+    }
+    for (const c of rows) {
+      const row = div("chk " + c.status);
+      row.append(div("st", STATUS_TEXT[c.status] || c.status), div("", c.name), div("cd", c.detail));
+      checks.append(row);
+    }
+    byId("eval-reasons").textContent = `${n.paths} simulated paths over ${num(n.sessions, 2)} session(s) (${n.method}); `
+      + `regime ${e.regime || "n/a"}. Hard rules are always applied; no model can override them.`;
+  }
+
+  function volatilityTiles(d) {
+    const v = d.volatility;
+    if (!v) return [];
+    const g = v.gap;
+    const label = { rich: "IV rich: favours sellers", cheap: "IV cheap: favours buyers", fair: "IV fair" };
+    return [tile("Volatility forecast", `${num(v.to_expiry * 100, 2)}%`,
+      g ? `to expiry · IV gap ${signed(g.gap * 100, 2)} pts · ${label[g.verdict]}` : "to expiry")];
+  }
+
+  const VERDICT_TEXT = { cheap: "✓ cheap", fair: "• fair", rich: "! rich" };
+
+  const carrySessions = () => (ui.holding === "swing" ? 3 : 1);
+
+  function drawCarry(d) {
+    const box = byId("carry-box");
+    const c = d.carry;
+    box.hidden = !(c && ui.family === "buying");
+    if (box.hidden) return;
+    const verdict = byId("carry-verdict");
+    const kind = c.kind === "U" ? "long call" : "long put";
+    verdict.className = "carry-verdict " + (c.carry ? "carry" : "skip");
+    verdict.textContent = c.carry
+      ? `✓ Carry: ${c.holding} ${kind}, strike ${num(c.strike)} on ${c.expiry}, ${c.units} unit(s)`
+      : `• Skip the ${c.holding} trade`;
+    const ev = c.ev || {};
+    const odds = c.gap_odds || {};
+    byId("carry-stats").replaceChildren(
+      stat("EV one night", isNum(ev.one_night) ? `${signed(ev.one_night, 1)} pts/option` : "–"),
+      stat("EV two nights", isNum(ev.two_nights) ? `${signed(ev.two_nights, 1)} pts/option` : "–"),
+      stat("EV until target", isNum(ev.until_target) ? `${signed(ev.until_target, 1)} pts/option` : "–"),
+      stat("Gap odds", isNum(odds.favourable)
+        ? `${num(odds.favourable * 100)}% fav · ${num(odds.adverse * 100)}% adv` : "–"),
+      stat("SL / target", c.carry ? `${num(c.sl_gd)} / ${num(c.target_gd)}` : "–"),
+      stat("Size factor", `${num((c.size_factor || 1) * 100)}%`),
+    );
+    if (c.morning_plan && c.morning_plan.length) {
+      simpleTable(byId("carry-plan"), [["Next-morning gap", "text"], ["Chance"], ["Plan", "text"]],
+        c.morning_plan.map((p) => [p.gap, isNum(p.chance) ? `${num(p.chance * 100)}%` : "–", p.action]));
+    } else {
+      byId("carry-plan").replaceChildren();
+    }
+    byId("carry-reasons").textContent = (c.reasons || []).join(" · ") +
+      " · Designed for the last part of the session; the holding toggle in the paper picks BTST (1 night) or swing (3 sessions).";
+    byId("carry-place").disabled = !c.carry || !(d.simulator && d.simulator.available);
+  }
+
+  byId("carry-place").addEventListener("click", () => simAct({ action: "place_carry", sessions: carrySessions() }));
+
+  function drawEdge(d) {
+    const box = byId("edge-box");
+    const v = d.volatility;
+    box.hidden = !(v && ui.family === "buying");
+    if (box.hidden) return;
+    const pctile = isNum(v.iv_percentile) ? ` · ATM IV at the ${num(v.iv_percentile)}th percentile of its history` : "";
+    const richOnes = v.edges.filter((e) => e.verdict === "rich");
+    byId("edge-note").textContent =
+      `Holding window ${num(v.window_days, 2)} day(s), forecast volatility ${num(v.window_sigma * 100, 2)}% (${v.model.replace("_", " ")})${pctile}. ` +
+      (richOnes.length ? richOnes[0].suggestion + "." : "No candidate is rich.") +
+      " Trades flagged cheap should do better than trades flagged rich, after costs; check that in backtests.";
+    simpleTable(byId("edge-table"),
+      [["Style", "text"], ["Kind", "text"], ["Strike"], ["Premium"], ["Implied move"], ["Forecast move"], ["Balance move"],
+        ["P(exceed)"], ["EV after costs"], ["Verdict", "text"]],
+      v.edges.map((e) => [e.style, KINDS[e.kind] || e.kind, num(e.strike), num(e.premium, 2), num(e.implied_move, 1),
+        num(e.forecast_move, 1), signed(e.balance_move, 1), `${num(e.prob_exceed * 100, 1)}%`, num(e.ev),
+        VERDICT_TEXT[e.verdict] + (e.iv_crush_event ? " · IV crush risk" : "")]));
+    byId("edge-table").querySelectorAll("tbody tr").forEach((tr, i) => {
+      tr.lastChild.classList.add("verdict-" + v.edges[i].verdict);
+      tr.lastChild.title = v.edges[i].reasons.join("; ");
+    });
+  }
+
+  // ------------------------------------------------------------------ OI by strike
+
+  function drawOI(d) {
+    legend(byId("oi-legend"), [
+      { label: "Upper OI (above)", series: 1 },
+      { label: "Lower OI (below)", series: 2 },
+    ]);
+    const box = byId("oi-chart");
+    const rows = d.chain;
+    if (!rows.length) { box.replaceChildren(); return; }
+    const narrow = box.clientWidth < 560;
+    const { svg, w, h } = newChart(box, "Open interest by strike: upper above the zero line, lower below", 0.3, narrow ? 220 : 240, 340);
+    const pad = { l: narrow ? 40 : 52, r: 8, t: 34, b: 30 };
+    const up = rows.map((r) => (r.upper && isNum(r.upper.oi) ? r.upper.oi : 0));
+    const lo = rows.map((r) => (r.lower && isNum(r.lower.oi) ? r.lower.oi : 0));
+    const top = Math.max(1, ...up, ...lo);
+    const tk = niceTicks(0, top, 3).filter((t) => t > 0);
+    const reach = Math.max(top, tk.length ? tk[tk.length - 1] : top) * 1.12;
+    const y = linear(-reach, reach, h - pad.b, pad.t);
+    const plotW = w - pad.l - pad.r;
+    const band = plotW / rows.length;
+    const colW = Math.max(2, Math.min(24, band - 2));
+    const fmt = axisFormat(tk);
+
+    for (const t of tk) {
+      for (const v of [t, -t]) {
+        svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(v), y2: y(v), class: "grid-line" }, svg);
+        svgText(svg, pad.l - 6, y(v) + 4, fmt(t), { "text-anchor": "end" });
+      }
+    }
+    svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(0), y2: y(0), class: "axis-line" }, svg);
+    svgText(svg, pad.l - 6, y(0) + 4, "0", { "text-anchor": "end" });
+
+    const step = d.strike_step || (rows.length > 1 ? rows[1].strike - rows[0].strike : 1);
+    const xOf = (value) => pad.l + band * ((value - rows[0].strike) / step) + band / 2;
+    const every = Math.max(1, Math.ceil(rows.length / Math.max(1, Math.floor(plotW / 56))));
+    const f = d.features;
+
+    rows.forEach((r, i) => {
+      const cx = xOf(r.strike);
+      const upPath = columnPath(cx - colW / 2, colW, y(0) - 1, y(up[i]));
+      if (upPath) svgEl("path", { d: upPath, class: "s1" }, svg);
+      const loPath = columnPath(cx - colW / 2, colW, y(0) + 1, y(-lo[i]));
+      if (loPath) svgEl("path", { d: loPath, class: "s2" }, svg);
+      if (i % every === 0) svgText(svg, cx, h - pad.b + 16, num(r.strike), { "text-anchor": "middle" });
+      if (r.strike === f.call_wall) svgText(svg, cx, y(up[i]) - 6, narrow ? "Wall" : "Call wall", { "text-anchor": "middle", class: "label-strong" });
+      if (r.strike === f.put_wall) svgText(svg, cx, y(-lo[i]) + 14, narrow ? "Trough" : "Put wall", { "text-anchor": "middle", class: "label-strong" });
+    });
+
+    const ax = xOf(d.spot);
+    svgEl("line", { x1: ax, x2: ax, y1: pad.t - 12, y2: h - pad.b, class: "marker-line" }, svg);
+    svgText(svg, Math.min(Math.max(ax, pad.l + 50), w - pad.r - 50), 14, `Spot ${num(d.spot, 2)}`,
+      { "text-anchor": "middle", class: "label-strong" });
+
+    rows.forEach((r, i) => {
+      const hit = svgEl("rect", { x: pad.l + band * i, y: pad.t, width: band, height: h - pad.t - pad.b, class: "hit" }, svg);
+      const change = (cell) => (cell && isNum(cell.oi_change) ? signed(cell.oi_change) : "–");
+      const tag = (cell) => (cell && cell.label ? ` · ${cell.label}` : "");
+      bindHover(hit, () => ({
+        head: `Strike ${num(r.strike)}`,
+        rows: [
+          { value: num(up[i]), label: "Upper OI", series: 1 },
+          { value: change(r.upper), label: "change" + tag(r.upper) },
+          { value: num(lo[i]), label: "Lower OI", series: 2 },
+          { value: change(r.lower), label: "change" + tag(r.lower) },
+        ],
+      }));
+    });
+  }
+
+  function drawBuildup(d) {
+    const box = byId("buildup");
+    if (!d.has_prev) {
+      box.textContent = "OI change and build-up labels appear once there is an earlier snapshot.";
+      return;
+    }
+    const c = d.buildup_counts;
+    box.textContent = "OI change since the last snapshot: " + Object.keys(c).map((k) => `${k} ${c[k]}`).join(" · ");
+  }
+
+  // ------------------------------------------------------------------ IV smile
+
+  function drawCurve(d) {
+    legend(byId("curve-legend"), [
+      { label: "Upper IV", series: 1, mark: "dot" },
+      { label: "Lower IV", series: 2, mark: "dot" },
+      { label: "IV smile", series: 3, mark: "line" },
+    ]);
+    const box = byId("curve-chart");
+    const note = byId("curve-note");
+    const rows = d.chain;
+    const line = d.curve ? d.curve.line : [];
+    const values = [];
+    rows.forEach((r) => {
+      if (r.strike >= d.futures && r.upper && isNum(r.upper.iv)) values.push(r.upper.iv * 100);
+      if (r.strike <= d.futures && r.lower && isNum(r.lower.iv)) values.push(r.lower.iv * 100);
+    });
+    line.forEach((p) => values.push(p.iv * 100));
+    if (!values.length || rows.length < 2) {
+      box.replaceChildren();
+      note.textContent = "No IV could be solved for this snapshot.";
+      return;
+    }
+    const { svg, w, h } = newChart(box, "Implied volatility by strike with the fitted IV smile", 0.62, 220, 320);
+    const pad = { l: 44, r: 12, t: 14, b: 30 };
+    let lo = Math.min(...values);
+    let hi = Math.max(...values);
+    const spanY = Math.max(0.5, hi - lo);
+    lo -= spanY * 0.08;
+    hi += spanY * 0.08;
+    const first = rows[0].strike;
+    const last = rows[rows.length - 1].strike;
+    const x = linear(first, last, pad.l, w - pad.r);
+    const y = linear(lo, hi, h - pad.b, pad.t);
+
+    for (const t of niceTicks(lo, hi, 4)) {
+      svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(t), y2: y(t), class: "grid-line" }, svg);
+      svgText(svg, pad.l - 6, y(t) + 4, num(t, spanY < 3 ? 1 : 0), { "text-anchor": "end" });
+    }
+    svgEl("line", { x1: pad.l, x2: w - pad.r, y1: h - pad.b, y2: h - pad.b, class: "axis-line" }, svg);
+    for (const t of niceTicks(first, last, Math.max(2, Math.floor((w - pad.l - pad.r) / 80)))) {
+      svgText(svg, x(t), h - pad.b + 16, num(t), { "text-anchor": "middle" });
+    }
+    svgText(svg, pad.l, pad.t - 4, "IV %", { "text-anchor": "start" });
+
+    // Outer options only (upper at or above the futures, lower at or below): the two kinds share one IV
+    // per strike, so plotting both would hide one series under the other.
+    rows.forEach((r) => {
+      if (r.strike >= d.futures && r.upper && isNum(r.upper.iv)) svgEl("circle", { cx: x(r.strike), cy: y(r.upper.iv * 100), r: 4, class: "dot s1" }, svg);
+      if (r.strike <= d.futures && r.lower && isNum(r.lower.iv)) svgEl("circle", { cx: x(r.strike), cy: y(r.lower.iv * 100), r: 4, class: "dot s2" }, svg);
+    });
+    if (line.length) {
+      svgEl("path", { d: linePath(line.map((p) => p.strike), line.map((p) => p.iv * 100), x, y), class: "line l3" }, svg);
+    }
+
+    const cross = svgEl("line", { x1: 0, x2: 0, y1: pad.t, y2: h - pad.b, class: "crosshair", visibility: "hidden" }, svg);
+    const overlay = svgEl("rect", { x: pad.l, y: pad.t, width: w - pad.l - pad.r, height: h - pad.t - pad.b, class: "overlay" }, svg);
+    const center = rows.find((r) => r.strike === d.central_strike) || rows[Math.floor(rows.length / 2)];
+    const nearest = (evt) => {
+      const value = x.invert(svgPointX(svg, w, evt));
+      return rows.reduce((best, r) => (Math.abs(r.strike - value) < Math.abs(best.strike - value) ? r : best), rows[0]);
+    };
+    bindHover(overlay, (evt) => {
+      const r = evt ? nearest(evt) : center;
+      cross.setAttribute("x1", x(r.strike));
+      cross.setAttribute("x2", x(r.strike));
+      cross.setAttribute("visibility", "visible");
+      const curveIV = (r.upper && r.upper.curve_iv) ?? (r.lower && r.lower.curve_iv);
+      return {
+        head: `Strike ${num(r.strike)}`,
+        rows: [
+          { value: ivPct(r.upper && r.upper.iv) + "%", label: "Upper IV", series: 1 },
+          { value: ivPct(r.lower && r.lower.iv) + "%", label: "Lower IV", series: 2 },
+          { value: ivPct(curveIV) + "%", label: "IV smile", series: 3 },
+        ],
+      };
+    }, () => cross.setAttribute("visibility", "hidden"));
+
+    note.textContent = d.curve
+      ? `Degree ${d.curve.degree} fit on ${d.curve.points_used} outer options, weighted by vega · error ${num(d.curve.rmse * 100, 3)} IV pts`
+      : "Too few outer options to fit a IV smile.";
+  }
+
+  // ------------------------------------------------------------------ analyzer summary
+
+  function drawSummary(d) {
+    const box = byId("summary");
+    box.replaceChildren();
+    d.summary.split("\n").filter((ln) => ln && !ln.startsWith("Cautions")).forEach((ln, i) => {
+      box.append(div(i === 0 ? "first" : "", ln.replace(/ {2,}/g, " ")));
+    });
+  }
+
+  // ------------------------------------------------------------------ Option chain table
+
+  const PRICE_COLS = [
+    ["oi", "OI", 0], ["oi_change", "OI chg", "signed"], ["volume", "Volume", 0],
+    ["bid", "Bid", 2], ["ask", "Ask", 2], ["ltp", "LTP", 2],
+  ];
+  const SENS_COLS = [
+    ["iv", "IV %", "iv"], ["delta", "Delta", 3], ["gamma", "Gamma", 5],
+    ["theta", "Theta", 2], ["vega", "Noise-sens.", 2], ["gap", "Gap", 2],
+  ];
+  const PRICE_COLS_NARROW = [["oi", "OI", 0], ["ltp", "LTP", 2]];
+  const SENS_COLS_NARROW = [["iv", "IV %", "iv"], ["delta", "Delta", 3]];
+
+  function cellText(cell, col) {
+    if (!cell) return "–";
+    const v = cell[col[0]];
+    if (col[2] === "signed") return signed(v);
+    if (col[2] === "iv") return ivPct(v);
+    return num(v, col[2]);
+  }
+
+  function addTh(row, text, span, cls) {
+    const th = document.createElement("th");
+    th.textContent = text;
+    if (span) th.colSpan = span;
+    if (cls) th.className = cls;
+    row.append(th);
+    return th;
+  }
+
+  function addTd(row, text, cls, title) {
+    const td = row.insertCell();
+    td.textContent = text;
+    if (cls) td.className = cls;
+    if (title) td.title = title;
+    return td;
+  }
+
+  function drawChain(d) {
+    const narrow = byId("chain").parentElement.clientWidth < 620;
+    const prices = ui.chainView === "prices";
+    const cols = narrow ? (prices ? PRICE_COLS_NARROW : SENS_COLS_NARROW) : (prices ? PRICE_COLS : SENS_COLS);
+    const mirrored = cols.slice().reverse();
+    const table = byId("chain");
+    table.replaceChildren();
+    const head = table.createTHead();
+    const r1 = head.insertRow();
+    addTh(r1, "Upper (CE)", cols.length, "side");
+    addTh(r1, "", 1);
+    addTh(r1, "Lower (PE)", cols.length, "side");
+    const r2 = head.insertRow();
+    cols.forEach((c) => addTh(r2, c[1]));
+    addTh(r2, "Strike", 0, "side");
+    mirrored.forEach((c) => addTh(r2, c[1]));
+    const body = table.createTBody();
+    const f = d.features;
+    for (const r of d.chain) {
+      const tr = body.insertRow();
+      if (r.strike === d.central_strike) tr.className = "center";
+      cols.forEach((c) => {
+        const cls = (r.strike === f.call_wall && c[0] === "oi" ? "hl" : "") + (c[0] === "ltp" && r.upper ? " chain-click" : "");
+        const td = addTd(tr, cellText(r.upper, c), cls.trim(),
+          c[0] === "ltp" && r.upper ? "Click to add CE to Order Basket" : (c[0] === "oi_change" && r.upper && r.upper.label ? r.upper.label : ""));
+        if (c[0] === "ltp" && r.upper) {
+          td.addEventListener("click", () => addSingleChainLegToBasket(d, r.strike, "U", r.upper));
+        }
+      });
+      addTd(tr, num(r.strike), "strike-cell");
+      mirrored.forEach((c) => {
+        const cls = (r.strike === f.put_wall && c[0] === "oi" ? "hl" : "") + (c[0] === "ltp" && r.lower ? " chain-click" : "");
+        const td = addTd(tr, cellText(r.lower, c), cls.trim(),
+          c[0] === "ltp" && r.lower ? "Click to add PE to Order Basket" : (c[0] === "oi_change" && r.lower && r.lower.label ? r.lower.label : ""));
+        if (c[0] === "ltp" && r.lower) {
+          td.addEventListener("click", () => addSingleChainLegToBasket(d, r.strike, "L", r.lower));
+        }
+      });
+    }
+    byId("chain-note").textContent = narrow
+      ? "Narrow screen: key columns only. Tap any LTP to add to Basket."
+      : "Bold OI marks the call wall (CE) and put wall (PE). Click any LTP to add that contract to the Order Basket.";
+  }
+
+  // ------------------------------------------------------------------ Strategies
+
+  const SIDES = { inverse: "SELL", direct: "BUY" };
+  const KINDS = { U: "CE", L: "PE" };
+  const RULE_TEXT = {
+    delta: "delta",
+    distance_points: "points from futures",
+    distance_pct: "fraction from futures",
+    steps: "steps from central",
+  };
+
+  function findStrategy(d, key) { return d.strategies.find((s) => s.key === key); }
+  function defaultTemplate(d, key) { return d.templates.find((t) => t.key === key); }
+
+  function ensureEdit(d, key) {
+    if (!ui.edits[key]) ui.edits[key] = { template: structuredClone(defaultTemplate(d, key)), units: 1 };
+    return ui.edits[key];
+  }
+
+  function defaultCustom(d) {
+    const c = d.central_strike;
+    const side = ui.family === "buying" ? "direct" : "inverse";
+    return {
+      legs: [
+        { kind: "U", side, strike: c, units: 1, entry: "" },
+        { kind: "L", side, strike: c, units: 1, entry: "" },
+      ],
+      exit: { sl_multiple: 0.5, target_fraction: 0.5, time_exit_minutes: 30 },
+    };
+  }
+
+  function stat(label, value, full) {
+    const item = div("stat" + (full ? " full" : ""));
+    item.append(div("label", label), div("value", value));
+    return item;
+  }
+
+  function drawStrategyTabs(d) {
+    const box = byId("strategy-tabs");
+    box.replaceChildren();
+    const tabs = d.strategies.filter((s) => s.key !== CUSTOM && s.family === ui.family)
+      .map((s) => ({ key: s.key, title: s.title, edited: s.edited }));
+    document.querySelectorAll("[data-family]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.family === ui.family)));
+    tabs.push({ key: CUSTOM, title: "Custom strategy", edited: false });
+    for (const t of tabs) {
+      const b = button(t.title, () => selectStrategy(t.key), t.edited ? "edited" : "");
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(t.key === ui.strategy));
+      if (t.edited) b.title = "Edited";
+      box.append(b);
+    }
+  }
+
+  function selectStrategy(key) {
+    ui.strategy = key;
+    if (key === CUSTOM && !ui.custom && ui.data) {
+      ui.custom = defaultCustom(ui.data);
+      drawStrategy(ui.data);
+      refresh("none");
+      return;
+    }
+    drawStrategy(ui.data);
+    drawPicks(ui.data);
+    drawSimulator(ui.data);
+    schedule("none");
+  }
+
+  function ruleField(spec, i, strikeStep) {
+    const mode = spec.rule.mode;
+    let what = RULE_TEXT[mode];
+    if (mode === "steps_from") what = `steps from #${spec.rule.base + 1}`;
+    if (mode === "chain_level") what = `steps from ${spec.rule.level.replace("_", " ")}`;
+    const f = { name: `rule${i}`, label: `#${i + 1} ${KINDS[spec.kind]} ${spec.side} · ${what}` };
+    if (mode === "delta") Object.assign(f, { step: 0.01, min: -1, max: 1 });
+    else if (mode === "distance_points") Object.assign(f, { step: strikeStep || 1, min: 0, max: 1e6 });
+    else if (mode === "distance_pct") Object.assign(f, { step: 0.005, min: 0, max: 0.5 });
+    else Object.assign(f, { step: 1, min: -60, max: 60, int: true });
+    return f;
+  }
+
+  function drawStrategyInputs(d) {
+    const box = byId("strategy-inputs");
+    box.replaceChildren();
+    const fields = div("fields");
+    box.append(div("group-title", "Strategy inputs"), fields);
+    numberField(fields, AFTER_FIELD, ui.afterDays, (v) => { ui.afterDays = v; schedule("none"); });
+    if (ui.family === "buying") {
+      numberField(fields, EDGE_FIELD, ui.edgeWindow, (v) => { ui.edgeWindow = v; schedule("none"); });
+    }
+    if (ui.strategy === CUSTOM) {
+      if (!ui.custom) return;
+      const rel = ui.custom.exit;
+      EXIT_FIELDS.forEach((f) => numberField(fields, f, rel[f.name], (v) => { rel[f.name] = v; schedule("none"); }));
+      return;
+    }
+    const key = ui.strategy;
+    const current = ui.edits[key] || { template: defaultTemplate(d, key), units: 1 };
+    numberField(fields, UNITS_FIELD, current.units, (v) => { ensureEdit(d, key).units = v; schedule("none"); });
+    EXIT_FIELDS.forEach((f) => numberField(fields, f, current.template.exit[f.name], (v) => {
+      ensureEdit(d, key).template.exit[f.name] = v;
+      schedule("none");
+    }));
+    current.template.specs.forEach((spec, i) => {
+      if (spec.rule.mode === "central") {
+        const fixed = div("inp fixed");
+        fixed.append(div("", `#${i + 1} ${KINDS[spec.kind]} ${spec.side}`), div("fixed-value", "central strike"));
+        fields.append(fixed);
+        return;
+      }
+      numberField(fields, ruleField(spec, i, d.strike_step), spec.rule.value, (v) => {
+        ensureEdit(d, key).template.specs[i].rule.value = v;
+        schedule("none");
+      });
+    });
+    box.append(button("Reset this strategy", () => {
+      delete ui.edits[key];
+      ui.inputsFor = null;
+      refresh("none");
+    }, "quiet small-btn"));
+  }
+
+  function drawCustomEditor(d) {
+    const box = byId("custom-editor");
+    box.replaceChildren();
+    const head = div("crow chead");
+    ["Kind", "Side", "Strike", "Units", "Entry", ""].forEach((t) => head.append(div("", t)));
+    box.append(head);
+    ui.custom.legs.forEach((c, i) => {
+      const row = div("crow");
+      const n = i + 1;
+      const kindBtn = button(KINDS[c.kind], () => {
+        c.kind = c.kind === "U" ? "L" : "U";
+        kindBtn.textContent = KINDS[c.kind];
+        schedule("none");
+      }, "toggle", `Leg ${n} kind`);
+      const sideBtn = button(SIDES[c.side], () => {
+        if (ui.family === "buying") return;
+        c.side = c.side === "inverse" ? "direct" : "inverse";
+        sideBtn.textContent = SIDES[c.side];
+        schedule("none");
+      }, "toggle", `Leg ${n} side`);
+      if (ui.family === "buying") sideBtn.disabled = true;
+      const strikeIn = numberInput({ step: d.strike_step, min: 0.000001, max: 1e9, aria: `Leg ${n} strike` }, c.strike,
+        (v) => { c.strike = v; schedule("none"); });
+      const unitsIn = numberInput({ step: 1, min: 1, max: 1000, int: true, aria: `Leg ${n} units` }, c.units,
+        (v) => { c.units = v; schedule("none"); });
+      const entryIn = numberInput({ step: 0.05, min: 0, max: 1e9, allowEmpty: true, placeholder: "market mid", aria: `Leg ${n} entry` },
+        c.entry === "" ? null : c.entry, (v) => { c.entry = v; schedule("none"); });
+      entryIn.classList.add("entry-in");
+      const remove = button("✕", () => {
+        ui.custom.legs.splice(i, 1);
+        drawCustomEditor(d);
+        schedule("none");
+      }, "quiet", `Remove leg ${n}`);
+      row.append(kindBtn, sideBtn, strikeIn, unitsIn, entryIn, remove);
+      box.append(row);
+    });
+    const actions = div("cactions");
+    const add = button("+ Add leg", () => {
+      const side = ui.family === "buying" ? "direct" : "inverse";
+      ui.custom.legs.push({ kind: "U", side, strike: ui.data.central_strike, units: 1, entry: "" });
+      drawCustomEditor(ui.data);
+      schedule("none");
+    });
+    add.disabled = ui.custom.legs.length >= 12;
+    actions.append(add, div("note", "Entry left blank takes the market mid at that strike. Strikes off the chain use the IV smile."));
+    box.append(actions);
+  }
+
+  function updateCustomPlaceholders(d) {
+    const s = findStrategy(d, CUSTOM);
+    if (!s || s.error) return;
+    document.querySelectorAll("#custom-editor .entry-in").forEach((input, i) => {
+      if (s.legs[i]) input.placeholder = `mid ${num(s.legs[i].entry, 2)}`;
+    });
+  }
+
+  function simpleTable(table, headers, rows) {
+    table.replaceChildren();
+    const hr = table.createTHead().insertRow();
+    headers.forEach((hd) => addTh(hr, hd[0], 0, hd[1] || ""));
+    const body = table.createTBody();
+    for (const r of rows) {
+      const tr = body.insertRow();
+      r.forEach((v, i) => addTd(tr, v, headers[i][1] || ""));
+    }
+  }
+
+  function drawStrategy(d) {
+    drawStrategyTabs(d);
+    const isCustom = ui.strategy === CUSTOM;
+    const editor = byId("custom-editor");
+    editor.hidden = !isCustom;
+    if (ui.inputsFor !== ui.strategy) {
+      if (isCustom && ui.custom) drawCustomEditor(d);
+      drawStrategyInputs(d);
+      ui.inputsFor = ui.strategy;
+    }
+    if (isCustom) updateCustomPlaceholders(d);
+
+    const stats = byId("strategy-stats");
+    const s = findStrategy(d, ui.strategy);
+    if (!s || s.error) {
+      stats.replaceChildren(stat(s ? "Could not place this strategy" : "Building…", s ? s.error : "", true));
+      if (s) stats.firstChild.classList.add("error");
+      byId("payoff-chart").replaceChildren();
+      byId("legs").replaceChildren();
+      byId("payoff-table").replaceChildren();
+      return;
+    }
+    const sens = s.net_greeks;
+    const buying = s.side === "buying";
+    const sideStats = buying
+      ? [
+        stat("Premium paid", num(s.cost_estimate.premium_paid)),
+        stat("Cost estimate", `${num(s.cost_estimate.total)} (costs ${num(s.cost_estimate.round_trip_costs)})`),
+        stat("Max loss incl. costs", money(s.max_loss_with_costs)),
+        stat("Margin", s.margin.total > 0 ? num(s.margin.total) : "none needed"),
+      ]
+      : [
+        stat("Margin estimate (NSE/Groww)", num(isNum(s.margin.broker_total) ? s.margin.broker_total : s.margin.total)),
+        stat("Scan / ELM / Hedge", `${num(s.margin.scan_loss)} / ${num(s.margin.gross_exposure || 0)} / ${num(s.margin.buy_premium || 0)}`),
+      ];
+    stats.replaceChildren(
+      stat(buying ? "Net premium (paid)" : "Net premium", money(s.net_premium)),
+      stat("Side · risk", `${buying ? "Buying" : "Selling"} · ${s.defined_risk ? "defined" : "open"}`),
+      stat("Max profit", money(s.max_profit)),
+      stat("Max loss", money(s.max_loss)),
+      stat("Breakevens", s.breakevens.map((b) => num(b, 1)).join(" · ") || "none", true),
+      ...sideStats,
+      stat("SL at P and L", num(s.exit.sl_gd)),
+      stat("Target at P and L", num(s.exit.target_gd)),
+      stat("Time exit", clock(s.exit.time_exit)),
+      stat("P and L now", num(s.gd_now)),
+      stat("Net delta", num(sens.delta, 2)),
+      stat("Net gamma", num(sens.gamma, 4)),
+      stat("Theta / day", num(sens.theta)),
+      stat("Vega / pt", num(sens.vega)),
+    );
+    renderLegsTable(byId("legs"), s, d);
+    simpleTable(byId("payoff-table"),
+      [["Move"], ["Spot"], ["At expiry"], ["Today"], [`After ${num(s.curve.after_days, 0)} d`]],
+      s.table.map((r) => [signed(r.move_pct) + "%", num(r.price), num(r.at_expiry), num(r.today), num(r.after)]));
+    byId("add-to-basket").disabled = !s.legs || !s.legs.length;
+    drawPayoff(s, d);
+  }
+
+  function renderLegsTable(table, s, d) {
+    table.replaceChildren();
+    const hr = table.createTHead().insertRow();
+    [["Action", "text"], ["Contract", "text"], ["Lots (Qty)"], ["Entry"], ["IV %"], ["", "text"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+    const body = table.createTBody();
+    const mult = (d && d.settings && d.settings.unit_multiple) || 75;
+    for (const c of s.legs) {
+      const tr = body.insertRow();
+      const isBuy = c.side === "direct";
+      addTd(tr, isBuy ? "BUY" : "SELL", isBuy ? "text act-buy" : "text act-sell");
+      const contract = `${c.expiry} · ${num(c.strike)} ${KINDS[c.kind] || c.kind}`;
+      addTd(tr, contract, "text");
+      addTd(tr, `${c.units} (${c.units * mult})`);
+      addTd(tr, num(c.entry, 2));
+      addTd(tr, ivPct(c.entry_iv));
+      const cell = tr.insertCell();
+      cell.append(button("+ Basket", () => addLegsToBasket([c], s.title, false), "quiet row-btn", `Add ${contract} to basket`));
+    }
+  }
+
+  function drawPayoff(s, d) {
+    legend(byId("payoff-legend"), [
+      { label: "At expiry", series: 1, mark: "line" },
+      { label: "Today", series: 2, mark: "line" },
+      { label: `After ${num(s.curve.after_days, 0)} day${s.curve.after_days === 1 ? "" : "s"}`, series: 3, mark: "line" },
+    ]);
+    const box = byId("payoff-chart");
+    const xs = s.curve.prices;
+    const hs = s.curve.at_expiry;
+    const ts = s.curve.today;
+    const as = s.curve.after || [];
+    const narrow = box.clientWidth < 520;
+    const { svg, w, h } = newChart(box, `${s.title}: P and L across spot prices, at expiry and today`, 0.5, narrow ? 220 : 240, 360);
+    const pad = { l: narrow ? 46 : 56, r: 10, t: 18, b: 30 };
+    const vals = hs.concat(ts, as).filter(isNum);
+    let lo = Math.min(0, ...vals);
+    let hi = Math.max(0, ...vals);
+    const sl = s.exit.sl_gd;
+    const target = s.exit.target_gd;
+    if (isNum(sl)) lo = Math.min(lo, sl);
+    if (isNum(target)) hi = Math.max(hi, target);
+    const span = hi - lo || 1;
+    lo -= span * 0.08;
+    hi += span * 0.1;
+    const x = linear(xs[0], xs[xs.length - 1], pad.l, w - pad.r);
+    const y = linear(lo, hi, h - pad.b, pad.t);
+
+    const yt = niceTicks(lo, hi, 5);
+    const fmt = axisFormat(yt);
+    for (const t of yt) {
+      svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(t), y2: y(t), class: t === 0 ? "axis-line" : "grid-line" }, svg);
+      svgText(svg, pad.l - 6, y(t) + 4, fmt(t), { "text-anchor": "end" });
+    }
+    if (!yt.includes(0)) svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(0), y2: y(0), class: "axis-line" }, svg);
+    for (const t of niceTicks(xs[0], xs[xs.length - 1], Math.max(2, Math.floor((w - pad.l - pad.r) / 90)))) {
+      svgText(svg, x(t), h - pad.b + 16, num(t), { "text-anchor": "middle" });
+    }
+
+    if (isNum(sl)) {
+      svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(sl), y2: y(sl), class: "threshold sl" }, svg);
+      svgText(svg, w - pad.r, y(sl) + 14, `SL ${num(sl)}`, { "text-anchor": "end", class: "label-strong" });
+    }
+    if (isNum(target)) {
+      svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(target), y2: y(target), class: "threshold target" }, svg);
+      svgText(svg, w - pad.r, y(target) - 6, `Target ${num(target)}`, { "text-anchor": "end", class: "label-strong" });
+    }
+    const ax = x(d.spot);
+    svgEl("line", { x1: ax, x2: ax, y1: pad.t - 6, y2: h - pad.b, class: "marker-line" }, svg);
+    svgText(svg, ax + 4, pad.t - 6, "Spot", { "text-anchor": "start", class: "label-strong" });
+
+    if (as.length) svgEl("path", { d: linePath(xs, as, x, y), class: "line l3" }, svg);
+    svgEl("path", { d: linePath(xs, ts, x, y), class: "line l2" }, svg);
+    svgEl("path", { d: linePath(xs, hs, x, y), class: "line l1" }, svg);
+
+    // Breakeven labels go above the zero line, on the side where the curve stays clear.
+    for (const b of s.breakevens) {
+      if (b < xs[0] || b > xs[xs.length - 1]) continue;
+      svgEl("circle", { cx: x(b), cy: y(0), r: 4, class: "dot s1" }, svg);
+      const i = Math.max(1, xs.findIndex((v) => v >= b));
+      const rising = hs[i] - hs[i - 1] > 0;
+      svgText(svg, x(b) + (rising ? -8 : 8), y(0) - 8, num(b),
+        { "text-anchor": rising ? "end" : "start", class: "label-strong" });
+    }
+
+    const cross = svgEl("line", { x1: 0, x2: 0, y1: pad.t, y2: h - pad.b, class: "crosshair", visibility: "hidden" }, svg);
+    const dotH = svgEl("circle", { r: 4, class: "dot s1", visibility: "hidden" }, svg);
+    const dotT = svgEl("circle", { r: 4, class: "dot s2", visibility: "hidden" }, svg);
+    const overlay = svgEl("rect", { x: pad.l, y: pad.t, width: w - pad.l - pad.r, height: h - pad.t - pad.b, class: "overlay" }, svg);
+    const mid = Math.floor(xs.length / 2);
+    bindHover(overlay, (evt) => {
+      let i = mid;
+      if (evt) {
+        const value = x.invert(svgPointX(svg, w, evt));
+        i = Math.max(0, Math.min(xs.length - 1, Math.round((value - xs[0]) / (xs[1] - xs[0]))));
+      }
+      for (const [item, attrs] of [[cross, { x1: x(xs[i]), x2: x(xs[i]) }], [dotH, { cx: x(xs[i]), cy: y(hs[i]) }], [dotT, { cx: x(xs[i]), cy: y(ts[i]) }]]) {
+        for (const k of Object.keys(attrs)) item.setAttribute(k, attrs[k]);
+        item.setAttribute("visibility", "visible");
+      }
+      return {
+        head: `Spot ${num(xs[i])} (${signed((xs[i] / d.spot - 1) * 100, 1)}%)`,
+        rows: [
+          { value: num(hs[i]), label: "At expiry", series: 1 },
+          { value: num(ts[i]), label: "Today", series: 2 },
+          { value: num(as[i]), label: `After ${num(s.curve.after_days, 0)} d`, series: 3 },
+        ],
+      };
+    }, () => [cross, dotH, dotT].forEach((item) => item.setAttribute("visibility", "hidden")));
+  }
+
+  // ------------------------------------------------------------------ paper simulator
+
+  const REASON_TEXT = {
+    sl: "SL", premium_sl: "premium SL", trail_sl: "trailed SL", underlying_sl: "underlying SL",
+    target: "target", safe_exit: "Safe Exit", time: "time exit", expiry: "expiry", manual: "by hand",
+    time_stop: "time stop", decay_budget: "theta budget", expiry_close: "expiry close",
+    final_day: "final day", intraday_close: "end of session", event: "event", gap_plan: "gap plan",
+    market_reset: "market reset", overnight: "overnight plan", overnight_book: "overnight booking", news: "news alert",
+    exit_time: "exit time on expiry day", near_expiry: "near expiry",
+    sl_to_cost_after_decay: "SL to cost after decay", profit_lock: "profit lock", vix_rise: "VIX rise",
+    vix_spike: "VIX spike", wall_break: "chain wall broke", end_of_history: "end of history",
+    daily_loss_limit: "daily loss limit", kill_switch: "kill switch",
+  };
+
+  function riskTile(label, value, sub) {
+    const t = tile(label, value, sub);
+    return t;
+  }
+
+  function drawSimulator(d) {
+    const sim = d.simulator;
+    const card = byId("sim-card");
+    const controls = byId("sim-controls");
+    if (!sim || !sim.available) {
+      byId("sim-mode").textContent = "";
+      controls.hidden = true;
+      byId("rm-controls").hidden = true;
+      byId("sim-message").textContent = "The paper simulator works on the synthetic market (manual price entry). Switch to Synthetic market to place trades.";
+      byId("sim-positions").replaceChildren();
+      byId("sim-risk").replaceChildren();
+      byId("sim-journal").replaceChildren();
+      byId("gen-box").hidden = true;
+      return;
+    }
+    controls.hidden = false;
+    byId("rm-controls").hidden = false;
+    card.hidden = false;
+    byId("sim-mode").textContent = `Mode: ${sim.mode === "manual" ? "manual price entry" : "live feed"} · positions are marked at every step`;
+    const rm = sim.exit_manager;
+    ui.exitManager = rm ? { on: true, wall_break: rm.wall_break, event_action: rm.event_action }
+      : Object.assign({}, ui.exitManager, { on: false });
+    byId("rm-on").checked = !!rm;
+    syncExitManagerButtons();
+    byId("rm-note").textContent = rm
+      ? `On for every trade: SL ×${rm.tighten_keep} within ${rm.tighten_days} day of expiry, exit ${rm.exit_before_close_minutes} min before the close on expiry day, profit lock at ${num(rm.lock_at * 100)}% of the maximum profit. SL only tightens; each change is in the journal.`
+      : "Off: fixed SL and target (plus Safe Exit for selling, step 20 rules for buying).";
+    const selected = findStrategy(d, ui.strategy);
+    const placeBtn = byId("sim-place");
+    placeBtn.textContent = selected ? `Place ${selected.title}` : "Place selected strategy";
+    placeBtn.disabled = !selected || !!selected.error;
+    document.querySelectorAll("[data-holding]").forEach((b) => {
+      b.setAttribute("aria-selected", String(b.dataset.holding === ui.holding));
+      b.disabled = !selected || selected.side !== "buying";
+    });
+    byId("sim-message").textContent = sim.message || (sim.positions.length ? "" : "No paper trades yet. Pick a strategy above and place it; step the market to see it tracked and exited.");
+
+    const rows = sim.positions.slice(0, 30);
+    const table = byId("sim-positions");
+    table.replaceChildren();
+    if (rows.length) {
+      const hr = table.createTHead().insertRow();
+      [["Trade", "text"], ["Strategy", "text"], ["Side", "text"], ["Units"], ["P and L"], ["Premium left"], ["SL"], ["Target"],
+        ["To SL"], ["Held"], ["Status", "text"], [""]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+      const body = table.createTBody();
+      for (const p of rows) {
+        const m = p.mark || {};
+        const gd = p.status === "open" ? m.gd : p.final_gd;
+        const tr = body.insertRow();
+        addTd(tr, p.trade_id, "text");
+        addTd(tr, p.strategy, "text");
+        addTd(tr, p.family === "buying" ? `Buying · ${p.holding}` : "Selling", "text");
+        addTd(tr, p.units_open.join("/"));
+        addTd(tr, num(gd), isNum(gd) ? (gd >= 0 ? "gd-pos" : "gd-neg") : "");
+        addTd(tr, p.family === "buying" && isNum(m.premium_left_pct) ? `${num(m.premium_left_pct, 0)}%` : "–");
+        addTd(tr, num(p.sl_gd));
+        addTd(tr, num(p.target_gd));
+        addTd(tr, p.status === "open" ? num(m.distance_to_sl) : "–");
+        addTd(tr, !isNum(m.days_held) ? "–" : m.days_held < 1 ? `${num(m.days_held * 1440)} min` : `${num(m.days_held, 1)} d`);
+        addTd(tr, p.status === "open" ? "open" : `${REASON_TEXT[p.exit_reason] || p.exit_reason}`,
+          p.status === "open" ? "text status-open" : "text");
+        const cell = tr.insertCell();
+        if (p.status === "open") {
+          cell.append(button("Exit", () => simAct({ action: "exit", trade_id: p.trade_id }), "quiet row-btn", `Exit ${p.trade_id}`));
+        }
+      }
+    }
+
+    drawOvernight(sim);
+    drawGenerator(d);
+
+    const risk = sim.risk;
+    const tiles = byId("sim-risk");
+    tiles.replaceChildren();
+    if (risk) {
+      const lim = risk.limits;
+      const met = risk.metrics || {};
+      tiles.append(
+        riskTile("Buying P and L today", num(risk.realized_day), `daily loss limit ${num(lim.daily_loss_limit)}`),
+        riskTile("This week", num(risk.realized_week), `weekly limit ${num(lim.weekly_loss_limit)}`),
+        riskTile("Premium paid today", num(risk.premium_day), `max ${num(lim.max_premium_per_day)} · week ${num(risk.premium_week)}`),
+        riskTile("Open carry trades", `${risk.open_carry_trades}/${lim.max_open_carry_trades}`, `open risk ${num(risk.open_risk)}`),
+        riskTile("Losing streak", String(risk.losing_streak), risk.size_factor < 1 ? `size cut to ${num(risk.size_factor * 100)}%` : "full size"),
+        riskTile("Cool-off", isNum(risk.cooloff_minutes_left) && risk.cooloff_minutes_left > 0 ? `${num(risk.cooloff_minutes_left)} min` : "none", "after an SL hit"),
+        riskTile("Expectancy / trade", num(met.expectancy), `${met.trades || 0} trades · win rate ${isNum(met.win_rate) ? num(met.win_rate * 100) + "%" : "–"}`),
+        riskTile("Theta paid", num(met.decay_paid), `longest losing streak ${met.longest_losing_streak || 0}`),
+      );
+    }
+
+    const journal = byId("sim-journal");
+    journal.replaceChildren();
+    for (const a of sim.journal.slice(0, 40)) {
+      const row = div("jrow");
+      const detail = a.detail || {};
+      const words = detail.reason ? REASON_TEXT[detail.reason] || detail.reason
+        : detail.strategy || detail.milestone || detail.mode || (detail.reasons ? detail.reasons.join("; ") : "");
+      const extra = isNum(detail.gd) ? ` · P and L ${num(detail.gd)}` : isNum(detail.new) ? ` · ${num(detail.old)} → ${num(detail.new)}` : "";
+      row.append(div("", stamp(a.ts).slice(5)), div("", a.trade_id || "–"), div("", a.action), div("jdetail", words + extra));
+      journal.append(row);
+    }
+    if (!sim.journal.length) journal.textContent = "Nothing logged yet.";
+  }
+
+  // ------------------------------------------------------------------ trade generator (step 16)
+
+  const GEN_PAYOFF = {
+    placed: "placed", skip: "skipped", no_trade: "no trade", proposed: "proposed", refused: "refused by limits",
+    not_placed: "not placed", shutdown: "kill switch", resume: "resumed", daily_loss_limit: "daily loss limit",
+    stage: "stage changed", limits: "limits changed",
+  };
+
+  function drawGenerator(d) {
+    const box = byId("gen-box");
+    const g = d.generator;
+    box.hidden = !g;
+    if (!g) return;
+    const st = g.status;
+    byId("gen-show").checked = !!ui.generator.show;
+    document.querySelectorAll("[data-gen-stage]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.genStage === st.stage)));
+    document.querySelectorAll("[data-gen-sizing]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.genSizing === st.sizing)));
+    const maxOpen = byId("gen-max-open");
+    const loss = byId("gen-loss");
+    if (document.activeElement !== maxOpen) maxOpen.value = st.max_open;
+    if (document.activeElement !== loss) loss.value = st.daily_loss_limit;
+    byId("gen-place").hidden = st.stage !== "proposals";
+    byId("gen-resume").hidden = !st.halted;
+    byId("gen-shutdown").disabled = !!st.halted;
+    const status = byId("gen-status");
+    status.replaceChildren(
+      chip("Stage", st.stage === "paper" ? `B · places at ${st.entry_times.join(", ")}` : "A · proposals only"),
+      chip("Open trades", `${st.open_trades}/${st.max_open}`),
+      chip("P and L today", `${num(st.day_gd)} / limit −${num(st.daily_loss_limit)}`),
+    );
+    if (st.halted) status.append(Object.assign(chip("Shutdown", st.halted), { className: "chip alert" }));
+    else if (st.blocked) status.append(Object.assign(chip("No new trades", st.blocked), { className: "chip alert" }));
+
+    const list = byId("gen-list");
+    list.replaceChildren();
+    const gen = g.generation;
+    let note = "";
+    if (gen && gen.error) {
+      note = gen.error;
+    } else if (gen) {
+      note = gen.best ? `Proposal: ${gen.best.label}. ${gen.counts.passed} passed, ${gen.counts.rejected} rejected.`
+        : `No trade: ${(gen.no_trade || []).join("; ")}`;
+      for (const p of gen.proposals) {
+        const row = div("pick-row");
+        const name = div("pick-name", p.label);
+        const meter = div("meter");
+        const fill = document.createElement("span");
+        fill.style.width = `${Math.max(0, Math.min(100, Math.round((p.score + 1) * 50)))}%`;
+        meter.append(fill);
+        meter.title = `score ${signed(p.score, 2)} · edge ${signed(p.edge, 2)} · picker fit ${num(p.fit, 2)}`;
+        const n = p.numbers || {};
+        const z = p.sizing || {};
+        const why = div("pick-why", `EV ${num(n.expected_value)} · tail ${num(n.tail_loss)} · size ${z.method}: ${num(z.per_unit)} a unit of ${num(z.cap)}`);
+        const act = st.stage === "proposals"
+          ? button("Place", () => simAct({ action: "generator_place", key: p.key, style: p.style, holding: p.holding }), "quiet row-btn", `Place ${p.label}`)
+          : div("pick-eval take", "✓ passes");
+        row.append(name, meter, why, act);
+        list.append(row);
+      }
+    } else {
+      note = "Tick Show proposals to see the ranked candidates at this minute.";
+    }
+    const recent = (st.decisions || []).slice(0, 4).map((x) => `${stamp(x.ts).slice(5)} ${GEN_PAYOFF[x.payoff] || x.payoff}${x.trade_id ? " " + x.trade_id : ""}${x.reason ? " (" + x.reason + ")" : ""}`);
+    byId("gen-note").textContent = note + (recent.length ? `  Latest: ${recent.join(" · ")}` : "");
+  }
+
+  function generatorChanged(change) {
+    ui.generator = Object.assign({}, ui.generator, change);
+    refresh("none");
+  }
+  byId("gen-show").addEventListener("change", () => generatorChanged({ show: byId("gen-show").checked }));
+  document.querySelectorAll("[data-gen-sizing]").forEach((b) => b.addEventListener("click", () => generatorChanged({ sizing: b.dataset.genSizing })));
+  document.querySelectorAll("[data-gen-stage]").forEach((b) => b.addEventListener("click", () => simAct({ action: "generator_stage", stage: b.dataset.genStage })));
+  byId("gen-max-open").addEventListener("change", () => {
+    const v = Number(byId("gen-max-open").value);
+    if (Number.isInteger(v) && v >= 1 && v <= 20) generatorChanged({ max_open: v });
+  });
+  byId("gen-loss").addEventListener("change", () => {
+    const v = Number(byId("gen-loss").value);
+    if (v > 0) generatorChanged({ daily_loss_limit: v });
+  });
+  byId("gen-place").addEventListener("click", () => simAct({ action: "generator_place" }));
+  byId("gen-shutdown").addEventListener("click", () => simAct({ action: "generator_shutdown" }));
+  byId("gen-resume").addEventListener("click", () => simAct({ action: "generator_resume" }));
+
+  const PLAN_TEXT = { hold: "hold", hedge: "hedge", exit: "exit", book_part: "book part" };
+
+  function drawOvernight(sim) {
+    const box = byId("overnight-box");
+    const plans = (sim.overnight || []).filter((p) => p.action !== "none");
+    box.hidden = !plans.length;
+    if (!plans.length) return;
+    byId("overnight-title").textContent = `Overnight plan (made at ${sim.overnight_decide_at} in replays; shown now for the open trades)`;
+    const table = byId("overnight-table");
+    table.replaceChildren();
+    const hr = table.createTHead().insertRow();
+    [["Trade", "text"], ["Side", "text"], ["Plan", "text"], ["Mean change"], ["Theta"], ["Tail loss"],
+      ["Through SL"], ["Gap sd"], ["Why", "text"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+    const body = table.createTBody();
+    for (const p of plans) {
+      const n = p.numbers || {};
+      const tr = body.insertRow();
+      addTd(tr, p.trade_id, "text");
+      addTd(tr, p.side, "text");
+      addTd(tr, PLAN_TEXT[p.action] || p.action, "text plan-" + p.action);
+      addTd(tr, num(n.ev));
+      addTd(tr, num(n.decay_night));
+      addTd(tr, num(n.tail));
+      addTd(tr, isNum(n.through_sl) ? `${num(n.through_sl * 100)}%` : "–");
+      addTd(tr, isNum(n.gap_sd_pct) ? `${num(n.gap_sd_pct, 2)}%` : "–");
+      addTd(tr, p.reasons[p.reasons.length - 1], "text", p.reasons.join(" · "));
+    }
+    const first = plans[0].numbers || {};
+    byId("overnight-note").textContent = `Gap sample: ${first.basis || "–"} (${first.gaps || 0} past nights), regime ${first.regime || "–"}, `
+      + `${num(first.night_hours, 1)} h to the next open${first.event_next ? ", major event next session: " + first.event_next : ""}. `
+      + "Sold trades: hold, hedge or exit. Bought trades: hold, book part or exit.";
+  }
+
+  byId("overnight-apply").addEventListener("click", () => simAct({ action: "apply_overnight" }));
+
+  // ------------------------------------------------------------------ news and calendar
+
+  function drawNews(d) {
+    const card = byId("news-card");
+    const n = d.news;
+    card.hidden = !n;
+    if (!n) return;
+    const synthetic = d.mode === "synthetic";
+    byId("news-input").hidden = !synthetic;
+    const cal = n.calendar || {};
+    const nm = cal.next_major;
+    byId("news-calendar").replaceChildren(
+      chip("Next major event", nm ? `${nm.title} (${nm.category}) in ${num(nm.hours, 1)} h` : "none on the calendar"),
+      chip("Major today", cal.major_today ? "yes" : "no"),
+      chip("Major next session", cal.major_next_session ? "yes" : "no"),
+      chip("Holiday within 3 days", cal.holiday_within_3_days ? "yes" : "no"),
+    );
+    const pause = byId("news-pause");
+    pause.hidden = !n.paused_until;
+    if (n.paused_until) {
+      const last = n.alerts && n.alerts[0];
+      pause.textContent = `New trades paused until ${stamp(n.paused_until).slice(11)}` + (last ? ` after: ${last.headline}` : "");
+    }
+    const f = n.features || {};
+    byId("news-window").textContent = `last ${f.window_hours || 6} h`;
+    byId("news-features").replaceChildren(
+      chip("Headlines", String(f.count || 0)),
+      chip("Major", String(f.major_count || 0)),
+      chip("Weighted sentiment", signed(f.sentiment, 2)),
+    );
+    const list = byId("news-list");
+    list.replaceChildren();
+    for (const it of n.items || []) {
+      const row = div("news-row" + (it.major ? " major" : ""));
+      const aff = div("aff " + (it.sentiment < -0.05 ? "neg" : it.sentiment > 0.05 ? "pos" : ""), signed(it.sentiment, 2));
+      row.append(div("", stamp(it.ts).slice(11)), div("", `${it.topic} · ${it.importance}`), aff,
+        div("head", (it.major ? "▲ " : "") + it.headline));
+      list.append(row);
+    }
+    if (!(n.items || []).length) list.textContent = synthetic ? "No headlines yet. Add one above to see the alert rules act on the paper." : "No stored headlines for this day (use add-news or import-news).";
+  }
+
+  function addHeadline() {
+    const box = byId("news-headline");
+    const text = box.value.trim();
+    if (!text || ui.mode !== "synthetic") return;
+    box.value = "";
+    refresh("none", { news: { headline: text, importance: ui.newsImportance } });
+  }
+  byId("news-add").addEventListener("click", addHeadline);
+  byId("news-headline").addEventListener("keydown", (ev) => { if (ev.key === "Enter") addHeadline(); });
+  document.querySelectorAll("[data-importance]").forEach((b) => b.addEventListener("click", () => {
+    ui.newsImportance = b.dataset.importance;
+    document.querySelectorAll("[data-importance]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  }));
+
+  function simAct(spec) {
+    if (ui.mode !== "synthetic") return;
+    refresh("none", { simulator: spec });
+  }
+
+  byId("sim-place").addEventListener("click", () => {
+    const d = ui.data;
+    if (!d) return;
+    const s = findStrategy(d, ui.strategy);
+    const units = ui.edits[ui.strategy] ? ui.edits[ui.strategy].units : 1;
+    simAct({ action: "place", key: ui.strategy, units, holding: s && s.side === "buying" ? ui.holding : "intraday" });
+  });
+  byId("sim-exit-all").addEventListener("click", () => simAct({ action: "exit_all" }));
+  function syncExitManagerButtons() {
+    const rm = ui.exitManager;
+    document.querySelectorAll("[data-rm-wall]").forEach((b) => {
+      b.setAttribute("aria-selected", String(b.dataset.rmWall === rm.wall_break));
+      b.disabled = !rm.on;
+    });
+    document.querySelectorAll("[data-rm-event]").forEach((b) => {
+      b.setAttribute("aria-selected", String(b.dataset.rmEvent === rm.event_action));
+      b.disabled = !rm.on;
+    });
+  }
+  function exitManagerChanged(change) {
+    ui.exitManager = Object.assign({}, ui.exitManager, { on: byId("rm-on").checked }, change || {});
+    syncExitManagerButtons();
+    refresh("none", { exit_manager: ui.exitManager });  // the paper keeps it; sent only on change
+  }
+  byId("rm-on").addEventListener("change", () => exitManagerChanged());
+  document.querySelectorAll("[data-rm-wall]").forEach((b) => b.addEventListener("click", () => exitManagerChanged({ wall_break: b.dataset.rmWall })));
+  document.querySelectorAll("[data-rm-event]").forEach((b) => b.addEventListener("click", () => exitManagerChanged({ event_action: b.dataset.rmEvent })));
+  document.querySelectorAll("[data-holding]").forEach((b) => b.addEventListener("click", () => {
+    const before = carrySessions();
+    ui.holding = b.dataset.holding;
+    if (ui.data) drawSimulator(ui.data);
+    if (before !== carrySessions() || ui.data) schedule("none");  // carry sessions and the verdict depend on it
+  }));
+  document.querySelectorAll("[data-family]").forEach((b) => b.addEventListener("click", () => {
+    ui.family = b.dataset.family;
+    if (!ui.data) return;
+    if (ui.family === "buying" && ui.custom && Array.isArray(ui.custom.legs)) {
+      ui.custom.legs.forEach((l) => { l.side = "direct"; });
+    }
+    const first = ui.data.strategies.find((s) => s.family === ui.family && s.key !== CUSTOM);
+    if (ui.strategy !== CUSTOM && first) ui.strategy = first.key;
+    ui.inputsFor = null;
+    drawStrategy(ui.data);
+    drawPicks(ui.data);
+    drawEdge(ui.data);
+    drawCarry(ui.data);
+    drawSimulator(ui.data);
+    schedule("none");
+  }));
+
+  // ------------------------------------------------------------------ render
+
+  function headerStamp(d) {
+    if (d.mode === "stored") {
+      const flags = d.flags && d.flags.length ? ` · flags: ${d.flags.join(", ")}` : "";
+      return `Stored history · ${stamp(d.ts)} · snapshot #${d.capture_id} (${d.capture_kind})${flags}`;
+    }
+    if (d.mode === "live") {
+      const label = d.broker && d.broker.status ? d.broker.status.label : "Live broker";
+      return `Live market · ${stamp(d.ts)} · ${label}`;
+    }
+    return `Synthetic market · ${stamp(d.ts)} · seed ${d.seed}`;
+  }
+
+  function renderCharts() {
+    if (ui.mode === "simlab") {
+      if (ui.simlab) drawSimlabChart(ui.simlab);
+      return;
+    }
+    const d = ui.data;
+    if (!d) return;
+    drawOI(d);
+    drawCurve(d);
+    drawChain(d);
+    const s = findStrategy(d, ui.strategy);
+    if (s && !s.error) drawPayoff(s, d);
+  }
+
+  function renderAll() {
+    const d = ui.data;
+    if (!d) return;
+    byId("stamp").textContent = headerStamp(d);
+    drawTiles(d);
+    drawOI(d);
+    drawBuildup(d);
+    drawCurve(d);
+    drawSummary(d);
+    drawStrategy(d);
+    drawPicks(d);
+    drawEvaluation(d);
+    drawEdge(d);
+    drawCarry(d);
+    drawSimulator(d);
+    drawNews(d);
+    drawChain(d);
+    byId("caution").textContent = d.caution;
+  }
+
+  // ------------------------------------------------------------------ synthetic controls
+
+  byId("step").addEventListener("click", () => refresh("step"));
+  byId("auto").addEventListener("change", async () => {
+    ui.autoStep = byId("auto").checked;
+    saveUi();
+    clearInterval(ui.timer);
+    ui.timer = null;
+    if (server.available) {  // the server steps, page or no page
+      await setServerRun({ on: byId("auto").checked, pace: byId("auto-pace").value });
+      return;
+    }
+    if (byId("auto").checked) {
+      ui.timer = setInterval(() => { if (ui.mode === "synthetic" && !ui.busy && !pendingAction) refresh("step"); }, 4000);
+    }
+  });
+  byId("auto-pace").addEventListener("change", () => setServerRun({ pace: byId("auto-pace").value }));
+
+  // ------------------------------------------------------------------ background running
+  // With the desk server, Auto step runs on the server itself: it keeps stepping the synthetic
+  // market (and checking SimLab live-paper SL, target and GTT levels) while this page is closed.
+  // Coming back, the "While you were away" card lists what happened since this browser last
+  // looked. The phone's offline copy has no server, so there Auto step stays a timer in the page.
+
+  const AWAY_STORE = "desk.away.v1";
+  const server = { available: false, status: null, timer: null };
+
+  function loadAwayCursor() {
+    try { return JSON.parse(localStorage.getItem(AWAY_STORE) || "null"); } catch (e) { return null; }
+  }
+
+  function saveAwayCursor(st) {
+    try {
+      localStorage.setItem(AWAY_STORE, JSON.stringify({ seq: st.seq, steps: st.steps, clock: st.clock,
+        realized: st.realized_total, wall: Date.now() }));
+    } catch (e) { /* not remembered: the next visit just shows no card */ }
+  }
+
+  function showServerRun(st) {
+    server.status = st;
+    ui.autoStep = !!st.on;
+    byId("auto").checked = !!st.on;
+    byId("auto-pace").hidden = false;
+    byId("auto-pace").value = st.pace;
+    byId("auto-where").hidden = !st.on;
+  }
+
+  async function setServerRun(change) {
+    try {
+      const st = await getJson("/data/autorun", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(change) });
+      showServerRun(st);
+      saveAwayCursor(st);
+    } catch (err) {
+      if (server.status) showServerRun(server.status);
+      setNotice("Could not change the server's auto step: " + err.message);
+    }
+  }
+
+  function awayFor(ms) {
+    const min = Math.round(ms / 60000);
+    if (min < 1) return "under a minute";
+    if (min < 60) return `${min} min`;
+    const h = Math.floor(min / 60);
+    if (h < 48) return `${h} h ${min % 60} min`;
+    return `${Math.round(h / 24)} days`;
+  }
+
+  function showAway(cur, st) {
+    const steps = st.steps - (cur.steps || 0);
+    const events = st.events || [];
+    if (steps <= 0 && !events.length) return;
+    const parts = [`Away ${awayFor(Date.now() - (cur.wall || Date.now()))}.`];
+    if (steps > 0) {
+      parts.push(`The server took ${num(steps)} step${steps === 1 ? "" : "s"}: market clock ${stamp(cur.clock)} → ${stamp(st.clock)}.`);
+    }
+    const closed = st.realized_total - (cur.realized || 0);
+    if (Math.abs(closed) >= 0.5) parts.push(`Closed paper P&L ${signed(closed)}.`);
+    parts.push(st.open_trades
+      ? `${st.open_trades} paper trade${st.open_trades === 1 ? "" : "s"} still open (${signed(st.open_gd)}).`
+      : "No paper trades open.");
+    if (!st.on) parts.push("Server auto step is off now.");
+    byId("away-summary").textContent = parts.join(" ");
+    const list = byId("away-events");
+    list.replaceChildren();
+    const shown = events.slice(-30);
+    if (st.events_total > shown.length) {
+      list.append(Object.assign(document.createElement("li"), { textContent: `…and ${num(st.events_total - shown.length)} earlier` }));
+    }
+    for (const e of shown) {
+      const li = document.createElement("li");
+      const when = document.createElement("span");
+      when.className = "when";
+      when.textContent = e.kind === "trade" ? "market " + stamp(e.at || e.clock) : stamp(e.wall);
+      li.append(when, document.createTextNode(e.text));
+      list.append(li);
+    }
+    byId("away").hidden = false;
+  }
+  byId("away-close").addEventListener("click", () => { byId("away").hidden = true; });
+
+  // Ask the server what it did; with showCard, show what happened since this browser last looked.
+  // Only while the page is on screen, so time spent away is not counted as seen.
+  async function checkServer(showCard) {
+    if (document.visibilityState === "hidden") return null;
+    const cur = loadAwayCursor();
+    let st;
+    try {
+      st = await getJson("/data/autorun" + (cur && Number.isInteger(cur.seq) ? `?since=${cur.seq}` : ""));
+    } catch (e) {
+      return null;
+    }
+    if (!st.available) return st;
+    server.available = true;
+    showServerRun(st);
+    if (cur && showCard) showAway(cur, st);
+    saveAwayCursor(st);
+    return st;
+  }
+
+  function catchUp() {
+    if (ui.busy || pendingAction) return;
+    if (ui.mode === "synthetic") refresh("none", undefined, { silent: true });
+    else if (ui.mode === "simlab") loadSimlab();
+  }
+
+  function followServer() {
+    clearInterval(server.timer);
+    server.timer = setInterval(async () => {
+      const before = server.status ? server.status.steps : null;
+      const st = await checkServer(false);
+      if (st && st.available && st.steps !== before && ui.mode === "synthetic") catchUp();
+    }, 4000);
+    document.addEventListener("visibilitychange", async () => {
+      if (document.visibilityState !== "visible") return;
+      const st = await checkServer(true);
+      if (st && st.available) catchUp();
+    });
+  }
+
+  // ------------------------------------------------------------------ stored controls
+
+  function loadCapture() {
+    const cap = ui.captures[ui.captureIndex];
+    if (!cap) return Promise.resolve();
+    byId("cap-time").value = clock(cap.ts);
+    byId("cap-label").textContent = `#${cap.capture_id} · ${cap.kind}${cap.flags ? " · flagged" : ""} · ${ui.captureIndex + 1}/${ui.captures.length}`;
+    return refresh("none");
+  }
+
+  async function loadCoverage() {
+    const list = byId("coverage");
+    try {
+      const c = await getJson("/data/coverage");
+      list.replaceChildren();
+      for (const r of c.reports) {
+        const item = div("cov " + (r.ok ? "ok" : "bad"));
+        const status = document.createElement("span");
+        status.className = "status";
+        status.textContent = r.ok ? "✓ No gaps" : "! Gaps";
+        const text = document.createElement("span");
+        const gaps = r.gaps.length ? " · gaps " + r.gaps.map((g) => `${clock(g.from)}–${clock(g.to)}`).join(", ") : "";
+        text.textContent = `${r.day} · ${r.captured}/${r.expected} intraday · end-of-day ${r.eod_present ? "yes" : "no"} · flagged ${r.flagged}${gaps}`;
+        item.append(status, text);
+        list.append(item);
+      }
+      if (!c.reports.length) list.textContent = "No trading days with snapshots yet.";
+    } catch (err) {
+      list.textContent = "Could not load coverage: " + err.message;
+    }
+  }
+
+  async function loadCaptures(day) {
+    try {
+      const c = await getJson("/data/captures" + (day ? `?day=${encodeURIComponent(day)}` : ""));
+      const days = byId("days");
+      days.replaceChildren();
+      for (const dd of c.days) {
+        const b = button(dd, () => loadCaptures(dd));
+        b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", String(dd === c.day));
+        days.append(b);
+      }
+      ui.captures = c.captures;
+      loadCoverage();
+      if (!c.captures.length) { setNotice(EMPTY_STORE); return; }
+      ui.captureIndex = c.captures.length - 1;
+      await loadCapture();
+    } catch (err) {
+      setNotice("Could not load stored history: " + err.message);
+    }
+  }
+
+  // Replay semantics: the chain at a chosen minute is the latest snapshot at or before it.
+  byId("cap-time").addEventListener("change", () => {
+    const want = byId("cap-time").value;
+    if (!want || !ui.captures.length) return;
+    let pick = 0;
+    ui.captures.forEach((cap, i) => { if (clock(cap.ts) <= want) pick = i; });
+    ui.captureIndex = pick;
+    loadCapture();
+  });
+  byId("cap-prev").addEventListener("click", () => {
+    if (ui.captureIndex > 0) { ui.captureIndex -= 1; loadCapture(); }
+  });
+  byId("cap-next").addEventListener("click", () => {
+    if (ui.captureIndex < ui.captures.length - 1) { ui.captureIndex += 1; loadCapture(); }
+  });
+  byId("fill").addEventListener("click", async () => {
+    const btn = byId("fill");
+    btn.disabled = true;
+    btn.textContent = "Filling…";
+    try {
+      const r = await getJson("/data/fill-demo?days=3", { method: "POST" });
+      await loadCaptures();
+      setNotice(r.written_days.length ? `Wrote demo history for ${r.written_days.join(", ")}.` : "Demo history is already present.");
+    } catch (err) {
+      setNotice("Could not fill demo history: " + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Fill demo history";
+    }
+  });
+
+  // ------------------------------------------------------------------ mode, chain view, inputs, theme
+
+  function setMode(mode) {
+    if (mode === "synthetic" || mode === "live") ui.simlabPrevMode = mode;
+    ui.mode = mode;
+    saveUi();
+    document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === mode)));
+    document.querySelectorAll("[data-for]").forEach((g) => { g.hidden = g.dataset.for !== mode; });
+    byId("simlab-panel").hidden = mode !== "simlab";
+    byId("groww-panel").hidden = mode !== "groww";
+    byId("desk-layout").hidden = mode === "simlab" || mode === "groww";
+    byId("coverage-card").hidden = mode !== "stored";
+    setNotice("");
+    if (mode !== "live") hideTokenBanner();
+    if (mode === "synthetic") refresh("none");
+    else if (mode === "live") refresh("refresh");
+    else if (mode === "simlab") loadSimlab();
+    else if (mode === "groww") loadGroww(true);
+    else loadCaptures();
+  }
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+  document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
+    ui.chainView = b.dataset.view;
+    saveUi();
+    document.querySelectorAll("[data-view]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+    if (ui.data) drawChain(ui.data);
+  }));
+
+  byId("inputs-reset").addEventListener("click", () => {
+    ui.settings = {};
+    ui.riskLimits = {};
+    ui.afterDays = 1;
+    ui.edits = {};
+    ui.custom = null;
+    if (ui.strategy === CUSTOM) ui.strategy = "short_straddle";
+    ui.inputsFor = null;
+    ui.marketValues = ui.marketDefaults ? Object.assign({}, ui.marketDefaults) : {};
+    ui.seed = 7;
+    for (const f of MARKET_FIELDS) {
+      const input = fieldInputs["market." + f.name];
+      input.blur();
+      setFieldValue(input, f.name === "seed" ? 7 : ui.marketValues[f.name], f);
+    }
+    for (const f of SETTING_FIELDS) fieldInputs["settings." + f.name].blur();
+    refresh(ui.mode === "synthetic" ? "reset" : "none");
+  });
+
+  const THEMES = ["auto", "light", "dark"];
+  let theme = "auto";
+  try { theme = localStorage.getItem("desk-theme") || "auto"; } catch (e) { theme = "auto"; }
+  function applyTheme(t) {
+    if (t === "auto") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = t;
+    byId("theme").textContent = "Theme: " + t;
+  }
+  applyTheme(theme);
+
+  fetch("/auth/status", { cache: "no-store" }).then((r) => r.json()).then((s) => {
+    byId("logout").hidden = !s.login_required;
+  }).catch(() => {});
+  // ---- Telegram notifications
+  function notifyMessage(text, kind) {
+    const el = byId("notify-msg");
+    el.textContent = text || "";
+    el.hidden = !text;
+    el.className = "notice modal-alert" + (kind ? " " + kind : "");
+  }
+
+  function drawNotify(st) {
+    const on = st.configured ? Object.values(st.categories || {}).filter(Boolean).length : 0;
+    const pill = byId("notify-open");
+    pill.textContent = st.configured ? "Telegram: on" : "Telegram: off";
+    pill.classList.toggle("ok", !!st.configured);
+    byId("notify-setup").hidden = !!st.configured;
+    byId("notify-test").disabled = !st.configured;
+    byId("notify-summary").textContent = st.configured
+      ? "Chat " + st.chat + " · " + on + " of " + Object.keys(st.labels || {}).length + " kinds on · sent " + st.sent
+        + (st.failed ? " · failed " + st.failed : "") + (st.last_sent_at ? " · last " + st.last_sent_at.slice(11, 16) : "")
+      : "Messages from the desk to your phone.";
+    const box = byId("notify-cats");
+    box.querySelectorAll("label").forEach((n) => n.remove());
+    for (const name of Object.keys(st.labels || {})) {
+      const label = st.labels[name];
+      const row = document.createElement("label");
+      row.className = "check";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!(st.categories && st.categories[name]);
+      cb.disabled = !st.configured;
+      cb.addEventListener("change", () => saveNotifyCategory(name, cb.checked, cb));
+      const text = document.createElement("span");
+      text.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+      row.append(cb, text);
+      box.appendChild(row);
+    }
+    if (st.configured && st.last_error) notifyMessage("Last send failed: " + st.last_error, "err");
+  }
+
+  async function loadNotify() {
+    try { drawNotify(await getJson("/data/notify")); } catch (e) { /* the pill keeps its last text */ }
+  }
+
+  async function saveNotifyCategory(name, on, cb) {
+    cb.disabled = true;
+    try {
+      const st = await getJson("/data/notify", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "categories", categories: { [name]: on } }) });
+      drawNotify(st);
+      notifyMessage((on ? "On: " : "Off: ") + (st.labels[name] || name) + ".", "ok");
+    } catch (e) {
+      cb.checked = !on;
+      cb.disabled = false;
+      notifyMessage(e.message, "err");
+    }
+  }
+
+  function openNotify() {
+    notifyMessage("");
+    byId("notify-modal-backdrop").hidden = false;
+    loadNotify();
+    byId("notify-close").focus();
+  }
+  function closeNotify() {
+    byId("notify-modal-backdrop").hidden = true;
+    byId("notify-open").focus();
+  }
+  byId("notify-open").addEventListener("click", openNotify);
+  byId("notify-close").addEventListener("click", closeNotify);
+  byId("notify-done").addEventListener("click", closeNotify);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !byId("notify-modal-backdrop").hidden) closeNotify();
+  });
+  byId("notify-test").addEventListener("click", async () => {
+    const btn = byId("notify-test");
+    btn.disabled = true;
+    notifyMessage("Sending…");
+    try {
+      drawNotify(await getJson("/data/notify", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "test" }) }));
+      notifyMessage("Test message sent. Check Telegram.", "ok");
+    } catch (e) {
+      notifyMessage("Not sent: " + e.message, "err");
+    } finally {
+      btn.disabled = byId("notify-setup").hidden === false;
+    }
+  });
+  loadNotify();
+
+  byId("logout").addEventListener("click", () => {
+    if (ui.eventSource) ui.eventSource.close();
+    fetch("/auth/logout", { method: "POST", cache: "no-store" }).finally(toLogin);
+  });
+
+  byId("theme").addEventListener("click", () => {
+    theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+    applyTheme(theme);
+    try { localStorage.setItem("desk-theme", theme); } catch (e) { /* per-viewer convenience only */ }
+  });
+
+  // Charts follow their containers (window resize, rotation, the inputs panel opening or closing).
+  let lastWidth = 0;
+  let resizeTimer = null;
+  new ResizeObserver((items) => {
+    const width = Math.round(items[0].contentRect.width);
+    if (width === lastWidth) return;
+    lastWidth = width;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(renderCharts, 120);
+  }).observe(byId("main"));
+
+  // ------------------------------------------------------------------ broker settings, live updates & search
+
+  function showTokenBanner(text) {
+    byId("token-banner-text").textContent = text;
+    byId("token-banner").hidden = false;
+  }
+
+  function hideTokenBanner() {
+    byId("token-banner").hidden = true;
+  }
+
+  function selectedBrokerSpec() {
+    const info = ui.brokerInfo;
+    if (!info || !info.brokers) return null;
+    const key = byId("broker-select").value || info.broker;
+    return info.brokers.find((b) => b.key === key) || info.brokers[0] || null;
+  }
+
+  function renderBrokerFields() {
+    const box = byId("broker-fields");
+    const spec = selectedBrokerSpec();
+    box.replaceChildren();
+    if (!spec) return;
+    const desc = div("note", spec.description + (spec.daily_token_expiry ? ` Daily expiry: ${spec.daily_token_expiry}.` : ""));
+    box.append(desc);
+    for (const f of spec.fields || []) {
+      const wrap = document.createElement("label");
+      wrap.className = "inp";
+      const cap = document.createElement("span");
+      cap.textContent = f.label;
+      const input = document.createElement("input");
+      input.type = f.type || "text";
+      input.dataset.brokerField = f.name;
+      input.placeholder = f.placeholder || "";
+      input.autocomplete = "off";
+      wrap.append(cap, input);
+      box.append(wrap);
+      if (f.help) box.append(div("note", f.help));
+    }
+    byId("broker-connect").disabled = !spec.implemented;
+  }
+
+  function updateLiveBadge(st) {
+    const badge = byId("live-badge");
+    if (!st) {
+      badge.textContent = "Not connected";
+      badge.className = "status-pill";
+      return;
+    }
+    if (st.token_status === "expired") {
+      badge.textContent = `${st.label || st.broker} · Token expired`;
+      badge.className = "status-pill bad";
+    } else if (st.token_status === "missing") {
+      badge.textContent = `${st.label || st.broker} · Needs token`;
+      badge.className = "status-pill";
+    } else if (st.stream_active) {
+      badge.textContent = `${st.label || st.broker} · Live stream`;
+      badge.className = "status-pill ok";
+    } else if (st.token_status === "active") {
+      badge.textContent = `${st.label || st.broker} · Connected`;
+      badge.className = "status-pill ok";
+    } else {
+      badge.textContent = `${st.label || st.broker} · Not active`;
+      badge.className = "status-pill";
+    }
+  }
+
+  function syncBrokerUI(info) {
+    if (!info) return;
+    const prevBroker = ui.brokerInfo ? ui.brokerInfo.broker : null;
+    ui.brokerInfo = info;
+    const sel = byId("broker-select");
+    if (!sel.options.length && info.brokers) {
+      for (const b of info.brokers) {
+        const opt = document.createElement("option");
+        opt.value = b.key;
+        opt.textContent = b.implemented ? b.label : `${b.label} (SDK not wired)`;
+        sel.append(opt);
+      }
+      sel.value = info.broker;
+      renderBrokerFields();
+    } else if (prevBroker !== info.broker) {
+      sel.value = info.broker;
+      renderBrokerFields();
+    }
+
+    const st = info.status || {};
+    updateLiveBadge(st);
+    const statusEl = byId("broker-status-text");
+    const parts = [];
+    if (st.token_status === "active") {
+      parts.push(`Connected (${st.token_masked || "token set"})`);
+      if (st.token_expires_at) parts.push(`expires ${stamp(st.token_expires_at)}`);
+      if (st.stream_active) parts.push("WebSocket streaming");
+      statusEl.className = "note ok";
+    } else if (st.token_status === "expired") {
+      parts.push("Token expired (valid until 07:00 IST). Enter today's new token.");
+      statusEl.className = "note err";
+      if (ui.mode === "live") showTokenBanner("Indstocks daily token expired (07:00 IST). Enter today's new token.");
+    } else if (st.token_status === "missing") {
+      parts.push("No token saved yet.");
+      statusEl.className = "note";
+    } else {
+      parts.push(st.last_error || "Adapter not yet implemented.");
+      statusEl.className = "note";
+    }
+    if (st.last_error && st.token_status === "active") parts.push(st.last_error);
+    statusEl.textContent = parts.join(" · ");
+
+    if (Array.isArray(info.watched)) {
+      ui.watched = info.watched;
+      renderWatchlist(ui.watched);
+    }
+  }
+
+  async function loadBroker() {
+    try {
+      const info = await getJson("/data/broker");
+      syncBrokerUI(info);
+    } catch (err) {
+      byId("broker-status-text").textContent = "Could not load broker status: " + err.message;
+    }
+  }
+
+  async function saveBrokerCredentials(explicitCreds) {
+    const broker = byId("broker-select").value || "indstocks";
+    const credentials = explicitCreds || {};
+    if (!explicitCreds) {
+      document.querySelectorAll("[data-broker-field]").forEach((inp) => {
+        credentials[inp.dataset.brokerField] = inp.value.trim();
+      });
+    }
+    const btn = byId("broker-connect");
+    const qbtn = byId("quick-token-btn");
+    btn.disabled = true;
+    qbtn.disabled = true;
+    try {
+      const res = await getJson("/data/broker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "connect", broker, credentials }),
+      });
+      syncBrokerUI(res);
+      if (res.error) {
+        setNotice(res.error);
+        if (ui.mode === "live") showTokenBanner(res.error);
+      } else {
+        byId("quick-token-input").value = "";
+        hideTokenBanner();
+        setNotice("");
+        ensureStream();
+        if (ui.mode === "live") refresh("refresh");
+      }
+    } catch (err) {
+      setNotice("Broker connection failed: " + err.message);
+    } finally {
+      btn.disabled = false;
+      qbtn.disabled = false;
+    }
+  }
+
+  async function disconnectBroker() {
+    try {
+      const res = await getJson("/data/broker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "disconnect", broker: byId("broker-select").value }),
+      });
+      document.querySelectorAll("[data-broker-field]").forEach((inp) => { inp.value = ""; });
+      syncBrokerUI(res);
+      if (ui.mode === "live") refresh("none");
+    } catch (err) {
+      setNotice("Could not disconnect: " + err.message);
+    }
+  }
+
+  byId("broker-select").addEventListener("change", renderBrokerFields);
+  byId("broker-connect").addEventListener("click", () => saveBrokerCredentials());
+  byId("broker-disconnect").addEventListener("click", disconnectBroker);
+  byId("quick-token-btn").addEventListener("click", () => {
+    const tok = byId("quick-token-input").value.trim();
+    if (!tok) return;
+    byId("broker-select").value = "indstocks";
+    renderBrokerFields();
+    saveBrokerCredentials({ token: tok });
+  });
+  byId("open-broker-settings").addEventListener("click", () => {
+    byId("inputs-details").open = true;
+    byId("broker-fieldset").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  byId("live-refresh").addEventListener("click", () => refresh("refresh"));
+
+  // ------------------------------------------------------------------ stock & option search + live watchlist
+
+  function renderSearchResults(results, hint) {
+    const box = byId("search-results");
+    byId("search-hint").textContent = hint || "";
+    box.replaceChildren();
+    if (!results || !results.length) {
+      box.hidden = false;
+      box.append(div("note", "No matching stocks or options found."));
+      return;
+    }
+    box.hidden = false;
+    for (const inst of results) {
+      const row = div("search-item");
+      const main = div("search-item-main");
+      main.append(div("search-item-sym", inst.symbol));
+      const metaParts = [inst.exchange, inst.segment];
+      if (inst.expiry) metaParts.push(inst.expiry);
+      if (inst.name && inst.name !== inst.symbol) metaParts.push(inst.name);
+      main.append(div("search-item-meta", metaParts.filter(Boolean).join(" · ")));
+      const addBtn = button("Watch price", (e) => {
+        e.stopPropagation();
+        addWatch(inst);
+      }, "quiet row-btn");
+      row.append(main, addBtn);
+      row.addEventListener("click", () => addWatch(inst));
+      box.append(row);
+    }
+  }
+
+  async function runSearch() {
+    const q = byId("search-input").value.trim();
+    if (!q) {
+      byId("search-results").hidden = true;
+      byId("search-hint").textContent = "";
+      return;
+    }
+    const btn = byId("search-btn");
+    btn.disabled = true;
+    try {
+      const res = await getJson(`/data/search?q=${encodeURIComponent(q)}&limit=25`);
+      if (res.needs_token) {
+        showTokenBanner(res.error);
+      }
+      renderSearchResults(res.results, res.hint || (res.error || ""));
+    } catch (err) {
+      byId("search-hint").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function addWatch(inst) {
+    try {
+      const res = await getJson("/data/watch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "add", instrument: inst }),
+      });
+      byId("search-results").hidden = true;
+      ui.watched = res.watched || [];
+      renderWatchlist(ui.watched);
+      ensureStream();
+    } catch (err) {
+      setNotice("Could not fetch quote: " + err.message);
+    }
+  }
+
+  async function removeWatch(wsCode) {
+    try {
+      const res = await getJson("/data/watch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "remove", ws_code: wsCode }),
+      });
+      ui.watched = res.watched || [];
+      renderWatchlist(ui.watched);
+    } catch (err) {
+      setNotice("Could not remove item: " + err.message);
+    }
+  }
+
+  function renderWatchlist(items) {
+    const box = byId("watchlist");
+    if (!items || !items.length) {
+      box.replaceChildren();
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const existingKeys = Array.from(box.children).map((el) => el.dataset.watchCode);
+    const nextKeys = items.map((q) => String(q.ws_code || ""));
+    const sameOrder = existingKeys.length === nextKeys.length && existingKeys.every((k, i) => k === nextKeys[i]);
+    if (!sameOrder) {
+      box.replaceChildren();
+      for (const q of items) {
+        const tileEl = div("watch-tile");
+        tileEl.dataset.watchCode = q.ws_code;
+        const head = div("watch-head");
+        head.append(div("watch-sym", q.symbol || q.ws_code), button("×", () => removeWatch(q.ws_code), "quiet row-btn", `Remove ${q.symbol}`));
+        const priceRow = div("watch-price-row");
+        priceRow.append(div("watch-ltp"), div("watch-chg"));
+        const meta1 = div("watch-meta");
+        const meta2 = div("watch-meta");
+        tileEl.append(head, priceRow, meta1, meta2);
+        box.append(tileEl);
+      }
+    }
+    items.forEach((q, idx) => {
+      const tileEl = box.children[idx];
+      if (!tileEl) return;
+      const ltpEl = tileEl.querySelector(".watch-ltp");
+      const chgEl = tileEl.querySelector(".watch-chg");
+      const metas = tileEl.querySelectorAll(".watch-meta");
+      ltpEl.textContent = isNum(q.ltp) ? num(q.ltp, 2) : "–";
+      if (isNum(q.change)) {
+        chgEl.hidden = false;
+        chgEl.className = "watch-chg " + (q.change >= 0 ? "pos" : "neg");
+        chgEl.textContent = `${signed(q.change, 2)}${isNum(q.change_pct) ? ` (${signed(q.change_pct, 2)}%)` : ""}`;
+      } else {
+        chgEl.hidden = true;
+        chgEl.textContent = "";
+      }
+      const details = [];
+      if (isNum(q.bid) || isNum(q.ask)) details.push(`Bid/Ask ${num(q.bid, 2)} / ${num(q.ask, 2)}`);
+      if (isNum(q.volume)) details.push(`Vol ${num(q.volume)}`);
+      if (isNum(q.oi)) details.push(`OI ${num(q.oi)}`);
+      const streamTag = q.stream ? `${q.stream}${isNum(q.lag_ms) ? ` ${q.lag_ms}ms` : ""}` : "";
+      const timeTag = q.ts ? q.ts.slice(11, 19) : "";
+      if (metas[0]) metas[0].textContent = details.join(" · ") || (q.segment || "");
+      if (metas[1]) metas[1].textContent = [streamTag, timeTag].filter(Boolean).join(" · ");
+    });
+  }
+
+  byId("search-btn").addEventListener("click", runSearch);
+  byId("search-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runSearch();
+    }
+  });
+
+  function ensureStream() {
+    if (ui.eventSource || typeof EventSource === "undefined") return;
+    const es = new EventSource("/data/stream");
+    ui.eventSource = es;
+    es.addEventListener("ticks", (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.status) updateLiveBadge(msg.status);
+        if (Array.isArray(msg.watched)) {
+          ui.watched = msg.watched;
+          renderWatchlist(ui.watched);
+        }
+        if (msg.status && msg.status.token_status === "expired" && ui.mode === "live") {
+          showTokenBanner("Indstocks daily token expired (07:00 IST). Enter today's new token.");
+        }
+        if (ui.mode === "live" && ui.data && ui.data.mode === "live") {
+          const tileEls = byId("tiles").children;
+          if (isNum(msg.spot) && tileEls[0]) {
+            const valEl = tileEls[0].querySelector(".value");
+            if (valEl) valEl.textContent = num(msg.spot, 2);
+          }
+          if (isNum(msg.vix) && tileEls[1]) {
+            const vixEl = tileEls[1].querySelector(".value");
+            if (vixEl) vixEl.textContent = num(msg.vix, 2);
+          }
+          if (byId("live-auto").checked && !ui.busy && msg.ticks_count > 0 && msg.seq !== ui.lastStreamSeq) {
+            if (Date.now() - ui.liveLastRefresh > 4000) {
+              ui.lastStreamSeq = msg.seq;
+              ui.liveLastRefresh = Date.now();
+              refresh("none", null, { silent: true });
+            }
+          }
+        }
+        if (msg.simlab) {
+          ui.simlab = msg.simlab;
+          updateSimlabBadge(msg.simlab);
+          if (ui.mode === "simlab" && msg.simlab.live_mode) {
+            renderSimlab(msg.simlab);
+          }
+        }
+      } catch (e) { /* ignore malformed tick frame */ }
+    });
+    es.onerror = () => {
+      // Browser EventSource reconnects automatically unless closed; closed can mean the session ended.
+      if (es.readyState === EventSource.CLOSED) {
+        fetch("/auth/status", { cache: "no-store" }).then((r) => r.json()).then((s) => {
+          if (!s.logged_in) toLogin();
+        }).catch(() => {});
+      }
+    };
+  }
+
+  // ------------------------------------------------------------------ order basket & what-if simulation lab
+
+  function addLegsToBasket(legs, title, replaceAll, exitRules) {
+    if (!legs || !legs.length) return;
+    if (replaceAll) {
+      ui.basket = [];
+      ui.basketSLOverride = null;
+      ui.basketTargetOverride = null;
+    }
+    for (const c of legs) {
+      ui.basket.push({
+        kind: c.kind,
+        side: c.side,
+        strike: Number(c.strike),
+        expiry: c.expiry,
+        units: Number(c.units || 1),
+        entry: isNum(c.entry) ? Number(c.entry) : 0,
+        entry_iv: isNum(c.entry_iv) ? Number(c.entry_iv) : null,
+      });
+    }
+    ui.basketTitle = title || "Custom basket";
+    ui.basketExitRules = exitRules || null;
+    renderBasket();
+  }
+
+  function addSingleChainLegToBasket(d, strike, kind, cell) {
+    const side = ui.family === "selling" ? "inverse" : "direct";
+    const entry = isNum(cell.value) ? cell.value : (isNum(cell.ltp) ? cell.ltp : 0);
+    addLegsToBasket([{
+      kind,
+      side,
+      strike,
+      expiry: d.expiry,
+      units: 1,
+      entry,
+      entry_iv: isNum(cell.iv) ? cell.iv : null,
+    }], `NIFTY ${num(strike)} ${KINDS[kind]}`, false, null);
+  }
+
+  async function refreshBasketRisk() {
+    const bar = byId("basket-risk-bar");
+    if (!ui.basket.length) {
+      bar.hidden = true;
+      bar.replaceChildren();
+      return;
+    }
+    const mult = (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75;
+    const rules = ui.basketExitRules || {};
+    try {
+      const p = await getJson("/data/simlab", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "preview_basket",
+          legs: ui.basket,
+          unit_multiple: mult,
+          sl_multiple: rules.sl_multiple,
+          target_fraction: rules.target_fraction,
+          source_mode: ui.mode === "live" ? "live" : "synthetic",
+        }),
+      });
+      if (!ui.basket.length) return;
+      bar.hidden = false;
+      const slVal = ui.basketSLOverride !== null ? ui.basketSLOverride : p.sl_gd;
+      const tgtVal = ui.basketTargetOverride !== null ? ui.basketTargetOverride : p.target_gd;
+      const slIn = numberInput({ step: 100 }, slVal, (v) => { ui.basketSLOverride = v === "" ? null : v; });
+      const tgtIn = numberInput({ step: 100, min: 1 }, tgtVal, (v) => { ui.basketTargetOverride = v === "" ? null : v; });
+      const trailChk = document.createElement("input");
+      trailChk.type = "checkbox";
+      trailChk.checked = ui.basketTrailingSL;
+      trailChk.addEventListener("change", () => { ui.basketTrailingSL = trailChk.checked; });
+      const slLab = document.createElement("label");
+      slLab.append("SL (₹) ", slIn);
+      const tgtLab = document.createElement("label");
+      tgtLab.append("Target (₹) ", tgtIn);
+      const trailLab = document.createElement("label");
+      trailLab.append(trailChk, "Auto-trail SL");
+      bar.replaceChildren(
+        div("", `Est. margin: ₹${num(p.margin_required)}`),
+        div("", `Max profit: ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"}`),
+        div("", `Max loss: ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"}`),
+        slLab,
+        tgtLab,
+        trailLab,
+      );
+    } catch (e) {
+      bar.hidden = true;
+    }
+  }
+
+  function renderBasket() {
+    saveUi();
+    const table = byId("basket-table");
+    const countEl = byId("basket-count");
+    const sumEl = byId("basket-summary");
+    const execSim = byId("exec-sim");
+    const execReal = byId("exec-real");
+    const clearBtn = byId("basket-clear");
+    table.replaceChildren();
+    countEl.textContent = ui.basket.length ? `(${ui.basket.length} leg${ui.basket.length === 1 ? "" : "s"})` : "";
+    execSim.disabled = !ui.basket.length;
+    clearBtn.disabled = !ui.basket.length;
+    refreshRealExecButton();
+    if (!ui.basket.length) {
+      sumEl.textContent = "Add a strategy above or click any option LTP in the chain below to stage orders.";
+      byId("basket-risk-bar").hidden = true;
+      return;
+    }
+    const mult = (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75;
+    let netCash = 0;
+    const hr = table.createTHead().insertRow();
+    [["Action", "text"], ["Contract", "text"], ["Lots"], ["Qty"], ["Entry"], ["Est. Cash"], [""]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+    const body = table.createTBody();
+    ui.basket.forEach((leg, i) => {
+      const tr = body.insertRow();
+      const isBuy = leg.side === "direct";
+      const sideCell = tr.insertCell();
+      sideCell.append(button(isBuy ? "BUY" : "SELL", () => {
+        leg.side = isBuy ? "inverse" : "direct";
+        renderBasket();
+      }, isBuy ? "quiet row-btn act-buy" : "quiet row-btn act-sell"));
+      addTd(tr, `${leg.expiry} · ${num(leg.strike)} ${KINDS[leg.kind] || leg.kind}`, "text");
+      const unitsTd = tr.insertCell();
+      const uIn = numberInput({ step: 1, min: 1, max: 1000, int: true, aria: "Basket leg lots" }, leg.units, (v) => {
+        leg.units = v;
+        renderBasket();
+      });
+      uIn.style.width = "4.5em";
+      unitsTd.append(uIn);
+      const qty = leg.units * mult;
+      addTd(tr, String(qty));
+      const entryTd = tr.insertCell();
+      const eIn = numberInput({ step: 0.05, min: 0, max: 1e9, aria: "Basket leg entry" }, leg.entry, (v) => {
+        leg.entry = v;
+        renderBasket();
+      });
+      eIn.style.width = "6em";
+      entryTd.append(eIn);
+      const cash = (isBuy ? -1 : 1) * leg.entry * qty;
+      netCash += cash;
+      addTd(tr, signed(cash), cash >= 0 ? "gd-pos" : "gd-neg");
+      const rmTd = tr.insertCell();
+      rmTd.append(button("×", () => {
+        ui.basket.splice(i, 1);
+        renderBasket();
+      }, "quiet row-btn", "Remove leg"));
+    });
+    sumEl.textContent = `${ui.basketTitle || "Basket"} · Net ${netCash >= 0 ? "credit" : "debit"} ${num(Math.abs(netCash))} (lot size ${mult}) · SL & Target below default from combined Max Profit / Max Loss.`;
+    refreshBasketRisk();
+  }
+
+  byId("add-to-basket").addEventListener("click", () => {
+    const d = ui.data;
+    if (!d) return;
+    const s = findStrategy(d, ui.strategy);
+    if (!s || s.error || !s.legs) return;
+    const rules = ui.edits[ui.strategy] ? ui.edits[ui.strategy].template.exit
+      : (ui.strategy === CUSTOM && ui.custom ? ui.custom.exit
+      : (defaultTemplate(d, ui.strategy) ? defaultTemplate(d, ui.strategy).exit : null));
+    addLegsToBasket(s.legs, s.title, false, rules);
+    byId("basket-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  byId("basket-clear").addEventListener("click", () => {
+    ui.basket = [];
+    ui.basketExitRules = null;
+    ui.basketSLOverride = null;
+    ui.basketTargetOverride = null;
+    renderBasket();
+  });
+
+  async function simlabCall(payload) {
+    try {
+      const res = await getJson("/data/simlab", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      ui.simlab = res;
+      renderSimlab(res);
+      return res;
+    } catch (err) {
+      setNotice("Simulation error: " + err.message);
+      throw err;
+    }
+  }
+
+  async function loadSimlab() {
+    try {
+      const res = await getJson(`/data/simlab?source_mode=${encodeURIComponent(ui.simlabPrevMode)}`);
+      ui.simlab = res;
+      renderSimlab(res);
+    } catch (err) {
+      setNotice("Could not load simulation: " + err.message);
+    }
+  }
+
+  byId("exec-sim").addEventListener("click", async () => {
+    if (!ui.basket.length) return;
+    const btn = byId("exec-sim");
+    btn.disabled = true;
+    try {
+      const mult = (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75;
+      const sourceMode = ui.mode === "live" ? "live" : "synthetic";
+      const rules = ui.basketExitRules || {};
+      await simlabCall({
+        action: "execute",
+        title: ui.basketTitle || "Basket",
+        legs: ui.basket,
+        source_mode: sourceMode,
+        unit_multiple: mult,
+        live_mode: sourceMode === "live",
+        sl_gd: ui.basketSLOverride,
+        target_gd: ui.basketTargetOverride,
+        sl_multiple: rules.sl_multiple,
+        target_fraction: rules.target_fraction,
+        trailing_sl: ui.basketTrailingSL,
+      });
+      ui.basket = [];
+      ui.basketExitRules = null;
+      ui.basketSLOverride = null;
+      ui.basketTargetOverride = null;
+      renderBasket();
+      setMode("simlab");
+    } catch (err) {
+      setNotice("Could not execute in simulation: " + err.message);
+    } finally {
+      btn.disabled = !ui.basket.length;
+    }
+  });
+
+  function updateSimlabBadge(s) {
+    const badge = byId("simlab-tab-badge");
+    const n = s && s.positions ? s.positions.length : 0;
+    badge.textContent = String(n);
+    badge.hidden = n === 0;
+  }
+
+  function renderSimlab(s) {
+    if (!s) return;
+    updateSimlabBadge(s);
+    const isLive = !!s.live_mode;
+    byId("simlab-live-market").checked = isLive;
+    byId("simlab-auto-exit").checked = s.auto_exit_on_levels !== false;
+    byId("simlab-auto-exit").disabled = false;
+    if (ui.mode === "simlab") {
+      byId("stamp").textContent = isLive
+        ? `Simulation lab · LIVE monitoring · Spot ${num(s.sim_spot, 2)}`
+        : `Simulation lab · manual what-if · Entry spot ${num(s.base_spot, 2)}`;
+    }
+    byId("simlab-source-badge").textContent = isLive
+      ? `Live monitoring · ${s.last_live_ts ? s.last_live_ts.slice(11, 19) : stamp(s.base_ts)}`
+      : `What-if from ${s.source_mode} (${stamp(s.base_ts)})`;
+    byId("simlab-seed-note").textContent = isLive
+      ? `Live market ON: Nifty ${num(s.sim_spot, 2)} & option premiums update from real-time ticks, and SL trails automatically. Uncheck Live market to edit Nifty manually.`
+      : `Manual what-if ON: Entry spot ${num(s.base_spot, 2)} · Base VIX ${num(s.base_vix, 2)} · Lot size ${s.unit_multiple}. Check Live market to monitor real-time prices.`;
+
+    const spotMin = Math.max(100, Math.round(s.base_spot * 0.9 / 50) * 50);
+    const spotMax = Math.round(s.base_spot * 1.1 / 50) * 50;
+    const spotRange = byId("simlab-spot-range");
+    spotRange.min = String(Math.min(spotMin, Math.floor(s.sim_spot / 50) * 50));
+    spotRange.max = String(Math.max(spotMax, Math.ceil(s.sim_spot / 50) * 50));
+    spotRange.value = String(Math.round(s.sim_spot));
+    spotRange.disabled = isLive;
+    const spotNum = byId("simlab-spot-num");
+    spotNum.disabled = isLive;
+    if (document.activeElement !== spotNum) spotNum.value = String(Number(s.sim_spot.toFixed(2)));
+    const vixNum = byId("simlab-vix-num");
+    vixNum.disabled = isLive;
+    if (document.activeElement !== vixNum) vixNum.value = String(Number(s.sim_vix.toFixed(2)));
+    const daysRange = byId("simlab-days-range");
+    daysRange.max = String(s.max_days_forward || 10);
+    daysRange.value = String(s.days_forward || 0);
+    daysRange.disabled = isLive;
+    byId("simlab-days-label").textContent = num(s.days_forward, 2);
+    byId("simlab-reset-market").disabled = isLive;
+    document.querySelectorAll("[data-nudge]").forEach((b) => { b.disabled = isLive; });
+
+    byId("simlab-exit-all").disabled = !s.has_open;
+    byId("simlab-undo").disabled = !s.can_undo;
+    byId("simlab-undo-all").disabled = !s.has_exited;
+    byId("simlab-clear").disabled = !s.positions.length;
+
+    const pnlTile = (label, val, sub) => {
+      const t = tile(label, (val >= 0 ? "+" : "−") + "₹" + num(Math.abs(val)), sub);
+      t.classList.add(val >= 0 ? "tile-pos" : "tile-neg");
+      return t;
+    };
+    const fmtInr = (val) => `${val >= 0 ? "+" : "−"}₹${num(Math.abs(val), 2)}`;
+    const hero = byId("simlab-pnl-hero");
+    if (!s.positions.length) {
+      hero.hidden = true;
+      hero.replaceChildren();
+    } else {
+      hero.hidden = false;
+      hero.className = "pnl-hero " + (s.total_pnl >= 0 ? "profit" : "loss");
+      const entryNotional = s.positions.reduce((acc, p) => acc + p.legs.reduce((a, l) => a + Math.abs(l.entry * l.qty), 0), 0);
+      const retPct = entryNotional > 0 ? (s.total_pnl / entryNotional) * 100 : 0;
+      const mainDiv = div("pnl-hero-main");
+      mainDiv.append(
+        div("pnl-hero-label", isLive ? "Total P and L (Live simulation)" : "Total P and L (What-if simulation)"),
+        div("pnl-hero-val", `${fmtInr(s.total_pnl)} (${signed(retPct, 2)}%)`),
+      );
+      const subDiv = div("pnl-hero-sub");
+      const mkItem = (lbl, val, cls) => {
+        const it = div("pnl-hero-item");
+        const b = document.createElement("b");
+        b.textContent = val;
+        if (cls) b.className = cls;
+        it.append(Object.assign(document.createElement("span"), { textContent: lbl }), b);
+        return it;
+      };
+      const roiTxt = s.margin_required > 0 ? ` (${signed((s.total_pnl / s.margin_required) * 100, 2)}%)` : "";
+      subDiv.append(
+        mkItem("Est. margin", `₹${num(s.margin_required)}${roiTxt}`),
+        mkItem("Open P and L", fmtInr(s.open_pnl), s.open_pnl >= 0 ? "gd-pos" : "gd-neg"),
+        mkItem("Realized P and L", fmtInr(s.realized_pnl), s.realized_pnl >= 0 ? "gd-pos" : "gd-neg"),
+        mkItem("Entry premium value", `₹${num(entryNotional)}`),
+        mkItem(isLive ? "Live Nifty" : "Simulated Nifty", `${num(s.sim_spot, 2)} (${signed(s.spot_change_pct, 2)}%)`),
+      );
+      hero.replaceChildren(mainDiv, subDiv);
+    }
+
+    const g = s.net_greeks || {};
+    byId("simlab-tiles").replaceChildren(
+      tile(isLive ? "Live Nifty" : "Simulated Nifty", num(s.sim_spot, 2), `${signed(s.spot_change, 2)} pts (${signed(s.spot_change_pct, 2)}%) from entry`),
+      pnlTile("Total P and L", s.total_pnl, `Open ${signed(s.open_pnl)} · Realized ${signed(s.realized_pnl)}`),
+      pnlTile("Open P and L", s.open_pnl, s.has_open ? (isLive ? "live broker mark" : "Black-76 what-if mark") : "no open legs"),
+      pnlTile("Realized P and L", s.realized_pnl, s.has_exited ? "locked in from exits" : "no exits yet"),
+      tile("Net Delta", signed(g.delta, 1), `Gamma ${num(g.gamma, 4)}`),
+      tile("Theta / day", signed(g.theta), `Vega ${signed(g.vega)}`),
+    );
+
+    const posBox = byId("simlab-positions");
+    const editingLevel = document.activeElement && posBox.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
+    if (!editingLevel) {
+      posBox.replaceChildren();
+      if (!s.positions.length) {
+        posBox.append(div("note", "No positions in Simulation yet. Build a strategy or click any LTP on Live/Synthetic market, add it to the Order Basket, and click Execute in Simulation."));
+      } else {
+        for (const p of s.positions) {
+          const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss"));
+          const head = div("simlab-pos-head");
+          const title = div("simlab-pos-title");
+          title.append(
+            div("h2", `${p.trade_id} · ${p.title}`),
+            div("pnl-pill " + (p.total_pnl >= 0 ? "pos" : "neg"), fmtInr(p.total_pnl)),
+            div("muted", `Entry spot ${num(p.spot_at_entry, 2)} · Margin ₹${num(p.margin_required)} · Max profit ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"} · Max loss ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"} · Peak ${signed(p.peak_gd)}`),
+          );
+          const actions = div("simlab-pos-actions");
+          const anyOpen = p.legs.some((l) => l.status === "open");
+          const anyExited = p.legs.some((l) => l.status === "exited");
+          if (anyOpen) {
+            actions.append(button("Exit position", () => simlabCall({ action: "exit_position", trade_id: p.trade_id }), "quiet row-btn"));
+          }
+          if (anyExited) {
+            actions.append(button("Reopen exited", () => simlabCall({ action: "reopen_position", trade_id: p.trade_id }), "quiet row-btn"));
+          }
+          head.append(title, actions);
+          card.append(head);
+
+          const levelsBar = div("simlab-levels");
+          const slIn = numberInput({ step: 100 }, p.sl_gd, () => {});
+          const tgtIn = numberInput({ step: 100, min: 1 }, p.target_gd, () => {});
+          const trailChk = document.createElement("input");
+          trailChk.type = "checkbox";
+          trailChk.checked = !!p.trailing_sl;
+          trailChk.addEventListener("change", () => simlabCall({
+            action: "set_levels",
+            trade_id: p.trade_id,
+            trailing_sl: trailChk.checked,
+          }));
+          const slLab = document.createElement("label");
+          slLab.append("SL ", slIn);
+          const tgtLab = document.createElement("label");
+          tgtLab.append("Target ", tgtIn);
+          const trailLab = document.createElement("label");
+          trailLab.append(trailChk, "Auto-trail SL");
+          const applyBtn = button("Update SL/Target", () => simlabCall({
+            action: "set_levels",
+            trade_id: p.trade_id,
+            sl_gd: Number(slIn.value),
+            target_gd: Number(tgtIn.value),
+            trailing_sl: trailChk.checked,
+          }), "quiet row-btn");
+          const tagCls = p.auto_exit_armed === false ? "simlab-level-tag"
+            : p.level_status === "sl_hit" ? "simlab-level-tag hit-sl"
+            : p.level_status === "target_hit" ? "simlab-level-tag hit-target"
+            : "simlab-level-tag";
+          const tagText = p.auto_exit_armed === false ? `Paused: ${p.sl_note || "update SL/Target to re-arm"}`
+            : p.level_status === "sl_hit" ? `SL HIT (${p.sl_note || ""})`
+            : p.level_status === "target_hit" ? `TARGET HIT (${p.sl_note || ""})`
+            : (p.sl_note ? `SL: ${p.sl_note}` : "");
+          levelsBar.append(slLab, tgtLab, trailLab, applyBtn, div(tagCls, tagText));
+          card.append(levelsBar);
+
+          const wrap = div("table-wrap");
+          const tbl = document.createElement("table");
+          tbl.className = "num";
+          const hr = tbl.createTHead().insertRow();
+          [["Action", "text"], ["Contract", "text"], ["Lots (Qty)"], ["Entry"], [isLive ? "Live Mark" : "Sim Mark"], ["IV %"], ["P and L"], ["Status", "text"], ["", "text"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+          const tb = tbl.createTBody();
+          for (const l of p.legs) {
+            const tr = tb.insertRow();
+            if (l.status === "exited") tr.className = "leg-exited";
+            addTd(tr, l.action, l.action === "BUY" ? "text act-buy" : "text act-sell");
+            addTd(tr, `${l.expiry} · ${num(l.strike)} ${l.option_type}`, "text");
+            addTd(tr, `${l.units} (${l.qty})`);
+            addTd(tr, num(l.entry, 2));
+            addTd(tr, num(l.mark, 2));
+            addTd(tr, ivPct(l.iv));
+            addTd(tr, signed(l.pnl), l.pnl >= 0 ? "gd-pos" : "gd-neg");
+            addTd(tr, l.status === "open" ? "OPEN" : `EXITED @ ${num(l.exit_price, 2)} (spot ${num(l.exit_spot, 0)})`,
+              l.status === "open" ? "text status-open" : "text");
+            const btnTd = tr.insertCell();
+            if (l.status === "open") {
+              btnTd.append(button("Exit", () => simlabCall({ action: "exit_leg", trade_id: p.trade_id, leg_id: l.leg_id }), "quiet row-btn"));
+            } else {
+              btnTd.append(button("Undo exit", () => simlabCall({ action: "reopen_leg", trade_id: p.trade_id, leg_id: l.leg_id }), "quiet row-btn"));
+            }
+          }
+          wrap.append(tbl);
+          card.append(wrap);
+          posBox.append(card);
+        }
+      }
+    }
+    renderGttSection(s);
+    drawSimlabChart(s);
+  }
+
+  const GTT_LABELS = {
+    spot_above: "Nifty >= ",
+    spot_below: "Nifty <= ",
+    ltp_above: "Option LTP >= ",
+    ltp_below: "Option LTP <= ",
+  };
+
+  function renderGttSection(s) {
+    const strikeIn = byId("gtt-strike");
+    if (!strikeIn.value && isNum(s.sim_spot)) {
+      strikeIn.value = String(Math.round(s.sim_spot / 50) * 50);
+    }
+    const expIn = byId("gtt-expiry");
+    if (!expIn.value && ui.data && ui.data.expiry) {
+      expIn.value = ui.data.expiry;
+    } else if (!expIn.value && s.positions && s.positions[0] && s.positions[0].legs[0]) {
+      expIn.value = s.positions[0].legs[0].expiry;
+    }
+    const trigIn = byId("gtt-trigger-val");
+    if (!trigIn.value && isNum(s.sim_spot)) {
+      trigIn.placeholder = String(Math.round(s.sim_spot + 100));
+    }
+
+    const gttTbl = byId("simlab-gtt-table");
+    gttTbl.replaceChildren();
+    const gtts = s.gtts || [];
+    if (!gtts.length) return;
+    const hr = gttTbl.createTHead().insertRow();
+    [["GTT", "text"], ["Order", "text"], ["Trigger", "text"], ["Custom SL / Target", "text"], ["Status", "text"], ["", "text"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+    const tb = gttTbl.createTBody();
+    for (const g of gtts) {
+      const tr = tb.insertRow();
+      addTd(tr, g.gtt_id, "text");
+      const legsText = g.legs.map((l) => `${l.side === "direct" ? "BUY" : "SELL"} ${l.units || 1}×${num(l.strike)} ${KINDS[l.kind] || l.kind}`).join(", ");
+      addTd(tr, `${g.title} (${legsText})`, "text");
+      addTd(tr, `${GTT_LABELS[g.trigger_type] || g.trigger_type}${num(g.trigger_value, 2)}`, "text");
+      const slTxt = g.sl_gd !== null && g.sl_gd !== undefined ? `SL ${num(g.sl_gd)}` : "auto SL";
+      const tgtTxt = g.target_gd !== null && g.target_gd !== undefined ? `Tgt ${num(g.target_gd)}` : "auto Tgt";
+      addTd(tr, `${slTxt} · ${tgtTxt}`, "text");
+      const stText = g.status === "triggered"
+        ? `TRIGGERED → ${g.trade_id} @ spot ${num(g.triggered_spot, 0)}`
+        : g.status.toUpperCase();
+      addTd(tr, stText, g.status === "triggered" ? "text gd-pos" : (g.status === "pending" ? "text status-open" : "text"));
+      const btnTd = tr.insertCell();
+      if (g.status === "pending") {
+        btnTd.append(button("Cancel", () => simlabCall({ action: "cancel_gtt", gtt_id: g.gtt_id }), "quiet row-btn"));
+      } else if (g.status === "cancelled") {
+        btnTd.append(button("Re-arm", () => simlabCall({ action: "rearm_gtt", gtt_id: g.gtt_id }), "quiet row-btn"));
+      }
+    }
+  }
+
+  byId("gtt-load-strategy").addEventListener("click", () => {
+    const d = ui.data;
+    if (!d) return;
+    const s = findStrategy(d, ui.strategy);
+    if (!s || s.error || !s.legs || !s.legs.length) return;
+    ui.gttLoadedLegs = s.legs.map((c) => ({
+      kind: c.kind,
+      side: c.side,
+      strike: Number(c.strike),
+      expiry: c.expiry,
+      units: Number(c.units || 1),
+      entry_iv: isNum(c.entry_iv) ? Number(c.entry_iv) : null,
+    }));
+    ui.gttLoadedTitle = s.title;
+    const note = byId("gtt-loaded-note");
+    note.hidden = false;
+    note.textContent = `Loaded ${ui.gttLoadedLegs.length} legs from ${s.title}. Enter trigger condition and click Place GTT Order.`;
+  });
+
+  byId("gtt-place").addEventListener("click", async () => {
+    const triggerType = byId("gtt-trigger-type").value;
+    const triggerVal = Number(byId("gtt-trigger-val").value);
+    if (!Number.isFinite(triggerVal) || triggerVal <= 0) {
+      setNotice("Enter a valid positive GTT trigger price.");
+      return;
+    }
+    let legs = ui.gttLoadedLegs;
+    let title = ui.gttLoadedTitle;
+    if (!legs || !legs.length) {
+      const strike = Number(byId("gtt-strike").value);
+      const expiry = byId("gtt-expiry").value;
+      const kind = byId("gtt-kind").value;
+      const side = byId("gtt-side").value;
+      const units = Math.max(1, Number(byId("gtt-units").value || 1));
+      if (!Number.isFinite(strike) || strike <= 0 || !expiry) {
+        setNotice("Enter Strike and Expiry for the GTT contract (or click Load selected strategy legs).");
+        return;
+      }
+      legs = [{ kind, side, strike, expiry, units }];
+      title = `${side === "direct" ? "BUY" : "SELL"} ${num(strike)} ${KINDS[kind]}`;
+    }
+    const slRaw = byId("gtt-sl").value.trim();
+    const tgtRaw = byId("gtt-target").value.trim();
+    const mult = (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75;
+    try {
+      setNotice("");
+      await simlabCall({
+        action: "place_gtt",
+        title,
+        trigger_type: triggerType,
+        trigger_value: triggerVal,
+        legs,
+        sl_gd: slRaw === "" ? null : Number(slRaw),
+        target_gd: tgtRaw === "" ? null : Number(tgtRaw),
+        trailing_sl: byId("gtt-trail").checked,
+        unit_multiple: mult,
+      });
+      ui.gttLoadedLegs = null;
+      ui.gttLoadedTitle = "";
+      byId("gtt-loaded-note").hidden = true;
+      byId("gtt-trigger-val").value = "";
+    } catch (err) {
+      setNotice("Could not place GTT order: " + err.message);
+    }
+  });
+
+  function drawSimlabChart(s) {
+    legend(byId("simlab-legend"), [
+      { label: "At expiry", series: 1, mark: "line" },
+      { label: `At simulated VIX / +${num(s.days_forward, 1)}d`, series: 2, mark: "line" },
+    ]);
+    const box = byId("simlab-chart");
+    const c = s.curve || {};
+    const xs = c.prices || [];
+    const hs = c.at_expiry || [];
+    const ts = c.now || [];
+    if (!xs.length) { box.replaceChildren(); return; }
+    const narrow = box.clientWidth < 520;
+    const { svg, w, h } = newChart(box, "Simulated portfolio payoff across Nifty spot", 0.42, narrow ? 200 : 220, 320);
+    const pad = { l: narrow ? 46 : 56, r: 10, t: 18, b: 30 };
+    const vals = hs.concat(ts).filter(isNum);
+    let lo = Math.min(0, ...vals);
+    let hi = Math.max(0, ...vals);
+    const span = hi - lo || 1;
+    lo -= span * 0.08;
+    hi += span * 0.1;
+    const x = linear(xs[0], xs[xs.length - 1], pad.l, w - pad.r);
+    const y = linear(lo, hi, h - pad.b, pad.t);
+    const yt = niceTicks(lo, hi, 5);
+    const fmt = axisFormat(yt);
+    for (const t of yt) {
+      svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(t), y2: y(t), class: t === 0 ? "axis-line" : "grid-line" }, svg);
+      svgText(svg, pad.l - 6, y(t) + 4, fmt(t), { "text-anchor": "end" });
+    }
+    if (!yt.includes(0)) svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(0), y2: y(0), class: "axis-line" }, svg);
+    for (const t of niceTicks(xs[0], xs[xs.length - 1], Math.max(2, Math.floor((w - pad.l - pad.r) / 90)))) {
+      svgText(svg, x(t), h - pad.b + 16, num(t), { "text-anchor": "middle" });
+    }
+    const sx = x(s.sim_spot);
+    svgEl("line", { x1: sx, x2: sx, y1: pad.t - 6, y2: h - pad.b, class: "marker-line" }, svg);
+    svgText(svg, sx + 4, pad.t - 4, `Sim ${num(s.sim_spot, 0)}`, { "text-anchor": "start", class: "label-strong" });
+    svgEl("path", { d: linePath(xs, ts, x, y), class: "line l2" }, svg);
+    svgEl("path", { d: linePath(xs, hs, x, y), class: "line l1" }, svg);
+  }
+
+  let simlabMarketTimer = null;
+  function pushSimlabMarket(patch) {
+    clearTimeout(simlabMarketTimer);
+    simlabMarketTimer = setTimeout(() => simlabCall(Object.assign({ action: "set_market" }, patch)), 60);
+  }
+  byId("simlab-spot-range").addEventListener("input", () => {
+    const val = Number(byId("simlab-spot-range").value);
+    byId("simlab-spot-num").value = String(val);
+    pushSimlabMarket({ spot: val });
+  });
+  byId("simlab-spot-num").addEventListener("input", () => {
+    const val = Number(byId("simlab-spot-num").value);
+    if (Number.isFinite(val) && val >= 100) pushSimlabMarket({ spot: val });
+  });
+  byId("simlab-vix-num").addEventListener("input", () => {
+    const val = Number(byId("simlab-vix-num").value);
+    if (Number.isFinite(val) && val >= 1 && val <= 150) pushSimlabMarket({ vix: val });
+  });
+  byId("simlab-days-range").addEventListener("input", () => {
+    const val = Number(byId("simlab-days-range").value);
+    byId("simlab-days-label").textContent = num(val, 2);
+    pushSimlabMarket({ days_forward: val });
+  });
+  document.querySelectorAll("[data-nudge]").forEach((btn) => btn.addEventListener("click", () => {
+    const cur = ui.simlab ? ui.simlab.sim_spot : Number(byId("simlab-spot-num").value || 24000);
+    const next = Math.max(100, cur + Number(btn.dataset.nudge));
+    simlabCall({ action: "set_market", spot: next });
+  }));
+  byId("simlab-live-market").addEventListener("change", async () => {
+    const chk = byId("simlab-live-market");
+    try {
+      setNotice("");
+      await simlabCall({ action: "set_live_mode", live_mode: chk.checked });
+    } catch (err) {
+      chk.checked = !chk.checked;
+      setNotice(err.message);
+    }
+  });
+  byId("simlab-auto-exit").addEventListener("change", () => {
+    simlabCall({ action: "set_auto_exit", auto_exit: byId("simlab-auto-exit").checked });
+  });
+  byId("simlab-reset-market").addEventListener("click", () => simlabCall({ action: "reset_market" }));
+  byId("simlab-reseed").addEventListener("click", () => simlabCall({ action: "seed", source_mode: ui.simlabPrevMode }));
+  byId("simlab-exit-all").addEventListener("click", () => simlabCall({ action: "exit_all" }));
+  byId("simlab-undo").addEventListener("click", () => simlabCall({ action: "undo_exit" }));
+  byId("simlab-undo-all").addEventListener("click", () => simlabCall({ action: "undo_all_exits" }));
+  byId("simlab-clear").addEventListener("click", () => simlabCall({ action: "clear" }));
+
+  // ------------------------------------------------------------------ Groww Order Execution & Portfolio
+
+  // Real orders are off unless the desk was started with --allow-live-orders.
+  function liveOrdersOn() {
+    return !!(ui.groww && ui.groww.status && ui.groww.status.live_orders);
+  }
+
+  function refreshRealExecButton() {
+    const btn = byId("exec-real");
+    if (!btn) return;
+    const connected = !!(ui.groww && ui.groww.status && ui.groww.status.connected);
+    btn.disabled = !ui.basket.length;
+    btn.textContent = connected ? "Execute Real (Groww)" : "Execute Real (Connect Groww)";
+    btn.title = connected
+      ? "Preview margin & execute real F&O orders via Groww"
+      : "Click to open Groww Orders tab & connect your Groww Trading API token";
+  }
+
+  function renderGroww(snap) {
+    if (!snap) return;
+    ui.groww = snap;
+    const st = snap.status || {};
+    const badge = byId("groww-badge");
+    const tabBadge = byId("groww-tab-badge");
+    const noteEl = byId("groww-conn-note");
+    const orders = snap.orders || [];
+    const openOrdCount = orders.filter((o) => ["OPEN", "PENDING", "TRIGGER_PENDING", "AFTER_MARKET_ORDER_REQ_RECEIVED"].includes(String(o.order_status || "").toUpperCase())).length;
+    tabBadge.textContent = String(openOrdCount);
+    tabBadge.hidden = openOrdCount === 0;
+
+    if (st.token_status === "active") {
+      badge.textContent = `Groww: Ready (${st.token_masked || "connected"})`;
+      badge.className = "status-pill ok";
+      noteEl.textContent = `Connected (${st.token_masked || "active"}) · expires ${st.token_expires_at ? stamp(st.token_expires_at) : "06:00 IST"} · live market quotes stay on Indstocks.`;
+    } else if (st.token_status === "expired") {
+      badge.textContent = "Groww: Token expired";
+      badge.className = "status-pill bad";
+      noteEl.textContent = "Groww daily token expired (06:00 IST). Paste a fresh token or click Save & Connect using your API key + secret.";
+    } else {
+      badge.textContent = "Groww: Not connected";
+      badge.className = "status-pill";
+      noteEl.textContent = "Connect your Groww Trading API token (₹0 free order tier; expires 06:00 IST) or API Key + Secret. All live market quotes stay on Indstocks.";
+    }
+    if (st.last_error && st.token_status !== "active") {
+      noteEl.textContent += ` (${st.last_error})`;
+    }
+    if (!st.live_orders) {
+      noteEl.textContent += " Real orders are off: the desk only reads the account (start it with --allow-live-orders to place orders).";
+    }
+    refreshRealExecButton();
+
+    const m = snap.margin || {};
+    const fno = m.fno_margin_details || {};
+    const availOptBuy = isNum(fno.option_buy_balance_available) ? fno.option_buy_balance_available : m.clear_cash;
+    const availOptSell = isNum(fno.option_sell_balance_available) ? fno.option_sell_balance_available : m.clear_cash;
+    byId("groww-margin-tiles").replaceChildren(
+      tile("Clear cash", isNum(m.clear_cash) ? `₹${num(m.clear_cash)}` : "–", isNum(m.adhoc_margin) ? `Adhoc ₹${num(m.adhoc_margin)}` : ""),
+      tile("F&O net margin used", isNum(fno.net_fno_margin_used) ? `₹${num(fno.net_fno_margin_used)}` : (isNum(m.net_margin_used) ? `₹${num(m.net_margin_used)}` : "–"), isNum(fno.span_margin_used) ? `SPAN ₹${num(fno.span_margin_used)} · ELM ₹${num(fno.exposure_margin_used || 0)}` : ""),
+      tile("Option buy avail", isNum(availOptBuy) ? `₹${num(availOptBuy)}` : "–", "F&O buy balance"),
+      tile("Option sell avail", isNum(availOptSell) ? `₹${num(availOptSell)}` : "–", "F&O sell balance"),
+      tile("Collateral avail", isNum(m.collateral_available) ? `₹${num(m.collateral_available)}` : "–", isNum(m.collateral_used) ? `Used ₹${num(m.collateral_used)}` : ""),
+    );
+
+    const ordTbl = byId("groww-orders-table");
+    ordTbl.replaceChildren();
+    if (!orders.length) {
+      const hr = ordTbl.createTHead().insertRow();
+      addTh(hr, "No Groww orders for today.", 0, "text");
+    } else {
+      const hr = ordTbl.createTHead().insertRow();
+      [["Symbol", "text"], ["Side", "text"], ["Qty (Fill)"], ["Type", "text"], ["Price"], ["Product", "text"], ["Status", "text"], ["Remark / ID", "text"], ["Actions", "text"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+      const tb = ordTbl.createTBody();
+      for (const o of orders) {
+        const tr = tb.insertRow();
+        const txn = String(o.transaction_type || "").toUpperCase();
+        const statusTxt = String(o.order_status || "");
+        const canEdit = ["OPEN", "PENDING", "TRIGGER_PENDING", "AFTER_MARKET_ORDER_REQ_RECEIVED"].includes(statusTxt.toUpperCase());
+        addTd(tr, o.trading_symbol || "", "text");
+        addTd(tr, txn, txn === "BUY" ? "text act-buy" : "text act-sell");
+        addTd(tr, `${o.quantity || 0} (${o.filled_quantity || 0})`);
+        addTd(tr, o.order_type || "", "text");
+        addTd(tr, isNum(o.average_fill_price) && o.average_fill_price > 0 ? num(o.average_fill_price, 2) : (isNum(o.price) ? num(o.price, 2) : "MKT"));
+        addTd(tr, o.product || "", "text");
+        addTd(tr, statusTxt, "text");
+        addTd(tr, `${o.groww_order_id || ""}${o.remark ? " · " + o.remark : ""}`, "text");
+        const tdAct = tr.insertCell();
+        if (canEdit && o.groww_order_id) {
+          tdAct.append(button("Modify", async () => {
+            const pStr = window.prompt(`New Limit Price for ${o.trading_symbol} (blank to keep):`, o.price ? String(o.price) : "");
+            if (pStr === null) return;
+            const qStr = window.prompt(`New Qty for ${o.trading_symbol} (blank to keep ${o.quantity}):`, String(o.quantity || ""));
+            if (qStr === null) return;
+            if (!window.confirm(`Send this change for ${o.trading_symbol} to Groww?`)) return;
+            await growwCall({
+              action: "modify_order",
+              confirm: true,
+              groww_order_id: o.groww_order_id,
+              segment: o.segment || byId("groww-segment").value || "FNO",
+              price: pStr.trim() ? Number(pStr) : undefined,
+              quantity: qStr.trim() ? Number(qStr) : undefined,
+              order_type: pStr.trim() ? "LIMIT" : o.order_type,
+            });
+          }, "quiet row-btn"));
+          tdAct.append(button("Cancel", () => {
+            if (!window.confirm(`Cancel order ${o.groww_order_id} (${o.trading_symbol}) on Groww?`)) return;
+            growwCall({
+              action: "cancel_order",
+              confirm: true,
+              groww_order_id: o.groww_order_id,
+              segment: o.segment || byId("groww-segment").value || "FNO",
+            });
+          }, "quiet row-btn"));
+        }
+      }
+    }
+
+    const posTbl = byId("groww-positions-table");
+    posTbl.replaceChildren();
+    const positions = snap.positions || [];
+    if (!positions.length) {
+      const hr = posTbl.createTHead().insertRow();
+      addTh(hr, "No open/closed Groww positions for this segment.", 0, "text");
+    } else {
+      const hr = posTbl.createTHead().insertRow();
+      [["Symbol", "text"], ["Product", "text"], ["Net Qty"], ["Buy Avg"], ["Sell Avg"], ["Realised P and L"], ["", "text"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+      const tb = posTbl.createTBody();
+      for (const p of positions) {
+        const tr = tb.insertRow();
+        const netQty = Number(p.quantity != null ? p.quantity : (p.net_quantity || 0));
+        addTd(tr, p.trading_symbol || "", "text");
+        addTd(tr, p.product || "", "text");
+        addTd(tr, String(netQty), netQty > 0 ? "gd-pos" : (netQty < 0 ? "gd-neg" : ""));
+        addTd(tr, isNum(p.credit_price) ? num(p.credit_price, 2) : (isNum(p.buy_avg_price) ? num(p.buy_avg_price, 2) : "–"));
+        addTd(tr, isNum(p.debit_price) ? num(p.debit_price, 2) : (isNum(p.sell_avg_price) ? num(p.sell_avg_price, 2) : "–"));
+        const rpnl = Number(p.realised_pnl || 0);
+        addTd(tr, signed(rpnl), rpnl >= 0 ? "gd-pos" : "gd-neg");
+        const tdAct = tr.insertCell();
+        if (netQty !== 0) {
+          tdAct.append(button("Square off", () => {
+            if (!window.confirm(`Place MARKET square-off order for ${Math.abs(netQty)} qty of ${p.trading_symbol} on Groww?`)) return;
+            growwCall({
+              action: "square_off",
+              confirm: true,
+              trading_symbol: p.trading_symbol,
+              quantity: netQty,
+              exchange: p.exchange || "NSE",
+              segment: p.segment || byId("groww-segment").value || "FNO",
+              product: p.product || "NRML",
+            });
+          }, "quiet row-btn"));
+        }
+      }
+    }
+
+    const holdTbl = byId("groww-holdings-table");
+    holdTbl.replaceChildren();
+    const holdings = snap.holdings || [];
+    if (!holdings.length) {
+      const hr = holdTbl.createTHead().insertRow();
+      addTh(hr, "No demat holdings returned.", 0, "text");
+    } else {
+      const hr = holdTbl.createTHead().insertRow();
+      [["Symbol", "text"], ["Qty"], ["Avg Price"], ["Free Qty"], ["Pledged Qty"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+      const tb = holdTbl.createTBody();
+      for (const h of holdings) {
+        const tr = tb.insertRow();
+        addTd(tr, h.trading_symbol || h.isin || "", "text");
+        addTd(tr, String(h.quantity || 0));
+        addTd(tr, isNum(h.average_price) ? num(h.average_price, 2) : "–");
+        addTd(tr, String(h.demat_free_quantity || 0));
+        addTd(tr, String(h.pledge_quantity || 0));
+      }
+    }
+  }
+
+  async function growwCall(payload) {
+    try {
+      setNotice("");
+      const res = await getJson("/data/groww", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      renderGroww(res);
+      return res;
+    } catch (err) {
+      setNotice("Groww error: " + err.message);
+      throw err;
+    }
+  }
+
+  async function loadGroww(sync = false) {
+    try {
+      const seg = byId("groww-segment").value || "FNO";
+      const res = await getJson(`/data/groww?sync=${sync ? "1" : "0"}&segment=${encodeURIComponent(seg)}`);
+      renderGroww(res);
+    } catch (err) {
+      if (sync) setNotice("Groww sync: " + err.message);
+    }
+  }
+
+  let growwModalPlacing = false;
+
+  function setGrowwModalAlert(msg, kind = "err") {
+    const el = byId("groww-modal-error");
+    if (!msg) {
+      el.hidden = true;
+      el.textContent = "";
+      el.className = "notice modal-alert";
+      return;
+    }
+    el.hidden = false;
+    el.textContent = msg;
+    el.className = `notice modal-alert ${kind}`;
+  }
+
+  function closeGrowwModal() {
+    if (growwModalPlacing) return;
+    byId("groww-modal-backdrop").hidden = true;
+    setGrowwModalAlert("");
+  }
+
+  function renderGrowwModalTable(orders, execResults = null) {
+    const prevTbl = byId("groww-preview-table");
+    prevTbl.replaceChildren();
+    const hr = prevTbl.createTHead().insertRow();
+    [["Seq"], ["Side", "text"], ["Groww Symbol", "text"], ["Qty"], ["Product", "text"], ["Order Type", "text"], ["Price"], ["Status", "text"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+    const tb = prevTbl.createTBody();
+    const resByOrder = execResults ? execResults : [];
+    (orders || []).forEach((o, idx) => {
+      const tr = tb.insertRow();
+      addTd(tr, String(idx + 1));
+      addTd(tr, o.transaction_type, o.transaction_type === "BUY" ? "text act-buy" : "text act-sell");
+      addTd(tr, o.trading_symbol, "text");
+      addTd(tr, `${o.quantity} (${o.units} lot)`);
+      addTd(tr, o.product, "text");
+      addTd(tr, o.order_type, "text");
+      addTd(tr, isNum(o.price) ? num(o.price, 2) : "MARKET");
+      const r = resByOrder[idx];
+      if (!r) {
+        addTd(tr, execResults ? "Skipped (aborted)" : "Ready", "text");
+      } else if (r.ok) {
+        addTd(tr, `✓ Placed (${r.groww_order_id || "OK"})`, "text gd-pos");
+      } else {
+        addTd(tr, `✗ ${r.error || "Failed"}`, "text gd-neg");
+      }
+    });
+  }
+
+  async function previewGrowwBasket() {
+    const backdrop = byId("groww-modal-backdrop");
+    const statsEl = byId("groww-modal-stats");
+    const placeBtn = byId("groww-modal-place");
+    const prevTbl = byId("groww-preview-table");
+    const mult = (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75;
+    backdrop.hidden = false;
+    placeBtn.hidden = true;
+    placeBtn.disabled = false;
+    placeBtn.textContent = "Confirm & Execute on Groww";
+    setGrowwModalAlert("");
+    statsEl.replaceChildren(tile("Margin check", "Checking…", "Querying Groww balance & required margin"));
+    prevTbl.replaceChildren();
+    try {
+      const res = await getJson("/data/groww", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "preview_basket",
+          legs: ui.basket,
+          product: byId("groww-product").value,
+          order_type: byId("groww-order-type").value,
+          unit_multiple: mult,
+        }),
+      });
+      ui.growwPreview = res;
+      renderGrowwModalTable(res.orders || []);
+      const ms = res.margin_summary || {};
+      const avail = ms.available_amount;
+      const reqAmt = ms.required_amount;
+      const sufficient = ms.sufficient === true;
+      const availTile = tile(
+        "Available in Groww",
+        isNum(avail) ? `₹${num(avail, 2)}` : "Unavailable",
+        isNum(ms.clear_cash) ? `Clear cash ₹${num(ms.clear_cash, 2)}` : "From Groww account",
+      );
+      availTile.classList.add(sufficient ? "tile-pos" : "tile-neg");
+
+      const parts = [];
+      if (isNum(ms.span_required)) parts.push(`SPAN ₹${num(ms.span_required)}`);
+      if (isNum(ms.exposure_required)) parts.push(`ELM ₹${num(ms.exposure_required)}`);
+      if (isNum(ms.option_buy_premium)) parts.push(`Buy ₹${num(ms.option_buy_premium)}`);
+      const reqTile = tile(
+        "Required Margin",
+        isNum(reqAmt) ? `₹${num(reqAmt, 2)}` : "Unavailable",
+        parts.join(" · ") || "Groww margin calculator",
+      );
+
+      const statusTile = tile(
+        "Balance Check",
+        sufficient ? "Sufficient" : "Insufficient",
+        sufficient
+          ? (isNum(ms.surplus) ? `Surplus ₹${num(ms.surplus, 2)}` : "Ready to execute")
+          : (isNum(ms.shortfall) && ms.shortfall > 0 ? `Shortfall ₹${num(ms.shortfall, 2)}` : "Execution blocked"),
+      );
+      statusTile.classList.add(sufficient ? "tile-pos" : "tile-neg");
+      statsEl.replaceChildren(availTile, reqTile, statusTile);
+
+      if (!liveOrdersOn()) {
+        placeBtn.hidden = true;
+        setGrowwModalAlert("Real orders are off, so this is a margin check only. To place orders, restart the desk with --allow-live-orders.", "err");
+      } else if (sufficient) {
+        placeBtn.hidden = false;
+        setGrowwModalAlert("");
+      } else {
+        placeBtn.hidden = true;
+        setGrowwModalAlert(ms.reason || res.margin_error || "Insufficient funds in Groww — order execution is disabled.", "err");
+      }
+    } catch (err) {
+      statsEl.replaceChildren();
+      placeBtn.hidden = true;
+      setGrowwModalAlert("Could not verify Groww margin/symbols: " + err.message, "err");
+    }
+  }
+
+  byId("groww-badge").addEventListener("click", () => setMode("groww"));
+  byId("groww-badge").style.cursor = "pointer";
+  byId("groww-connect-btn").addEventListener("click", async () => {
+    const token = byId("groww-token").value.trim();
+    const apiKey = byId("groww-api-key").value.trim();
+    const apiSecret = byId("groww-api-secret").value.trim();
+    const btn = byId("groww-connect-btn");
+    btn.disabled = true;
+    try {
+      await growwCall({
+        action: "connect",
+        access_token: token,
+        api_key: apiKey,
+        api_secret: apiSecret,
+        segment: byId("groww-segment").value,
+        verify: true,
+      });
+      byId("groww-token").value = "";
+      byId("groww-api-secret").value = "";
+      setNotice("Connected to Groww Trade API for order execution.");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  byId("groww-disconnect-btn").addEventListener("click", () => growwCall({ action: "disconnect" }));
+  byId("groww-sync-btn").addEventListener("click", () => loadGroww(true));
+  byId("groww-refresh-top").addEventListener("click", () => loadGroww(true));
+  byId("groww-segment").addEventListener("change", () => loadGroww(true));
+
+  byId("exec-real").addEventListener("click", () => {
+    if (!ui.basket.length) return;
+    const connected = !!(ui.groww && ui.groww.status && ui.groww.status.connected);
+    if (!connected) {
+      setMode("groww");
+      setNotice("Connect your Groww Trading API token (or API Key + Secret) to execute real orders.");
+      return;
+    }
+    previewGrowwBasket();
+  });
+  byId("groww-product").addEventListener("change", previewGrowwBasket);
+  byId("groww-order-type").addEventListener("change", previewGrowwBasket);
+  byId("groww-modal-recheck").addEventListener("click", previewGrowwBasket);
+  byId("groww-modal-close").addEventListener("click", closeGrowwModal);
+  byId("groww-modal-cancel").addEventListener("click", closeGrowwModal);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !byId("groww-modal-backdrop").hidden) closeGrowwModal();
+  });
+  byId("groww-modal-place").addEventListener("click", async () => {
+    if (growwModalPlacing) return;
+    const placeBtn = byId("groww-modal-place");
+    const closeBtn = byId("groww-modal-close");
+    const cancelBtn = byId("groww-modal-cancel");
+    growwModalPlacing = true;
+    placeBtn.disabled = true;
+    closeBtn.disabled = true;
+    cancelBtn.disabled = true;
+    placeBtn.textContent = "Placing orders on Groww…";
+    setGrowwModalAlert("Submitting orders to Groww (BUY hedge legs first)…", "ok");
+    const mult = (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75;
+    try {
+      const snap = await getJson("/data/groww", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "place_basket",
+          confirm: true,
+          legs: ui.basket,
+          product: byId("groww-product").value,
+          order_type: byId("groww-order-type").value,
+          unit_multiple: mult,
+        }),
+      });
+      renderGroww(snap);
+      const ex = snap.execution || {};
+      const ids = (ex.results || []).filter((r) => r.ok && r.groww_order_id).map((r) => r.groww_order_id);
+      if (ui.growwPreview && ui.growwPreview.orders) {
+        renderGrowwModalTable(ui.growwPreview.orders, ex.results || []);
+      }
+      if (ex.ok) {
+        growwModalPlacing = false;
+        byId("groww-modal-backdrop").hidden = true;
+        setGrowwModalAlert("");
+        ui.basket = [];
+        ui.basketExitRules = null;
+        ui.basketSLOverride = null;
+        ui.basketTargetOverride = null;
+        renderBasket();
+        setNotice(`Placed ${ex.placed_count}/${ex.total_count} real Groww orders${ids.length ? " (" + ids.join(", ") + ")" : ""}.`);
+        setMode("groww");
+      } else {
+        setGrowwModalAlert(
+          `Order error (${ex.placed_count || 0}/${ex.total_count || 0} placed): ${ex.error || "Groww rejected order"}`,
+          "err",
+        );
+      }
+    } catch (err) {
+      setGrowwModalAlert("Execution failed: " + err.message, "err");
+    } finally {
+      growwModalPlacing = false;
+      placeBtn.disabled = false;
+      closeBtn.disabled = false;
+      cancelBtn.disabled = false;
+      placeBtn.textContent = "Confirm & Execute on Groww";
+    }
+  });
+
+  buildStaticFields();
+  if (window.innerWidth < 1100) byId("inputs-details").open = false;
+  renderBasket();
+  loadBroker();
+  loadGroww(false);
+  loadSimlab();
+  ensureStream();
+  // Put back the controls that only change when clicked, then reopen the tab you were on.
+  document.querySelectorAll("[data-view]").forEach((o) => o.setAttribute("aria-pressed", String(o.dataset.view === ui.chainView)));
+  byId("pick-rank").checked = !!ui.pickRank;
+  // Auto step: the server's switch when there is a server, otherwise this page's own timer.
+  checkServer(true).then((st) => {
+    if (st && st.available) return followServer();
+    if (ui.autoStep) {
+      byId("auto").checked = true;
+      byId("auto").dispatchEvent(new Event("change"));
+    }
+  });
+  setMode(UI_MODES.includes(ui.mode) ? ui.mode : "synthetic");
+})();

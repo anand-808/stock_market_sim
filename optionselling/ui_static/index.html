@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Desk">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1a1a19">
+<title>Option selling Desk</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="viz-root">
+  <header class="top">
+    <div class="brand">
+      <div class="h1" role="heading" aria-level="1">Option selling desk</div>
+      <div id="stamp" class="muted"></div>
+    </div>
+    <div class="top-actions">
+      <span id="groww-badge" class="status-pill" title="Groww real order execution status">Groww: Not connected</span>
+      <span id="status" class="status-pill" role="status" hidden></span>
+      <button id="notify-open" type="button" class="quiet" aria-haspopup="dialog" title="Telegram notifications">Telegram</button>
+      <button id="theme" type="button" class="quiet" aria-label="Switch colour theme">Theme: auto</button>
+      <button id="logout" type="button" class="quiet" hidden>Log out</button>
+    </div>
+  </header>
+
+  <section class="filters" aria-label="Data source">
+    <div class="seg" role="tablist" aria-label="Source">
+      <button type="button" role="tab" data-mode="synthetic" aria-selected="true">Synthetic market</button>
+      <button type="button" role="tab" data-mode="live" aria-selected="false">Live market</button>
+      <button type="button" role="tab" data-mode="stored" aria-selected="false">Stored history</button>
+      <button type="button" role="tab" data-mode="simlab" aria-selected="false">Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></button>
+      <button type="button" role="tab" data-mode="groww" aria-selected="false">Groww Orders <span id="groww-tab-badge" class="badge-count" hidden>0</span></button>
+    </div>
+    <div class="group" data-for="synthetic">
+      <button id="step" type="button">Step +3 min</button>
+      <label class="check"><input id="auto" type="checkbox"> Auto step</label>
+      <select id="auto-pace" class="auto-pace" aria-label="Server auto step pace" hidden>
+        <option value="fast">every 4 s</option>
+        <option value="realtime">every 3 min (real pace)</option>
+      </select>
+      <span id="auto-where" class="auto-where" hidden>runs on the server</span>
+    </div>
+    <div class="group" data-for="live" hidden>
+      <span id="live-badge" class="status-pill">Not connected</span>
+      <button id="live-refresh" type="button">Refresh chain</button>
+      <label class="check"><input id="live-auto" type="checkbox" checked> Live updates</label>
+      <button id="open-broker-settings" type="button" class="quiet">Broker settings</button>
+    </div>
+    <div class="group" data-for="simlab" hidden>
+      <span id="simlab-source-badge" class="status-pill">Scenario sandbox</span>
+      <button id="simlab-reseed" type="button" class="quiet">Reseed from active market</button>
+    </div>
+    <div class="group" data-for="groww" hidden>
+      <span id="groww-source-badge" class="status-pill">Groww Execution</span>
+      <button id="groww-refresh-top" type="button">Refresh Orders &amp; Margin</button>
+    </div>
+    <div class="group" data-for="stored" hidden>
+      <div class="seg wrap" id="days" role="tablist" aria-label="Day"></div>
+      <div class="field">
+        <button id="cap-prev" type="button" aria-label="Earlier snapshot">◀</button>
+        <label class="field">Time <input id="cap-time" type="time" step="60"></label>
+        <button id="cap-next" type="button" aria-label="Later snapshot">▶</button>
+        <span id="cap-label" class="muted"></span>
+      </div>
+      <button id="fill" type="button">Fill demo history</button>
+    </div>
+  </section>
+
+  <section class="card search-card" aria-label="Search stocks and options">
+    <div class="search-bar">
+      <input id="search-input" type="search" placeholder="Search any stock, index, or option (e.g. RELIANCE, TCS, NIFTY 25000 CE)…" aria-label="Search stocks or options">
+      <button id="search-btn" type="button">Search</button>
+      <span id="search-hint" class="muted"></span>
+    </div>
+    <div id="search-results" class="search-results" hidden></div>
+    <div id="watchlist" class="watchlist" hidden></div>
+  </section>
+
+  <div id="token-banner" class="notice token-banner" role="alert" hidden>
+    <div class="token-banner-text" id="token-banner-text"></div>
+    <div class="token-banner-form">
+      <input id="quick-token-input" type="password" placeholder="Paste today's access token…" aria-label="Daily access token">
+      <button id="quick-token-btn" type="button">Save &amp; Connect</button>
+    </div>
+  </div>
+
+  <div id="away" class="notice away-card" role="status" hidden>
+    <div class="away-head">
+      <strong id="away-title">While you were away</strong>
+      <button id="away-close" type="button" class="quiet">Dismiss</button>
+    </div>
+    <div id="away-summary" class="away-summary"></div>
+    <ul id="away-events" class="away-events"></ul>
+  </div>
+  <div id="notice" class="notice" role="status" hidden></div>
+
+  <section id="simlab-panel" class="simlab-panel" hidden aria-label="Interactive what-if simulation">
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <div class="h2" role="heading" aria-level="2">What-if &amp; live monitoring</div>
+          <div id="simlab-seed-note" class="note">Check Live market to monitor real-time prices &amp; trailing SL/Target, or uncheck to edit Nifty price manually.</div>
+        </div>
+        <div class="simlab-global-actions">
+          <label class="check"><input id="simlab-live-market" type="checkbox"> Live market</label>
+          <label class="check"><input id="simlab-auto-exit" type="checkbox" checked> Auto-exit on SL/Target</label>
+          <button id="simlab-exit-all" type="button" class="quiet">Exit all open</button>
+          <button id="simlab-undo" type="button">Undo last exit</button>
+          <button id="simlab-undo-all" type="button" class="quiet">Undo all exits</button>
+          <button id="simlab-clear" type="button" class="quiet">Clear all</button>
+        </div>
+      </div>
+
+      <div class="simlab-controls">
+        <div class="simlab-spot-box">
+          <label class="inp">
+            <span>Simulated Nifty spot</span>
+            <div class="simlab-spot-inputs">
+              <input id="simlab-spot-num" type="number" step="5" min="100">
+              <button id="simlab-reset-market" type="button" class="quiet row-btn">Reset to entry</button>
+            </div>
+          </label>
+          <input id="simlab-spot-range" type="range" step="5">
+          <div class="simlab-nudges">
+            <button type="button" class="quiet row-btn" data-nudge="-200">−200</button>
+            <button type="button" class="quiet row-btn" data-nudge="-100">−100</button>
+            <button type="button" class="quiet row-btn" data-nudge="-50">−50</button>
+            <button type="button" class="quiet row-btn" data-nudge="50">+50</button>
+            <button type="button" class="quiet row-btn" data-nudge="100">+100</button>
+            <button type="button" class="quiet row-btn" data-nudge="200">+200</button>
+          </div>
+        </div>
+
+        <label class="inp">
+          <span>Simulated VIX</span>
+          <input id="simlab-vix-num" type="number" step="0.25" min="1" max="150">
+        </label>
+
+        <div class="simlab-days-box">
+          <label class="inp">
+            <span>Days forward (<span id="simlab-days-label">0.0</span> d)</span>
+            <input id="simlab-days-range" type="range" min="0" max="10" step="0.25" value="0">
+          </label>
+        </div>
+      </div>
+
+      <div id="simlab-pnl-hero" class="pnl-hero" hidden></div>
+      <div class="tiles" id="simlab-tiles"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="h2" role="heading" aria-level="2">Simulated basket positions &amp; legs</div>
+        <div class="note" id="simlab-pos-note">Exit any individual leg or an entire position at the simulated price, or undo exits anytime.</div>
+      </div>
+      <div id="simlab-positions" class="simlab-positions"></div>
+    </section>
+
+    <section class="card" id="simlab-gtt-card">
+      <div class="card-head">
+        <div>
+          <div class="h2" role="heading" aria-level="2">GTT orders (Good Till Triggered)</div>
+          <div class="note">Stage a conditional entry on Nifty Spot or Option LTP with custom SL &amp; Target (overrides default max profit/loss rules).</div>
+        </div>
+        <button id="gtt-load-strategy" type="button" class="quiet">Load selected strategy legs</button>
+      </div>
+      <div id="gtt-builder" class="gtt-builder">
+        <label class="inp">
+          <span>Trigger condition</span>
+          <select id="gtt-trigger-type">
+            <option value="spot_above">Nifty Spot &gt;=</option>
+            <option value="spot_below">Nifty Spot &lt;=</option>
+            <option value="ltp_above">Option LTP &gt;=</option>
+            <option value="ltp_below">Option LTP &lt;=</option>
+          </select>
+        </label>
+        <label class="inp">
+          <span>Trigger price</span>
+          <input id="gtt-trigger-val" type="number" step="0.5" min="0.05" placeholder="e.g. 25900">
+        </label>
+        <label class="inp">
+          <span>Action</span>
+          <select id="gtt-side">
+            <option value="inverse">SELL</option>
+            <option value="direct">BUY</option>
+          </select>
+        </label>
+        <label class="inp">
+          <span>Strike</span>
+          <input id="gtt-strike" type="number" step="50" min="50" placeholder="25800">
+        </label>
+        <label class="inp">
+          <span>Option</span>
+          <select id="gtt-kind">
+            <option value="U">CE</option>
+            <option value="L">PE</option>
+          </select>
+        </label>
+        <label class="inp">
+          <span>Expiry</span>
+          <input id="gtt-expiry" type="date">
+        </label>
+        <label class="inp">
+          <span>Lots</span>
+          <input id="gtt-units" type="number" step="1" min="1" max="1000" value="1">
+        </label>
+        <label class="inp">
+          <span>Custom SL (₹, optional)</span>
+          <input id="gtt-sl" type="number" step="100" placeholder="auto">
+        </label>
+        <label class="inp">
+          <span>Custom Target (₹, optional)</span>
+          <input id="gtt-target" type="number" step="100" min="1" placeholder="auto">
+        </label>
+        <label class="check"><input id="gtt-trail" type="checkbox" checked> Auto-trail SL</label>
+        <button id="gtt-place" type="button" class="exec-sim">Place GTT Order</button>
+      </div>
+      <div id="gtt-loaded-note" class="note" hidden></div>
+      <div class="table-wrap"><table id="simlab-gtt-table" class="num"></table></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="h2" role="heading" aria-level="2">Simulated portfolio payoff</div>
+        <div class="legend" id="simlab-legend"></div>
+      </div>
+      <div class="chart" id="simlab-chart"></div>
+    </section>
+  </section>
+
+  <section id="groww-panel" class="simlab-panel" hidden aria-label="Groww Real Order Execution & Portfolio">
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <div class="h2" role="heading" aria-level="2">Groww order execution (live data stays on Indstocks)</div>
+          <div id="groww-conn-note" class="note">Connect your Groww Trading API token (₹0 free order tier; expires 06:00 IST) or API Key + Secret. All live market quotes stay on Indstocks.</div>
+        </div>
+        <div class="broker-actions">
+          <button id="groww-sync-btn" type="button">Sync account</button>
+          <button id="groww-disconnect-btn" type="button" class="quiet">Disconnect</button>
+        </div>
+      </div>
+      <div class="gtt-builder">
+        <label class="inp">
+          <span>Access token (direct)</span>
+          <input id="groww-token" type="password" placeholder="Paste Groww daily access token…" autocomplete="off">
+        </label>
+        <label class="inp">
+          <span>OR API key</span>
+          <input id="groww-api-key" type="text" placeholder="Groww User API key" autocomplete="off">
+        </label>
+        <label class="inp">
+          <span>API secret</span>
+          <input id="groww-api-secret" type="password" placeholder="Groww API secret" autocomplete="off">
+        </label>
+        <button id="groww-connect-btn" type="button" class="exec-sim">Save &amp; Connect Groww</button>
+      </div>
+      <div class="tiles" id="groww-margin-tiles"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="h2" role="heading" aria-level="2">Groww orders today</div>
+        <label class="field">Segment
+          <select id="groww-segment">
+            <option value="FNO" selected>FNO (Options &amp; Futures)</option>
+            <option value="CASH">CASH (Equity)</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-wrap"><table id="groww-orders-table" class="num"></table></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="h2" role="heading" aria-level="2">Groww open positions</div>
+      </div>
+      <div class="table-wrap"><table id="groww-positions-table" class="num"></table></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="h2" role="heading" aria-level="2">Groww holdings</div>
+      </div>
+      <div class="table-wrap"><table id="groww-holdings-table" class="num"></table></div>
+    </section>
+  </section>
+
+  <div class="layout" id="desk-layout">
+    <aside class="card inputs" aria-label="Inputs">
+      <details id="inputs-details" open>
+        <summary>
+          <span class="h2">Inputs</span>
+          <span class="muted">the desk recalculates as you type</span>
+        </summary>
+        <div class="inputs-body">
+          <div class="fieldset" id="broker-fieldset" role="group" aria-labelledby="broker-title">
+            <div class="group-title" id="broker-title">Live broker settings</div>
+            <label class="inp">
+              <span>Broker</span>
+              <select id="broker-select"></select>
+            </label>
+            <div id="broker-fields" class="broker-fields"></div>
+            <div class="broker-actions">
+              <button id="broker-connect" type="button">Save &amp; Connect</button>
+              <button id="broker-disconnect" type="button" class="quiet">Disconnect</button>
+            </div>
+            <div class="note" id="broker-status-text"></div>
+          </div>
+          <div class="fieldset" role="group" aria-labelledby="market-title">
+            <div class="group-title" id="market-title">Synthetic market</div>
+            <div class="fields" id="market-fields"></div>
+            <div class="note" id="market-note">Changing these starts a fresh synthetic market.</div>
+          </div>
+          <div class="fieldset" role="group" aria-labelledby="settings-title">
+            <div class="group-title" id="settings-title">Settings</div>
+            <div class="fields" id="settings-fields"></div>
+          </div>
+          <div class="fieldset" role="group" aria-labelledby="costs-title">
+            <div class="group-title" id="costs-title">Order costs</div>
+            <div class="fields" id="cost-fields"></div>
+          </div>
+          <div class="fieldset" role="group" aria-labelledby="risk-title">
+            <div class="group-title" id="risk-title">Risk limits for buying</div>
+            <div class="fields" id="risk-fields"></div>
+          </div>
+          <button id="inputs-reset" type="button" class="quiet">Reset all inputs</button>
+        </div>
+      </details>
+    </aside>
+
+    <main id="main">
+      <section class="tiles" id="tiles" aria-label="Market state"></section>
+
+      <section class="card">
+        <div class="card-head">
+          <div class="h2" role="heading" aria-level="2">Open interest by strike</div>
+          <div class="legend" id="oi-legend"></div>
+        </div>
+        <div class="chart" id="oi-chart"></div>
+        <div class="note" id="buildup"></div>
+      </section>
+
+      <div class="row">
+        <section class="card">
+          <div class="card-head">
+            <div class="h2" role="heading" aria-level="2">IV smile</div>
+            <div class="legend" id="curve-legend"></div>
+          </div>
+          <div class="chart" id="curve-chart"></div>
+          <div class="note" id="curve-note"></div>
+        </section>
+        <section class="card">
+          <div class="card-head">
+            <div class="h2" role="heading" aria-level="2">Chain analyzer summary</div>
+          </div>
+          <div class="summary" id="summary"></div>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <div class="h2" role="heading" aria-level="2">Strategies</div>
+          <div class="legend" id="payoff-legend"></div>
+        </div>
+        <div class="seg" id="family-tabs" role="tablist" aria-label="Side">
+          <button type="button" role="tab" data-family="selling" aria-selected="true">Selling</button>
+          <button type="button" role="tab" data-family="buying" aria-selected="false">Buying</button>
+        </div>
+        <div id="pick-box" class="pick-box" hidden>
+          <div class="card-head">
+            <div class="group-title" id="pick-title">Strategy picker: what fits now</div>
+            <label class="check"><input id="pick-rank" type="checkbox"> Rank with the evaluator</label>
+          </div>
+          <div class="pick-situation" id="pick-situation"></div>
+          <div class="pick-list" id="pick-list"></div>
+        </div>
+        <div class="tabs-scroll"><div class="seg" id="strategy-tabs" role="tablist" aria-label="Strategy"></div></div>
+        <div id="custom-editor" class="custom-editor" hidden></div>
+        <div class="strategy-body">
+          <div class="strategy-side">
+            <div class="strategy-inputs" id="strategy-inputs"></div>
+            <div class="stats" id="strategy-stats"></div>
+          </div>
+          <div class="chart" id="payoff-chart"></div>
+        </div>
+        <div class="row">
+          <div class="table-wrap">
+            <div class="legs-head">
+              <div class="group-title">Contracts to trade</div>
+              <button id="add-to-basket" type="button">Add strategy to basket</button>
+            </div>
+            <table id="legs" class="num"></table>
+          </div>
+          <div class="table-wrap"><table id="payoff-table" class="num"></table></div>
+        </div>
+        <div id="eval-box" class="edge-box" hidden>
+          <div class="group-title">Entry evaluator: should I take this order?</div>
+          <div class="carry-verdict" id="eval-verdict"></div>
+          <div class="stats" id="eval-stats"></div>
+          <div class="checks" id="eval-checks"></div>
+          <div class="note" id="eval-reasons"></div>
+        </div>
+        <div id="edge-box" class="edge-box" hidden>
+          <div class="group-title">Edge check for buying</div>
+          <div class="note" id="edge-note"></div>
+          <div class="table-wrap"><table id="edge-table" class="num"></table></div>
+        </div>
+        <div id="carry-box" class="edge-box" hidden>
+          <div class="card-head">
+            <div class="group-title">Carry trade decision (BTST and swing)</div>
+            <button id="carry-place" type="button" class="quiet">Place this carry trade</button>
+          </div>
+          <div class="carry-verdict" id="carry-verdict"></div>
+          <div class="stats" id="carry-stats"></div>
+          <div class="table-wrap"><table id="carry-plan" class="num"></table></div>
+          <div class="note" id="carry-reasons"></div>
+        </div>
+      </section>
+
+      <section class="card" id="basket-card">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Order basket <span id="basket-count" class="muted"></span></div>
+            <div class="note" id="basket-summary">Add a strategy above or click any option LTP in the chain below to stage orders.</div>
+          </div>
+          <div class="basket-actions">
+            <button id="basket-clear" type="button" class="quiet">Clear</button>
+            <button id="exec-real" type="button" class="exec-real" disabled title="Connect Groww in Groww Orders to enable real order placement">Execute Real (Groww)</button>
+            <button id="exec-sim" type="button" class="exec-sim">Execute in Simulation</button>
+          </div>
+        </div>
+        <div id="basket-risk-bar" class="simlab-levels" hidden></div>
+        <div class="table-wrap"><table id="basket-table" class="num"></table></div>
+      </section>
+
+      <section class="card" id="sim-card">
+        <div class="card-head">
+          <div class="h2" role="heading" aria-level="2">Paper simulator</div>
+          <div class="muted" id="sim-mode"></div>
+        </div>
+        <div class="sim-controls" id="sim-controls">
+          <div class="seg" id="holding-tabs" role="tablist" aria-label="Holding">
+            <button type="button" role="tab" data-holding="intraday" aria-selected="true">Intraday</button>
+            <button type="button" role="tab" data-holding="btst" aria-selected="false">BTST</button>
+            <button type="button" role="tab" data-holding="swing" aria-selected="false">Swing</button>
+          </div>
+          <button id="sim-place" type="button">Place selected strategy</button>
+          <button id="sim-exit-all" type="button" class="quiet">Exit all</button>
+        </div>
+        <div class="sim-controls rm-controls" id="rm-controls">
+          <label class="check"><input id="rm-on" type="checkbox"> Exit manager</label>
+          <span class="group">
+            <span class="muted">Chain wall breaks</span>
+            <div class="seg" id="rm-wall" role="tablist" aria-label="When a chain wall breaks">
+              <button type="button" role="tab" data-rm-wall="exit" aria-selected="true">exit</button>
+              <button type="button" role="tab" data-rm-wall="tighten" aria-selected="false">tighten SL</button>
+              <button type="button" role="tab" data-rm-wall="off" aria-selected="false">off</button>
+            </div>
+          </span>
+          <span class="group">
+            <span class="muted">Before major events</span>
+            <div class="seg" id="rm-event" role="tablist" aria-label="Before major events">
+              <button type="button" role="tab" data-rm-event="tighten" aria-selected="true">tighten SL</button>
+              <button type="button" role="tab" data-rm-event="exit" aria-selected="false">exit</button>
+              <button type="button" role="tab" data-rm-event="hedge" aria-selected="false">suggest hedge</button>
+            </div>
+          </span>
+          <span class="muted" id="rm-note"></span>
+        </div>
+        <div id="gen-box" class="pick-box gen-box" hidden>
+          <div class="card-head">
+            <div class="group-title">Trade generator</div>
+            <label class="check"><input id="gen-show" type="checkbox"> Show proposals</label>
+          </div>
+          <div class="sim-controls">
+            <div class="seg" id="gen-stage" role="tablist" aria-label="Generator stage">
+              <button type="button" role="tab" data-gen-stage="proposals" aria-selected="true">A · proposals, you decide</button>
+              <button type="button" role="tab" data-gen-stage="paper" aria-selected="false">B · paper on its own</button>
+            </div>
+            <span class="group">
+              <span class="muted">Selling size</span>
+              <div class="seg" id="gen-sizing" role="tablist" aria-label="Selling size">
+                <button type="button" role="tab" data-gen-sizing="volatility" aria-selected="true">by volatility</button>
+                <button type="button" role="tab" data-gen-sizing="fixed_fraction" aria-selected="false">fixed fraction of capital</button>
+              </div>
+            </span>
+            <label class="inp inline"><span>Max open</span><input id="gen-max-open" type="number" min="1" max="20" step="1"></label>
+            <label class="inp inline"><span>Daily loss limit</span><input id="gen-loss" type="number" min="1" step="500"></label>
+          </div>
+          <div class="sim-controls">
+            <button id="gen-place" type="button">Place top proposal</button>
+            <button id="gen-shutdown" type="button" class="danger">Kill switch</button>
+            <button id="gen-resume" type="button" class="quiet" hidden>Resume</button>
+          </div>
+          <div class="pick-situation" id="gen-status"></div>
+          <div class="pick-list" id="gen-list"></div>
+          <div class="note" id="gen-note"></div>
+        </div>
+        <div class="note" id="sim-message"></div>
+        <div class="table-wrap"><table id="sim-positions" class="num"></table></div>
+        <div id="overnight-box" class="edge-box" hidden>
+          <div class="card-head">
+            <div class="group-title" id="overnight-title">Overnight plan</div>
+            <button id="overnight-apply" type="button" class="quiet">Apply overnight plan</button>
+          </div>
+          <div class="table-wrap"><table id="overnight-table" class="num"></table></div>
+          <div class="note" id="overnight-note"></div>
+        </div>
+        <div class="risk-tiles" id="sim-risk"></div>
+        <details class="journal">
+          <summary>Trade journal</summary>
+          <div id="sim-journal" class="journal-list"></div>
+        </details>
+      </section>
+
+      <section class="card" id="news-card" hidden>
+        <div class="card-head">
+          <div class="h2" role="heading" aria-level="2">News and calendar</div>
+          <div class="muted" id="news-window"></div>
+        </div>
+        <div class="pick-situation" id="news-calendar"></div>
+        <div class="news-pause" id="news-pause" hidden></div>
+        <div class="news-input" id="news-input">
+          <label class="news-text"><span class="muted">Headline</span>
+            <input id="news-headline" type="text" maxlength="400" placeholder="Paste or type a headline">
+          </label>
+          <div class="seg" id="news-importance" role="tablist" aria-label="Importance">
+            <button type="button" role="tab" data-importance="auto" aria-selected="true">Auto</button>
+            <button type="button" role="tab" data-importance="1" aria-selected="false">1</button>
+            <button type="button" role="tab" data-importance="2" aria-selected="false">2</button>
+            <button type="button" role="tab" data-importance="3" aria-selected="false">3</button>
+          </div>
+          <button id="news-add" type="button">Add headline</button>
+        </div>
+        <div class="pick-situation" id="news-features"></div>
+        <div class="news-list" id="news-list"></div>
+        <div class="note">News only reduces risk here: a major headline tightens SLs for a while, pauses new trades and makes the evaluator skip. It never opens a trade.</div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div class="h2" role="heading" aria-level="2">Option chain</div>
+          <div class="seg small" id="chain-view">
+            <button type="button" data-view="prices" aria-pressed="true">Prices</button>
+            <button type="button" data-view="sens" aria-pressed="false">Greeks</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="chain" class="num"></table></div>
+        <div class="note" id="chain-note"></div>
+      </section>
+
+      <section class="card" id="coverage-card" hidden>
+        <div class="card-head">
+          <div class="h2" role="heading" aria-level="2">Snapshot coverage</div>
+        </div>
+        <div id="coverage" class="coverage"></div>
+      </section>
+
+      <div class="caution" id="caution"></div>
+    </main>
+  </div>
+
+  <div id="groww-modal-backdrop" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="groww-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <div id="groww-modal-title" class="h2">Confirm Real Order Execution (Groww)</div>
+          <div class="note">Entry orders only (no automatic SL/Target is placed on Groww). Buy hedge legs execute first.</div>
+        </div>
+        <button id="groww-modal-close" type="button" class="quiet modal-x" aria-label="Close popup">✕</button>
+      </div>
+      <div class="modal-controls">
+        <label class="field">Product
+          <select id="groww-product">
+            <option value="NRML" selected>NRML</option>
+            <option value="MIS">MIS</option>
+          </select>
+        </label>
+        <label class="field">Order type
+          <select id="groww-order-type">
+            <option value="MARKET" selected>MARKET</option>
+            <option value="LIMIT">LIMIT</option>
+          </select>
+        </label>
+        <button id="groww-modal-recheck" type="button" class="quiet">Recheck margin</button>
+      </div>
+      <div class="tiles" id="groww-modal-stats"></div>
+      <div id="groww-modal-error" class="notice modal-alert" hidden></div>
+      <div class="table-wrap"><table id="groww-preview-table" class="num"></table></div>
+      <div class="modal-foot">
+        <button id="groww-modal-cancel" type="button" class="quiet">Close</button>
+        <button id="groww-modal-place" type="button" class="exec-real-live" hidden>Confirm &amp; Execute on Groww</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="notify-modal-backdrop" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="notify-title">
+    <div class="modal-card notify-card">
+      <div class="modal-head">
+        <div>
+          <div id="notify-title" class="h2">Telegram notifications</div>
+          <div id="notify-summary" class="note"></div>
+        </div>
+        <button id="notify-close" type="button" class="quiet modal-x" aria-label="Close">✕</button>
+      </div>
+      <div id="notify-setup" class="notice" hidden>
+        Not set up yet. Make a bot with @BotFather in Telegram, then trade
+        <code>python -m optionselling.cli telegram-setup</code> and restart the desk.
+      </div>
+      <fieldset id="notify-cats" class="notify-cats">
+        <legend class="muted">Send me</legend>
+      </fieldset>
+      <div id="notify-msg" class="notice modal-alert" role="status" hidden></div>
+      <div class="modal-foot">
+        <button id="notify-test" type="button">Send test message</button>
+        <button id="notify-done" type="button" class="quiet">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tip" class="tip" hidden></div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+* text=auto
+*.sh text eol=lf
+.githooks/* text eol=lf
+*.wasm binary
+*.whl binary
+*.zip binary
+*.png binary

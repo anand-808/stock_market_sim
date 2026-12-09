@@ -1,0 +1,10 @@
+{
+  "name": "option-desk-relay",
+  "private": true,
+  "type": "module",
+  "description": "Read-only relay between the phone app and the INDstocks/Groww APIs (Cloudflare Worker).",
+  "devDependencies": {
+    "qrcode": "1.5.4",
+    "wrangler": "4.172.1"
+  }
+}

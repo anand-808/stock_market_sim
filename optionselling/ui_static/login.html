@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1a1a19">
+<title>Log in · Option selling desk</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="login-page">
+<main class="login-wrap">
+  <form id="login-form" class="card login-card" novalidate>
+    <div class="login-head">
+      <div class="h1" role="heading" aria-level="1">Option selling desk</div>
+      <div class="muted">Log in to continue</div>
+    </div>
+
+    <label class="login-field" for="login-user">
+      <span>Username</span>
+      <input id="login-user" name="username" type="text" autocomplete="username" autocapitalize="none"
+             spellcheck="false" required autofocus>
+    </label>
+
+    <label class="login-field" for="login-pass">
+      <span>Password</span>
+      <span class="login-pass-row">
+        <input id="login-pass" name="password" type="password" autocomplete="current-password" required>
+        <button id="login-show" type="button" class="quiet" aria-controls="login-pass" aria-pressed="false">Show</button>
+      </span>
+    </label>
+
+    <div id="login-msg" class="login-msg" role="alert" aria-live="assertive" hidden></div>
+
+    <button id="login-submit" type="submit" class="login-submit">Log in</button>
+  </form>
+</main>
+<script src="/login.js"></script>
+</body>
+</html>

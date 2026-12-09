@@ -1,0 +1,2376 @@
+"""Local desk UI server.
+
+A small HTTP server (standard library only) that serves the page from ui_static/ and JSON
+under /data/. With a login set (see desk_login.py) every page and /data/ route needs a session;
+only the login page, its script, the stylesheet and /auth/ are open:
+
+    GET  /login                                    login page (straight to the desk when logged in)
+    GET  /auth/status                              logged in?, lockout seconds left, tries left
+    POST /auth/login                               {"username", "password"}: sets the session cookie;
+                                                   401 wrong, 429 locked (Retry-After header)
+    POST /auth/logout                              ends the session
+
+    POST /data/view                                everything, with the page's inputs (JSON body below)
+    GET  /data/synthetic?advance=1&seed=7&reset=1   synthetic market, stepping one capture interval
+    GET  /data/stored?at=2026-12-01T11:07          replay the stored chain at a past minute
+    GET  /data/captures?day=2026-12-01             stored snapshots for a day, plus all days
+    GET  /data/coverage?start=...&end=...          gap reports per operating day
+    POST /data/fill-demo?days=3                    write synthetic history into the store
+    GET  /data/broker                              broker catalog, selected broker & token status
+    POST /data/broker                              switch broker, update daily token, or disconnect
+    GET  /data/search?q=...                        search stocks, indices & options
+    GET  /data/quote?code=...                      live quote lookup for one instrument
+    POST /data/watch                               add/remove/refresh watched live quotes
+    GET  /data/stream                              Server-Sent Events stream of live price ticks
+    GET  /data/notify                              Telegram notifications: set up?, categories, counts
+    POST /data/notify                              {"action": "test"} | {"action": "categories", "categories": {...}}
+
+POST /data/view body:
+    {"source": {"mode": "synthetic", "action": "none" | "step" | "reset", "seed": 7, "market": {...}}
+             | {"mode": "stored", "at": "2026-12-01T11:07:00+05:30"}
+             | {"mode": "live", "action": "none" | "refresh"},
+     "settings": {"unit_multiple": 75, "carry_rate": 0.065, ...},
+     "templates": {"iron_condor": {<template dict>, "units": 2}},
+     "custom": {"legs": [{"kind": "U", "side": "inverse", "strike": 24000, "units": 1, "entry": ""}],
+                "exit": {"sl_multiple": 0.5, "target_fraction": 0.5, "time_exit_minutes": 30}},
+     "after_days": 1,
+     "simulator": {"action": "place", "key": "long_call", "units": 1, "holding": "intraday"}
+                | {"action": "exit", "trade_id": "R0001"} | {"action": "exit_all"}
+                | {"action": "generator_stage", "stage": "proposals" | "paper"}
+                | {"action": "generator_place", "key": "...", "style": "atm", "holding": "intraday"}
+                | {"action": "generator_shutdown"} | {"action": "generator_resume"},
+     "generator": {"show": true, "sizing": "volatility" | "fixed_fraction", "max_open": 2,
+                   "daily_loss_limit": 10000}}
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import logging
+import math
+import mimetypes
+import signal
+import threading
+import time as _wallclock
+from datetime import date, datetime, timedelta
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from .desk_login import LoginSL, cleared_cookie, cookie_token, session_cookie
+from .notify import CATEGORIES, Notifier, TelegramError, journal_listener, save_categories
+from .buyer import GuardrailError, LimitBreach, RiskBook
+from .clock import capture_grid, day_bounds, is_operating_day, localize, now_local, previous_trading_days, session_bounds
+from .config import DEFAULT, Settings
+from .desk import CUSTOM_KEY, custom_build, desk_view, jsonable, news_view, parse_template_overrides, settings_with
+from .generator import SIZINGS, STAGES, TradeGenerator, PaperTrader
+from .news import NewsSL, NewsItem, NewsRules, make_item, news_between, save_news
+from .overnight import OvernightPlanner
+from .exits import ExitManager, ExitManagerRules
+from .feeds import (
+    BROKER_SPECS,
+    BrokerConfigError,
+    BrokerError,
+    BrokerFeed,
+    SyntheticFeed,
+    TokenExpiredError,
+    available_brokers,
+    create_broker_feed,
+)
+from .groww import GrowwTrader
+from .model import ChainFrame, ChainRow, Kind, finite
+from .pricing import price_chain
+from .private_files import broker_file, write_private
+from .session_store import SESSION_ATTRS, restore_session, save_session
+from .simlab import SimulationSession
+from .simulator import Simulator
+from .strategies import FULL_LIBRARY, HOLDINGS, build, pick_expiry, with_holding
+from .telemetry import TelemetryStore
+from .volatility import synthetic_daily_bars
+
+log = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).parent / "ui_static"
+STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
+                "/login": "login.html", "/login.html": "login.html", "/login.js": "login.js"}
+OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
+MAX_BODY_BYTES = 1_000_000
+LIVE_CHAIN_TTL_SECONDS = 15.0
+
+# Background running (server only). Wall-clock seconds between the server's own synthetic steps:
+# "fast" matches the page's Auto step; "realtime" takes one 3-minute step every 3 minutes.
+AUTORUN_PACES = {"fast": 4.0, "realtime": 180.0}
+AWAY_LOG_LIMIT = 500          # background events kept for the "while you were away" card
+SESSION_SAVE_SECONDS = 15.0   # how often the server saves its session to disk when it changed
+
+# Synthetic market inputs from the page: (type, lowest, highest).
+MARKET_LIMITS = {
+    "spot": (float, 100.0, 1e7),
+    "vix": (float, 1.0, 150.0),
+    "strike_step": (float, 0.5, 1e5),
+    "strikes_each_side": (int, 5, 60),
+    "expiry_days": (int, 0, 60),
+    "second_expiry_days": (int, 1, 120),
+    "slope": (float, -5.0, 5.0),
+    "curvature": (float, 0.0, 50.0),
+}
+DEFAULT_MARKET = {
+    "spot": 24000.0,
+    "vix": 13.0,
+    "strike_step": 50.0,
+    "strikes_each_side": 20,
+    "expiry_days": 2,
+    "second_expiry_days": 9,
+    "slope": -0.6,
+    "curvature": 3.0,
+}
+
+RISK_LIMIT_FIELDS = {
+    "capital": (float, 1_000.0, 1e10),
+    "risk_per_trade_pct": (float, 0.0001, 0.1),
+    "max_premium_per_trade": (float, 0.0, 1e9),
+    "daily_loss_limit": (float, 0.0, 1e9),
+    "weekly_loss_limit": (float, 0.0, 1e9),
+    "max_open_carry_trades": (int, 0, 50),
+}
+
+
+def risk_limits_with(limits, raw: dict):
+    """Copy of the step 24 limits with range-checked values from the page."""
+    changes = {}
+    for name, value in (raw or {}).items():
+        if value is None or value == "":
+            continue
+        if name not in RISK_LIMIT_FIELDS:
+            raise ValueError(f"unknown risk limit {name}")
+        kind, lo, hi = RISK_LIMIT_FIELDS[name]
+        number = kind(float(value))
+        if not (lo <= number <= hi):
+            raise ValueError(f"{name.replace('_', ' ')} must be between {lo:g} and {hi:g}")
+        changes[name] = number
+    return dataclasses.replace(limits, **changes) if changes else limits
+
+
+def market_params(raw: dict | None) -> dict:
+    """Defaults merged with range-checked market inputs."""
+    params = dict(DEFAULT_MARKET)
+    for name, value in (raw or {}).items():
+        if value is None or value == "":
+            continue
+        if name not in MARKET_LIMITS:
+            raise ValueError(f"unknown market input {name}")
+        kind, lo, hi = MARKET_LIMITS[name]
+        try:
+            number = kind(float(value))
+        except (TypeError, ValueError):
+            raise ValueError(f"{name} must be a number") from None
+        if not (lo <= number <= hi):
+            raise ValueError(f"{name.replace('_', ' ')} must be between {lo:g} and {hi:g}")
+        params[name] = number
+    if params["second_expiry_days"] <= params["expiry_days"]:
+        raise ValueError("second expiry must be later than the first")
+    return params
+
+
+def _session_start(cfg: Settings, when: datetime) -> datetime:
+    """A sensible synthetic clock start: now if in session, else the next session's first slot."""
+    when = localize(when, cfg)
+    day = when.date()
+    open_dt, close_dt = session_bounds(day, cfg)
+    if is_operating_day(day) and open_dt <= when <= close_dt:
+        return when.replace(second=0, microsecond=0)
+    if is_operating_day(day) and when < open_dt:
+        return open_dt + timedelta(minutes=15)
+    day += timedelta(days=1)
+    while not is_operating_day(day):
+        day += timedelta(days=1)
+    return session_bounds(day, cfg)[0] + timedelta(minutes=15)
+
+
+# Actions on /data/groww that send something to the broker's order endpoints.
+ORDER_ACTIONS = frozenset({"place_order", "place_basket", "modify_order", "cancel_order", "square_off"})
+
+
+class LiveOrdersDisabled(BrokerConfigError):
+    """An order action was refused because real orders are off or the order was not confirmed."""
+
+
+class DeskState:
+    """Synthetic market with its own clock, live broker feed manager, and SQLite replay."""
+
+    def __init__(
+        self,
+        cfg: Settings = DEFAULT,
+        db_path: str | None = None,
+        seed: int = 7,
+        feed_factory=None,
+        groww_factory=None,
+        live_orders: bool = False,
+    ):
+        self.cfg = cfg
+        # Real broker orders are off unless the desk was started with --allow-live-orders, and
+        # even then every order request must carry "confirm": true (the page sends it only after
+        # the person confirms). Reading the account (margins, orders, positions) is always allowed.
+        self.live_orders = bool(live_orders)
+        self.db_path = db_path or cfg.sqlite_path
+        self.lock = threading.RLock()
+        self.market = dict(DEFAULT_MARKET)
+        self.sim: Simulator | None = None
+        self.generator: PaperTrader | None = None       # step 16: trade generator (stage A or B) on the paper
+        self.sim_message = ""
+        self._feed_factory = feed_factory or create_broker_feed
+        self._groww_factory = groww_factory or (lambda **kw: GrowwTrader(**kw))
+        self.groww_trader: GrowwTrader | None = None
+
+        # Live broker & real-time stream state.
+        self.broker_name = "indstocks"
+        self.live_feed: BrokerFeed | None = None
+        self.live_frame: ChainFrame | None = None
+        self.live_prev: ChainFrame | None = None
+        self.live_last_fetch_wall: float = 0.0
+        self.live_day_spots: dict[date, list[float]] = {}
+        self.live_daily_bars: list[dict] = []
+        self._live_fallback_bars: tuple[date, list[dict]] | None = None
+        self.simlab = SimulationSession(cfg)
+        self.watched: dict[str, dict] = {}
+        self._tick_seq = 0
+        self._tick_cond = threading.Condition()
+        self._closed = False
+        self.news = NewsSL([], NewsRules(), cfg)        # step 15: headlines and live alerts in the paper
+        self.overnight = OvernightPlanner(cfg=cfg)         # step 14: plans for paper trades before the close
+
+        # Background running. The server's runner thread (BackgroundRunner) reads these; the
+        # in-browser build has no runner, so `background` stays False there.
+        self.autorun = {"on": False, "pace": "fast"}
+        self.autorun_steps = 0           # synthetic steps the server took on its own, all time
+        self.away_log: list[dict] = []   # what happened in the background, oldest first
+        self.away_seq = 0
+        self.background = False
+        self.dirty = False               # something changed since the session was last saved
+        self._autorun_last_wall = 0.0
+        self._simlab_last_wall = 0.0
+        self._simlab_last_error = ""
+
+        self.reset(seed)
+        self.sim = Simulator(
+            cfg,
+            store=TelemetryStore(self.db_path, cfg, shared=True),
+            mode="manual",
+            risk=RiskBook(cfg=cfg),
+        )
+        self.generator = PaperTrader(self.sim, TradeGenerator(cfg=cfg))
+        self.notifier: Notifier | None = None
+        self.notify_settings_file: str | None = None
+        self._restore_broker_state()
+        self._restore_groww_state()
+
+    # ---- notifications ------------------------------------------------------------------------
+
+    def set_notifier(self, notifier: Notifier | None, settings_file: str | None = None) -> None:
+        """Send journal records (trades, alerts, news, generator) and desk events to Telegram."""
+        self.notifier = notifier
+        self.notify_settings_file = settings_file
+        if notifier is not None:
+            self.sim.listeners.append(journal_listener(notifier))
+
+    def _notify(self, category: str, text: str, key: str | None = None, cooldown: float | None = None) -> None:
+        if self.notifier is not None:
+            try:
+                self.notifier.notify(category, text, key=key, cooldown=cooldown)
+            except Exception:
+                log.exception("notification failed")
+
+    def notify_status(self) -> dict:
+        if self.notifier is None:
+            return {"configured": False, "labels": dict(CATEGORIES),
+                    "setup": "python -m optionselling.cli telegram-setup, then restart the desk"}
+        return self.notifier.status()
+
+    def notify_action(self, body: dict) -> dict:
+        if self.notifier is None:
+            raise ValueError("Telegram is not set up: trade python -m optionselling.cli telegram-setup, then restart the desk")
+        action = body.get("action")
+        if action == "test":
+            try:
+                self.notifier.send_now("test message from the desk. Notifications are working.")
+            except TelegramError as err:
+                raise ValueError(str(err)) from None
+        elif action == "categories":
+            chosen = body.get("categories")
+            if not isinstance(chosen, dict):
+                raise ValueError("categories must be an object of name: true/false")
+            self.notifier.set_categories({str(k): bool(v) for k, v in chosen.items()})
+            if self.notify_settings_file:
+                save_categories(sorted(self.notifier.categories), self.notify_settings_file)
+        else:
+            raise ValueError("action must be test or categories")
+        return self.notify_status()
+
+    def close(self) -> None:
+        if self.notifier is not None:
+            self.notifier.close(timeout=3.0)
+        with self._tick_cond:
+            self._closed = True
+            self._tick_cond.notify_all()
+        with self.lock:
+            if self.live_feed is not None:
+                try:
+                    self.live_feed.close()
+                except Exception:
+                    pass
+                self.live_feed = None
+            if self.sim is not None and self.sim.store is not None:
+                try:
+                    self.sim.store.close()
+                except Exception:
+                    pass
+
+    # ---- broker persistence & lifecycle --------------------------------------------------
+
+    def _broker_state_path(self) -> Path | None:
+        return broker_file(self.db_path, "broker")
+
+    def _save_broker_state(self, credentials: dict | None = None) -> None:
+        path = self._broker_state_path()
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            existing = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            payload = {
+                "broker": self.broker_name,
+                "credentials": credentials if credentials is not None else existing.get("credentials", {}),
+                "token_set_at": now_local(self.cfg).isoformat() if credentials else existing.get("token_set_at"),
+            }
+            write_private(path, json.dumps(payload, indent=2))
+        except Exception as err:
+            log.debug("Could not persist broker settings: %s", err)
+
+    def _restore_broker_state(self) -> None:
+        path = self._broker_state_path()
+        saved: dict = {}
+        if path is not None and path.exists():
+            try:
+                saved = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                saved = {}
+        broker = saved.get("broker") or self.broker_name
+        if broker not in BROKER_SPECS:
+            broker = "indstocks"
+        self.broker_name = broker
+        creds = saved.get("credentials") or {}
+        set_at_raw = saved.get("token_set_at")
+        set_at = datetime.fromisoformat(set_at_raw) if set_at_raw else None
+        try:
+            kwargs = {"on_tick": self._on_live_tick}
+            if broker == "indstocks" and set_at is not None:
+                kwargs["token_set_at"] = set_at
+            self.live_feed = self._feed_factory(broker, credentials=creds, cfg=self.cfg, **kwargs)
+            # Only auto-start stream if token is still active (not past 07:00 IST).
+            if self.live_feed.supports_live_stream() and hasattr(self.live_feed, "is_token_expired"):
+                if not self.live_feed.is_token_expired() and hasattr(self.live_feed, "start_stream"):
+                    self.live_feed.start_stream()
+        except Exception as err:
+            log.debug("Could not restore broker %s: %s", broker, err)
+            self.live_feed = None
+
+    # ---- Groww execution broker persistence & lifecycle ----------------------------------
+
+    def _groww_state_path(self) -> Path | None:
+        return broker_file(self.db_path, "groww")
+
+    def _save_groww_state(
+        self,
+        *,
+        access_token: str = "",
+        api_key: str = "",
+        api_secret: str = "",
+        token_set_at: datetime | None = None,
+    ) -> None:
+        path = self._groww_state_path()
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "access_token": access_token,
+                "api_key": api_key,
+                "api_secret": api_secret,
+                "token_set_at": token_set_at.isoformat() if token_set_at else None,
+            }
+            write_private(path, json.dumps(payload, indent=2))
+        except Exception as err:
+            log.debug("Could not persist Groww execution settings: %s", err)
+
+    def _restore_groww_state(self) -> None:
+        path = self._groww_state_path()
+        if path is None or not path.exists():
+            return
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        tok = str(saved.get("access_token") or "").strip()
+        akey = str(saved.get("api_key") or "").strip()
+        asec = str(saved.get("api_secret") or "").strip()
+        if not tok and not (akey and asec):
+            return
+        set_at_raw = saved.get("token_set_at")
+        set_at = datetime.fromisoformat(set_at_raw) if set_at_raw else None
+        cache_dir = Path(self.db_path).parent / "instruments"
+        try:
+            self.groww_trader = self._groww_factory(
+                access_token=tok,
+                api_key=akey,
+                api_secret=asec,
+                token_set_at=set_at,
+                cache_dir=cache_dir,
+                cfg=self.cfg,
+            )
+        except Exception as err:
+            log.debug("Could not restore Groww execution client: %s", err)
+            self.groww_trader = None
+
+    def groww_status(self) -> dict:
+        with self.lock:
+            trader = self.groww_trader
+        if trader is None:
+            return jsonable({
+                "status": {
+                    "broker": "groww",
+                    "label": "Groww (Orders & Portfolio)",
+                    "connected": False,
+                    "token_present": False,
+                    "token_masked": "",
+                    "token_status": "missing",
+                    "token_expires_at": None,
+                    "daily_token_expiry": "06:00 IST",
+                    "has_api_key": False,
+                    "last_error": None,
+                    "live_orders": self.live_orders,
+                },
+            })
+        status = dict(trader.status())
+        status["live_orders"] = self.live_orders
+        return jsonable({"status": status})
+
+    def _require_groww(self) -> GrowwTrader:
+        with self.lock:
+            trader = self.groww_trader
+        if trader is None:
+            raise BrokerConfigError("Groww order execution is not connected. Connect Groww in Broker settings first.")
+        return trader
+
+    def groww_action(self, body: dict) -> dict:
+        if not isinstance(body, dict):
+            raise ValueError("request body must be a JSON object")
+        action = str(body.get("action") or "status").strip().lower()
+        segment = str(body.get("segment") or "FNO").strip().upper()
+        if action in ORDER_ACTIONS:
+            if not self.live_orders:
+                raise LiveOrdersDisabled(
+                    "Real orders are off. Nothing was sent to Groww. To allow them, restart the desk "
+                    "with --allow-live-orders.")
+            if body.get("confirm") is not True:
+                raise LiveOrdersDisabled("Order not confirmed. Nothing was sent to Groww.")
+
+        if action in ("status", "state"):
+            return self.groww_status()
+
+        if action == "disconnect":
+            with self.lock:
+                self.groww_trader = None
+                self._save_groww_state()
+            return self.groww_status()
+
+        if action == "connect":
+            tok = str(body.get("access_token") or body.get("token") or "").strip()
+            akey = str(body.get("api_key") or "").strip()
+            asec = str(body.get("api_secret") or "").strip()
+            if not tok and not (akey and asec):
+                raise ValueError("Enter a Groww Access Token (or API Key + API Secret) to connect.")
+            cache_dir = Path(self.db_path).parent / "instruments" if str(self.db_path) != ":memory:" else Path("data/instruments")
+            trader = self._groww_factory(
+                access_token=tok,
+                api_key=akey,
+                api_secret=asec,
+                token_set_at=now_local(self.cfg) if tok else None,
+                cache_dir=cache_dir,
+                cfg=self.cfg,
+            )
+            with self.lock:
+                self.groww_trader = trader
+                self._save_groww_state(
+                    access_token=trader._access_token,
+                    api_key=akey,
+                    api_secret=asec,
+                    token_set_at=trader._token_set_at,
+                )
+            if body.get("verify", True):
+                return jsonable(trader.account_snapshot(segment=segment))
+            return jsonable({"status": trader.status()})
+
+        trader = self._require_groww()
+        if action == "sync":
+            return jsonable(trader.account_snapshot(segment=segment))
+        if action == "preview_basket":
+            return jsonable(trader.preview_basket(
+                body.get("legs") or [],
+                product=str(body.get("product") or "NRML"),
+                order_type=str(body.get("order_type") or "MARKET"),
+                unit_multiple=body.get("unit_multiple"),
+                underlying=str(body.get("underlying") or "NIFTY"),
+                limit_buffer_pct=float(body.get("limit_buffer_pct") or 0.0),
+            ))
+        if action == "place_basket":
+            res = trader.place_basket(
+                body.get("legs") or [],
+                product=str(body.get("product") or "NRML"),
+                order_type=str(body.get("order_type") or "MARKET"),
+                unit_multiple=body.get("unit_multiple"),
+                underlying=str(body.get("underlying") or "NIFTY"),
+                limit_buffer_pct=float(body.get("limit_buffer_pct") or 0.0),
+            )
+            snap = trader.account_snapshot(segment=segment)
+            snap["execution"] = res
+            return jsonable(snap)
+        if action == "place_order":
+            res = trader.place_order(
+                trading_symbol=str(body.get("trading_symbol") or ""),
+                quantity=int(body.get("quantity") or 0),
+                transaction_type=str(body.get("transaction_type") or "BUY"),
+                order_type=str(body.get("order_type") or "MARKET"),
+                product=str(body.get("product") or "NRML"),
+                exchange=str(body.get("exchange") or "NSE"),
+                segment=segment,
+                price=body.get("price"),
+                trigger_price=body.get("trigger_price"),
+            )
+            snap = trader.account_snapshot(segment=segment)
+            snap["execution"] = res
+            return jsonable(snap)
+        if action == "modify_order":
+            res = trader.modify_order(
+                str(body.get("groww_order_id") or ""),
+                segment=segment,
+                quantity=body.get("quantity"),
+                price=body.get("price"),
+                trigger_price=body.get("trigger_price"),
+                order_type=body.get("order_type"),
+            )
+            snap = trader.account_snapshot(segment=segment)
+            snap["execution"] = res
+            return jsonable(snap)
+        if action == "cancel_order":
+            res = trader.cancel_order(str(body.get("groww_order_id") or ""), segment=segment)
+            snap = trader.account_snapshot(segment=segment)
+            snap["execution"] = res
+            return jsonable(snap)
+        if action == "square_off":
+            res = trader.square_off_position(
+                trading_symbol=str(body.get("trading_symbol") or ""),
+                quantity=int(body.get("quantity") or 0),
+                exchange=str(body.get("exchange") or "NSE"),
+                segment=segment,
+                product=str(body.get("product") or "NRML"),
+            )
+            snap = trader.account_snapshot(segment=segment)
+            snap["execution"] = res
+            return jsonable(snap)
+        raise ValueError(f"unknown groww action {action!r}")
+
+    def _on_live_tick(self, tick: dict) -> None:
+        sid = str(tick.get("id") or "")
+        with self.lock:
+            for code, item in list(self.watched.items()):
+                if str(item.get("id")) == sid or code == tick.get("ws_code"):
+                    if tick.get("ltp") is not None:
+                        item["ltp"] = tick["ltp"]
+                        prev = item.get("prev_close")
+                        if isinstance(prev, (int, float)) and prev > 0:
+                            item["change"] = tick["ltp"] - prev
+                            item["change_pct"] = (item["change"] / prev) * 100.0
+                    for fld in ("bid", "ask", "volume", "oi", "high", "low", "lag_ms", "ts"):
+                        if tick.get(fld) is not None:
+                            item[fld] = tick[fld]
+                    item["stream"] = "websocket"
+        with self._tick_cond:
+            self._tick_seq += 1
+            self._tick_cond.notify_all()
+
+    def broker_status(self) -> dict:
+        with self.lock:
+            spec = BROKER_SPECS.get(self.broker_name, BROKER_SPECS["indstocks"])
+            if self.live_feed is not None:
+                st = self.live_feed.status()
+            else:
+                st = {
+                    "broker": self.broker_name,
+                    "label": spec["label"],
+                    "connected": False,
+                    "stream_active": False,
+                    "token_present": False,
+                    "token_masked": "",
+                    "token_status": "missing" if spec["implemented"] else "not_implemented",
+                    "token_expires_at": None,
+                    "daily_token_expiry": spec.get("daily_token_expiry"),
+                    "last_tick_at": None,
+                    "last_error": None if spec["implemented"] else spec["description"],
+                    "subscribed_count": 0,
+                }
+            st["implemented"] = spec["implemented"]
+            return jsonable({
+                "broker": self.broker_name,
+                "brokers": available_brokers(),
+                "status": st,
+                "watched": list(self.watched.values()),
+            })
+
+    def configure_broker(self, body: dict) -> dict:
+        if not isinstance(body, dict):
+            raise ValueError("request body must be a JSON object")
+        action = str(body.get("action") or "connect").strip().lower()
+        broker = str(body.get("broker") or self.broker_name).strip().lower()
+        if broker not in BROKER_SPECS:
+            raise ValueError(f"unknown broker {broker!r}")
+
+        with self.lock:
+            self.broker_name = broker
+            if action == "disconnect":
+                if self.live_feed is not None:
+                    self.live_feed.close()
+                self.live_feed = None
+                self.live_frame = None
+                self.live_prev = None
+                self.live_last_fetch_wall = 0.0
+                self._save_broker_state(credentials={})
+                return self.broker_status()
+
+            creds = body.get("credentials") or {}
+            if not isinstance(creds, dict):
+                raise ValueError("credentials must be an object")
+
+            if self.live_feed is not None:
+                self.live_feed.close()
+                self.live_feed = None
+            self.live_frame = None
+            self.live_prev = None
+            self.live_last_fetch_wall = 0.0
+
+            spec = BROKER_SPECS[broker]
+            if not spec["implemented"]:
+                self._save_broker_state(credentials={})
+                self.live_feed = self._feed_factory(broker, credentials=creds, cfg=self.cfg)
+                return self.broker_status()
+
+            token = str(creds.get("token") or "").strip()
+            if not token:
+                raise ValueError("Enter a daily access token to connect")
+
+            feed = self._feed_factory(broker, credentials={"token": token}, cfg=self.cfg, on_tick=self._on_live_tick)
+            self.live_feed = feed
+            self._save_broker_state(credentials={"token": token})
+
+            # Keep watched subscriptions alive on the new feed.
+            if self.watched:
+                feed.watch(list(self.watched.values()))
+
+            # Optional quick verification if requested (catches expired/401 tokens immediately).
+            if body.get("verify", True) and hasattr(feed, "ensure_instruments"):
+                try:
+                    feed.ensure_instruments(now_local(self.cfg))
+                except TokenExpiredError as err:
+                    # Keep the feed object so status shows token_status="expired" and last_error.
+                    self._notify("feed", "the broker token has expired; enter today's token on the desk.",
+                                 key="token-expired", cooldown=3 * 3600)
+                    return {**self.broker_status(), "error": str(err)}
+                except BrokerError as err:
+                    with self.lock:
+                        if hasattr(feed, "_last_error"):
+                            feed._last_error = str(err)
+            if feed.supports_live_stream() and hasattr(feed, "start_stream"):
+                feed.start_stream()
+        return self.broker_status()
+
+    # ---- search & live watchlist ---------------------------------------------------------
+
+    def search(self, query: str, limit: int = 25) -> dict:
+        q = str(query or "").strip()
+        if not q:
+            return {"query": "", "results": [], "source": "none"}
+        with self.lock:
+            feed = self.live_feed
+            synth_frame = self.frame
+        if feed is not None and hasattr(feed, "token_status") and feed.token_status() == "active":
+            try:
+                results = feed.search_instruments(q, limit=limit)
+                return jsonable({"query": q, "results": results, "source": feed.name})
+            except TokenExpiredError as err:
+                return jsonable({"query": q, "results": [], "source": feed.name, "needs_token": True, "error": str(err)})
+
+        # Fallback: search strikes inside the current active frame so Search stays useful offline.
+        q_up = q.upper()
+        terms = [t for t in q_up.split() if t]
+        results: list[dict] = []
+        if synth_frame is not None:
+            if all(t in "NIFTY SPOT INDEX" for t in terms):
+                results.append({
+                    "id": "SYNTH_SPOT",
+                    "symbol": "NIFTY (Synthetic)",
+                    "name": "Synthetic Nifty spot",
+                    "segment": "SYNTHETIC",
+                    "exchange": "SIM",
+                    "instrument_type": "INDEX",
+                    "expiry": None,
+                    "strike": None,
+                    "option_type": None,
+                    "ws_code": "SIM:SPOT",
+                    "rest_code": "SIM_SPOT",
+                })
+            for row in synth_frame.rows:
+                opt = "CE" if row.kind is Kind.UPPER else "PE"
+                sym = f"NIFTY {row.expiry.isoformat()} {row.strike:g} {opt}"
+                if all(t in sym.upper() for t in terms):
+                    results.append({
+                        "id": f"SIM_{row.expiry.isoformat()}_{row.strike:g}_{opt}",
+                        "symbol": sym,
+                        "name": f"Synthetic {sym}",
+                        "segment": "SYNTHETIC",
+                        "exchange": "SIM",
+                        "instrument_type": "OPT",
+                        "expiry": row.expiry.isoformat(),
+                        "strike": row.strike,
+                        "option_type": opt,
+                        "ws_code": f"SIM:{row.expiry.isoformat()}:{row.strike:g}:{opt}",
+                        "rest_code": f"SIM_{row.expiry.isoformat()}_{row.strike:g}_{opt}",
+                    })
+                    if len(results) >= limit:
+                        break
+        return jsonable({
+            "query": q,
+            "results": results,
+            "source": "synthetic",
+            "hint": "Connect a live broker in Broker settings to search live NSE stocks and options.",
+        })
+
+    def lookup_quote(self, instrument: dict | str) -> dict:
+        if isinstance(instrument, str) and instrument.startswith("SIM:"):
+            return self._synthetic_quote(instrument)
+        if isinstance(instrument, dict) and str(instrument.get("ws_code", "")).startswith("SIM:"):
+            return self._synthetic_quote(instrument["ws_code"])
+        with self.lock:
+            feed = self.live_feed
+        if feed is None:
+            raise BrokerConfigError("No live broker feed connected")
+        return jsonable(feed.fetch_quote(instrument))
+
+    def _synthetic_quote(self, ws_code: str) -> dict:
+        with self.lock:
+            f = self.frame
+        if ws_code == "SIM:SPOT":
+            return {
+                "id": "SYNTH_SPOT",
+                "symbol": "NIFTY (Synthetic)",
+                "segment": "SYNTHETIC",
+                "ws_code": ws_code,
+                "ltp": f.spot,
+                "bid": None,
+                "ask": None,
+                "volume": None,
+                "oi": None,
+                "ts": f.ts.isoformat(),
+                "stream": "synthetic",
+            }
+        parts = ws_code.split(":")
+        exp = date.fromisoformat(parts[1])
+        strike = float(parts[2])
+        kind = Kind.UPPER if parts[3] == "CE" else Kind.LOWER
+        row = f.lookup(exp, strike, kind)
+        return {
+            "id": ws_code,
+            "symbol": f"NIFTY {parts[1]} {strike:g} {parts[3]}",
+            "segment": "SYNTHETIC",
+            "expiry": parts[1],
+            "strike": strike,
+            "option_type": parts[3],
+            "ws_code": ws_code,
+            "ltp": row.ltp if row else None,
+            "bid": row.bid if row else None,
+            "ask": row.ask if row else None,
+            "volume": row.volume if row else None,
+            "oi": row.oi if row else None,
+            "ts": f.ts.isoformat(),
+            "stream": "synthetic",
+        }
+
+    def watch_action(self, body: dict) -> dict:
+        if not isinstance(body, dict):
+            raise ValueError("request body must be a JSON object")
+        action = str(body.get("action") or "add").strip().lower()
+        if action == "remove":
+            code = str(body.get("ws_code") or "").strip()
+            with self.lock:
+                self.watched.pop(code, None)
+            return jsonable({"watched": list(self.watched.values())})
+        if action == "refresh":
+            with self.lock:
+                items = list(self.watched.values())
+            for item in items:
+                try:
+                    q = self.lookup_quote(item)
+                    with self.lock:
+                        self.watched[q["ws_code"]] = q
+                except Exception:
+                    pass
+            return jsonable({"watched": list(self.watched.values())})
+        if action != "add":
+            raise ValueError("watch action must be add, remove or refresh")
+        inst = body.get("instrument")
+        if not inst:
+            raise ValueError("instrument is required")
+        quote = self.lookup_quote(inst)
+        with self.lock:
+            self.watched[quote["ws_code"]] = quote
+            watched = list(self.watched.values())
+        return jsonable({"quote": quote, "watched": watched})
+
+    def stream_snapshot(self) -> dict:
+        with self.lock:
+            feed = self.live_feed
+            watched = list(self.watched.values())
+            for item in watched:
+                if str(item.get("ws_code", "")).startswith("SIM:"):
+                    try:
+                        item.update(self._synthetic_quote(item["ws_code"]))
+                    except Exception:
+                        pass
+            ticks = feed.live_ticks() if feed is not None else {}
+            spot_tick = vix_tick = fut_tick = None
+            if feed is not None:
+                uid = str(getattr(feed, "underlying_id", ""))
+                vid = str(getattr(feed, "_vix_id", "") or "")
+                fid = str(getattr(feed, "_fut_id", "") or "")
+                if uid and uid in ticks and ticks[uid].get("ltp") is not None:
+                    spot_tick = ticks[uid]["ltp"]
+                if vid and vid in ticks and ticks[vid].get("ltp") is not None:
+                    vix_tick = ticks[vid]["ltp"]
+                if fid and fid in ticks and ticks[fid].get("ltp") is not None:
+                    fut_tick = ticks[fid]["ltp"]
+            simlab_snap = None
+            if self.simlab.live_mode and self.live_frame is not None and feed is not None:
+                live_overlaid = self._overlay_live_ticks(self.live_frame, feed)
+                prev_open = sum(1 for p in self.simlab.positions for l in p.legs if l.status == "open")
+                self.simlab.sync_live_frame(live_overlaid, self.cfg)
+                now_open = sum(1 for p in self.simlab.positions for l in p.legs if l.status == "open")
+                if now_open > prev_open:
+                    self._watch_simlab_open_legs()
+                simlab_snap = self.simlab.state()
+            status = self.broker_status()["status"]
+        return jsonable({
+            "seq": self._tick_seq,
+            "status": status,
+            "spot": spot_tick,
+            "vix": vix_tick,
+            "futures": fut_tick,
+            "watched": watched,
+            "ticks_count": len(ticks),
+            "simlab": simlab_snap,
+        })
+
+    # ---- synthetic market ----------------------------------------------------------------
+
+    def reset(self, seed: int, start: datetime | None = None, market: dict | None = None) -> None:
+        """Fresh synthetic market. Two frames are taken so OI change is available from the start."""
+        params = market_params(market) if market is not None else self.market
+        with self.lock:
+            self.seed = int(seed)
+            self.market = params
+            self.clock = _session_start(self.cfg, start or now_local(self.cfg))
+            if self.sim is not None and self.sim.open_positions():
+                self.sim.abandon_all("market_reset", self.clock)
+            self.news = NewsSL([], self.news.rules, self.cfg)
+            self.overnight = OvernightPlanner(self.overnight.rules, self.cfg)
+            if self.generator is not None:
+                self.generator.generator.reset()
+            self.feed = SyntheticFeed(
+                spot=params["spot"], vix=params["vix"], strike_step=params["strike_step"],
+                strikes_each_side=params["strikes_each_side"],
+                expiry_lead_days=(params["expiry_days"], params["second_expiry_days"]),
+                slope=params["slope"], curvature=params["curvature"],
+                seed=self.seed, move_spot=True, expiry_base=self.clock.date(), cfg=self.cfg,
+            )
+            self.prev = self.feed.fetch_frame(self.clock - timedelta(minutes=self.cfg.capture_interval_minutes))
+            self.frame = self.feed.fetch_frame(self.clock)
+            self.day_spots = {self.clock.date(): [self.prev.spot, self.frame.spot]}
+            bars = synthetic_daily_bars(self.clock.date() - timedelta(days=440), 300, seed=self.seed,
+                                        spot=params["spot"], long_trade_vol=params["vix"] / 100.0 / 1.1)
+            scale = self.prev.spot / bars[-1]["close"]
+            self.daily_bars = [dict(b, open=b["open"] * scale, high=b["high"] * scale, low=b["low"] * scale,
+                                    close=b["close"] * scale) for b in bars]
+
+    def advance(self, minutes: int | None = None) -> None:
+        with self.lock:
+            step = timedelta(minutes=minutes or self.cfg.capture_interval_minutes)
+            nxt = self.clock + step
+            close_dt = session_bounds(nxt.date(), self.cfg)[1]
+            if nxt > close_dt:
+                nxt = _session_start(self.cfg, close_dt + timedelta(minutes=1))
+            done_day = self.clock.date()
+            self.clock = nxt
+            self.prev = self.frame
+            self.frame = self.feed.fetch_frame(nxt)
+            if nxt.date() != done_day and self.day_spots.get(done_day):
+                a = self.day_spots[done_day]
+                bar = {"day": done_day.isoformat(), "open": a[0], "high": max(a), "low": min(a), "close": a[-1],
+                       "vix_close": self.frame.vix}
+                self.daily_bars = self.daily_bars + [bar]
+            self.day_spots.setdefault(nxt.date(), []).append(self.frame.spot)
+            if self.sim is not None:
+                priced = price_chain(self.frame, self.cfg, nxt)
+                self.news.on_capture(self.sim, priced, nxt)       # headlines first, then the trades are marked
+                if self.sim.open_positions():
+                    self.sim.mark(priced, nxt, self.events())
+                if self.generator is not None:                    # step 16: loss check, then stage B entries
+                    made = self.generator.on_capture(priced, nxt, self.daily_bars, self.today(), self.events(),
+                                                     list(self.news.items), self._news_pause(nxt))
+                    if made is not None:
+                        self.sim_message = self._generator_text(made)
+
+    def _news_pause(self, now: datetime) -> str | None:
+        return f"news pause until {self.news.paused_until:%H:%M}" if self.news.paused(now) else None
+
+    @staticmethod
+    def _generator_text(made: dict) -> str:
+        payoff = made.get("payoff")
+        if payoff == "placed":
+            return f"Trade generator placed {made['trade_id']}: {made['proposal']['label']} ({made.get('how')})."
+        if payoff == "skip":
+            return f"Trade generator: no new trade ({made.get('reason')})."
+        if payoff == "no_trade":
+            return "Trade generator proposes no trade: " + "; ".join(made.get("reasons") or [])
+        if payoff in ("refused", "not_placed"):
+            return "Trade generator: not placed: " + "; ".join(made.get("reasons") or [])
+        if payoff == "proposed":
+            top = (made.get("top") or [{}])[0]
+            return f"Trade generator proposes {top.get('label')} (waiting for you)."
+        return f"Trade generator: {payoff}."
+
+    def set_generator(self, spec, cfg: Settings) -> None:
+        """Step 16 settings from the page: sizing for selling, maximum open trades, daily loss limit."""
+        if not isinstance(spec, dict):
+            raise ValueError("generator must be an object")
+        if self.generator is None:
+            return
+        with self.lock:
+            trader = self.generator
+            trader.generator.cfg = cfg
+            sizing = spec.get("sizing")
+            if sizing is not None:
+                if sizing not in SIZINGS:
+                    raise ValueError(f"sizing must be one of {SIZINGS}")
+                if sizing != trader.generator.rules.sizing:
+                    trader.generator.rules = dataclasses.replace(trader.generator.rules, sizing=sizing)
+            max_open = spec.get("max_open")
+            loss = spec.get("daily_loss_limit")
+            if max_open is not None and not 1 <= int(max_open) <= 20:
+                raise ValueError("max_open must be between 1 and 20")
+            if loss is not None and not 0 < float(loss) <= 1e9:
+                raise ValueError("daily_loss_limit must be above zero")
+            trader.set_limits(self.clock, max_open, loss)
+
+    def generator_view(self, cfg: Settings, show: bool) -> dict | None:
+        """Trader status and, when asked, the proposals at this minute (not journaled)."""
+        if self.generator is None or self.sim is None:
+            return None
+        with self.lock:
+            out = {"status": self.generator.status(self.clock), "generation": None}
+            if show:
+                priced = price_chain(self.frame, cfg, self.clock)
+                try:
+                    gen = self.generator.generator.generate(
+                        priced, self.daily_bars, self.clock, self.events(), list(self.news.items), risk=self.sim.risk,
+                        open_trades=self.sim.open_positions(), book=self.book(), today=self.today())
+                    out["generation"] = gen.summary()
+                except ValueError as err:
+                    out["generation"] = {"error": str(err)}
+        return jsonable(out)
+
+    def events(self) -> list:
+        """Calendar items around the market's clock from the SQLite (add them with add-event)."""
+        if self.sim is None or self.sim.store is None:
+            return []
+        day = self.clock.date()
+        return self.sim.store.events_between(day - timedelta(days=1), day + timedelta(days=10))
+
+    def add_headline(self, spec: dict) -> NewsItem:
+        """A headline typed into the desk: scored, kept in the SQLite and acted on at once."""
+        if not isinstance(spec, dict):
+            raise ValueError("news must be an object")
+        imp = spec.get("importance")
+        item = make_item(self.clock, str(spec.get("headline", "")), "desk", int(imp) if imp not in (None, "", "auto") else None,
+                         spec.get("topic") or None, cfg=self.cfg)
+        with self.lock:
+            if self.sim is not None and self.sim.store is not None:
+                save_news(self.sim.store, item)
+            self.news.add(item)
+            if self.sim is not None:
+                raised = self.news.on_capture(self.sim, price_chain(self.frame, self.cfg, self.clock), self.clock)
+                self.sim_message = (f"Major headline: tightened {sum(len(a['actions']) for a in raised)} trade(s), "
+                                    f"new trades paused until {self.news.paused_until:%H:%M}." if raised
+                                    else f"Headline added ({item.topic}, importance {item.importance}, sentiment {item.sentiment:+.2f}).")
+        return item
+
+    def overnight_plans(self, cfg: Settings | None = None) -> list[dict]:
+        """Step 14 plan for every open paper trade (shown at any time, applied on request)."""
+        if self.sim is None or not self.sim.open_positions():
+            return []
+        cfg = cfg or self.cfg
+        priced = price_chain(self.frame, cfg, self.clock)
+        made = self.overnight.decide(self.sim, priced, self.clock, self.daily_bars, self.today(), self.events(),
+                                     book=self.book(), news_alert=self.news.alert_today(self.clock))
+        return [d.summary() for d in made]
+
+    def today(self) -> dict:
+        spots = self.day_spots.get(self.clock.date()) or [self.frame.spot]
+        return {"day": self.clock.date().isoformat(), "open": spots[0], "high": max(spots), "low": min(spots),
+                "close": spots[-1]}
+
+    def book(self) -> dict:
+        """What the hard rules need from the paper: today's realized P and L, open loss and margin."""
+        today = self.clock.date()
+        realized = sum(p.final_gd for p in self.sim.closed_positions() if p.exited_at and p.exited_at.date() == today)
+        open_loss = open_margin = 0.0
+        for p in self.sim.open_positions():
+            m = p.last_mark
+            if m is not None:
+                open_loss += max(-m.gd, 0.0)
+                open_margin += m.margin_used if p.family == "selling" else p.open_premium_paid()
+        return {"realized_today": realized, "open_loss": open_loss, "open_margin": open_margin}
+
+    # ---- background running (server only) ------------------------------------------------
+
+    def _note(self, kind: str, text: str, **extra) -> None:
+        """Remember something that happened in the background, for the "while you were away" card.
+        Call with self.lock held."""
+        self.away_seq += 1
+        self.away_log.append(dict(seq=self.away_seq, wall=now_local(self.cfg).isoformat(timespec="seconds"),
+                                  clock=self.clock.isoformat(), kind=kind, text=text, **extra))
+        if len(self.away_log) > AWAY_LOG_LIMIT:
+            del self.away_log[:-AWAY_LOG_LIMIT]
+
+    def autorun_status(self, since: int | None = None) -> dict:
+        """GET /data/autorun: is the server stepping on its own, and (with ?since=N) what it noted
+        after event N."""
+        with self.lock:
+            sim = self.sim
+            out = {
+                "available": self.background,
+                "on": bool(self.autorun.get("on")),
+                "pace": self.autorun.get("pace", "fast"),
+                "paces": dict(AUTORUN_PACES),
+                "steps": self.autorun_steps,
+                "clock": self.clock.isoformat(),
+                "seq": self.away_seq,
+                "simlab_watching": bool(self.simlab.live_mode and self.live_feed is not None),
+                "open_trades": len(sim.open_positions()) if sim is not None else 0,
+                "realized_total": sum(p.final_gd or 0.0 for p in sim.closed_positions()) if sim is not None else 0.0,
+                "open_gd": sum(p.last_mark.gd for p in sim.open_positions() if p.last_mark is not None)
+                if sim is not None else 0.0,
+            }
+            if since is not None:
+                events = [e for e in self.away_log if e["seq"] > since]
+                first_kept = self.away_log[0]["seq"] if self.away_log else self.away_seq + 1
+                out["events"] = events[-100:]
+                out["events_total"] = len(events) + max(0, first_kept - 1 - since)
+        return jsonable(out)
+
+    def autorun_action(self, body: dict) -> dict:
+        """POST /data/autorun {"on": bool, "pace": "fast"|"realtime"}: step on the server, page or no page."""
+        if not isinstance(body, dict):
+            raise ValueError("request body must be a JSON object")
+        if not self.background:
+            raise ValueError("Background running needs the desk server; this copy only runs while the page is open.")
+        with self.lock:
+            pace = body.get("pace")
+            if pace is not None:
+                if pace not in AUTORUN_PACES:
+                    raise ValueError(f"pace must be one of {', '.join(AUTORUN_PACES)}")
+                self.autorun["pace"] = pace
+            if "on" in body:
+                on = bool(body["on"])
+                if on != bool(self.autorun.get("on")):
+                    self.autorun["on"] = on
+                    self._autorun_last_wall = _wallclock.monotonic()  # first step one full interval from now
+                    self._note("autorun", "Server auto step turned " + ("on." if on else "off."))
+            self.dirty = True
+        return self.autorun_status()
+
+    def background_tick(self, now_wall: float | None = None) -> int:
+        """One beat of the server's runner: a synthetic step when one is due, then the SimLab
+        live-paper check. Returns the number of synthetic steps taken (0 or 1)."""
+        now_wall = _wallclock.monotonic() if now_wall is None else now_wall
+        stepped = 0
+        with self.lock:
+            interval = AUTORUN_PACES.get(self.autorun.get("pace"), AUTORUN_PACES["fast"])
+            if self.autorun.get("on") and now_wall - self._autorun_last_wall >= interval:
+                before = len(self.sim.actions) if self.sim is not None else 0
+                try:
+                    self.advance()
+                except Exception as err:
+                    self.autorun["on"] = False
+                    self._note("error", f"Server auto step stopped: {type(err).__name__}: {err}")
+                    self.dirty = True
+                    raise
+                self.autorun_steps += 1
+                self._autorun_last_wall = now_wall
+                if self.sim is not None:
+                    for record in self.sim.actions[before:]:
+                        if record.get("action") == "generator" and (record.get("detail") or {}).get("payoff") in _QUIET_GENERATOR:
+                            continue
+                        self._note("trade", _describe_sim_action(record), at=record.get("ts"))
+                self.dirty = True
+                stepped = 1
+        if stepped:
+            with self._tick_cond:  # let the live stream push the new synthetic quotes
+                self._tick_seq += 1
+                self._tick_cond.notify_all()
+        self._simlab_background_check(now_wall)
+        return stepped
+
+    def _simlab_background_check(self, now_wall: float) -> None:
+        """SimLab in live paper mode: keep checking GTT triggers and SL/target against live prices
+        during market hours, as the page does while it is open. Paper only: nothing is sent to a broker."""
+        with self.lock:
+            lab = self.simlab
+            busy = any(p.status == "open" for p in lab.positions) or any(g.status == "pending" for g in lab.gtts)
+            if not (lab.live_mode and self.live_feed is not None and busy):
+                return
+            if now_wall - self._simlab_last_wall < LIVE_CHAIN_TTL_SECONDS:
+                return
+        now = now_local(self.cfg)
+        open_dt, close_dt = session_bounds(now.date(), self.cfg)
+        if not (is_operating_day(now.date()) and open_dt <= now <= close_dt):
+            return
+        with self.lock:
+            self._simlab_last_wall = now_wall
+            open_before = {p.trade_id for p in lab.positions if p.status == "open"}
+            pending_before = {g.gtt_id for g in lab.gtts if g.status == "pending"}
+        try:
+            frame = self._ensure_live_frame_for_simlab()  # network call: not under the lock
+        except Exception as err:
+            with self.lock:
+                msg = f"SimLab live check failed: {err}"
+                if msg != self._simlab_last_error:  # say it once, not every 15 seconds
+                    self._simlab_last_error = msg
+                    self._note("error", msg)
+                    self.dirty = True
+            return
+        with self.lock:
+            self._simlab_last_error = ""
+            self._watch_simlab_open_legs()
+            lab.sync_live_frame(frame, self.cfg)
+            for g in lab.gtts:
+                if g.gtt_id in pending_before and g.status == "triggered":
+                    self._note("simlab", f"SimLab GTT triggered: {g.title} at spot {g.triggered_spot:,.0f}, "
+                                         f"opened {g.trade_id}.")
+            for p in lab.positions:
+                if p.trade_id in open_before and p.status == "exited":
+                    self._note("simlab", f"SimLab {p.trade_id} ({p.title}) closed: {p.sl_note}.",
+                               gd=lab._position_pnl(p))
+            self.dirty = True
+
+    def synthetic_view(self, cfg: Settings | None = None, templates: dict | None = None,
+                       custom: dict | None = None, after_days: float = 1.0, edge_window_days: float = 1.0,
+                       carry_sessions: int = 1, evaluate: dict | None = None, picker: dict | None = None) -> dict:
+        with self.lock:
+            frame, prev, clock, seed, market = self.frame, self.prev, self.clock, self.seed, dict(self.market)
+            bars = self.daily_bars
+            carry_ctx = {"bars": bars, "today": self.today(), "sessions": carry_sessions}
+            eval_ctx = None
+            if evaluate and evaluate.get("key") and self.sim is not None:
+                eval_ctx = {"key": evaluate["key"], "holding": evaluate.get("holding", "intraday"), "bars": bars,
+                            "book": self.book()}
+            events = self.events()
+            news_items = list(self.news.items)
+            if eval_ctx is not None:
+                eval_ctx["news"] = news_items
+            pick_ctx = {"bars": bars, "rank": bool((picker or {}).get("rank")),
+                        "book": self.book() if self.sim is not None else None, "news": news_items}
+            plans = self.overnight_plans(cfg)
+            news_panel = news_view(news_items, events, clock, cfg or self.cfg, self.news)
+            sim_state = jsonable(self.sim.state(clock)) if self.sim is not None else None
+            message, self.sim_message = self.sim_message, ""
+        view = desk_view(frame, cfg or self.cfg, prev=prev, now=clock, templates=templates, custom=custom,
+                         after_days=after_days, volatility_bars=bars, edge_window_days=edge_window_days,
+                         carry_context=carry_ctx, evaluation_context=eval_ctx, pick_context=pick_ctx, events=events)
+        view["news"] = news_panel
+        view.update({"mode": "synthetic", "seed": seed, "market": market, "market_defaults": DEFAULT_MARKET})
+        if sim_state is not None:
+            sim_state.update({"available": True, "message": message, "overnight": jsonable(plans),
+                              "overnight_decide_at": self.overnight.rules.decide_at.isoformat(timespec="minutes")})
+        view["simulator"] = sim_state
+        return view
+
+    # ---- live broker view ----------------------------------------------------------------
+
+    def _overlay_live_ticks(self, frame: ChainFrame, feed: BrokerFeed) -> ChainFrame:
+        ticks = feed.live_ticks()
+        if not ticks:
+            return frame
+        spot, futures, vix = frame.spot, frame.futures, frame.vix
+        uid = str(getattr(feed, "underlying_id", ""))
+        vid = str(getattr(feed, "_vix_id", "") or "")
+        fid = str(getattr(feed, "_fut_id", "") or "")
+        if uid and uid in ticks and ticks[uid].get("ltp") is not None:
+            spot = float(ticks[uid]["ltp"])
+        if vid and vid in ticks and ticks[vid].get("ltp") is not None:
+            vix = float(ticks[vid]["ltp"])
+        if fid and fid in ticks and ticks[fid].get("ltp") is not None:
+            futures = float(ticks[fid]["ltp"])
+        fno_map = getattr(feed, "_fno_contracts", {})
+        if not fno_map:
+            return dataclasses.replace(frame, spot=spot, futures=futures, vix=vix, ts=now_local(self.cfg))
+        new_rows: list[ChainRow] = []
+        for r in frame.rows:
+            contract = fno_map.get(r.key())
+            tick = ticks.get(contract["id"]) if contract else None
+            if tick:
+                has_ws_ltp = tick.get("ltp") is not None
+                new_rows.append(
+                    ChainRow(
+                        expiry=r.expiry,
+                        strike=r.strike,
+                        kind=r.kind,
+                        ltp=tick["ltp"] if has_ws_ltp else r.ltp,
+                        bid=tick["bid"] if tick.get("bid") is not None else (math.nan if has_ws_ltp else r.bid),
+                        ask=tick["ask"] if tick.get("ask") is not None else (math.nan if has_ws_ltp else r.ask),
+                        bid_qty=tick["bid_qty"] if tick.get("bid_qty") is not None else r.bid_qty,
+                        ask_qty=tick["ask_qty"] if tick.get("ask_qty") is not None else r.ask_qty,
+                        volume=tick["volume"] if tick.get("volume") is not None else r.volume,
+                        oi=tick["oi"] if tick.get("oi") is not None else r.oi,
+                        iv=tick["iv"] if tick.get("iv") is not None else r.iv,
+                    )
+                )
+            else:
+                new_rows.append(r)
+        return ChainFrame(
+            ts=now_local(self.cfg),
+            spot=spot,
+            rows=new_rows,
+            futures=futures,
+            vix=vix,
+            source=frame.source,
+        )
+
+    def _live_bars_for(self, frame: ChainFrame, store: TelemetryStore) -> tuple[list[dict], str]:
+        bars = [b for b in store.daily_bars() if b["day"] < frame.ts.date().isoformat()]
+        if len(bars) >= 60:
+            return bars, "stored"
+        day = frame.ts.date()
+        with self.lock:
+            cached = self._live_fallback_bars
+        if cached and cached[0] == day:
+            return cached[1], "calibrated_fallback"
+        vol = float(frame.vix) / 100.0 / 1.1 if finite(frame.vix) and frame.vix > 0 else 0.13
+        spot = float(frame.spot) if finite(frame.spot) and frame.spot > 0 else 24000.0
+        synth = synthetic_daily_bars(day - timedelta(days=440), 300, seed=7, spot=spot, long_trade_vol=vol)
+        scale = spot / synth[-1]["close"]
+        scaled = [
+            dict(b, open=b["open"] * scale, high=b["high"] * scale, low=b["low"] * scale, close=b["close"] * scale)
+            for b in synth
+        ]
+        with self.lock:
+            self._live_fallback_bars = (day, scaled)
+        return scaled, "calibrated_fallback"
+
+    def live_view(
+        self,
+        cfg: Settings | None = None,
+        templates: dict | None = None,
+        custom: dict | None = None,
+        after_days: float = 1.0,
+        edge_window_days: float = 1.0,
+        picker: dict | None = None,
+        evaluate: dict | None = None,
+        force_refresh: bool = False,
+    ) -> dict:
+        broker_info = self.broker_status()
+        with self.lock:
+            feed = self.live_feed
+        if feed is None:
+            return {
+                "mode": "live",
+                "live_ready": False,
+                "needs_token": True,
+                "broker": broker_info,
+                "error": "No live broker is connected. Open Broker settings to connect.",
+                "simulator": {"available": False},
+            }
+
+        now = now_local(cfg or self.cfg)
+        try:
+            with self.lock:
+                stale = (
+                    force_refresh
+                    or self.live_frame is None
+                    or (_wallclock.monotonic() - self.live_last_fetch_wall) >= LIVE_CHAIN_TTL_SECONDS
+                )
+            if stale:
+                fetched = feed.fetch_frame(now)
+                with self.lock:
+                    if self.live_frame is not None and self.live_frame.ts.date() == fetched.ts.date():
+                        self.live_prev = self.live_frame
+                    self.live_frame = fetched
+                    self.live_last_fetch_wall = _wallclock.monotonic()
+            with self.lock:
+                frame = self._overlay_live_ticks(self.live_frame, feed)
+                prev = self.live_prev
+                if finite(frame.spot):
+                    self.live_day_spots.setdefault(frame.ts.date(), []).append(frame.spot)
+        except TokenExpiredError as err:
+            self._notify("feed", "the broker token has expired; enter today's token on the desk.",
+                         key="token-expired", cooldown=3 * 3600)
+            return {
+                "mode": "live",
+                "live_ready": False,
+                "needs_token": True,
+                "broker": self.broker_status(),
+                "error": str(err),
+                "simulator": {"available": False},
+            }
+        except NotImplementedError as err:
+            return {
+                "mode": "live",
+                "live_ready": False,
+                "needs_token": False,
+                "broker": self.broker_status(),
+                "error": str(err),
+                "simulator": {"available": False},
+            }
+        except Exception as err:
+            self._notify("feed", f"live feed error ({type(err).__name__}); the live view is not updating.",
+                         key="feed-error", cooldown=1800)
+            return {
+                "mode": "live",
+                "live_ready": False,
+                "needs_token": False,
+                "broker": self.broker_status(),
+                "error": f"Live feed error: {err}",
+                "simulator": {"available": False},
+            }
+
+        if not frame.rows:
+            return {
+                "mode": "live",
+                "live_ready": False,
+                "needs_token": False,
+                "broker": self.broker_status(),
+                "error": "Live broker returned an empty option chain (market may be closed or no strikes matched).",
+                "simulator": {"available": False},
+            }
+
+        store = self._store()
+        try:
+            bars, bars_source = self._live_bars_for(frame, store)
+            events = store.events_between(frame.ts.date(), frame.ts.date() + timedelta(days=10))
+            news_items = news_between(store, frame.ts - timedelta(days=1), frame.ts)
+        finally:
+            store.close()
+        # Step 15: stored headlines feed the evaluator and the picker here too (read only: alerts act on the paper).
+
+        eval_ctx = None
+        if evaluate and evaluate.get("key"):
+            eval_ctx = {
+                "key": evaluate["key"],
+                "holding": evaluate.get("holding", "intraday"),
+                "bars": bars,
+                "news": news_items,
+            }
+
+        view = desk_view(
+            frame,
+            cfg or self.cfg,
+            prev=prev,
+            now=frame.ts,
+            templates=templates,
+            custom=custom,
+            after_days=after_days,
+            volatility_bars=bars,
+            edge_window_days=edge_window_days,
+            events=events,
+            evaluation_context=eval_ctx,
+            pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items},
+        )
+        view["news"] = news_view(news_items, events, frame.ts, cfg or self.cfg)
+        view.update({
+            "mode": "live",
+            "live_ready": True,
+            "needs_token": False,
+            "bars_source": bars_source,
+            "broker": self.broker_status(),
+            "simulator": {"available": False},
+        })
+        return view
+
+    # ---- interactive simulation lab ------------------------------------------------------
+
+    def _active_chain_for_simlab(self, prefer_mode: str | None = None) -> tuple[ChainFrame, str]:
+        with self.lock:
+            if prefer_mode == "live" and self.live_frame is not None:
+                if self.live_feed is not None:
+                    return self._overlay_live_ticks(self.live_frame, self.live_feed), "live"
+                return self.live_frame, "live"
+            if prefer_mode is None and self.live_frame is not None and self.live_feed is not None:
+                return self._overlay_live_ticks(self.live_frame, self.live_feed), "live"
+            return self.frame, "synthetic"
+
+    def _ensure_live_frame_for_simlab(self) -> ChainFrame:
+        with self.lock:
+            feed = self.live_feed
+        if feed is None:
+            raise BrokerConfigError("No live broker connected. Connect Indstocks in Broker settings first.")
+        now = now_local(self.cfg)
+        with self.lock:
+            stale = (
+                self.live_frame is None
+                or (_wallclock.monotonic() - self.live_last_fetch_wall) >= LIVE_CHAIN_TTL_SECONDS
+            )
+        if stale:
+            fetched = feed.fetch_frame(now)
+            with self.lock:
+                if self.live_frame is not None and self.live_frame.ts.date() == fetched.ts.date():
+                    self.live_prev = self.live_frame
+                self.live_frame = fetched
+                self.live_last_fetch_wall = _wallclock.monotonic()
+        with self.lock:
+            return self._overlay_live_ticks(self.live_frame, feed)
+
+    def _watch_simlab_open_legs(self) -> None:
+        feed = self.live_feed
+        if feed is None:
+            return
+        fno_map = getattr(feed, "_fno_contracts", None)
+        if not fno_map:
+            return
+        contracts = []
+        for pos in self.simlab.positions:
+            for leg in pos.legs:
+                if leg.status == "open":
+                    c = fno_map.get((leg.expiry, leg.strike, leg.kind))
+                    if c:
+                        contracts.append(c)
+        if contracts:
+            feed.watch(contracts)
+
+    def simlab_state(self, prefer_mode: str | None = None) -> dict:
+        if self.simlab.live_mode:
+            try:
+                live_frame = self._ensure_live_frame_for_simlab()
+                with self.lock:
+                    self._watch_simlab_open_legs()
+                    self.simlab.sync_live_frame(live_frame, self.cfg)
+                    return jsonable(self.simlab.state())
+            except Exception:
+                pass
+        frame, mode = self._active_chain_for_simlab(prefer_mode)
+        with self.lock:
+            self.simlab.ensure_seeded(frame, source_mode=mode, cfg=self.cfg)
+            return jsonable(self.simlab.state())
+
+    def simlab_action(self, body: dict) -> dict:
+        if not isinstance(body, dict):
+            raise ValueError("request body must be a JSON object")
+        action = str(body.get("action") or "state").strip().lower()
+        cfg = settings_with(self.cfg, body.get("settings"))
+        source_mode = body.get("source_mode")
+        if action == "set_live_mode":
+            enabled = bool(body.get("live_mode"))
+            if enabled:
+                live_frame = self._ensure_live_frame_for_simlab()
+                with self.lock:
+                    self.simlab.set_live_mode(True)
+                    self._watch_simlab_open_legs()
+                    self.simlab.sync_live_frame(live_frame, cfg)
+                    return jsonable(self.simlab.state())
+            with self.lock:
+                self.simlab.set_live_mode(False)
+                return jsonable(self.simlab.state())
+
+        frame, mode = self._active_chain_for_simlab(source_mode)
+        with self.lock:
+            if action == "seed":
+                self.simlab.seed(frame, source_mode=mode, cfg=cfg, reset_scenario=True)
+            elif action == "preview_basket":
+                self.simlab.ensure_seeded(frame, source_mode=mode, cfg=cfg)
+                return jsonable(self.simlab.preview_basket(
+                    raw_legs=body.get("legs") or [],
+                    unit_multiple=body.get("unit_multiple"),
+                    sl_multiple=body.get("sl_multiple"),
+                    target_fraction=body.get("target_fraction"),
+                ))
+            elif action == "execute":
+                if body.get("reseed") or not self.simlab.positions:
+                    self.simlab.seed(frame, source_mode=mode, cfg=cfg, reset_scenario=True)
+                self.simlab.execute_basket(
+                    title=body.get("title") or "Basket",
+                    raw_legs=body.get("legs") or [],
+                    frame=frame,
+                    source_mode=mode,
+                    unit_multiple=body.get("unit_multiple"),
+                    cfg=cfg,
+                    sl_gd=body.get("sl_gd"),
+                    target_gd=body.get("target_gd"),
+                    sl_multiple=body.get("sl_multiple"),
+                    target_fraction=body.get("target_fraction"),
+                    trailing_sl=body.get("trailing_sl", True),
+                )
+                if body.get("live_mode") is True and self.live_feed is not None and self.live_frame is not None:
+                    self.simlab.set_live_mode(True)
+                    self._watch_simlab_open_legs()
+                    self.simlab.sync_live_frame(self._overlay_live_ticks(self.live_frame, self.live_feed), cfg)
+            elif action == "place_gtt":
+                self.simlab.ensure_seeded(frame, source_mode=mode, cfg=cfg)
+                self.simlab.place_gtt(
+                    title=body.get("title") or "GTT Order",
+                    trigger_type=str(body.get("trigger_type") or "spot_above"),
+                    trigger_value=float(body.get("trigger_value") or 0),
+                    raw_legs=body.get("legs") or [],
+                    sl_gd=body.get("sl_gd"),
+                    target_gd=body.get("target_gd"),
+                    sl_multiple=body.get("sl_multiple"),
+                    target_fraction=body.get("target_fraction"),
+                    trailing_sl=body.get("trailing_sl", True),
+                    unit_multiple=body.get("unit_multiple"),
+                )
+            elif action == "cancel_gtt":
+                self.simlab.cancel_gtt(str(body.get("gtt_id", "")))
+            elif action == "rearm_gtt":
+                self.simlab.rearm_gtt(str(body.get("gtt_id", "")))
+            elif action == "set_market":
+                self.simlab.ensure_seeded(frame, source_mode=mode, cfg=cfg)
+                self.simlab.set_market(
+                    spot=body.get("spot"),
+                    vix=body.get("vix"),
+                    days_forward=body.get("days_forward"),
+                )
+            elif action == "reset_market":
+                self.simlab.ensure_seeded(frame, source_mode=mode, cfg=cfg)
+                self.simlab.reset_market()
+            elif action == "set_levels":
+                self.simlab.set_position_levels(
+                    str(body.get("trade_id", "")),
+                    sl_gd=body.get("sl_gd"),
+                    target_gd=body.get("target_gd"),
+                    trailing_sl=body.get("trailing_sl"),
+                )
+            elif action == "set_auto_exit":
+                enabled = bool(body.get("auto_exit", True))
+                self.simlab.auto_exit_on_levels = enabled
+                if enabled:
+                    for pos in self.simlab.positions:
+                        pos.auto_exit_armed = True
+                self.simlab.evaluate_levels()
+            elif action == "exit_leg":
+                self.simlab.exit_leg(str(body.get("trade_id", "")), str(body.get("leg_id", "")))
+            elif action == "exit_position":
+                self.simlab.exit_position(str(body.get("trade_id", "")))
+            elif action == "exit_all":
+                self.simlab.exit_all()
+            elif action == "reopen_leg":
+                self.simlab.reopen_leg(str(body.get("trade_id", "")), str(body.get("leg_id", "")))
+                if self.simlab.live_mode:
+                    self._watch_simlab_open_legs()
+            elif action == "reopen_position":
+                self.simlab.reopen_position(str(body.get("trade_id", "")))
+                if self.simlab.live_mode:
+                    self._watch_simlab_open_legs()
+            elif action == "undo_exit":
+                self.simlab.undo_exit()
+                if self.simlab.live_mode:
+                    self._watch_simlab_open_legs()
+            elif action == "undo_all_exits":
+                self.simlab.undo_all_exits()
+                if self.simlab.live_mode:
+                    self._watch_simlab_open_legs()
+            elif action == "clear":
+                self.simlab.clear()
+                self.simlab.seed(frame, source_mode=mode, cfg=cfg, reset_scenario=True)
+            elif action == "state":
+                self.simlab.ensure_seeded(frame, source_mode=mode, cfg=cfg)
+            else:
+                raise ValueError(f"unknown simlab action {action!r}")
+            return jsonable(self.simlab.state())
+
+    def set_exit_manager(self, spec, cfg: Settings) -> None:
+        """Switch the step 13 exit manager on or off for every paper trade, with its rule choices."""
+        if not isinstance(spec, dict):
+            raise ValueError("exit_manager must be an object")
+        if self.sim is None:
+            return
+        with self.lock:
+            if not spec.get("on"):
+                self.sim.exit_manager = None
+                return
+            wall = spec.get("wall_break", "exit")
+            event = spec.get("event_action", "tighten")
+            rules = ExitManagerRules(wall_break=wall, event_action=event)
+            current = self.sim.exit_manager
+            if current is None or current.rules != rules:
+                self.sim.exit_manager = ExitManager(rules, cfg)
+
+    def sim_action(self, spec: dict, cfg: Settings, templates: dict, custom: dict | None) -> None:
+        """Place or exit a paper position on the synthetic market (manual price entry)."""
+        action = spec.get("action")
+        with self.lock:
+            priced = price_chain(self.frame, cfg, self.clock)
+            if action == "exit":
+                trade_id = str(spec.get("trade_id", ""))
+                self.sim.exit(trade_id, "manual", priced, self.clock)
+                self.sim_message = f"Exited {trade_id}."
+                return
+            if action == "exit_all":
+                for pos in self.sim.open_positions():
+                    self.sim.exit(pos.trade_id, "manual", priced, self.clock)
+                self.sim_message = "Exited every open position."
+                return
+            if isinstance(action, str) and action.startswith("generator_"):
+                self._generator_action(spec, priced)
+                return
+            if action == "apply_overnight":
+                made = self.overnight.decide_and_apply(self.sim, priced, self.clock, self.daily_bars, self.today(), self.events(),
+                                          book=self.book(), news_alert=self.news.alert_today(self.clock))
+                done = [f"{d.trade_id} {d.action.replace('_', ' ')}" for d in made if d.action != "none"]
+                self.sim_message = ("Overnight plan applied: " + ", ".join(done) + ".") if done else "No trade to plan for tonight."
+                return
+            if action in ("place", "place_carry") and self.news.paused(self.clock):
+                last = self.news.alerts[-1]["headline"] if self.news.alerts else "a major headline"
+                self.sim_message = f"Paused by news until {self.news.paused_until:%H:%M}: no new trades after \"{last[:80]}\"."
+                self.sim.log_refusal(spec.get("key", "carry"), ["news pause"], self.clock)
+                return
+            if action == "place_carry":
+                from .carry import CarryRules, carry_decision, gap_model_cached
+
+                sessions = int(spec.get("sessions", 1))
+                if not 1 <= sessions <= 5:
+                    raise ValueError("carry sessions must be between 1 and 5")
+                rules = CarryRules(max_sessions=sessions, paths=400)
+                decision = carry_decision(priced, self.daily_bars, self.today(), self.clock, cfg, rules,
+                                          gap_model=gap_model_cached(self.daily_bars), risk=self.sim.risk)
+                if not decision.carry:
+                    self.sim_message = "Carry decision says skip: " + decision.reasons[-1]
+                    return
+                try:
+                    pos = self.sim.place(decision.build, priced, self.clock, holding=decision.holding,
+                                         buyer_rules=decision.buyer_rules)
+                    self.sim_message = f"Placed {pos.trade_id}: {decision.build.title}, {decision.units} unit(s)."
+                except LimitBreach as err:
+                    self.sim_message = "Refused by risk limits: " + "; ".join(err.reasons)
+                return
+            if action != "place":
+                raise ValueError("simulator action must be place, place_carry, exit, exit_all, apply_overnight, "
+                                 "generator_stage, generator_place, generator_shutdown or generator_resume")
+            key = spec.get("key")
+            holding = spec.get("holding", "intraday")
+            if holding not in HOLDINGS:
+                raise ValueError(f"holding must be one of {HOLDINGS}")
+            if key == CUSTOM_KEY:
+                if not custom:
+                    raise ValueError("the custom strategy has no legs yet")
+                b = custom_build(custom, priced, priced.nearest_expiry(), cfg)
+            elif key in FULL_LIBRARY:
+                template, units = templates.get(key, (FULL_LIBRARY[key], 1))
+                units = int(spec.get("units", units))
+                if template.family == "buying":
+                    template = with_holding(template, holding)
+                expiry = pick_expiry(priced, template.expiry_rule) if template.expiry_rule else priced.nearest_expiry()
+                b = build(template, priced, expiry, units=units, cfg=cfg)
+            else:
+                raise ValueError(f"unknown strategy {key}")
+            from .evaluator import EvaluatorSettings, evaluate_entry
+            from .regime import regime_view
+
+            regime = regime_view(self.daily_bars)
+            verdict = evaluate_entry(b, priced, self.daily_bars, self.clock, holding, cfg, EvaluatorSettings(paths=1000),
+                                     regime=regime["regime"] if regime else None, book=self.book())
+            if verdict.breaches:
+                self.sim_message = "Refused by hard rules: " + "; ".join(verdict.breaches)
+                self.sim.log_refusal(b.key, verdict.breaches, self.clock)
+                return
+            try:
+                pos = self.sim.place(b, priced, self.clock, holding=holding)
+                note = "" if verdict.take else f" The evaluator said skip: {verdict.reasons[0]}"
+                self.sim_message = f"Placed {pos.trade_id}: {b.title} ({pos.family}).{note}"
+            except LimitBreach as err:
+                self.sim_message = "Refused by risk limits: " + "; ".join(err.reasons)
+
+    def _generator_action(self, spec: dict, priced) -> None:
+        """Step 16 actions on the paper: stage, place a proposal (stage A), kill switch, resume."""
+        trader = self.generator
+        if trader is None:
+            raise ValueError("the trade generator needs the paper simulator")
+        action = spec["action"]
+        if action == "generator_stage":
+            stage = spec.get("stage")
+            if stage not in STAGES:
+                raise ValueError(f"stage must be one of {STAGES} (the live stage is not built)")
+            trader.set_stage(stage, self.clock)
+            self.sim_message = ("Trade generator: stage B, it places the top proposal itself at "
+                                + ", ".join(t.isoformat(timespec="minutes") for t in trader.rules.entry_times) + "."
+                                if stage == "paper" else "Trade generator: stage A, proposals only; you decide.")
+        elif action == "generator_place":
+            key = spec.get("key")
+            if key is None:
+                gen = trader.propose(priced, self.daily_bars, self.clock, self.today(), self.events(), list(self.news.items))
+                best = gen.best()
+                if best is None:
+                    self.sim_message = "Trade generator proposes no trade: " + "; ".join(gen.no_trade_reasons()[:2])
+                    return
+                key, style, holding = best.key, best.style, best.holding
+            else:
+                style, holding = spec.get("style", "as built"), spec.get("holding", "intraday")
+            made = trader.approve(priced, self.clock, self.daily_bars, str(key), str(style), str(holding), self.today(),
+                                  self.events(), list(self.news.items), self._news_pause(self.clock))
+            self.sim_message = self._generator_text(made)
+        elif action == "generator_shutdown":
+            n = trader.shutdown(str(spec.get("reason") or "by hand"), priced, self.clock)
+            self.sim_message = f"Kill switch: exited {n} trade(s); no new trades until you resume."
+        elif action == "generator_resume":
+            trader.resume(self.clock)
+            self.sim_message = "Trade generator resumed."
+        else:
+            raise ValueError("generator action must be generator_stage, generator_place, generator_shutdown "
+                             "or generator_resume")
+
+    def view(self, body: dict) -> dict:
+        """POST /data/view: apply the page's inputs to synthetic, live, or stored history."""
+        if not isinstance(body, dict):
+            raise ValueError("request body must be a JSON object")
+        cfg = settings_with(self.cfg, body.get("settings"))
+        if body.get("risk_limits") and self.sim is not None and self.sim.risk is not None:
+            self.sim.risk.limits = risk_limits_with(self.sim.risk.limits, body["risk_limits"])
+        templates = parse_template_overrides(body.get("templates"))
+        custom = body.get("custom") or None
+        if custom is not None and not isinstance(custom, dict):
+            raise ValueError("custom must be an object")
+        after_days = body.get("after_days", 1.0)
+        edge_window = body.get("edge_window_days", 1.0)
+        carry_sessions = body.get("carry_sessions", 1)
+        evaluate = body.get("evaluate")
+        if evaluate is not None and not isinstance(evaluate, dict):
+            raise ValueError("evaluate must be an object")
+        picker = body.get("picker")
+        if picker is not None and not isinstance(picker, dict):
+            raise ValueError("picker must be an object")
+        if body.get("exit_manager") is not None:
+            self.set_exit_manager(body["exit_manager"], cfg)
+        generator = body.get("generator")
+        if generator is not None:
+            self.set_generator(generator, cfg)
+        if body.get("news") is not None:
+            if (body.get("source") or {}).get("mode", "synthetic") != "synthetic":
+                raise ValueError("headlines are added on the synthetic market (use add-news for stored history)")
+            self.add_headline(body["news"])
+        source = body.get("source") or {"mode": "synthetic"}
+        mode = source.get("mode", "synthetic")
+        if mode == "synthetic":
+            action = source.get("action", "none")
+            if action == "reset":
+                self.reset(source.get("seed", self.seed), market=source.get("market") or {})
+            elif action == "step":
+                self.advance()
+            elif action != "none":
+                raise ValueError("action must be none, step or reset")
+            if body.get("simulator"):
+                try:
+                    self.sim_action(body["simulator"], cfg, templates, custom)
+                except (KeyError, GuardrailError) as err:
+                    self.sim_message = f"Not done: {err}"
+            view = self.synthetic_view(cfg, templates, custom, after_days, edge_window, carry_sessions, evaluate, picker)
+            view["generator"] = self.generator_view(cfg, bool((generator or {}).get("show")))
+            return view
+        if mode == "live":
+            action = source.get("action", "none")
+            if action not in ("none", "refresh"):
+                raise ValueError("action must be none or refresh")
+            return self.live_view(
+                cfg,
+                templates,
+                custom,
+                after_days,
+                edge_window,
+                picker,
+                evaluate=evaluate,
+                force_refresh=(action == "refresh"),
+            )
+        if mode == "stored":
+            at = source.get("at")
+            when = localize(datetime.fromisoformat(at), self.cfg) if at else None
+            view = self.stored_view(when, cfg, templates, custom, after_days, edge_window, picker)
+            view["simulator"] = {"available": False}
+            return view
+        raise ValueError("source mode must be synthetic, live or stored")
+
+    # ---- stored history -----------------------------------------------------------------
+
+    def _store(self) -> TelemetryStore:
+        return TelemetryStore(self.db_path, self.cfg)
+
+    def stored_view(self, at: datetime | None = None, cfg: Settings | None = None, templates: dict | None = None,
+                    custom: dict | None = None, after_days: float = 1.0, edge_window_days: float = 1.0,
+                    picker: dict | None = None) -> dict:
+        store = self._store()
+        try:
+            at = at or store.latest_capture_time()
+            if at is None:
+                return {"mode": "stored", "empty": True}
+            hit = store.replay_chain(at)
+            if hit is None:
+                return {"mode": "stored", "empty": True, "at": jsonable(localize(at, self.cfg))}
+            before = store.replay_chain(hit.frame.ts - timedelta(seconds=1), kinds=("intraday",))
+            prev = before.frame if before and before.frame.ts.date() == hit.frame.ts.date() else None
+            bars = [b for b in store.daily_bars() if b["day"] < hit.frame.ts.date().isoformat()]
+            events = store.events_between(hit.frame.ts.date(), hit.frame.ts.date() + timedelta(days=10))
+            news_items = news_between(store, hit.frame.ts - timedelta(days=1), hit.frame.ts)
+        finally:
+            store.close()
+        view = desk_view(hit.frame, cfg or self.cfg, prev=prev, now=hit.frame.ts, templates=templates, custom=custom,
+                         after_days=after_days, volatility_bars=bars if len(bars) >= 60 else None,
+                         edge_window_days=edge_window_days, events=events,
+                         pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items}
+                         if len(bars) >= 60 else None)
+        view["news"] = news_view(news_items, events, hit.frame.ts, cfg or self.cfg)
+        view.update({
+            "mode": "stored",
+            "capture_id": hit.capture_id,
+            "capture_kind": hit.kind,
+            "staleness_minutes": round(hit.staleness_seconds / 60.0, 2),
+            "flags": hit.flags,
+        })
+        return view
+
+    def captures(self, day: date | None = None) -> dict:
+        store = self._store()
+        try:
+            days = store.capture_days()
+            day = day or (days[-1] if days else None)
+            rows = []
+            if day is not None:
+                rows = store.captures_between(*day_bounds(day, self.cfg))
+        finally:
+            store.close()
+        return jsonable({
+            "days": days,
+            "day": day,
+            "captures": [{"capture_id": r["capture_id"], "ts": r["ts_local"], "kind": r["kind"],
+                          "flags": r["flags"]} for r in rows],
+        })
+
+    def coverage(self, start: date | None = None, end: date | None = None) -> dict:
+        store = self._store()
+        try:
+            days = store.capture_days()
+            if not days and (start is None or end is None):
+                return {"reports": []}
+            start = start or days[0]
+            end = end or days[-1]
+            reports = store.coverage(start, end)
+        finally:
+            store.close()
+        return jsonable({
+            "reports": [
+                {"day": r.day, "ok": r.ok, "expected": r.expected, "captured": r.captured,
+                 "eod_present": r.eod_present, "flagged": r.flagged,
+                 "gaps": [{"from": a, "to": b} for a, b in r.gaps]}
+                for r in reports
+            ],
+        })
+
+    def fill_demo(self, days: int = 3, seed: int | None = None) -> dict:
+        """Write full synthetic sessions (intraday grid plus end-of-day) for recent trading days."""
+        store = self._store()
+        written = []
+        try:
+            today = now_local(self.cfg).date()
+            feed = SyntheticFeed(seed=self.seed if seed is None else seed, move_spot=True, cfg=self.cfg)
+            for day in previous_trading_days(today - timedelta(days=1), days, store.holidays()):
+                if store.captures_between(*day_bounds(day, self.cfg)):
+                    continue
+                for slot in capture_grid(day, self.cfg):
+                    store.save_frame(feed.fetch_frame(slot))
+                close_dt = session_bounds(day, self.cfg)[1]
+                store.save_frame(
+                    feed.fetch_frame(close_dt + timedelta(minutes=self.cfg.eod_capture_delay_minutes)), kind="eod"
+                )
+                written.append(day)
+        finally:
+            store.close()
+        return jsonable({"written_days": written})
+
+
+_ACTION_WORDS = {"place": "placed", "exit": "closed", "book": "booked part", "book_skipped": "skipped booking",
+                 "sl": "stop loss moved", "target": "target moved", "underlying_sl": "index stop moved",
+                 "milestone": "milestone", "alert": "alert", "safe_exit_armed": "safe exit armed",
+                 "abandon": "dropped", "refused": "refused", "hedge": "hedged", "news_alert": "news alert",
+                 "generator": "trade generator"}
+# Trade generator decisions made at every step that are not worth a line in the away card.
+_QUIET_GENERATOR = ("skip", "no_trade")
+
+
+def _describe_sim_action(record: dict) -> str:
+    """One line for a paper-trade journal entry, e.g. "T3 closed: stop_loss, P&L -1,240"."""
+    action = record.get("action", "")
+    detail = record.get("detail") or {}
+    who = record.get("trade_id") or detail.get("strategy") or "Paper trade"
+    text = f"{who} {_ACTION_WORDS.get(action, action)}"
+    if action == "generator":
+        prop = detail.get("proposal") or {}
+        text = f"Trade generator {str(detail.get('payoff', '')).replace('_', ' ')}"
+        if record.get("trade_id"):
+            text += f" {record['trade_id']}"
+        if prop.get("label"):
+            text += f": {prop['label']}"
+        if detail.get("reasons"):
+            text += " (" + "; ".join(str(r) for r in detail["reasons"][:2]) + ")"
+        return text
+    if action == "news_alert":
+        return f"News alert: {detail.get('headline', '')} (new trades paused)"
+    if action == "place":
+        text += f": {detail.get('strategy', '')} ({detail.get('family', '')}, {detail.get('holding', '')})"
+    elif action in ("sl", "target", "underlying_sl"):
+        old, new = detail.get("old"), detail.get("new")
+        if isinstance(old, (int, float)) and isinstance(new, (int, float)):
+            text += f" {old:,.0f} → {new:,.0f}"
+        if detail.get("reason"):
+            text += f" ({detail['reason']})"
+    elif action == "refused":
+        text += ": " + "; ".join(str(r) for r in detail.get("reasons") or [])
+    else:
+        reason = detail.get("reason") or detail.get("milestone")
+        if reason:
+            text += f": {reason}"
+    gd = detail.get("gd")
+    if action == "exit" and isinstance(gd, (int, float)):
+        text += f", P&L {gd:+,.0f}"
+    return text
+
+
+def _first(query: dict, name: str, default=None):
+    values = query.get(name)
+    return values[0] if values else default
+
+
+# Endpoints that talk to a live broker. The offline phone build (web/) answers these with an
+# explanation instead of trying to reach one.
+BROKER_PATHS = ("/data/broker", "/data/groww", "/data/search", "/data/quote", "/data/watch", "/data/stream")
+
+
+def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes = b"",
+                   *, offline: bool = False) -> tuple[int, dict]:
+    """Route one request to the desk and return (status, JSON payload).
+
+    Used by the HTTP handler below and, unchanged, by the in-browser build (web/), where there is
+    no server: the page calls this function directly inside Pyodide, with offline=True."""
+    url = urlparse(raw_path)
+    query = parse_qs(url.query)
+    path = url.path
+
+    def read_json() -> dict:
+        if len(body) > MAX_BODY_BYTES:
+            raise ValueError("request too large")
+        return json.loads(body or b"{}")
+
+    try:
+        if offline and path in BROKER_PATHS:
+            return HTTPStatus.NOT_IMPLEMENTED, {
+                "error": "Live broker features are not available in the offline phone version "
+                         "(it has no server to hold broker access). Use the server version for live data."}
+        if method == "GET":
+            if path == "/data/broker":
+                return HTTPStatus.OK, state.broker_status()
+            if path == "/data/groww":
+                if _first(query, "sync") == "1":
+                    seg = _first(query, "segment", "FNO")
+                    return HTTPStatus.OK, state.groww_action({"action": "sync", "segment": seg})
+                return HTTPStatus.OK, state.groww_status()
+            if path == "/data/simlab":
+                return HTTPStatus.OK, state.simlab_state(_first(query, "source_mode"))
+            if path == "/data/autorun":
+                since = _first(query, "since")
+                return HTTPStatus.OK, state.autorun_status(int(since) if since not in (None, "") else None)
+            if path == "/data/search":
+                q = _first(query, "q", "")
+                limit = max(1, min(int(_first(query, "limit", 25)), 60))
+                return HTTPStatus.OK, state.search(q, limit=limit)
+            if path == "/data/quote":
+                code = _first(query, "code", "")
+                if not code:
+                    raise ValueError("code query parameter is required")
+                return HTTPStatus.OK, state.lookup_quote(code)
+            if path == "/data/synthetic":
+                if _first(query, "reset") == "1" or _first(query, "seed") not in (None, str(state.seed)):
+                    state.reset(int(_first(query, "seed", state.seed)))
+                elif _first(query, "advance") == "1":
+                    state.advance()
+                return HTTPStatus.OK, state.synthetic_view()
+            if path == "/data/stored":
+                at = _first(query, "at")
+                return HTTPStatus.OK, state.stored_view(localize(datetime.fromisoformat(at), state.cfg) if at else None)
+            if path == "/data/notify":
+                return HTTPStatus.OK, state.notify_status()
+            if path == "/data/captures":
+                day = _first(query, "day")
+                return HTTPStatus.OK, state.captures(date.fromisoformat(day) if day else None)
+            if path == "/data/coverage":
+                start, end = _first(query, "start"), _first(query, "end")
+                return HTTPStatus.OK, state.coverage(date.fromisoformat(start) if start else None,
+                                                     date.fromisoformat(end) if end else None)
+        elif method == "POST":
+            if path == "/data/view":
+                return HTTPStatus.OK, state.view(read_json())
+            if path == "/data/broker":
+                return HTTPStatus.OK, state.configure_broker(read_json())
+            if path == "/data/groww":
+                return HTTPStatus.OK, state.groww_action(read_json())
+            if path == "/data/simlab":
+                return HTTPStatus.OK, state.simlab_action(read_json())
+            if path == "/data/autorun":
+                return HTTPStatus.OK, state.autorun_action(read_json())
+            if path == "/data/watch":
+                return HTTPStatus.OK, state.watch_action(read_json())
+            if path == "/data/notify":
+                return HTTPStatus.OK, state.notify_action(read_json())
+            if path == "/data/fill-demo":
+                days = max(1, min(int(_first(query, "days", 3)), 20))
+                return HTTPStatus.OK, state.fill_demo(days)
+        return HTTPStatus.NOT_FOUND, {"error": "not found"}
+    except TokenExpiredError as err:
+        return HTTPStatus.UNAUTHORIZED, {"error": str(err), "needs_token": True}
+    except (ValueError, BrokerConfigError) as err:
+        return HTTPStatus.BAD_REQUEST, {"error": str(err)}
+    except Exception as err:  # surface the problem to the page instead of dropping the socket
+        log.exception("desk request failed")
+        return HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"{type(err).__name__}: {err}"}
+
+
+def make_handler(state: DeskState, sl: LoginSL | None = None):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "OptionSellingDesk/0.2"
+
+        def log_message(self, fmt, *args):  # keep the console quiet
+            log.debug("desk: " + fmt, *args)
+
+        def _send(self, status: int, body: bytes, content_type: str, headers: dict | None = None) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, payload, status: int = HTTPStatus.OK, headers: dict | None = None) -> None:
+            body = json.dumps(payload, allow_nan=False).encode("utf-8")
+            self._send(status, body, "application/json; charset=utf-8", headers)
+
+        # -- login ---------------------------------------------------------------------------
+        def _token(self) -> str | None:
+            return cookie_token(self.headers.get("Cookie"))
+
+        def _logged_in(self) -> bool:
+            return sl is None or sl.valid(self._token())
+
+        def _redirect(self, location: str) -> None:
+            self.send_response(HTTPStatus.SEE_OTHER)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+
+        def _gate(self, path: str) -> bool:
+            """True when the request may go on; otherwise the answer (login page or 401) is sent."""
+            if path in ("/login", "/login.html"):
+                if self._logged_in():
+                    self._redirect("/")
+                    return False
+                return True
+            if path in OPEN_PATHS or self._logged_in():
+                return True
+            if path in ("/", "/index.html"):
+                self._redirect("/login")
+            else:
+                self._json({"error": "login needed", "login": True}, HTTPStatus.UNAUTHORIZED)
+            return False
+
+        def _auth_status(self) -> None:
+            if sl is None:
+                return self._json({"login_required": False, "logged_in": True, "locked": False, "retry_after": 0})
+            return self._json({"login_required": True, **sl.status(self._token())})
+
+        def _auth_login(self) -> None:
+            if sl is None:
+                return self._json({"ok": True, "login_required": False})
+            body = self._read_json_body()
+            result = sl.attempt(str(body.get("username", "")), str(body.get("password", "")),
+                                   client=self.client_address[0] if self.client_address else None)
+            if result.ok:
+                return self._json({"ok": True}, HTTPStatus.OK,
+                                  {"Set-Cookie": session_cookie(result.token, sl.session_seconds())})
+            if result.retry_after > 0:
+                wait = round(result.retry_after, 1)
+                return self._json({"error": result.message, "locked": True, "retry_after": wait},
+                                  HTTPStatus.TOO_MANY_REQUESTS, {"Retry-After": str(int(result.retry_after + 0.999))})
+            return self._json({"error": result.message, "locked": False, "attempts_left": result.attempts_left},
+                              HTTPStatus.UNAUTHORIZED)
+
+        def _auth_logout(self) -> None:
+            if sl is not None:
+                sl.logout(self._token())
+            self._json({"ok": True}, HTTPStatus.OK, {"Set-Cookie": cleared_cookie()})
+
+        def _error(self, status: int, message: str) -> None:
+            self._json({"error": message}, status)
+
+        def _read_json_body(self) -> dict:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY_BYTES:
+                raise ValueError("request too large")
+            return json.loads(self.rfile.read(length) or b"{}")
+
+        def _static(self, path: str) -> bool:
+            name = STATIC_FILES.get(path)
+            if name is None:
+                return False
+            file = STATIC_DIR / name
+            ctype = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+            if ctype.startswith("text/") or ctype.endswith("javascript"):
+                ctype += "; charset=utf-8"
+            self._send(HTTPStatus.OK, file.read_bytes(), ctype)
+            return True
+
+        def _handle_sse(self) -> None:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            last_seq = -1
+            last_heartbeat = _wallclock.monotonic()
+            stop_event = getattr(self.server, "_stop_event", None)
+            try:
+                while not state._closed and not (stop_event and stop_event.is_set()):
+                    snap = state.stream_snapshot()
+                    now_wall = _wallclock.monotonic()
+                    if snap["seq"] != last_seq:
+                        last_seq = snap["seq"]
+                        msg = f"event: ticks\ndata: {json.dumps(snap, allow_nan=False)}\n\n".encode("utf-8")
+                        self.wfile.write(msg)
+                        self.wfile.flush()
+                        last_heartbeat = now_wall
+                    elif now_wall - last_heartbeat >= 5.0:
+                        msg = f"event: ticks\ndata: {json.dumps(snap, allow_nan=False)}\n\n".encode("utf-8")
+                        self.wfile.write(msg)
+                        self.wfile.flush()
+                        last_heartbeat = now_wall
+                    with state._tick_cond:
+                        state._tick_cond.wait(timeout=0.75)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
+
+        def _respond(self, result) -> None:
+            status, payload = result
+            self._json(payload, status)
+
+        def do_GET(self):  # noqa: N802
+            url = urlparse(self.path)
+            try:
+                if not self._gate(url.path):
+                    return
+                if url.path == "/auth/status":
+                    return self._auth_status()
+                if self._static(url.path):
+                    return
+                if url.path == "/data/stream":
+                    return self._handle_sse()
+                result = handle_request(state, "GET", self.path)
+                if url.path.startswith(("/data/synthetic", "/data/simlab")):
+                    state.dirty = True  # these can move the market or trigger levels
+                self._respond(result)
+            except Exception as err:  # handle_request answers its own errors; this is the page/static side
+                log.exception("desk request failed")
+                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(err).__name__}: {err}")
+
+        def do_POST(self):  # noqa: N802
+            url = urlparse(self.path)
+            try:
+                if not self._gate(url.path):
+                    return
+                if url.path == "/auth/login":
+                    return self._auth_login()
+                if url.path == "/auth/logout":
+                    return self._auth_logout()
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > MAX_BODY_BYTES:
+                    return self._error(HTTPStatus.BAD_REQUEST, "request too large")
+                result = handle_request(state, "POST", self.path, self.rfile.read(length))
+                state.dirty = True
+                self._respond(result)
+            except (ValueError, BrokerConfigError) as err:
+                self._error(HTTPStatus.BAD_REQUEST, str(err))
+            except Exception as err:
+                log.exception("desk request failed")
+                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(err).__name__}: {err}")
+
+    return Handler
+
+
+# What the server saves across restarts. Watched live quotes are left out: their broker
+# subscriptions do not survive a restart, so the page adds them again.
+SERVER_SESSION_ATTRS = tuple(a for a in SESSION_ATTRS if a != "watched")
+
+
+class BackgroundRunner:
+    """Server only: keeps the desk working while no page is open, and keeps it saved.
+
+    Once a second it gives the desk a beat (DeskState.background_tick: a synthetic step when the
+    server's auto step is due, and the SimLab live-paper check), and when something changed it
+    saves the session at most every SESSION_SAVE_SECONDS, so a restart carries on where it was.
+    Time while the computer sleeps does not count: the runner carries on when it wakes, without
+    racing to catch up."""
+
+    def __init__(self, state: DeskState, session_path: Path | None = None, beat: float = 1.0):
+        self.state = state
+        self.session_path = session_path
+        self.beat = beat
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._last_save = _wallclock.monotonic()
+
+    def start(self) -> None:
+        self.state.background = True
+        self._thread = threading.Thread(target=self._run, name="desk-background", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+            self._thread = None
+        self.state.background = False
+        self.save()
+
+    def save(self) -> bool:
+        if self.session_path is None:
+            return False
+        self.state.dirty = False
+        ok = save_session(self.state, self.session_path, SERVER_SESSION_ATTRS)
+        if not ok:
+            self.state.dirty = True
+        self._last_save = _wallclock.monotonic()
+        return ok
+
+    def _run(self) -> None:
+        while not self._stop.wait(self.beat):
+            try:
+                self.state.background_tick()
+            except Exception:
+                log.exception("desk background beat failed")
+            if self.state.dirty and _wallclock.monotonic() - self._last_save >= SESSION_SAVE_SECONDS:
+                self.save()
+
+
+class DeskHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, server_address, RequestHandlerClass, desk_state: DeskState, login_sl: LoginSL | None = None):
+        self._stop_event = threading.Event()
+        self.desk_state = desk_state
+        self.login_sl = login_sl
+        self.runner: BackgroundRunner | None = None
+        super().__init__(server_address, RequestHandlerClass)
+
+    def start_background(self, session_path: Path | None = None, beat: float = 1.0) -> BackgroundRunner:
+        """Keep the desk running (and saved to session_path) while no page is open."""
+        self.runner = BackgroundRunner(self.desk_state, session_path, beat)
+        self.runner.start()
+        return self.runner
+
+    def _stop_background(self) -> None:
+        runner, self.runner = self.runner, None
+        if runner is not None:
+            runner.stop()  # saves the session before the store is closed
+
+    def shutdown(self) -> None:
+        self._stop_event.set()
+        self._stop_background()
+        self.desk_state.close()
+        super().shutdown()
+
+    def server_close(self) -> None:
+        self._stop_event.set()
+        self._stop_background()
+        self.desk_state.close()
+        super().server_close()
+
+
+def make_server(
+    cfg: Settings = DEFAULT,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    db_path: str | None = None,
+    seed: int = 7,
+    feed_factory=None,
+    groww_factory=None,
+    login_sl: LoginSL | None = None,
+    notifier: Notifier | None = None,
+    notify_settings_file: str | None = None,
+    live_orders: bool = False,
+) -> DeskHTTPServer:
+    """`login_sl=None` serves the desk without a login (tests and `ui --no-login`); `notifier=None`
+    sends no Telegram messages."""
+    state = DeskState(cfg, db_path, seed, feed_factory=feed_factory, groww_factory=groww_factory,
+                      live_orders=live_orders)
+    state.set_notifier(notifier, notify_settings_file)
+    if login_sl is not None and notifier is not None and login_sl.on_lockout is None:
+        login_sl.on_lockout = lambda seconds, client: state._notify(
+            "login", f"desk login locked for {int(seconds + 0.999)} s after repeated wrong passwords"
+                     + (f" (from {client})" if client else "") + ".", cooldown=0)
+    return DeskHTTPServer((host, port), make_handler(state, login_sl), state, login_sl)
+
+
+def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db_path: str | None = None,
+          seed: int = 7, fill_days: int = 0, login_sl: LoginSL | None = None,
+          notifier: Notifier | None = None, notify_settings_file: str | None = None,
+          live_orders: bool = False) -> None:
+    if login_sl is None and host not in ("127.0.0.1", "localhost", "::1"):
+        raise SystemExit(
+            f"Refusing to listen on {host} without a login: this desk can place real broker orders.\n"
+            "Set one with: python -m optionselling.cli set-login --username NAME, or use --host 127.0.0.1.")
+    server = make_server(cfg, host, port, db_path, seed, login_sl=login_sl, notifier=notifier,
+                         notify_settings_file=notify_settings_file, live_orders=live_orders)
+    state = server.desk_state
+    if fill_days > 0:
+        written = state.fill_demo(fill_days)["written_days"]
+        if written:
+            print(f"filled demo history for {', '.join(written)}")
+    session_path = None if str(state.db_path) == ":memory:" else Path(state.db_path).with_suffix(".session.pickle")
+    if session_path is not None and restore_session(state, session_path, SERVER_SESSION_ATTRS):
+        print(f"carried on from the saved session: market clock {state.clock:%Y-%m-%d %H:%M}, "
+              f"server auto step {'on' if state.autorun.get('on') else 'off'}", flush=True)
+    server.start_background(session_path)
+
+    def _stop(signum, frame):  # a plain `kill` or a service stop saves the session too
+        raise KeyboardInterrupt
+
+    try:
+        signal.signal(signal.SIGTERM, _stop)
+    except ValueError:  # not the main thread
+        pass
+    print(f"Option selling desk on http://{host}:{server.server_address[1]}/  (Ctrl-C to stop)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
