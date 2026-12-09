@@ -102,6 +102,7 @@ STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.
 OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
 MAX_BODY_BYTES = 1_000_000
 LIVE_CHAIN_TTL_SECONDS = 15.0
+INDEX_TTL_SECONDS = 3.0          # the index strip's REST quote, between stream ticks
 
 # Background running (server only). Wall-clock seconds between the server's own synthetic steps:
 # "fast" matches the page's Auto step; "realtime" takes one 3-minute step every 3 minutes.
@@ -236,6 +237,7 @@ class DeskState:
         self.live_frame: ChainFrame | None = None
         self.live_prev: ChainFrame | None = None
         self.live_last_fetch_wall: float = 0.0
+        self._index_cache: tuple[float, dict] | None = None   # (monotonic time, index strip)
         self.live_day_spots: dict[date, list[float]] = {}
         self.live_daily_bars: list[dict] = []
         self._live_fallback_bars: tuple[date, list[dict]] | None = None
@@ -856,6 +858,7 @@ class DeskState:
                 self.live_frame = None
                 self.live_prev = None
                 self.live_last_fetch_wall = 0.0
+                self._index_cache = None
                 self._save_broker_state(credentials={})
                 return self.broker_status()
 
@@ -1398,7 +1401,8 @@ class DeskState:
 
     def synthetic_view(self, cfg: Settings | None = None, templates: dict | None = None,
                        custom: dict | None = None, after_days: float = 1.0, edge_window_days: float = 1.0,
-                       carry_sessions: int = 1, evaluate: dict | None = None, picker: dict | None = None) -> dict:
+                       carry_sessions: int = 1, evaluate: dict | None = None, picker: dict | None = None,
+                       chain_expiry: date | None = None) -> dict:
         with self.lock:
             frame, prev, clock, seed, market = self.frame, self.prev, self.clock, self.seed, dict(self.market)
             bars = self.daily_bars
@@ -1419,7 +1423,8 @@ class DeskState:
             message, self.sim_message = self.sim_message, ""
         view = desk_view(frame, cfg or self.cfg, prev=prev, now=clock, templates=templates, custom=custom,
                          after_days=after_days, volatility_bars=bars, edge_window_days=edge_window_days,
-                         carry_context=carry_ctx, evaluation_context=eval_ctx, pick_context=pick_ctx, events=events)
+                         carry_context=carry_ctx, evaluation_context=eval_ctx, pick_context=pick_ctx, events=events,
+                         chain_expiry=chain_expiry)
         view["news"] = news_panel
         view.update({"mode": "synthetic", "seed": seed, "market": market, "market_defaults": DEFAULT_MARKET})
         if sim_state is not None:
@@ -1510,6 +1515,7 @@ class DeskState:
         picker: dict | None = None,
         evaluate: dict | None = None,
         force_refresh: bool = False,
+        chain_expiry: date | None = None,
     ) -> dict:
         broker_info = self.broker_status()
         with self.lock:
@@ -1526,6 +1532,13 @@ class DeskState:
 
         now = now_local(cfg or self.cfg)
         try:
+            # A later expiry the page picked is fetched with the nearest ones until another is picked.
+            wanted = {chain_expiry} if chain_expiry is not None else set()
+            if hasattr(feed, "extra_expiries") and wanted != feed.extra_expiries:
+                feed.extra_expiries = wanted
+                with self.lock:
+                    have = self.live_frame is not None and chain_expiry in self.live_frame.expiries()
+                force_refresh = force_refresh or (chain_expiry is not None and not have)
             with self.lock:
                 stale = (
                     force_refresh
@@ -1617,7 +1630,14 @@ class DeskState:
             events=events,
             evaluation_context=eval_ctx,
             pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items},
+            chain_expiry=chain_expiry,
         )
+        try:
+            later = feed.available_expiries(now) if hasattr(feed, "available_expiries") else []
+        except Exception:
+            later = []
+        if later:
+            view["chain_expiries"] = [e.isoformat() for e in later]
         view["news"] = news_view(news_items, events, frame.ts, cfg or self.cfg)
         view.update({
             "mode": "live",
@@ -1958,6 +1978,40 @@ class DeskState:
             raise ValueError("generator action must be generator_stage, generator_place, generator_shutdown "
                              "or generator_resume")
 
+    def index_strip(self, view: dict | None = None) -> dict:
+        """Nifty 50, Bank Nifty and Sensex for the top of the market page: live from the broker (cached a few
+        seconds), else Nifty from the view on screen."""
+        with self.lock:
+            feed = self.live_feed
+            cached = self._index_cache
+        view = view or {}
+        if feed is not None and hasattr(feed, "fetch_indices"):
+            strip = None
+            if cached is not None and _wallclock.monotonic() - cached[0] < INDEX_TTL_SECONDS:
+                strip = cached[1]
+            else:
+                try:
+                    strip = {"live": True, "items": feed.fetch_indices()}
+                    with self.lock:
+                        self._index_cache = (_wallclock.monotonic(), strip)
+                except Exception as err:
+                    log.debug("index quotes failed: %s", err)
+            if strip is not None:
+                note = "" if view.get("mode") == "live" else "Live index prices; the market below is " + (
+                    "the practice market." if view.get("mode", "synthetic") == "synthetic" else "stored history.")
+                return {**strip, "note": note}
+        items = [{"key": key, "name": name, "ltp": None, "prev_close": None, "change": None, "change_pct": None}
+                 for key, name in (("NIFTY", "Nifty 50"), ("BANKNIFTY", "Bank Nifty"), ("SENSEX", "Sensex"))]
+        spot, prev = view.get("spot"), view.get("prev_spot")
+        if isinstance(spot, (int, float)) and math.isfinite(spot):
+            items[0]["ltp"] = spot
+            if isinstance(prev, (int, float)) and math.isfinite(prev) and prev > 0:
+                items[0].update(prev_close=prev, change=spot - prev, change_pct=(spot - prev) / prev * 100.0)
+        mode = view.get("mode") or "synthetic"
+        note = "Connect a broker in Settings for live index prices." + (
+            " Nifty here is the practice market's." if mode == "synthetic" else "")
+        return {"live": False, "items": items, "note": note}
+
     def view(self, body: dict) -> dict:
         """POST /data/view: apply the page's inputs to synthetic, live, or stored history."""
         if not isinstance(body, dict):
@@ -1987,8 +2041,18 @@ class DeskState:
             if (body.get("source") or {}).get("mode", "synthetic") != "synthetic":
                 raise ValueError("headlines are added on the synthetic market (use add-news for stored history)")
             self.add_headline(body["news"])
+        chain_expiry = date.fromisoformat(body["chain_expiry"]) if body.get("chain_expiry") else None
         source = body.get("source") or {"mode": "synthetic"}
         mode = source.get("mode", "synthetic")
+        view = self._view_for(mode, source, body, cfg, templates, custom, after_days, edge_window, carry_sessions,
+                              evaluate, picker, generator, chain_expiry)
+        if isinstance(view, dict):
+            view.setdefault("chain_expiries", view.get("expiries") or [])
+            view["indices"] = self.index_strip(view)
+        return view
+
+    def _view_for(self, mode, source, body, cfg, templates, custom, after_days, edge_window, carry_sessions,
+                  evaluate, picker, generator, chain_expiry) -> dict:
         if mode == "synthetic":
             action = source.get("action", "none")
             if action == "reset":
@@ -2002,7 +2066,8 @@ class DeskState:
                     self.sim_action(body["simulator"], cfg, templates, custom)
                 except (KeyError, GuardrailError) as err:
                     self.sim_message = f"Not done: {err}"
-            view = self.synthetic_view(cfg, templates, custom, after_days, edge_window, carry_sessions, evaluate, picker)
+            view = self.synthetic_view(cfg, templates, custom, after_days, edge_window, carry_sessions, evaluate, picker,
+                                       chain_expiry=chain_expiry)
             view["generator"] = self.generator_view(cfg, bool((generator or {}).get("show")))
             return view
         if mode == "live":
@@ -2018,11 +2083,13 @@ class DeskState:
                 picker,
                 evaluate=evaluate,
                 force_refresh=(action == "refresh"),
+                chain_expiry=chain_expiry,
             )
         if mode == "stored":
             at = source.get("at")
             when = localize(datetime.fromisoformat(at), self.cfg) if at else None
-            view = self.stored_view(when, cfg, templates, custom, after_days, edge_window, picker)
+            view = self.stored_view(when, cfg, templates, custom, after_days, edge_window, picker,
+                                    chain_expiry=chain_expiry)
             view["simulator"] = {"available": False}
             return view
         raise ValueError("source mode must be synthetic, live or stored")
@@ -2034,7 +2101,7 @@ class DeskState:
 
     def stored_view(self, at: datetime | None = None, cfg: Settings | None = None, templates: dict | None = None,
                     custom: dict | None = None, after_days: float = 1.0, edge_window_days: float = 1.0,
-                    picker: dict | None = None) -> dict:
+                    picker: dict | None = None, chain_expiry: date | None = None) -> dict:
         store = self._store()
         try:
             at = at or store.latest_capture_time()
@@ -2054,7 +2121,7 @@ class DeskState:
                          after_days=after_days, volatility_bars=bars if len(bars) >= 60 else None,
                          edge_window_days=edge_window_days, events=events,
                          pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items}
-                         if len(bars) >= 60 else None)
+                         if len(bars) >= 60 else None, chain_expiry=chain_expiry)
         view["news"] = news_view(news_items, events, hit.frame.ts, cfg or self.cfg)
         view.update({
             "mode": "stored",

@@ -104,6 +104,8 @@
   </div>
   <div id="notice" class="notice" role="status" hidden></div>
 
+  <section class="index-strip" id="index-strip" aria-label="Index prices" data-page="market"></section>
+
   <section class="card search-card" aria-label="Search stocks and options" data-page="market">
     <div class="search-bar">
       <input id="search-input" type="search" placeholder="Search any stock, index, or option (e.g. RELIANCE, TCS, NIFTY 25000 CE)…" aria-label="Search stocks or options">
@@ -316,12 +318,16 @@
       </div>
       <section class="card" data-page="market">
         <div class="card-head">
-          <div class="h2" role="heading" aria-level="2">Option chain</div>
+          <div>
+            <div class="h2" role="heading" aria-level="2">Option chain</div>
+            <div class="note" id="chain-expiry-note"></div>
+          </div>
           <div class="seg small" id="chain-view">
             <button type="button" data-view="prices" aria-pressed="true">Prices</button>
             <button type="button" data-view="sens" aria-pressed="false">Greeks</button>
           </div>
         </div>
+        <div class="tabs-scroll chain-expiries"><div class="seg" id="chain-expiries" role="tablist" aria-label="Expiry"></div></div>
         <div class="table-wrap"><table id="chain" class="num"></table></div>
         <div class="note" id="chain-note"></div>
       </section>

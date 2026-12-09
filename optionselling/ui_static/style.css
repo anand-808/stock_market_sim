@@ -906,3 +906,28 @@ small, .small { font-size: 11px; }
 .fp-read li.sell { border-left-color: var(--critical); }
 .fp-read li.info:first-child { color: var(--text-secondary); font-size: 12px; }
 .fp-help { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary); }
+
+/* Index strip (Nifty, Bank Nifty, Sensex) and the chain's expiry tabs */
+.index-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding: 10px 16px; margin: 0 0 12px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; position: relative; }
+.index-strip[hidden] { display: none; }
+.idx { display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: baseline; }
+.idx-name { grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.idx-price { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.idx-chg { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.idx-up .idx-chg { color: var(--good-text); }
+.idx-down .idx-chg { color: var(--critical); }
+.idx-note { font-size: 12px; color: var(--text-muted); flex-basis: 100%; }
+.idx-live { position: absolute; top: 8px; right: 12px; font-size: 10px; font-weight: 700; letter-spacing: .06em;
+  color: var(--good-text); background: var(--accent-wash); border-radius: 6px; padding: 2px 6px; }
+.chain-expiries { margin: 0 0 10px; }
+.chain-expiries[hidden] { display: none; }
+@media (max-width: 620px) {
+  .index-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; padding: 10px 12px; }
+  .idx { grid-template-columns: 1fr; }
+  .idx-name { font-size: 11px; }
+  .idx-price { font-size: 14px; }
+  .idx-chg { font-size: 11px; white-space: nowrap; }
+  .idx-note { grid-column: 1 / -1; }
+  .idx-live { top: 6px; right: 8px; }
+}

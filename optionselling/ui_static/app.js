@@ -490,7 +490,7 @@
     const body = { settings: ui.settings, templates, custom: ui.custom, after_days: ui.afterDays,
       risk_limits: ui.riskLimits, edge_window_days: ui.edgeWindow, carry_sessions: carrySessions(),
       evaluate: { key: ui.strategy, holding: ui.holding }, picker: { rank: ui.pickRank },
-      generator: Object.assign({}, ui.generator) };
+      generator: Object.assign({}, ui.generator), chain_expiry: ui.chainExpiry || null };
     if (ui.mode === "synthetic") {
       body.source = { mode: "synthetic", action };
       if (action === "reset") {
@@ -1010,10 +1010,12 @@
     addTh(r2, "Strike", 0, "side");
     mirrored.forEach((c) => addTh(r2, c[1]));
     const body = table.createTBody();
-    const f = d.features;
+    const f = d.chain_walls || d.features;
+    const center = d.chain_central_strike !== undefined ? d.chain_central_strike : d.central_strike;
+    drawChainExpiries(d);
     for (const r of d.chain) {
       const tr = body.insertRow();
-      if (r.strike === d.central_strike) tr.className = "center";
+      if (r.strike === center) tr.className = "center";
       cols.forEach((c) => {
         const cls = (r.strike === f.call_wall && c[0] === "oi" ? "hl" : "") + (c[0] === "ltp" && r.upper ? " chain-click" : "");
         const td = addTd(tr, cellText(r.upper, c), cls.trim(),
@@ -1775,9 +1777,69 @@
     if (s && !s.error) drawPayoff(s, d);
   }
 
+  const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function expiryLabel(iso) {
+    const [y, m, day] = String(iso).split("-").map(Number);
+    const now = new Date();
+    return `${day} ${SHORT_MONTHS[m - 1]}` + (y !== now.getFullYear() ? ` ${String(y).slice(2)}` : "");
+  }
+
+  function drawChainExpiries(d) {
+    const list = d.chain_expiries || d.expiries || [];
+    const current = d.chain_expiry || d.expiry;
+    const box = byId("chain-expiries");
+    box.replaceChildren(...list.map((e) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.dataset.exp = e;
+      b.setAttribute("aria-selected", String(e === current));
+      b.textContent = expiryLabel(e);
+      return b;
+    }));
+    box.parentElement.hidden = list.length < 2;
+    const days = d.chain_days_to_expiry !== undefined ? d.chain_days_to_expiry : d.days_to_expiry;
+    const fut = d.chain_futures !== undefined ? d.chain_futures : d.futures;
+    byId("chain-expiry-note").textContent = current
+      ? `Expiry ${expiryLabel(current)}` + (isNum(days) ? ` · ${num(days, 1)} days left` : "") +
+        (isNum(fut) ? ` · futures ${num(fut, 1)}` : "") +
+        (current !== d.expiry ? " · the rest of the page uses the nearest expiry" : "")
+      : "";
+    const sel = box.querySelector('[aria-selected="true"]');
+    if (sel && box.dataset.shown !== current) {
+      box.dataset.shown = current;
+      sel.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  byId("chain-expiries").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-exp]");
+    if (!b || !ui.data) return;
+    ui.chainExpiry = b.dataset.exp === ui.data.expiry ? null : b.dataset.exp;
+    byId("chain-expiries").querySelectorAll("[data-exp]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    refresh("none");
+  });
+
+  function drawIndexStrip(d) {
+    const strip = d.indices;
+    const box = byId("index-strip");
+    if (!strip || !strip.items) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = strip.items.map((i) => {
+      const has = isNum(i.change);
+      const cls = !has ? "" : i.change >= 0 ? "idx-up" : "idx-down";
+      const chg = has ? `${signed(i.change, 2)} (${signed(i.change_pct, 2)}%)` : "";
+      return `<div class="idx ${cls}"><span class="idx-name">${i.name}</span>` +
+        `<span class="idx-price">${isNum(i.ltp) ? num(i.ltp, 2) : "—"}</span>` +
+        `<span class="idx-chg">${chg}</span></div>`;
+    }).join("") + (strip.note ? `<div class="idx-note">${strip.note}</div>` : "") +
+      (strip.live ? '<span class="idx-live" title="Live from the broker">LIVE</span>' : "");
+  }
+
   function renderAll() {
     const d = ui.data;
     if (!d) return;
+    drawIndexStrip(d);
     byId("stamp").textContent = headerStamp(d);
     drawTiles(d);
     drawOI(d);
@@ -2610,7 +2672,7 @@
       kind,
       side,
       strike,
-      expiry: d.expiry,
+      expiry: d.chain_expiry || d.expiry,
       units: 1,
       entry,
       entry_iv: isNum(cell.iv) ? cell.iv : null,

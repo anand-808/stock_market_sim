@@ -342,3 +342,45 @@ def test_view_trade_generator_stages_proposals_and_shutdown(desk):
                 {"generator": {"max_open": 0}}, {"generator": "on"}):
         with pytest.raises(urllib.error.HTTPError):
             post_view(desk, bad)
+
+
+def test_chain_for_a_later_expiry_and_the_index_strip(desk):
+    view = post_view(desk, {"source": {"mode": "synthetic"}})
+    assert view["chain_expiry"] == view["expiry"] and len(view["chain_expiries"]) >= 2
+    later = view["chain_expiries"][1]
+    other = post_view(desk, {"source": {"mode": "synthetic"}, "chain_expiry": later})
+    assert other["chain_expiry"] == later and other["expiry"] == view["expiry"]
+    assert other["chain"] and other["chain_central_strike"] is not None and other["chain_futures"] > 0
+    assert other["chain"] != view["chain"]
+    # An expiry the market does not have falls back to the nearest.
+    assert post_view(desk, {"source": {"mode": "synthetic"}, "chain_expiry": "2001-01-01"})["chain_expiry"] == view["expiry"]
+
+    strip = view["indices"]
+    assert not strip["live"] and [i["key"] for i in strip["items"]] == ["NIFTY", "BANKNIFTY", "SENSEX"]
+    assert strip["items"][0]["ltp"] == view["spot"] and strip["items"][1]["ltp"] is None
+
+
+def test_broker_index_quotes():
+    from types import SimpleNamespace
+
+    from optionselling.feeds import IndstocksFeed
+
+    calls = []
+
+    def http_get(url, params=None, headers=None, timeout=None):
+        calls.append(params)
+        data = {"NIDX_40000001": {"live_price": 26100.0, "prev_close": 26000.0},
+                "NIDX_40000003": {"live_price": 59000.0, "prev_close": 59500.0},
+                "BIDX_40000006": {"live_price": 85000.0}}
+        return SimpleNamespace(status_code=200, headers={}, json=lambda: {"data": data}, text="",
+                               raise_for_status=lambda: None)
+
+    feed = IndstocksFeed(token="t", http_get=http_get, auto_stream=False)
+    items = {i["key"]: i for i in feed.fetch_indices()}
+    assert calls[0]["scrip-codes"] == "NIDX_40000001,NIDX_40000003,BIDX_40000006"
+    assert items["NIFTY"]["change"] == 100.0 and abs(items["NIFTY"]["change_pct"] - 100 / 260) < 1e-9
+    assert items["BANKNIFTY"]["change"] == -500.0
+    assert items["SENSEX"]["ltp"] == 85000.0 and items["SENSEX"]["change"] is None
+    # A stream tick wins over the REST price.
+    feed._ticks["40000003"] = {"ltp": 59100.0}
+    assert {i["key"]: i for i in feed.fetch_indices()}["BANKNIFTY"]["change"] == -400.0
