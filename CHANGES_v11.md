@@ -98,3 +98,20 @@
   - whether real orders are on.
 - Groww-style look: white cards, green accent, dark mode kept. Page frame in `ui_static/shell.js`;
   `app.js` is unchanged apart from a redraw hook and two messages.
+
+## Opening model on its own, with its errors kept
+
+- `opening_auto.py`: every trading day at 09:10 the desk server fetches the inputs and predicts
+  every strike, calls and puts, of up to 6 expiries (one logged run per expiry, one batch).
+  - Previous closes come from the last real stored snapshot, or from the live chain.
+  - The futures prices depend on the time of day. On the morning of the open, the broker's live
+    price is the pre-open price. The evening before, it is the last close.
+  - Demo (synthetic) history is never mixed with real prices.
+- From 09:15:20 the batch is scored against the first trades in the live chain. Contracts not yet
+  traded today are left out. Telegram category `opening`.
+- Every scored contract keeps its error and its features. The `opening_errors` view has the gap,
+  moneyness, days to expiry, IV, delta and variance minutes, plus the baseline errors. A daily
+  summary per expiry goes in `opening_scores`.
+  - Opening page: Error history card and Download errors (CSV).
+  - CLI: `optionselling opening errors [--csv FILE] [--since DATE]`.
+- Indstocks: HTTP 429 rate limits are waited out, and the per-expiry chain calls are spaced out.

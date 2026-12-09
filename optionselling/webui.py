@@ -23,6 +23,7 @@ only the login page, its script, the stylesheet and /auth/ are open:
     POST /data/watch                               add/remove/refresh watched live quotes
     GET  /data/stream                              Server-Sent Events stream of live price ticks
     GET  /data/notify                              Telegram notifications: set up?, categories, counts
+    GET  /data/footprint?code=&tf=&row=&count=&ratio=  footprint candles from the live ticks (code=DEMO: practice)
     POST /data/notify                              {"action": "test"} | {"action": "categories", "categories": {...}}
 
 POST /data/view body:
@@ -68,6 +69,7 @@ from .generator import SIZINGS, STAGES, TradeGenerator, PaperTrader
 from .news import NewsSL, NewsItem, NewsRules, make_item, news_between, save_news
 from .overnight import OvernightPlanner
 from .exits import ExitManager, ExitManagerRules
+from .footprint import DEMO_CODE, FootprintBook, demo_book
 from .feeds import (
     BROKER_SPECS,
     BrokerConfigError,
@@ -95,7 +97,7 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "ui_static"
 STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
-                "/shell.js": "shell.js",
+                "/shell.js": "shell.js", "/footprint.js": "footprint.js",
                 "/login": "login.html", "/login.html": "login.html", "/login.js": "login.js"}
 OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
 MAX_BODY_BYTES = 1_000_000
@@ -242,6 +244,8 @@ class DeskState:
         self._tick_seq = 0
         self._tick_cond = threading.Condition()
         self._closed = False
+        self.footprint = FootprintBook()           # bid/ask volume per price inside each candle, from live ticks
+        self._footprint_demo: tuple[date, FootprintBook] | None = None
         self.news = NewsSL([], NewsRules(), cfg)        # step 15: headlines and live alerts in the paper
         self.overnight = OvernightPlanner(cfg=cfg)         # step 14: plans for paper trades before the close
 
@@ -323,11 +327,14 @@ class DeskState:
         from .opening import model_version, runs
         from .opening_auto import AUTO_AT, batches
 
+        from .opening import daily_scores
+
         store = self.sim.store if self.sim is not None else None
         with self.lock:
             listed = runs(store.conn) if store is not None else []
             grouped = batches(store.conn) if store is not None else []
-        return jsonable({"batches": grouped, "runs": [r for r in reversed(listed) if not r.get("batch_id")][:30],
+            scores = daily_scores(store.conn, 90) if store is not None else []
+        return jsonable({"batches": grouped, "scores": scores, "runs": [r for r in reversed(listed) if not r.get("batch_id")][:30],
                          "model_version": model_version(), "auto": dict(self.opening_auto.status,
                          enabled=self.opening_auto.enabled and self.background, at=AUTO_AT.strftime("%H:%M"),
                          live=self.live_feed is not None)})
@@ -417,6 +424,12 @@ class DeskState:
                     return jsonable({"inputs": inputs.describe(), "missing": missing})
                 result = predict_batch(store.conn, store, inputs, now, "manual", cfg=self.cfg)
                 return jsonable(dict(self._opening_batch(result["batch_id"]), late=result["late"]))
+        if action == "errors":
+            from .opening import error_rows
+
+            with self.lock:
+                columns, rows = error_rows(store.conn, date.fromisoformat(body["since"]) if body.get("since") else None)
+            return jsonable({"columns": columns, "rows": [list(r) for r in rows]})
         if action == "batch":
             with self.lock:
                 return jsonable(self._opening_batch(int(body.get("batch_id") or 0)))
@@ -435,7 +448,7 @@ class DeskState:
                                      "logger store a snapshot within 3 minutes of the open")
                 score_batch(store.conn, batch_id, prints, source, now)
                 return jsonable(self._opening_batch(batch_id))
-        raise ValueError("action must be inputs, predict, batch, score or case")
+        raise ValueError("action must be inputs, predict, batch, score, errors or case")
 
     def health(self) -> dict:
         """Desk status for Settings: data logger, orders, notifications, broker connections."""
@@ -748,6 +761,10 @@ class DeskState:
 
     def _on_live_tick(self, tick: dict) -> None:
         sid = str(tick.get("id") or "")
+        try:
+            self._record_footprint(tick)
+        except Exception:
+            log.exception("footprint tick failed")
         with self.lock:
             for code, item in list(self.watched.items()):
                 if str(item.get("id")) == sid or code == tick.get("ws_code"):
@@ -764,6 +781,35 @@ class DeskState:
         with self._tick_cond:
             self._tick_seq += 1
             self._tick_cond.notify_all()
+
+    def _record_footprint(self, tick: dict) -> None:
+        code = str(tick.get("ws_code") or tick.get("id") or "")
+        if not code or tick.get("ltp") is None:
+            return
+        ts = tick.get("ts")
+        when = datetime.fromisoformat(ts) if isinstance(ts, str) else now_local(self.cfg)
+        self.footprint.add_tick(code, when, tick["ltp"], tick.get("bid"), tick.get("ask"), tick.get("volume"),
+                                symbol=str(tick.get("symbol") or ""))
+
+    def footprint_view(self, query: dict) -> dict:
+        def arg(name, default=None):
+            v = query.get(name, [default])[0]
+            return default if v in (None, "") else v
+        listed = self.footprint.instruments()
+        code = arg("code") or (listed[0]["code"] if listed else DEMO_CODE)
+        row = arg("row", "auto")
+        row = None if row == "auto" else float(row)
+        tf, count, ratio = int(arg("tf", 5)), int(arg("count", 12)), float(arg("ratio", 3))
+        if code == DEMO_CODE:
+            today = now_local(self.cfg).date()
+            if self._footprint_demo is None or self._footprint_demo[0] != today:
+                self._footprint_demo = (today, demo_book(today, now_local(self.cfg).tzinfo))
+            view = self._footprint_demo[1].view(DEMO_CODE, tf, row, count, ratio)
+        else:
+            view = self.footprint.view(code, tf, row, count, ratio)
+        view["instruments"] = listed
+        view["live"] = code != DEMO_CODE
+        return jsonable(view)
 
     def broker_status(self) -> dict:
         with self.lock:
@@ -2193,6 +2239,8 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 return HTTPStatus.OK, state.captures(date.fromisoformat(day) if day else None)
             if path == "/data/opening":
                 return HTTPStatus.OK, state.opening_runs()
+            if path == "/data/footprint":
+                return HTTPStatus.OK, state.footprint_view(query)
             if path == "/data/health":
                 return HTTPStatus.OK, state.health()
             if path == "/data/export":

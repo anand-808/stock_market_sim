@@ -22,6 +22,7 @@
       <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Positions</span></button>
       <button type="button" class="nav-item" data-go="simulation"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><span>Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></span></button>
       <button type="button" class="nav-item" data-go="orders"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7z"/><path d="M4 7h16M9 11h6"/></svg><span>Groww orders <span id="groww-tab-badge" class="badge-count" hidden>0</span></span></button>
+      <button type="button" class="nav-item" data-go="footprint"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18M12 6v12M18 4v14"/><path d="M4 8h4M10 10h4M16 7h4"/></svg><span>Footprint</span></button>
       <button type="button" class="nav-item" data-go="opening"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><span>Opening model</span></button>
       <button type="button" class="nav-item" data-go="news"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/></svg><span>News</span></button>
       <button type="button" class="nav-item" data-go="settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
@@ -522,6 +523,52 @@
       </section>
       <div id="news-empty" class="notice" data-page="news">No news panel for this market yet. It shows on the practice and live markets once the desk has headlines or calendar events.</div>
 
+      <section class="card" data-page="footprint">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Footprint</div>
+            <div class="note" id="fp-sub">Volume at each price inside the candle: sellers hitting the bid × buyers lifting the ask.</div>
+          </div>
+          <span id="fp-status" class="status-pill">Loading</span>
+        </div>
+        <div class="fp-controls">
+          <label class="inp fp-inst"><span>Instrument</span><select id="fp-code"></select></label>
+          <div class="inp"><span>Candle</span><div class="seg small" id="fp-tf" role="group" aria-label="Candle length">
+            <button type="button" data-v="1">1m</button><button type="button" data-v="3">3m</button><button type="button" data-v="5">5m</button><button type="button" data-v="15">15m</button><button type="button" data-v="30">30m</button></div></div>
+          <label class="inp"><span>Row size</span><select id="fp-row">
+            <option value="auto">Auto</option><option>0.05</option><option>0.1</option><option>0.25</option><option>0.5</option><option>1</option><option>2</option><option>2.5</option><option>5</option><option>10</option></select></label>
+          <label class="inp"><span>Imbalance</span><select id="fp-ratio"><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
+          <div class="inp"><span>Show</span><div class="seg small" id="fp-mode" role="group" aria-label="Cell content">
+            <button type="button" data-v="bidask">Bid × Ask</button><button type="button" data-v="delta">Delta</button><button type="button" data-v="volume">Volume</button></div></div>
+        </div>
+        <div id="fp-live-hint" class="note" hidden>No live instrument yet. Footprints build from the broker stream: connect the broker in Settings and the
+          desk collects every streamed contract that trades (Nifty futures and anything on your watchlist). Until then, practise on the demo.</div>
+        <div id="fp-scroll" class="fp-scroll"><div id="fp-chart" class="fp-chart"></div></div>
+        <div class="fp-legend note"><span class="fp-key sell"></span>sellers (hit bid) <span class="fp-key buy"></span>buyers (lift ask)
+          <span class="fp-key poc"></span>POC: most traded row <span class="fp-key va"></span>value area (70%)
+          <b class="pos">bold green</b>/<b class="neg">red</b> = diagonal imbalance · shaded band = stacked imbalances · click a candle to read it</div>
+      </section>
+
+      <section class="card" data-page="footprint">
+        <div class="h2" role="heading" aria-level="2">Reading: <span id="fp-read-title"></span></div>
+        <ul id="fp-read" class="fp-read"></ul>
+      </section>
+
+      <section class="card" data-page="footprint">
+        <details>
+          <summary class="h2">How to read a footprint</summary>
+          <ul class="fp-help">
+            <li><b>Bid × Ask.</b> Left number: volume that sold into the bid (aggressive sellers). Right: volume that bought the ask (aggressive buyers). Delta = buyers − sellers.</li>
+            <li><b>Imbalance.</b> Compared diagonally: buyers at a price against sellers one row below (and sellers against buyers one row above). At the chosen ratio or more, the number turns bold.</li>
+            <li><b>Stacked imbalances.</b> Three or more in a row on one side: an aggressive push. The zone often holds as support (buy) or resistance (sell) when price comes back.</li>
+            <li><b>POC and value area.</b> The boxed row traded most; the thin bar marks where 70% traded. A POC at the top of a red candle or the bottom of a green one means the move came on thin volume.</li>
+            <li><b>Absorption.</b> A green candle on negative delta (or red on positive): aggressive orders were soaked up by passive ones, often near a turn.</li>
+            <li><b>Unfinished auction.</b> Both sides still traded at the exact high or low: the auction there is not done and price often revisits it.</li>
+            <li><b>Data limits.</b> The broker streams the last price, best bid/ask and cumulative volume, not each trade. Each tick's new volume is put at its last price and classed by the quote before it (Lee-Ready). Collection starts when the desk starts and lives in memory.</li>
+          </ul>
+        </details>
+      </section>
+
       <section class="card" data-page="opening">
         <div class="card-head">
           <div>
@@ -562,7 +609,7 @@
             <div class="h2" role="heading" aria-level="2" id="op-result-title">Predicted opening prices</div>
             <div class="note" id="op-result-note"></div>
           </div>
-          <button id="op-score" type="button" class="quiet" hidden>Score now</button>
+          <button id="op-score" type="button" class="quiet" hidden>Score &amp; save errors</button>
         </div>
         <div class="tabs-scroll"><div class="seg" id="op-expiries" role="tablist" aria-label="Expiry"></div></div>
         <div id="op-summary" class="tiles" hidden></div>
@@ -578,6 +625,19 @@
           <button id="op-runs-refresh" type="button" class="quiet">Refresh</button>
         </div>
         <div class="table-wrap"><table id="op-runs" class="num"></table></div>
+      </section>
+
+      <section class="card" data-page="opening">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Error history</div>
+            <div class="note">Saved every day after the open is scored: how far off the model was, per expiry, next to the previous close it has to beat.
+              The download has every contract with its inputs (gap, moneyness, days to expiry, IV, delta…) for improving the model later.</div>
+          </div>
+          <button id="op-errors-csv" type="button">Download errors (CSV)</button>
+        </div>
+        <div id="op-score-tiles" class="tiles" hidden></div>
+        <div class="table-wrap"><table id="op-scores" class="num"></table></div>
       </section>
 
       <div class="settings-stack" data-page="settings">
@@ -779,5 +839,6 @@
   <div id="tip" class="tip" hidden></div>
 <script src="/app.js"></script>
 <script src="/shell.js"></script>
+<script src="/footprint.js"></script>
 </body>
 </html>

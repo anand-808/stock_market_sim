@@ -849,3 +849,60 @@ small, .small { font-size: 11px; }
   .modal-backdrop { align-items: flex-end; padding: 0; }
   .modal-backdrop .modal-card { border-radius: 18px 18px 0 0; width: 100%; }
 }
+
+/* ---- footprint page ---------------------------------------------------------------------- */
+.fp-controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin: 10px 0; }
+.fp-controls .inp.fp-inst { min-width: 220px; }
+.fp-scroll { overflow: auto; max-height: 72vh; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); }
+.fp-chart { width: max-content; min-width: 100%; }
+.fp-svg { display: block; font-variant-numeric: tabular-nums; }
+.fp-empty { padding: 24px; }
+.fp-grid { stroke: var(--grid); stroke-width: 1; }
+.fp-axis { fill: var(--text-muted); font-size: 11px; }
+.fp-time { fill: var(--text-secondary); font-size: 11px; font-weight: 600; text-anchor: middle; }
+.fp-colbg { fill: transparent; cursor: pointer; }
+.fp-col:hover .fp-colbg { fill: var(--wash); }
+.fp-col.sel .fp-colbg { fill: var(--wash); stroke: var(--axis); }
+.fp-col:focus { outline: none; }
+.fp-col:focus-visible .fp-colbg { stroke: var(--series-1); stroke-width: 2; }
+.fp-wick { stroke-width: 1.2; }
+.fp-wick.up, .fp-body.up { stroke: var(--good); fill: var(--good); }
+.fp-wick.dn, .fp-body.dn { stroke: var(--critical); fill: var(--critical); }
+.fp-body { stroke-width: 0; }
+.fp-sell { fill: var(--critical); }
+.fp-buy { fill: var(--good); }
+.fp-vol { fill: var(--series-1); fill-opacity: 0.35; }
+.fp-va { fill: var(--series-1); fill-opacity: 0.55; }
+.fp-poc { fill: none; stroke: var(--text-primary); stroke-width: 1.4; }
+.fp-num { fill: var(--text-primary); font-size: 11px; }
+.fp-num.end { text-anchor: end; }
+.fp-num.mid { text-anchor: middle; }
+.fp-num.imb-b { fill: var(--good-text); font-weight: 700; }
+.fp-num.imb-s { fill: var(--critical); font-weight: 700; }
+.fp-x { fill: var(--text-muted); font-size: 10px; text-anchor: middle; }
+.fp-ua { fill: var(--text-muted); font-size: 9px; text-anchor: middle; }
+.fp-zone { pointer-events: none; fill-opacity: 0.10; }
+.fp-zone.buy { fill: var(--good); }
+.fp-zone.sell { fill: var(--critical); }
+.fp-foot { fill: var(--text-secondary); font-size: 11px; text-anchor: middle; }
+.fp-foot.pos { fill: var(--good-text); }
+.fp-foot.neg { fill: var(--critical); }
+.fp-flabel { fill: var(--text-muted); font-size: 11px; }
+.fp-last { stroke: var(--series-1); stroke-dasharray: 3 3; stroke-width: 1; pointer-events: none; }
+.fp-lastbox { fill: var(--series-1); }
+.fp-lasttext { fill: #fff; font-size: 11px; font-weight: 600; }
+.fp-legend { margin-top: 8px; line-height: 1.9; }
+.fp-legend .pos { color: var(--good-text); }
+.fp-legend .neg { color: var(--critical); }
+.fp-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
+.fp-key:first-child { margin-left: 0; }
+.fp-key.sell { background: var(--critical); opacity: 0.6; }
+.fp-key.buy { background: var(--good); opacity: 0.6; }
+.fp-key.poc { border: 1.5px solid var(--text-primary); }
+.fp-key.va { background: var(--series-1); width: 4px; }
+.fp-read { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.fp-read li { padding: 8px 10px 8px 12px; border-left: 3px solid var(--axis); background: var(--wash); border-radius: 6px; }
+.fp-read li.buy { border-left-color: var(--good); }
+.fp-read li.sell { border-left-color: var(--critical); }
+.fp-read li.info:first-child { color: var(--text-secondary); font-size: 12px; }
+.fp-help { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary); }

@@ -1287,6 +1287,20 @@ def _cmd_opening(args) -> None:
         elif args.action == "runs":
             for r in runs(conn):
                 print(f"run {r['run_id']:4}  made {r['made_at']}  for {r['open_time']}  {r['spec_id']}  model {r['model_version']}")
+        elif args.action == "errors":
+            from .opening import daily_scores, write_errors_csv
+
+            since = date.fromisoformat(args.since) if args.since else None
+            if args.csv:
+                n = write_errors_csv(conn, args.csv, since)
+                print(f"{n} scored contracts written to {args.csv}")
+            scores = daily_scores(conn)
+            if not scores:
+                print("no scored opens yet: the desk saves the errors after each 9:15 score")
+            for r in scores:
+                print(f"{r['open_date']}  expiry {r['expiry'] or '-':10}  {r['contracts']:4} contracts  "
+                      f"model {r['mae_model']:7.2f}  prev close {r['mae_prev_close']:7.2f}  "
+                      f"bias {r['bias_model']:+7.2f}  in band {r['in_band']}/{r['contracts']}")
         elif args.action == "calibrate":
             specs = [load_run(conn, r["run_id"])[0] for r in runs(conn)]
             specs = [s for s in specs if s.truth]
@@ -1761,9 +1775,9 @@ def parser() -> argparse.ArgumentParser:
     from .notify import CATEGORIES
 
     op = sub.add_parser("opening", help="opening-price model: predict, log and score the 9:15 option first prints")
-    op.add_argument("action", choices=("predict", "score", "runs", "case", "calibrate"),
+    op.add_argument("action", choices=("predict", "score", "runs", "case", "calibrate", "errors"),
                     help="predict before 9:15 | score after the open | list runs | built-in Muhurat case | "
-                         "grid search over scored runs (reports only)")
+                         "grid search over scored runs (reports only) | saved daily errors (--csv for every contract)")
     op.add_argument("--db", help="SQLite with the snapshots (and the prediction log)")
     op.add_argument("--spec", help="predict from a spec JSON (the guide's format) instead of the store")
     op.add_argument("--open-date", help="the open to predict, e.g. 2026-12-10")
@@ -1776,6 +1790,8 @@ def parser() -> argparse.ArgumentParser:
     op.add_argument("--no-log", action="store_true", help="do not log the predictions")
     op.add_argument("--run", type=int, help="run to score (default: the latest)")
     op.add_argument("--truth", help='first prints as JSON, e.g. {"25000CE": 159.0}')
+    op.add_argument("--csv", help="errors: write every scored contract with its features to this CSV file")
+    op.add_argument("--since", help="errors: only opens from this date, e.g. 2026-12-01")
     op.add_argument("--within", type=float, default=3.0, help="minutes after 9:15 a snapshot may be to count as the first print")
     op.set_defaults(fn=_cmd_opening)
 

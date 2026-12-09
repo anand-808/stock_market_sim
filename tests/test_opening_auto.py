@@ -155,3 +155,42 @@ def test_the_evening_before_the_live_price_is_the_close(tmp_path):
         assert "the last close" in inputs.sources["fut_close"]
     finally:
         store.close()
+
+
+def test_errors_are_saved_every_day_with_their_features(tmp_path):
+    import csv
+
+    from optionselling.opening import daily_scores, error_rows, write_errors_csv
+
+    store = _store_with_close(tmp_path)
+    try:
+        live = _feed(24080.0, LATER).fetch_frame(_at(OPEN, 9, 10))
+        inputs = gather_inputs(store, None, _at(OPEN, 9, 10), live=live)
+        result = predict_batch(store.conn, store, inputs, _at(OPEN, 9, 10), "auto", n_mc=100)
+        first = _feed(24085.0, LATER, seed=8).fetch_frame(_at(OPEN, 9, 15, 30))
+        score_batch(store.conn, result["batch_id"], prints_from_frame(first), "test", n_mc=100)
+
+        scores = daily_scores(store.conn)
+        assert len(scores) == 4 and {s["expiry"] for s in scores} == {e.isoformat() for e in LATER}
+        s = scores[0]
+        assert s["open_date"] == OPEN.isoformat() and s["contracts"] > 0 and s["mae_model"] >= 0
+        assert s["in_band"] <= s["contracts"] and abs(s["gap"] - (inputs.fut_preopen - inputs.fut_close)) < 1e-9
+
+        names, rows = error_rows(store.conn)
+        assert len(rows) == sum(x["contracts"] for x in scores)
+        row = dict(zip(names, rows[0]))
+        for column in ("error", "abs_error", "prev_close_error", "in_band", "delta", "iv_ref", "var_minutes",
+                       "days_to_expiry", "moneyness", "gap", "vix_ref"):
+            assert row[column] is not None, column
+        assert abs(row["error"] - (row["point"] - row["actual"])) < 1e-9
+
+        out = tmp_path / "errors.csv"
+        assert write_errors_csv(store.conn, out) == len(rows)
+        with open(out, encoding="utf-8") as fh:
+            assert len(list(csv.DictReader(fh))) == len(rows)
+
+        # Scoring again replaces the day's summary instead of adding a second one.
+        score_batch(store.conn, result["batch_id"], prints_from_frame(first), "again", n_mc=100)
+        assert len(daily_scores(store.conn)) == 4
+    finally:
+        store.close()

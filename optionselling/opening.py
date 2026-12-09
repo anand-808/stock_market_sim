@@ -477,13 +477,61 @@ CREATE TABLE IF NOT EXISTS opening_batches (
 """
 
 
+SCORES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS opening_scores (
+    run_id INTEGER PRIMARY KEY REFERENCES opening_runs (run_id),
+    batch_id INTEGER,
+    open_date TEXT NOT NULL,
+    expiry TEXT,
+    scored_at TEXT NOT NULL,
+    source TEXT,
+    model_version TEXT,
+    gap REAL,                       -- futures pre-open minus close
+    contracts INTEGER NOT NULL,     -- contracts with a first print
+    mae_model REAL, mae_prev_close REAL, mae_delta REAL, mae_calendar REAL,
+    bias_model REAL,                -- mean of (predicted - actual): above 0 means the model guessed high
+    mape_model REAL,                -- mean of |predicted - actual| / actual
+    in_band INTEGER                 -- first prints inside P10-P90
+);
+"""
+
+# One row per scored contract with everything known about it: the data set for improving the model.
+ERRORS_VIEW = """
+CREATE VIEW opening_errors AS
+SELECT substr(r.open_time, 1, 10) AS open_date, r.expiry,
+       CAST(julianday(r.expiry) - julianday(substr(r.open_time, 1, 10)) AS INTEGER) AS days_to_expiry,
+       b.source AS run_source, r.model_version, r.made_at, r.run_id, p.contract,
+       CAST(substr(p.contract, 1, length(p.contract) - 2) AS REAL) AS strike, substr(p.contract, -2) AS kind,
+       json_extract(r.spec, '$.fut_close') AS fut_close, json_extract(r.spec, '$.fut_preopen') AS fut_preopen,
+       json_extract(r.spec, '$.fut_preopen') - json_extract(r.spec, '$.fut_close') AS gap,
+       json_extract(r.spec, '$.vix_ref') AS vix_ref, json_extract(r.spec, '$.vix_now') AS vix_now,
+       p.prev_close, p.point, p.p10, p.p50, p.p90, p.iv, p.iv_ref, p.delta, p.gamma, p.var_minutes,
+       p.base_delta, p.base_calendar, p.actual, p.actual_source,
+       p.point - p.actual AS error, abs(p.point - p.actual) AS abs_error,
+       (p.point - p.actual) / p.actual AS pct_error,
+       p.prev_close - p.actual AS prev_close_error, p.base_delta - p.actual AS delta_error,
+       CASE WHEN p.actual BETWEEN p.p10 AND p.p90 THEN 1 ELSE 0 END AS in_band
+FROM opening_predictions p
+JOIN opening_runs r ON r.run_id = p.run_id
+LEFT JOIN opening_batches b ON b.batch_id = r.batch_id
+WHERE p.actual IS NOT NULL AND p.actual > 0
+"""
+
+
 def ensure_log_schema(conn) -> None:
-    """The log tables, with the columns later versions added (one run per expiry, in a batch)."""
-    conn.executescript(LOG_SCHEMA)
-    have = {r[1] for r in conn.execute("PRAGMA table_info(opening_runs)")}
-    for column in ("batch_id INTEGER", "expiry TEXT"):
-        if column.split()[0] not in have:
-            conn.execute(f"ALTER TABLE opening_runs ADD COLUMN {column}")
+    """The log tables, with the columns later versions added (one run per expiry, in a batch; the
+    features of every prediction; daily scores; the opening_errors view)."""
+    conn.executescript(LOG_SCHEMA + SCORES_SCHEMA)
+    for table, columns in (("opening_runs", ("batch_id INTEGER", "expiry TEXT")),
+                           ("opening_predictions", ("iv_ref REAL", "delta REAL", "gamma REAL", "var_minutes REAL"))):
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for column in columns:
+            if column.split()[0] not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'opening_errors'").fetchone()
+    if row is None or row[0].strip() != ERRORS_VIEW.strip():
+        conn.execute("DROP VIEW IF EXISTS opening_errors")
+        conn.execute(ERRORS_VIEW)
     conn.commit()
 
 
@@ -541,9 +589,9 @@ def log_run(conn, spec: OpeningSpec, preds: list[OpeningPrediction], p: OpeningP
         run_id = int(cur.lastrowid)
         conn.executemany(
             "INSERT INTO opening_predictions (run_id, contract, point, p10, p50, p90, prev_close, base_delta, "
-            "base_calendar, iv) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [(run_id, r.contract, r.point, r.p10, r.p50, r.p90, r.prev_close, r.base_delta, r.base_calendar, r.iv)
-             for r in preds])
+            "base_calendar, iv, iv_ref, delta, gamma, var_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(run_id, r.contract, r.point, r.p10, r.p50, r.p90, r.prev_close, r.base_delta, r.base_calendar, r.iv,
+              r.iv_ref, r.delta, r.gamma, r.var_minutes) for r in preds])
     return run_id
 
 
@@ -601,7 +649,67 @@ def score_run(conn, run_id: int, prints: dict[str, float], source: str, n_mc: in
         conn.executemany("UPDATE opening_predictions SET actual = ?, actual_source = ? WHERE run_id = ? AND contract = ?",
                          [(px, source, run_id, t) for t, px in wanted.items()])
     spec.truth.update(wanted)
-    return predict_open(spec, p, n_mc)
+    preds = predict_open(spec, p, n_mc)
+    save_score(conn, run_id, spec, preds, source)
+    return preds
+
+
+def save_score(conn, run_id: int, spec: OpeningSpec, preds: list[OpeningPrediction], source: str,
+               scored_at: datetime | None = None) -> dict | None:
+    """The day's error for one run (one expiry), kept in opening_scores to follow the model over time."""
+    scored = [(r, r.errors()) for r in preds if r.truth]
+    if not scored:
+        return None
+    n = len(scored)
+    row = conn.execute("SELECT batch_id, model_version FROM opening_runs WHERE run_id = ?", (run_id,)).fetchone()
+    rec = {
+        "run_id": run_id, "batch_id": row[0] if row else None, "open_date": spec.open_time.date().isoformat(),
+        "expiry": spec.expiry.isoformat() if spec.expiry else None,
+        "scored_at": (scored_at or datetime.now()).replace(tzinfo=None).isoformat(timespec="seconds"),
+        "source": source, "model_version": row[1] if row else model_version(),
+        "gap": spec.fut_preopen - spec.fut_close, "contracts": n,
+        "mae_model": sum(abs(e["model"]) for _, e in scored) / n,
+        "mae_prev_close": sum(abs(e["prev_close"]) for _, e in scored) / n,
+        "mae_delta": sum(abs(e["delta_adjusted"]) for _, e in scored) / n,
+        "mae_calendar": sum(abs(e["calendar"]) for _, e in scored) / n,
+        "bias_model": sum(e["model"] for _, e in scored) / n,
+        "mape_model": sum(abs(e["model"]) / r.truth for r, e in scored) / n,
+        "in_band": sum(e["in_band"] for _, e in scored),
+    }
+    with conn:
+        conn.execute(f"INSERT OR REPLACE INTO opening_scores ({', '.join(rec)}) VALUES ({', '.join('?' * len(rec))})",
+                     tuple(rec.values()))
+    return rec
+
+
+def daily_scores(conn, limit: int = 120) -> list[dict]:
+    """The saved daily errors, newest first."""
+    ensure_log_schema(conn)
+    cur = conn.execute("SELECT * FROM opening_scores ORDER BY open_date DESC, expiry LIMIT ?", (limit,))
+    names = [d[0] for d in cur.description]
+    return [dict(zip(names, r)) for r in cur.fetchall()]
+
+
+def error_rows(conn, since: date | None = None) -> tuple[list[str], list[tuple]]:
+    """Every scored contract (the opening_errors view), oldest first, plus a moneyness column."""
+    ensure_log_schema(conn)
+    cur = conn.execute("SELECT * FROM opening_errors WHERE open_date >= ? ORDER BY open_date, expiry, strike, kind",
+                       ((since or date(2000, 1, 1)).isoformat(),))
+    names = [d[0] for d in cur.description]
+    i_k, i_f = names.index("strike"), names.index("fut_preopen")
+    rows = [(*r, (r[i_k] / r[i_f] - 1) if r[i_f] else None) for r in cur.fetchall()]
+    return names + ["moneyness"], rows
+
+
+def write_errors_csv(conn, path, since: date | None = None) -> int:
+    import csv
+
+    names, rows = error_rows(conn, since)
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(names)
+        w.writerows(rows)
+    return len(rows)
 
 
 # --------------------------------------------------------------------------------------------

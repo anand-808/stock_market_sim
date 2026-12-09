@@ -7,7 +7,7 @@
   const byId = (id) => document.getElementById(id);
   const PAGES = {
     market: "Market", strategies: "Strategies", positions: "Positions", simulation: "Simulation",
-    orders: "Groww orders", opening: "Opening model", news: "News", settings: "Settings",
+    orders: "Groww orders", footprint: "Footprint", opening: "Opening model", news: "News", settings: "Settings",
   };
   const PAGE_MODE = { simulation: "simlab", orders: "groww" };
   const MARKET_MODES = ["synthetic", "live", "stored"];
@@ -420,6 +420,7 @@
     try {
       const r = await api("/data/opening");
       setAuto(r.auto || {});
+      showScores(r.scores || []);
       const list = r.batches || [];
       table.innerHTML = list.length
         ? "<thead><tr><th class='text'>For the open</th><th class='text'>Made</th><th class='text'>How</th><th>Expiries</th>" +
@@ -435,6 +436,56 @@
     }
   }
   byId("op-runs-refresh").addEventListener("click", loadRuns);
+
+  function showScores(scores) {
+    const table = byId("op-scores");
+    const tiles = byId("op-score-tiles");
+    tiles.hidden = !scores.length;
+    if (!scores.length) {
+      table.innerHTML = "<tbody><tr><td class='text muted'>No errors saved yet. They are saved after the first scored open.</td></tr></tbody>";
+      return;
+    }
+    const n = scores.reduce((a, r) => a + r.contracts, 0);
+    const w = (k) => scores.reduce((a, r) => a + r[k] * r.contracts, 0) / n;
+    const days = new Set(scores.map((r) => r.open_date)).size;
+    const beat = scores.filter((r) => r.mae_model < r.mae_prev_close).length;
+    tiles.innerHTML = [
+      ["Opens scored", String(days)], ["Contracts", n.toLocaleString("en-IN")],
+      ["Model error (avg ₹)", fmt(w("mae_model")), w("mae_model") < w("mae_prev_close") ? "tile-pos" : "tile-neg"],
+      ["Previous close error", fmt(w("mae_prev_close"))],
+      ["Beat the previous close", `${beat}/${scores.length} expiries`],
+      ["Inside the range", Math.round(100 * scores.reduce((a, r) => a + r.in_band, 0) / n) + "%"],
+    ].map(([l, v, c]) => `<div class="tile ${c || ""}"><span class="label">${l}</span><span class="value">${v}</span></div>`).join("");
+    table.innerHTML = "<thead><tr><th class='text'>Open</th><th class='text'>Expiry</th><th>Gap</th><th>Contracts</th>" +
+      "<th>Model error</th><th>Prev close error</th><th>Bias</th><th>Error %</th><th>In range</th></tr></thead><tbody>" +
+      scores.map((r) => `<tr><td class="text">${esc(dayLabel(r.open_date))}</td><td class="text">${esc(r.expiry ? dayLabel(r.expiry) : "—")}</td>` +
+        `<td>${r.gap >= 0 ? "+" : ""}${fmt(r.gap)}</td><td>${r.contracts}</td>` +
+        `<td class="${r.mae_model < r.mae_prev_close ? "gd-pos" : "gd-neg"}">${fmt(r.mae_model)}</td><td>${fmt(r.mae_prev_close)}</td>` +
+        `<td>${r.bias_model >= 0 ? "+" : ""}${fmt(r.bias_model)}</td><td>${fmt(100 * r.mape_model, 1)}%</td>` +
+        `<td>${r.in_band}/${r.contracts}</td></tr>`).join("") + "</tbody>";
+  }
+
+  byId("op-errors-csv").addEventListener("click", async () => {
+    const btn = byId("op-errors-csv");
+    btn.disabled = true;
+    try {
+      const r = await api("/data/opening", { action: "errors" });
+      if (!r.rows.length) { flash("No errors saved yet"); return; }
+      const cell = (v) => (v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+      const csv = [r.columns.join(","), ...r.rows.map((row) => row.map(cell).join(","))].join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = `opening-errors-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (err) {
+      flash("Download failed: " + err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
   byId("op-runs").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-batch]");
     if (!b) return;
