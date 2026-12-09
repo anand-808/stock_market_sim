@@ -24,6 +24,7 @@
     if (a < 10000000) return (v / 100000).toFixed(a < 1000000 ? 2 : 1).replace(/\.?0+$/, "") + "L";
     return (v / 10000000).toFixed(2).replace(/\.?0+$/, "") + "Cr";
   };
+  const pct = (v) => { const r = Math.round(v); return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r) + "%"; };
   const signedCompact = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + compact(Math.abs(v));
   const decimals = (row) => (row >= 1 && Number.isInteger(row) ? 0 : row >= 0.1 && Math.round(row * 10) === row * 10 ? 1 : 2);
   const price = (v, d) => Number(v).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -71,7 +72,7 @@
 
   function visibleCount() {
     const w = byId("fp-scroll").clientWidth || 800;
-    return Math.max(3, Math.min(30, Math.floor((w - 120) / colWidth())));
+    return Math.max(3, Math.min(30, Math.floor((w - 58 - 66 - 2) / (colWidth() + 6))));   // gutter, axis, gap
   }
   function colWidth() { return st.mode === "bidask" ? 116 : 84; }
 
@@ -204,7 +205,7 @@
       const fy = top + plotH + 16;
       el("text", { x: x + colW / 2, y: fy, class: "fp-foot" }, g, compact(c.volume));
       el("text", { x: x + colW / 2, y: fy + 17, class: "fp-foot " + (c.delta > 0 ? "pos" : c.delta < 0 ? "neg" : "") }, g, signedCompact(c.delta));
-      el("text", { x: x + colW / 2, y: fy + 34, class: "fp-foot " + (c.delta_pct > 0 ? "pos" : c.delta_pct < 0 ? "neg" : "") }, g, (c.delta_pct >= 0 ? "+" : "−") + Math.abs(c.delta_pct).toFixed(0) + "%");
+      el("text", { x: x + colW / 2, y: fy + 34, class: "fp-foot " + (c.delta_pct > 0 ? "pos" : c.delta_pct < 0 ? "neg" : "") }, g, pct(c.delta_pct));
       el("text", { x: x + colW / 2, y: fy + 51, class: "fp-foot " + (c.cum_delta > 0 ? "pos" : c.cum_delta < 0 ? "neg" : "") }, g, signedCompact(c.cum_delta));
       const pick = () => { st.selected = i; draw(); };
       g.addEventListener("click", pick);
