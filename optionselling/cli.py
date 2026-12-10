@@ -864,6 +864,21 @@ def _cmd_train(args) -> None:
         train(name, bars)
 
 
+def _cmd_training_data(args) -> None:
+    """Each model's training dataset, a copy of the raw history and the trained model file, one folder per model."""
+    from .trained import history_bars
+    from .training import export_datasets
+
+    cfg = _settings(args)
+    if args.db:
+        with closing(TelemetryStore(args.db, cfg)) as store:
+            bars = store.daily_bars()
+    else:
+        bars = history_bars()
+    print(f"Writing training datasets to {args.out}")
+    export_datasets(bars, args.out)
+
+
 def _cmd_add_news(args) -> None:
     """Step 15: score a headline and keep it in the SQLite."""
     from .news import make_item, save_news
@@ -1819,6 +1834,11 @@ def parser() -> argparse.ArgumentParser:
     tr.add_argument("model", help="a model name, or all")
     tr.add_argument("--db", help="use this store's daily bars instead of the shipped history")
     tr.set_defaults(fn=_cmd_train)
+
+    td = sub.add_parser("training-data", help="write each model's training dataset to its own folder")
+    td.add_argument("--out", required=True, help="folder to write into (one subfolder per model)")
+    td.add_argument("--db", help="use this store's daily bars instead of the shipped history")
+    td.set_defaults(fn=_cmd_training_data)
 
     wd = sub.add_parser("watchdog", help="alert when the data logger writes nothing for too long in market hours")
     wd.add_argument("--db", help="the data logger's SQLite file")

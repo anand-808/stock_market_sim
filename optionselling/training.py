@@ -394,6 +394,145 @@ TRAINERS = {
 }
 
 
+# --------------------------------------------------------------------------------------------
+# Training datasets, one folder per model
+# --------------------------------------------------------------------------------------------
+
+
+def _write_csv(path, header, rows) -> int:
+    import csv
+
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(header)
+        n = 0
+        for row in rows:
+            w.writerow(["" if (isinstance(v, float) and not math.isfinite(v)) else
+                        (round(v, 8) if isinstance(v, float) else v) for v in row])
+            n += 1
+    return n
+
+
+def _volatility_rows(bars):
+    from .volatility import daily_variances
+
+    closes = np.array([float(b["close"]) for b in bars])
+    r = np.concatenate([[math.nan], np.diff(np.log(closes))])
+    total = daily_variances(bars, "total")
+    v = np.where(np.isfinite(total), total, np.nanmean(total))
+    for t, b in enumerate(bars):
+        week = float(v[max(0, t - 4):t + 1].mean())
+        month = float(v[max(0, t - 21):t + 1].mean())
+        nxt = float(r[t + 1] ** 2) if t + 1 < len(bars) else math.nan
+        yield (b["day"], b["open"], b["high"], b["low"], b["close"], b.get("vix_close"), float(r[t]),
+               float(r[t] ** 2) if t else math.nan, float(total[t]), float(v[t]), week, month, nxt)
+
+
+def _regime_rows(bars):
+    from .regime import regime_observations, trained_regime_model
+    from .volatility import rule_regime
+
+    days, X = regime_observations(bars)
+    model = trained_regime_model(bars)
+    calls = model.calls(X) if model is not None else [{}] * len(days)
+    rules = rule_regime(bars)
+    fwd = _forward_vol(bars)
+    for d, x, p in zip(days, X, calls):
+        name = max(p, key=p.get) if p else ""
+        yield (d, float(x[0]), float(x[1]), float(x[2]), name, p.get("calm", math.nan), p.get("trending", math.nan),
+               p.get("stressed", math.nan), rules.get(d, ""), fwd.get(d, math.nan))
+
+
+def _fall_rows(bars):
+    from .fall_response import PAYOFFS, fall_events
+
+    regimes = model_regimes(bars)
+    ev = fall_events(bars, regimes or None)
+    for i, d in enumerate(ev.days):
+        yield (d, float(ev.move_pct[i]), ev.regime[i] or "", *(float(ev.payoffs[p][i]) for p in PAYOFFS))
+
+
+def export_datasets(bars, out_dir, say=print) -> dict:
+    """Write each model's own training dataset (the rows and features it learnt from) to out_dir/<model>/,
+    with a copy of the raw history and of the trained model file, and a README. Returns {model: rows}."""
+    import json
+    import shutil
+    from pathlib import Path
+
+    from .fall_response import PAYOFFS
+    from .trained import load_model_json
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    counts = {}
+
+    def folder(name):
+        f = out / name
+        f.mkdir(exist_ok=True)
+        shutil.copy2(HISTORY_CSV, f / "raw_nifty_vix_daily.csv")
+        if model_path(name).exists():
+            shutil.copy2(model_path(name), f / f"{name}_model.json")
+        return f
+
+    f = folder("volatility")
+    counts["volatility"] = _write_csv(
+        f / "volatility_dataset.csv",
+        ["day", "open", "high", "low", "close", "vix_close", "log_return", "var_close_to_close", "var_total",
+         "har_input_last_day", "har_input_last_week", "har_input_last_month", "target_next_day_var"],
+        _volatility_rows(bars))
+    f = folder("regime")
+    counts["regime"] = _write_csv(
+        f / "regime_dataset.csv",
+        ["day", "abs_trend_sd", "log_volatility", "vix_or_proxy", "model_regime", "p_calm", "p_trending",
+         "p_stressed", "rule_regime", "next5_realised_vol"], _regime_rows(bars))
+    f = folder("fall")
+    counts["fall"] = _write_csv(f / "fall_dataset.csv", ["day", "move_pct", "regime_at_previous_close", *PAYOFFS],
+                                _fall_rows(bars))
+    f = folder("gap")
+    raw = load_model_json("gap")
+    if raw:
+        keys = ["day", "gap", "intraday", "regime", "strength", "event", "long_break", "cue", "vix"]
+        counts["gap"] = _write_csv(f / "gap_dataset.csv", keys, ([r.get(k) for k in keys] for r in raw["records"]))
+    for name, need in (("premium", "end-of-day option chain for every strike and expiry over hundreds of sessions"),
+                       ("move", "daily features from bars, the option chain (OI, IV), VIX, global cues and events")):
+        f = out / name
+        f.mkdir(exist_ok=True)
+        (f / "PENDING.md").write_text(f"# {name} model: not trained yet\n\nNeeds real data that is not stored yet: "
+                                      f"{need}.\n", encoding="utf-8")
+    info = history_info(bars)
+    (out / "README.md").write_text(_DATASET_README.format(**info, counts=json.dumps(counts)), encoding="utf-8")
+    for name, n in counts.items():
+        say(f"  {name:<11} {n:>5} rows -> {out / name}")
+    return counts
+
+
+_DATASET_README = """# Training data for the optionselling models
+
+Written by `python -m optionselling.cli training-data --out <folder>`. One folder per model; each holds
+the dataset that model learnt from, a copy of the raw history (raw_nifty_vix_daily.csv) and the trained
+model file (<model>_model.json). Copies on purpose, so each folder stands on its own.
+
+Raw history: Nifty 50 daily OHLC with the India VIX close, {first_day} to {last_day}, {days} sessions
+({days_with_vix} with a VIX close), from Kite daily candles. Rows per dataset: {counts}
+
+- volatility/volatility_dataset.csv: one row per session. log_return; var_close_to_close (squared
+  return: the GJR-GARCH input and the scoring target); var_total (overnight gap squared plus the
+  Garman-Klass intraday variance: the HAR-RV input); the HAR-RV regressors (last day, last week, last
+  month of var_total) and target_next_day_var (the next session's squared return).
+- regime/regime_dataset.csv: the hidden Markov model's three observations per day (|5-day move| in sd,
+  log realised volatility, VIX, or realised volatility when VIX is missing), the trained model's regime and
+  probabilities (from data up to that day), the rule-based tag and the realised volatility of the next 5
+  sessions (what the validation scores).
+- fall/fall_dataset.csv: one row per session: its move in percent, the regime at the previous close, the
+  next session's VIX change and the realised volatility over the next 1 to 5 sessions as a multiple of the 20
+  sessions before. Falls are rows with move_pct <= -0.5.
+- gap/gap_dataset.csv: one row per night from 2011 (earlier index opens are mostly the previous close): gap
+  = log(open / previous close), intraday = log(close / open), regime, close strength, weekend or holiday
+  break, VIX at the previous close. event and cue are empty: no event calendar or global cues stored yet.
+- premium/, move/: not trained yet; PENDING.md says what real data they need.
+"""
+
+
 def train(name: str, bars, say=print) -> dict:
     payload = TRAINERS[name](bars, say=say)
     path = save_model_json(name, payload)
