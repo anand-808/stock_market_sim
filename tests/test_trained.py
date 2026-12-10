@@ -87,3 +87,19 @@ def test_trained_regime_only_for_real_history():
     assert trained_regime_model(synthetic) is None
     _, X = regime_observations(synthetic)
     assert regime_model_for(synthetic, X).loglik != raw["model"]["loglik"]
+
+
+def test_trained_fall_table_only_for_real_history():
+    from optionselling.fall_response import FallResponseTable, fall_table_cached, trained_fall_table
+
+    raw = load_model_json("fall")
+    if raw is None:   # not trained yet in this checkout
+        return
+    table = FallResponseTable.from_dict(raw["table"])
+    real = history_bars()
+    assert trained_fall_table(real) is not None
+    assert fall_table_cached(real).study == table.study
+    synthetic = synthetic_daily_bars(date(2022, 1, 3), 300, seed=3)
+    assert trained_fall_table(synthetic) is None
+    hit = table.lookup(-1.5, "calm")
+    assert hit.is_fall and hit.count >= 15 and hit.vix_change
