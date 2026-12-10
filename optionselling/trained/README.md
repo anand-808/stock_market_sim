@@ -9,7 +9,7 @@ Retrain with `python -m optionselling.cli train <name>` (or `train all`), then c
 |---|---|---|---|---|
 | `nifty_vix_daily.csv` | Nifty 50 daily open, high, low, close and the India VIX close | 4,648 | 3 Mar 2008 to 10 Dec 2026 | Kite daily candles (Nifty 50 token 256265, India VIX 264969); VIX is missing for most of 2008, early 2009 and 8 days of 2013 |
 
-| `events_history.csv` | Scheduled market events with IST time: FOMC decisions, RBI policy decisions, Union Budgets, Lok Sabha results | 257 | Jan 2011 to Nov 2027 | federalreserve.gov, rbi.org.in press releases, Wikipedia |
+| `events_history.csv` | Scheduled market events with IST time: FOMC decisions, RBI policy decisions, Union Budgets, Lok Sabha results | 259 | Jan 2011 to Nov 2027 (RBI to Feb 2027 from its MPC schedule; Budget 2027 expected 1 Feb) | federalreserve.gov, rbi.org.in press releases and MPC schedule, Wikipedia |
 | `global_daily.csv` | S&P 500, Nasdaq 100, US VIX and Nikkei 225 daily closes (exchange dates) | 4,923 | 2 Jan 2008 to 9 Dec 2026 | Yahoo Finance chart data |
 
 Refresh the last two with `python tools/fetch_market_history.py --raw-dir <folder>`; the desk copies them into its
