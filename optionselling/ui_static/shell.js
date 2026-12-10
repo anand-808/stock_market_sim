@@ -6,7 +6,8 @@
 (function () {
   const byId = (id) => document.getElementById(id);
   const PAGES = {
-    market: "Market", strategies: "Strategies", positions: "Positions", simulation: "Simulation", models: "Models",
+    today: "Today", market: "Market", strategies: "Strategies", positions: "Paper trader", simulation: "Simulation",
+    models: "Models",
     orders: "Groww orders", footprint: "Footprint", opening: "Opening model", news: "News", settings: "Settings",
   };
   const PAGE_MODE = { simulation: "simlab", orders: "groww" };
@@ -61,7 +62,8 @@
   const onShow = {};
 
   function showPage(name, opts) {
-    if (!PAGES[name]) name = "market";
+    if (!PAGES[name]) name = "today";
+    if (typeof placeModelCard === "function") placeModelCard(name);
     const o = opts || {};
     page = name;
     store(PAGE_KEY, name);
@@ -497,6 +499,168 @@
     }
   });
 
+  // ---------------------------------------------------------------- today (home)
+
+  const tdWhen = (iso) => (iso ? String(iso).slice(11, 16) : "");
+  const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+  const tdRow = (label, value, sub) =>
+    `<div class="td-row"><div>${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ""}</div><b>${value}</b></div>`;
+  let awaySince = 0;
+  let awayItems = [];
+
+  function drawTodayHero(m, lab) {
+    byId("td-spot").textContent = m.spot === undefined ? "—" : fmt(m.spot, 2);
+    const r = m.regime || {};
+    byId("td-spot-sub").textContent = [`VIX ${fmt(m.vix, 2)}`, r.regime ? `${r.regime} market` : "",
+      lab && lab.live_mode ? "SimLab on the live market" : "SimLab on manual prices",
+      m.at ? `as of ${tdWhen(m.at)}` : ""].filter(Boolean).join(" · ");
+    const facts = [];
+    const v = m.volatility;
+    if (v) facts.push(["Expected move" + (v.expiry ? ` to ${v.expiry.slice(5)}` : ""), `±${fmt(v.move_1sd_points, 0)} pts`]);
+    if (v && v.iv !== null && v.iv !== undefined) facts.push(["IV vs forecast", `${pct(v.iv)} / ${pct(v.to_expiry)}`]);
+    const g = m.gap;
+    if (g) facts.push([`Next open (${g.next_open.slice(5)}), 90%`, `${signedPct(g.quantiles_pct.q05)} … ${signedPct(g.quantiles_pct.q95)}`]);
+    const f = m.fall;
+    if (f) facts.push(["Today", signedPct(f.move_pct)]);
+    byId("td-facts").innerHTML = facts.map(([a, b]) => `<div class="td-fact"><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join("");
+  }
+
+  function drawTodayPositions(lab, models, guard) {
+    const box = byId("td-positions");
+    const open = (lab.positions || []).filter((p) => p.status === "open");
+    const insight = Object.fromEntries((models.positions || []).map((p) => [p.trade_id, p]));
+    const watching = new Set((guard && guard.watching) || []);
+    byId("td-pos-note").textContent = open.length
+      ? `${open.length} open SimLab position${open.length > 1 ? "s" : ""}. Total P and L ${rupees(open.reduce((a, p) => a + (p.total_pnl || 0), 0))}.`
+      : "Open SimLab positions with their SL, target and what the models see for them.";
+    if (!open.length) {
+      box.innerHTML = `<div class="td-empty">No open position. Pick one on Strategies and execute it in Simulation.</div>`;
+      return;
+    }
+    box.innerHTML = open.map((p) => {
+      const i = insight[p.trade_id] || {};
+      const o = i.overnight || {};
+      const e = i.expiry_odds || {};
+      const legs = (p.legs || []).filter((l) => l.status === "open")
+        .map((l) => `${l.action} ${fmt(l.strike, 0)} ${l.option_type} ×${l.units}`).join(" · ");
+      const badges = [
+        watching.has(p.trade_id) ? `<span class="chip">exit guard watching</span>` : "",
+        p.trailing_sl ? `<span class="chip">trailing SL</span>` : "",
+        p.auto_exit_armed ? "" : `<span class="chip">auto-exit paused</span>`,
+      ].join("");
+      const model = i.overnight || i.expiry_odds
+        ? `<div class="td-model">Next open, bad 5%: <b>${rupees(o.pnl_q05)}</b> · beyond SL ${pct(o.chance_below_sl, 0)}` +
+          (e.chance_profit !== undefined ? ` · profit at expiry ${pct(e.chance_profit, 0)}` : "") +
+          (e.breakevens && e.breakevens.length ? ` · breakevens ${e.breakevens.map((b) => fmt(b, 0)).join(" / ")}` : "") + "</div>"
+        : "";
+      const notes = (i.notes || []).map((n) => `<div class="td-warn">${esc(n)}</div>`).join("");
+      return `<div class="td-pos"><div class="td-pos-head"><div><div class="td-pos-title">${esc(p.title)}</div>` +
+        `<div class="muted">${esc(p.trade_id)} · opened ${esc(String(p.opened_at).slice(5, 16).replace("T", " "))}</div></div>` +
+        `<div class="td-pos-pnl ${cls(p.total_pnl)}">${rupees(p.total_pnl)}</div></div>` +
+        `<div class="td-levels"><div><span>SL</span>${rupees(p.sl_gd)}</div><div><span>Target</span>${rupees(p.target_gd)}</div>` +
+        `<div><span>Best so far</span>${rupees(p.peak_gd)}</div></div>` +
+        `<div class="td-legs">${esc(legs)}</div><div class="muted">${esc(p.sl_note || "")}</div>` +
+        (badges.trim() ? `<div class="td-badges">${badges}</div>` : "") + model + notes + "</div>";
+    }).join("");
+  }
+
+  function drawTodayRead(m) {
+    if (m.error) { byId("td-read").innerHTML = `<div class="td-empty">${esc(m.error)}</div>`; return; }
+    const rows = [];
+    const r = m.regime;
+    if (r) rows.push(tdRow("Regime", `${esc(r.regime)} ${fmt(r.probability * 100, 0)}%`, `simple rules: ${r.rules || "—"}`));
+    const v = m.volatility;
+    if (v) {
+      rows.push(tdRow("Volatility forecast", pct(v.to_expiry), `realized 20 days ${pct(v.realized_20)}`));
+      if (v.iv !== null && v.iv !== undefined) {
+        const rich = v.iv > v.to_expiry;
+        rows.push(tdRow("Options vs forecast", `<span class="${rich ? "td-up" : ""}">${rich ? "priced above" : "at or below"}</span>`,
+          rich ? "sellers have the edge" : "no edge for sellers"));
+      }
+    }
+    const f = m.fall;
+    if (f) rows.push(tdRow("Today's move", signedPct(f.move_pct), f.is_fall ? f.text : "not a fall"));
+    const g = m.gap;
+    if (g) rows.push(tdRow("Gap beyond 0.5% / 1%", `${pct(g.beyond_half_pct, 0)} / ${pct(g.beyond_one_pct, 0)}`,
+      `${g.nights} past nights like tonight`));
+    byId("td-read").innerHTML = rows.join("") || `<div class="td-empty">No model reading yet.</div>`;
+  }
+
+  function drawTodayEvents(m) {
+    const ev = m.events_ahead || [];
+    byId("td-events").innerHTML = ev.length
+      ? ev.map((e) => tdRow(e.title, esc(e.day.slice(5)) + (e.at ? " " + esc(e.at) : ""), e.category.toUpperCase())).join("")
+      : `<div class="td-empty">No scheduled FOMC, RBI, Budget or election event in the next three weeks.</div>`;
+  }
+
+  function drawTodayDesk(models, broker, auto) {
+    const rows = [];
+    if (broker) rows.push(tdRow("Data broker", esc(broker.connected ? (broker.stream_active ? "live stream" : "connected") : "not connected"),
+      broker.label + (broker.token_status && broker.token_status !== "active" ? ` · token ${broker.token_status}` : "")));
+    const g = models.exit_guard || {};
+    rows.push(tdRow("Exit guard", esc(g.running ? "running" : "not running"), g.running ? g.status : "the desk checks SL and target itself"));
+    if (auto) rows.push(tdRow("Paper trader", `${auto.open_trades} open`, `closed P and L ${rupees(auto.realized_total)}`));
+    const h = models.history || {};
+    rows.push(tdRow("Model history", `${fmt(h.days, 0)} days`, h.source === "stored" ? `real Nifty ${h.first} to ${h.last}` : "practice history only"));
+    byId("td-desk").innerHTML = rows.join("");
+  }
+
+  function drawTodayAway() {
+    const items = awayItems.slice(-8).reverse();
+    byId("td-away").innerHTML = items.length
+      ? items.map((e) => `<div class="td-away-item"><time>${esc(String(e.wall || "").slice(5, 16).replace("T", " "))}</time>${esc(e.text)}</div>`).join("")
+      : `<div class="td-empty">Nothing new.</div>`;
+  }
+
+  let todayBusy = false;
+  async function loadToday() {
+    if (todayBusy) return;
+    todayBusy = true;
+    try {
+      const [models, lab, auto, broker] = await Promise.all([
+        api("/data/models"), api("/data/simlab").catch(() => ({ positions: [] })),
+        api("/data/autorun?since=" + awaySince).catch(() => null), api("/data/broker").catch(() => null)]);
+      const m = models.market || {};
+      drawTodayHero(m, lab);
+      drawTodayPositions(lab, models, models.exit_guard);
+      drawTodayRead(m);
+      drawTodayEvents(m);
+      if (auto && auto.events) {
+        awayItems = awayItems.concat(auto.events).slice(-50);
+        awaySince = auto.seq || awaySince;
+      }
+      drawTodayDesk(models, broker, auto);
+      drawTodayAway();
+    } catch (err) {
+      byId("td-positions").innerHTML = `<div class="note error">${esc(err.message)}</div>`;
+    } finally {
+      todayBusy = false;
+    }
+  }
+  onShow.today = loadToday;
+  setInterval(() => { if (page === "today" && document.visibilityState === "visible") loadToday(); }, 20000);
+
+  // ---------------------------------------------------------------- strategies: the checks card
+
+  // Step 3 shows only when one of its checks has something to say.
+  const checksCard = byId("checks-card");
+  const checkBoxes = ["eval-box", "edge-box", "carry-box"].map(byId);
+  const syncChecks = () => { checksCard.hidden = checkBoxes.every((b) => b.hidden); };
+  checkBoxes.forEach((b) => new MutationObserver(syncChecks).observe(b, { attributes: true, attributeFilter: ["hidden"] }));
+  syncChecks();
+
+  // The models' reading of the positions sits right under them on Simulation, and on the Models page otherwise.
+  const mdlCard = byId("mdl-pos-card");
+  const mdlHome = mdlCard.nextElementSibling;
+  function placeModelCard(name) {
+    if (name === "simulation") {
+      const posCard = byId("simlab-positions").closest("section");
+      if (posCard && posCard.nextElementSibling !== mdlCard) posCard.after(mdlCard);
+    } else if (mdlCard.nextElementSibling !== mdlHome) {
+      mdlHome.before(mdlCard);
+    }
+  }
+
   // ---------------------------------------------------------------- models
 
   const pct = (v, d = 1) => (v === null || v === undefined ? "—" : fmt(v * 100, d) + "%");
@@ -630,5 +794,5 @@
   // ---------------------------------------------------------------- start
 
   const fromMode = { simlab: "simulation", groww: "orders" }[currentMode()];
-  showPage(store(PAGE_KEY) || fromMode || "market", { keepScroll: true });
+  showPage(store(PAGE_KEY) || fromMode || "today", { keepScroll: true });
 })();

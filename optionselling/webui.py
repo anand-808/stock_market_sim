@@ -2047,6 +2047,10 @@ class DeskState:
                 self.simlab.exit_position(str(body.get("trade_id", "")))
             elif action == "exit_all":
                 self.simlab.exit_all()
+            elif action == "remove_position":
+                removed = self.simlab.remove_position(str(body.get("trade_id", "")))
+                self._note("simlab", f"SimLab {removed.trade_id} ({removed.title}) removed"
+                                     f"{' while open' if removed.status == 'open' else ''}.")
             elif action == "reopen_leg":
                 self.simlab.reopen_leg(str(body.get("trade_id", "")), str(body.get("leg_id", "")))
                 if self.simlab.live_mode:

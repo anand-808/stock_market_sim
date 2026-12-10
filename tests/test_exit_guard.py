@@ -151,3 +151,23 @@ def test_no_broker_means_desk_keeps_exits(tmp_path, cfg):
     finally:
         guard.close()
         state.close()
+
+
+def test_remove_one_simlab_position(tmp_path, cfg):
+    state = DeskState(cfg, str(tmp_path / "desk.db"), seed=7)
+    try:
+        view = state.view({"source": {"mode": "synthetic", "action": "none"}})
+        condor = next(s for s in view["strategies"] if s["key"] == "iron_condor")
+        for _ in range(2):
+            state.simlab_action({"action": "execute", "title": condor["title"], "legs": condor["legs"],
+                                 "sl_gd": -50000.0, "target_gd": 5000.0})
+        first, second = (p.trade_id for p in state.simlab.positions)
+        state.simlab.exit_position(first)                        # an exit in the undo history
+        state.simlab_action({"action": "remove_position", "trade_id": first})
+        assert [p.trade_id for p in state.simlab.positions] == [second]
+        assert state.simlab.undo_exit() == 0                     # the removed legs cannot come back
+        state.simlab_action({"action": "remove_position", "trade_id": second})   # an open one too
+        assert state.simlab.positions == []
+        assert any("removed while open" in e["text"] for e in state.away_log)
+    finally:
+        state.close()

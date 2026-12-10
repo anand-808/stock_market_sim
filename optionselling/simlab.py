@@ -874,6 +874,17 @@ class SimulationSession:
             self._after_reopen(pos)
         return count
 
+    def remove_position(self, trade_id: str) -> SimPosition:
+        """Delete one position from the lab, open or not, without an exit (its P and L is not kept). Its legs leave
+        the undo history too, so Undo cannot bring them back."""
+        pos = self._find_pos(trade_id)
+        self.positions.remove(pos)
+        legs = {id(leg) for leg in pos.legs}
+        self._undo_stack = [kept for kept in ([(leg, snap) for leg, snap in batch if id(leg) not in legs]
+                                              for batch in self._undo_stack) if kept]
+        self.guarded.pop(trade_id, None)
+        return pos
+
     def clear(self) -> None:
         self.positions.clear()
         self.gtts.clear()

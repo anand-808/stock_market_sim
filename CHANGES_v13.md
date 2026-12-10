@@ -134,6 +134,25 @@ those. v13 ships the real history and trains the models on it, one at a time.
 ## Gap model calibration
 - The desk draws gaps from the last 1,250 nights only (see Model 4).
 
+## Page redesign
+- Menu in three groups: Trade (Today, Market, Strategies, Simulation, Paper trader), Insight (Models, Opening model,
+  Footprint, News), Account (Groww orders, Settings). On phones the bottom bar is Today, Market, Strategies,
+  Simulation, More. "Positions" is now **Paper trader** (the generator's paper trades), so it is not mixed up with
+  the SimLab positions.
+- New **Today** home page: Nifty with the expected move, IV against the forecast, the next open's range and
+  today's move; your open SimLab positions with P and L, SL, target, best so far, legs, exit guard and the models'
+  overnight and expiry reading; the market read; scheduled events coming up; desk status (broker, exit guard,
+  paper trader, history); what happened while you were away. Refreshes every 20 s.
+- Market: the option chain comes right after the market tiles.
+- Strategies: four steps instead of one long card: 1 pick, 2 build and payoff, 3 should I take it (evaluator, edge
+  and carry; shown when one of them has something to say), 4 order basket.
+- Simulation: your positions, then the models' reading of them, then the payoff, then GTT orders.
+- Element ids are unchanged, so every control works as before.
+
+## Remove one SimLab position
+- Each SimLab position has a **Remove** button (asks first): it deletes that position only, open or exited,
+  without an exit; its P and L is not kept and Undo cannot bring it back. "Clear all" still removes everything.
+
 ## Models page, and the trained models where they were missing
 - New **Models** page (menu, and the phone's bottom bar in place of Orders, which stays in the menu):
   - What the models say now, on the real stored history (after the close with today's bar): regime with its
