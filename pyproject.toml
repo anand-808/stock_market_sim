@@ -22,7 +22,7 @@ optionselling = "optionselling.cli:main"
 include = ["optionselling*"]
 
 [tool.setuptools.package-data]
-optionselling = ["ui_static/*"]
+optionselling = ["ui_static/*", "trained/*.csv", "trained/*.json", "trained/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

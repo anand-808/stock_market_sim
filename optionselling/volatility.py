@@ -159,6 +159,25 @@ class HARRVForecaster:
     def forecast(self, days: int = 1) -> float:
         return annualize(float(np.mean(self.daily_path(max(days, 1)))))
 
+    def refilter(self, bars) -> "HARRVForecaster":
+        """Keep the fitted coefficients and take the last month of daily variances from `bars`."""
+        if self.coef is None:
+            raise ValueError("fit first")
+        v = daily_variances(bars, self.estimator)
+        v = np.where(np.isfinite(v), v, np.nanmean(v))
+        self.history = list(v[-22:])
+        return self
+
+    def to_dict(self) -> dict:
+        return {"estimator": self.estimator, "coef": [float(c) for c in self.coef],
+                "coef_names": ["constant", "last day", "last week", "last month"]}
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "HARRVForecaster":
+        out = cls(raw.get("estimator", "total"))
+        out.coef = np.asarray(raw["coef"], dtype=float)
+        return out
+
 
 @dataclass
 class AsymmetricParams:
@@ -248,6 +267,19 @@ class GJRGARCHForecaster:
         self.next_vol = float(asymmetric_variance_path(r, self.params, float(np.var(r)))[-1])
         return self
 
+    def to_dict(self) -> dict:
+        p = self.params
+        half_life = math.log(0.5) / math.log(p.persistence) if 0 < p.persistence < 1 else None
+        return {"omega": p.omega, "alpha": p.alpha, "lean": p.lean, "beta": p.beta, "persistence": p.persistence,
+                "long_run_vol": annualize(p.long_trade) if math.isfinite(p.long_trade) else None,
+                "half_life_sessions": half_life}
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "GJRGARCHForecaster":
+        out = cls()
+        out.params = AsymmetricParams(float(raw["omega"]), float(raw["alpha"]), float(raw["lean"]), float(raw["beta"]))
+        return out
+
     def daily_path(self, days: int) -> np.ndarray:
         p = self.params
         long_trade = p.long_trade if math.isfinite(p.long_trade) else self.next_vol
@@ -267,12 +299,35 @@ FORECASTERS = {
 _FIT_CACHE: dict = {}
 
 
+REAL_SOURCES = frozenset({"kite", "nse", "own"})   # daily_bars sources that are real Nifty days
+
+
+def is_real_history(bars) -> bool:
+    """True for stored Nifty history (bars carry a real source), False for synthetic or test bars."""
+    return bool(bars) and bars[0].get("source") in REAL_SOURCES and bars[-1].get("source") in REAL_SOURCES
+
+
+def trained_forecaster(name: str, bars):
+    """The forecaster trained on the real Nifty history (optionselling/trained/volatility.json), brought up to
+    date with `bars`; None when there is no trained file or `bars` is not real history."""
+    if name not in ("har_rv", "gjr_garch") or len(bars) < 60 or not is_real_history(bars):
+        return None
+    from .trained import load_model_json
+
+    raw = load_model_json("volatility")
+    if not raw or name not in raw:
+        return None
+    cls = HARRVForecaster if name == "har_rv" else GJRGARCHForecaster
+    return cls.from_dict(raw[name]).refilter(bars)
+
+
 def fit_cached(name: str, bars):
-    """Fitted forecaster for a history, reused while the same bars list is passed again."""
+    """Fitted forecaster for a history, reused while the same bars list is passed again. On the real Nifty
+    history the trained parameters are used (rolled forward to the last bar) instead of a fresh fit."""
     key = (name, id(bars), len(bars), bars[-1]["day"] if bars else None)
     model = _FIT_CACHE.get(key)
     if model is None:
-        model = FORECASTERS[name]().fit(bars)
+        model = trained_forecaster(name, bars) or FORECASTERS[name]().fit(bars)
         if len(_FIT_CACHE) > 16:
             _FIT_CACHE.clear()
         _FIT_CACHE[key] = model

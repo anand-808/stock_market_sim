@@ -67,6 +67,10 @@ def main() -> None:
     with zipfile.ZipFile(OUT / "optionselling.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted((ROOT / "optionselling").glob("*.py")):
             z.write(f, f"optionselling/{f.name}")
+        # trained models and the real history they were trained on (optionselling/trained)
+        for f in sorted((ROOT / "optionselling" / "trained").glob("*")):
+            if f.suffix in (".py", ".json", ".csv"):
+                z.write(f, f"optionselling/trained/{f.name}")
         z.write(SRC / "browser_runtime.py", "browser_runtime.py")  # phone-only glue (relay, no threads)
 
     # The page: unchanged app.js/style.css, index.html pointed at relative files + the bridge
