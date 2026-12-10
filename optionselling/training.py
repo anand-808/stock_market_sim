@@ -297,10 +297,100 @@ def train_fall(bars, say=print, split_day: str = "2019-01-01") -> dict:
     return payload
 
 
+# --------------------------------------------------------------------------------------------
+# Overnight gap model (steps 14 and 23)
+# --------------------------------------------------------------------------------------------
+
+_GAP_Q = (0.1, 0.25, 0.5, 0.75, 0.9)
+
+
+def _gap_scores(y: float, sample: np.ndarray) -> tuple[float, bool, float]:
+    """(quantile loss, inside the 10-90% range, predicted chance of a move beyond 0.5%) for one night."""
+    qs = np.quantile(sample, _GAP_Q)
+    loss = float(np.mean([max(q * (y - p), (q - 1) * (y - p)) for q, p in zip(_GAP_Q, qs)]))
+    return loss, bool(qs[0] <= y <= qs[-1]), float(np.mean(np.abs(sample) >= 0.005))
+
+
+def train_gap(bars, say=print, split_day: str = "2021-01-01") -> dict:
+    from .carry import GAP_HISTORY_START, GapModel, close_strength, strength_bin
+
+    used = [b for b in bars if b["day"] >= GAP_HISTORY_START]
+    say(f"Overnight gaps from {used[0]['day']} (index opens before 2011 are mostly the previous close, so they are "
+        f"left out); {len(used) - 1} nights")
+    regimes = model_regimes(bars)
+    model = GapModel().fit(used, regimes or None)
+    for rec, cur in zip(model.records, used[1:]):
+        rec["day"] = cur["day"]
+    gaps = model.all_gaps() * 100
+    say(f"  gap (open vs previous close): sd {gaps.std():.2f}%, 10%..90% {np.quantile(gaps, 0.1):+.2f}%.."
+        f"{np.quantile(gaps, 0.9):+.2f}%, beyond 0.5% on {np.mean(np.abs(gaps) >= 0.5):.0%} of nights, beyond 1% on "
+        f"{np.mean(np.abs(gaps) >= 1):.0%}")
+    buckets = {}
+    for key in ("regime", "strength", "long_break"):
+        for value in sorted({r[key] for r in model.records}, key=str):
+            g = np.array([r["gap"] for r in model.records if r[key] == value]) * 100
+            buckets[f"{key}={value}"] = {"nights": len(g), "mean": round(float(g.mean()), 4), "sd": round(float(g.std()), 4),
+                                         "beyond_half_pct": round(float(np.mean(np.abs(g) >= 0.5)), 4)}
+            b = buckets[f"{key}={value}"]
+            say(f"  {key} {str(value):<9} {b['nights']:>5} nights: mean {b['mean']:+.3f}%, sd {b['sd']:.2f}%, beyond 0.5% "
+                f"{b['beyond_half_pct']:.0%}")
+    # Out of sample: records before split_day, scored on each night from split_day.
+    train_recs = [r for r in model.records if r["day"] < split_day]
+    test = [(r, prev) for r, prev in zip(model.records, used) if r["day"] >= split_day]
+    past = GapModel()
+    past.records = train_recs
+    everything = np.array([r["gap"] for r in train_recs])
+    s = {"all_past_gaps": [], "conditioned": [], "conditioned_vix_scaled": []}
+    inside = {k: [] for k in s}
+    big_pred = {k: [] for k in s}
+    big_true = []
+    for rec, prev in test:
+        cond = {"regime": rec["regime"], "strength": strength_bin(close_strength(prev)), "event": False,
+                "long_break": rec["long_break"]}
+        cand = {"all_past_gaps": everything,
+                "conditioned": past.conditional_records(regime_first=True, **cond)[0],
+                "conditioned_vix_scaled": past.scaled_sample(prev.get("vix_close"), regime_first=True, **cond)[0]}
+        cand["conditioned"] = np.array([r["gap"] for r in cand["conditioned"]])
+        big_true.append(abs(rec["gap"]) >= 0.005)
+        for k, sample in cand.items():
+            loss, ok, p_big = _gap_scores(rec["gap"], sample)
+            s[k].append(loss)
+            inside[k].append(ok)
+            big_pred[k].append(p_big)
+    oos = {}
+    base = float(np.mean(s["all_past_gaps"]))
+    for k in s:
+        loss = float(np.mean(s[k]))
+        oos[k] = {"nights": len(s[k]), "quantile_loss_bp": round(loss * 1e4, 4),
+                  "improvement_pct": round((base - loss) / base * 100, 2),
+                  "inside_10_90": round(float(np.mean(inside[k])), 4),
+                  "predicted_beyond_half_pct": round(float(np.mean(big_pred[k])), 4)}
+        say(f"  out of sample ({split_day} on, {len(s[k])} nights) {k:<23}: quantile loss {loss * 1e4:.2f} bp "
+            f"({oos[k]['improvement_pct']:+.1f}% vs all past gaps), {oos[k]['inside_10_90']:.0%} inside 10%..90%, "
+            f"predicts a gap beyond 0.5% on {oos[k]['predicted_beyond_half_pct']:.0%} of nights")
+    say(f"  actual gaps beyond 0.5% from {split_day}: {np.mean(big_true):.0%} of nights")
+    records = [{"day": r["day"], "gap": round(r["gap"], 6), "intraday": round(r["intraday"], 6), "regime": r["regime"],
+                "strength": r["strength"], "event": r["event"], "long_break": r["long_break"], "cue": r["cue"],
+                "vix": None if not math.isfinite(r["vix"]) else round(r["vix"], 4)} for r in model.records]
+    return {"kind": "gap_model", "version": 1, "trained_at": _stamp(), "history": history_info(bars),
+            "records_first_day": records[0]["day"], "records_last_day": records[-1]["day"],
+            "conditions": "regime (trained regime model, at the previous close), close strength (weak / mid / strong "
+                          "third of the day's range), weekend or holiday break; scheduled events and global cues "
+                          "(GIFT Nifty, US close) are not in the history yet, so every record has event false and cue null",
+            "buckets": buckets,
+            "validation": {"method": f"records before {split_day}; each night after it scored with the quantile "
+                                     "(pinball) loss of the sample the desk would draw, against all past gaps",
+                           "out_of_sample": oos, "actual_beyond_half_pct": round(float(np.mean(big_true)), 4)},
+            "records": records,
+            "use": "the overnight planner and the carry decision draw gaps from these records (carry.trained_gap_model), "
+                   "plus nights after records_last_day from the stored history"}
+
+
 TRAINERS = {
     "volatility": train_volatility,
     "regime": train_regime,
     "fall": train_fall,
+    "gap": train_gap,
 }
 
 
