@@ -251,3 +251,12 @@ def test_set_login_and_ui_commands(tmp_path, monkeypatch, capsys, secret):
     (tmp_path / "bad.json").write_text("{")
     main(["ui", "--login-file", str(tmp_path / "bad.json"), "--port", "0"])
     assert "login not usable" in capsys.readouterr().out
+
+
+def test_cookie_is_secure_only_on_the_https_server(monkeypatch):
+    from optionselling.desk_login import cleared_cookie, session_cookie
+
+    monkeypatch.delenv("OPTIONSELLING_SECURE_COOKIE", raising=False)
+    assert "Secure" not in session_cookie("abc", 60) and "Secure" not in cleared_cookie()
+    monkeypatch.setenv("OPTIONSELLING_SECURE_COOKIE", "1")
+    assert session_cookie("abc", 60).endswith("; Secure") and cleared_cookie().endswith("; Secure")

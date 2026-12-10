@@ -246,9 +246,14 @@ def cookie_token(header: str | None) -> str | None:
     return None
 
 
+def _secure() -> str:
+    """'; Secure' behind HTTPS (the cloud server sets OPTIONSELLING_SECURE_COOKIE=1): never sent over plain HTTP."""
+    return "; Secure" if os.environ.get("OPTIONSELLING_SECURE_COOKIE") == "1" else ""
+
+
 def session_cookie(token: str, max_age: int) -> str:
-    return f"{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}"
+    return f"{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{_secure()}"
 
 
 def cleared_cookie() -> str:
-    return f"{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+    return f"{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{_secure()}"

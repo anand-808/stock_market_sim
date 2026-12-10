@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Install or update the desk on an Ubuntu 24.04 server (Oracle Cloud Always Free).
+# The upload script (cloud/server.ps1) runs this on the server; you never need to run it by hand.
+#
+#   sudo bash cloud/server_setup.sh            # from the unpacked code folder
+#   DESK_DOMAIN=desk.example.com sudo -E bash cloud/server_setup.sh   # your own domain instead of sslip.io
+#
+# What it sets up (safe to run again: each run only updates the code and restarts):
+#   /opt/optionselling/app    the code (replaced on every update)
+#   /opt/optionselling/data   the database, sessions and instrument lists (kept across updates)
+#   /opt/optionselling/.config/optionselling   the desk login, broker tokens (kept, never in git)
+#   optionselling-desk.service  runs the desk all the time, restarts it if it stops, starts at boot
+#   Caddy                       the only way in: HTTPS on 443 with a free Let's Encrypt certificate
+# The desk itself listens on 127.0.0.1 only, and every page needs the desk login.
+set -euo pipefail
+
+[ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT=/opt/optionselling
+PORT=8765
+
+echo "== Packages"
+if ! command -v caddy >/dev/null || [ ! -x "$ROOT/venv/bin/python" ]; then
+  timedatectl set-timezone Asia/Kolkata || true
+  apt-get update -y
+  DEBIAN_FRONTEND=noninteractive apt-get install -y python3-venv python3-pip caddy sqlite3 curl
+fi
+
+echo "== Desk user and folders"
+id desk >/dev/null 2>&1 || useradd --system --home-dir "$ROOT" --shell /usr/sbin/nologin desk
+mkdir -p "$ROOT/data" "$ROOT/.config/optionselling"
+chmod 700 "$ROOT/.config" "$ROOT/.config/optionselling"
+
+echo "== Python packages"
+[ -x "$ROOT/venv/bin/python" ] || python3 -m venv "$ROOT/venv"
+"$ROOT/venv/bin/pip" install --quiet --upgrade pip
+"$ROOT/venv/bin/pip" install --quiet "numpy>=1.24" "scipy>=1.10" "requests>=2.31" "websocket-client>=1.8"
+
+echo "== Code"
+if [ "$SRC" != "$ROOT/app" ]; then
+  rm -rf "$ROOT/app.new"
+  mkdir -p "$ROOT/app.new"
+  cp -a "$SRC/optionselling" "$SRC/pyproject.toml" "$SRC/cloud" "$ROOT/app.new/"
+  rm -rf "$ROOT/app.old"
+  [ -d "$ROOT/app" ] && mv "$ROOT/app" "$ROOT/app.old"
+  mv "$ROOT/app.new" "$ROOT/app"
+fi
+chown -R desk:desk "$ROOT"
+chown -R root:root "$ROOT/app" "$ROOT/venv"      # the desk can read its code but not change it
+
+echo "== Desk login"
+LOGIN="$ROOT/.config/optionselling/desk_login.json"
+if [ ! -s "$LOGIN" ]; then
+  if [ -t 0 ]; then
+    echo "Choose the login you'll use on the laptop and the phone."
+    read -rp "Username [desk]: " user
+    sudo -u desk -H env PYTHONPATH="$ROOT/app" "$ROOT/venv/bin/python" -m optionselling.cli \
+      set-login --username "${user:-desk}" --login-file "$LOGIN"
+  else
+    echo "No desk login yet: run again from a terminal (ssh -t) to choose one." >&2
+    exit 1
+  fi
+fi
+
+echo "== Service"
+cat > /etc/systemd/system/optionselling-desk.service <<UNIT
+[Unit]
+Description=Option selling desk
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=desk
+Group=desk
+WorkingDirectory=$ROOT
+Environment=HOME=$ROOT
+Environment=PYTHONPATH=$ROOT/app
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Asia/Kolkata
+Environment=OPTIONSELLING_SECURE_COOKIE=1
+ExecStart=$ROOT/venv/bin/python -m optionselling.cli ui --host 127.0.0.1 --port $PORT --db $ROOT/data/desk.db --login-file $LOGIN
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$ROOT/data $ROOT/.config
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --quiet optionselling-desk
+systemctl restart optionselling-desk
+
+echo "== HTTPS"
+if [ -z "${DESK_DOMAIN:-}" ]; then
+  ip="$(curl -fsS --max-time 10 https://api.ipify.org || true)"
+  [ -n "$ip" ] || { echo "could not find this server's public IP; set DESK_DOMAIN" >&2; exit 1; }
+  DESK_DOMAIN="${ip//./-}.sslip.io"     # a free name that points at this IP, so Caddy can get a certificate
+fi
+cat > /etc/caddy/Caddyfile <<CADDY
+$DESK_DOMAIN {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	reverse_proxy 127.0.0.1:$PORT
+}
+CADDY
+systemctl enable --quiet caddy
+systemctl reload caddy 2>/dev/null || systemctl restart caddy
+
+echo "== Firewall (ports 80 and 443; Oracle's Ubuntu image blocks them by default)"
+for p in 80 443; do
+  iptables -C INPUT -p tcp --dport "$p" -m state --state NEW -j ACCEPT 2>/dev/null \
+    || iptables -I INPUT 1 -p tcp --dport "$p" -m state --state NEW -j ACCEPT
+done
+if command -v netfilter-persistent >/dev/null; then netfilter-persistent save >/dev/null 2>&1 || true; fi
+
+sleep 3
+if systemctl is-active --quiet optionselling-desk; then
+  echo
+  echo "Desk is running.  Open on the laptop and the phone:  https://$DESK_DOMAIN"
+  echo "(The first visit can take a minute while the certificate is issued.)"
+else
+  echo "The desk did not start. Last log lines:" >&2
+  journalctl -u optionselling-desk -n 30 --no-pager >&2
+  exit 1
+fi
