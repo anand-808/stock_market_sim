@@ -15,6 +15,9 @@ Refresh: fetch newer daily candles from the broker as JSON, then
 The desk copies this file into its `daily_bars` table each time it starts (`trained.seed_daily_bars`), and
 after each close adds that day's bar from its own snapshots (source `own`) until the next refresh replaces it.
 
+Each model's own dataset (features and targets, one folder per model) is written by
+`python -m optionselling.cli training-data --out <folder>`.
+
 ## Models
 
 | File | Model | Type | Trained on | Validation (walk-forward, unseen days) | Used by the desk |
