@@ -317,10 +317,18 @@ def train_gap(bars, say=print, split_day: str = "2021-01-01", recent: int = 1250
     used = [b for b in bars if b["day"] >= GAP_HISTORY_START]
     say(f"Overnight gaps from {used[0]['day']} (index opens before 2011 are mostly the previous close, so they are "
         f"left out); {len(used) - 1} nights")
+    from .trained import history_cues, history_events
+
     regimes = model_regimes(bars)
-    model = GapModel().fit(used, regimes or None)
+    events = history_events()
+    cues = history_cues([b["day"] for b in used])
+    model = GapModel().fit(used, regimes or None, events=events, cues=cues)
     for rec, cur in zip(model.records, used[1:]):
         rec["day"] = cur["day"]
+    n_event = sum(r["event"] for r in model.records)
+    say(f"  {len(events)} scheduled events (FOMC, RBI, Budget, elections): {n_event} nights before an open they can move "
+        f"(FOMC after the close, election counting before the open; RBI and Budget come inside the session); "
+        f"US close cue on {sum(r['cue'] is not None for r in model.records)} nights")
     gaps = model.all_gaps() * 100
     say(f"  gap (open vs previous close): sd {gaps.std():.2f}%, 10%..90% {np.quantile(gaps, 0.1):+.2f}%.."
         f"{np.quantile(gaps, 0.9):+.2f}%, beyond 0.5% on {np.mean(np.abs(gaps) >= 0.5):.0%} of nights, beyond 1% on "
@@ -373,17 +381,22 @@ def train_gap(bars, say=print, split_day: str = "2021-01-01", recent: int = 1250
             f"({oos[k]['improvement_pct']:+.1f}% vs all past gaps), {oos[k]['inside_10_90']:.0%} inside 10%..90%, "
             f"predicts a gap beyond 0.5% on {oos[k]['predicted_beyond_half_pct']:.0%} of nights")
     say(f"  actual gaps beyond 0.5% from {split_day}: {np.mean(big_true):.0%} of nights")
+    choice = _gap_condition_choice(model.records, used, recent, say)
     records = [{"day": r["day"], "gap": round(r["gap"], 6), "intraday": round(r["intraday"], 6), "regime": r["regime"],
                 "strength": r["strength"], "event": r["event"], "long_break": r["long_break"], "cue": r["cue"],
                 "vix": None if not math.isfinite(r["vix"]) else round(r["vix"], 4)} for r in model.records]
     return {"kind": "gap_model", "version": 1, "trained_at": _stamp(), "history": history_info(bars),
             "records_first_day": records[0]["day"], "records_last_day": records[-1]["day"],
             "recent_nights": recent,
+            "conditions_used": choice["used"],
+            "conditions_validation": choice["scores"],
             "recent_choice": "draw from the last 1,250 nights only: chosen on 2016-2020 among all / 750 / 1,250 nights and "
                              "widening multipliers 1.0-1.4 (lowest quantile loss), then scored on 2021-2026 below",
             "conditions": "regime (trained regime model, at the previous close), close strength (weak / mid / strong "
-                          "third of the day's range), weekend or holiday break; scheduled events and global cues "
-                          "(GIFT Nifty, US close) are not in the history yet, so every record has event false and cue null",
+                          "third of the day's range), weekend or holiday break; event = an FOMC decision or election "
+                          "result moves this open (events_history.csv); cue = the last US (S&P 500) close change known "
+                          "at the previous close, up / down beyond 0.5% or flat (global_daily.csv). The desk uses event "
+                          "and cue only as conditions_used says",
             "buckets": buckets,
             "validation": {"method": f"records before {split_day}; each night after it scored with the quantile "
                                      "(pinball) loss of the sample the desk would draw, against all past gaps",
@@ -391,6 +404,52 @@ def train_gap(bars, say=print, split_day: str = "2021-01-01", recent: int = 1250
             "records": records,
             "use": "the overnight planner and the carry decision draw gaps from these records (carry.trained_gap_model), "
                    "plus nights after records_last_day from the stored history"}
+
+
+GAP_VARIANTS = {"none": (False, False), "event": (True, False), "cue": (False, True), "event and cue": (True, True)}
+
+
+def _gap_condition_choice(records, used, recent, say, choose=("2016-01-01", "2021-01-01"),
+                          test=("2021-01-01", "9999"), min_gain_pct: float = 0.5) -> dict:
+    """Which conditions (event night, US cue) the desk should use: each variant draws each night's sample as the desk
+    would (last `recent` nights before it, VIX-scaled); the lowest quantile loss over `choose` wins, `test` reports."""
+    from .carry import GapModel, close_strength, strength_bin
+
+    prev_of = dict(zip([b["day"] for b in used[1:]], used))
+    scores = {}
+    for name, (use_event, use_cue) in GAP_VARIANTS.items():
+        gm = GapModel(recent=recent, use_event=use_event, use_cue=use_cue)
+        out = {}
+        for label, (lo, hi) in (("choose", choose), ("test", test)):
+            loss, inside, big = [], [], []
+            for i, rec in enumerate(records):
+                if not lo <= rec["day"] < hi:
+                    continue
+                prev = prev_of[rec["day"]]
+                gm.records = records[:i]
+                sample, _ = gm.scaled_sample(prev.get("vix_close"), regime=rec["regime"], regime_first=True,
+                                             strength=strength_bin(close_strength(prev)), event=rec["event"],
+                                             long_break=rec["long_break"], cue=rec["cue"])
+                lo_, ok, p_big = _gap_scores(rec["gap"], sample)
+                loss.append(lo_)
+                inside.append(ok)
+                big.append(p_big)
+            out[label] = {"nights": len(loss), "quantile_loss_bp": round(float(np.mean(loss)) * 1e4, 4),
+                          "inside_10_90": round(float(np.mean(inside)), 4),
+                          "predicted_beyond_half_pct": round(float(np.mean(big)), 4)}
+        scores[name] = out
+        say(f"  conditions {name:<14}: choose {choose[0][:4]}-{int(choose[1][:4]) - 1} loss {out['choose']['quantile_loss_bp']:.2f} bp; "
+            f"test {test[0][:4]} on loss {out['test']['quantile_loss_bp']:.2f} bp, {out['test']['inside_10_90']:.0%} "
+            f"inside 10%..90%, gap beyond 0.5% expected on {out['test']['predicted_beyond_half_pct']:.0%} of nights")
+    plain = scores["none"]["choose"]["quantile_loss_bp"]
+    best = min(scores, key=lambda k: scores[k]["choose"]["quantile_loss_bp"])
+    gain = (plain - scores[best]["choose"]["quantile_loss_bp"]) / plain * 100
+    if gain < min_gain_pct:        # a hair's difference is noise: keep the simpler model
+        best = "none"
+    use_event, use_cue = GAP_VARIANTS[best]
+    say(f"  chosen on {choose[0][:4]}-{int(choose[1][:4]) - 1}: {best} (a condition must lower the loss by "
+        f"{min_gain_pct}% or more; the best one gained {gain:+.2f}%)")
+    return {"used": {"event": use_event, "cue": use_cue, "variant": best}, "scores": scores}
 
 
 # --------------------------------------------------------------------------------------------
@@ -521,10 +580,15 @@ def train_move(bars, say=print, chain_csv=None, folds: int = 4) -> dict:
     if not chain_csv:
         raise ValueError("give --chain-csv: the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py")
     say(f"Reading daily Nifty chains from {chain_csv} ...")
+    from .trained import history_cues, history_events
+
     priced = price_history(chain_history(chain_csv, bars))
     regimes = model_regimes(bars)
+    cues, events = history_cues([b["day"] for b in bars]), history_events()
     samples = build_samples(priced, decision_time=clock_time(15, 10), window_sessions=1, daily_bars=bars,
-                            regimes=regimes or None)
+                            regimes=regimes or None, cues=cues, events=events)
+    say(f"  with the US (S&P 500) move known at each close and {len(events)} scheduled events (event in the next 3 days, "
+        f"event before the next close)")
     moves = np.array([s.move for s in samples]) * 100
     say(f"  {len(samples)} decision samples ({samples[0].day} to {samples[-1].day}), one per session at the close; "
         f"{len(FEATURES)} features (trend, range, chain walls and OI build-up, ATM IV, VIX, regime, days to expiry); "
@@ -673,7 +737,15 @@ def export_datasets(bars, out_dir, say=print, chain_csv=None) -> dict:
     f = folder("fall")
     counts["fall"] = _write_csv(f / "fall_dataset.csv", ["day", "move_pct", "regime_at_previous_close", *PAYOFFS],
                                 _fall_rows(bars))
+    from .trained import EVENTS_CSV, GLOBAL_CSV
+
     f = folder("gap")
+    for extra in (EVENTS_CSV, GLOBAL_CSV):
+        if extra.exists():
+            shutil.copy2(extra, f / extra.name)
+            if chain_csv:
+                (out / "move").mkdir(exist_ok=True)
+                shutil.copy2(extra, out / "move" / extra.name)
     raw = load_model_json("gap")
     if raw:
         keys = ["day", "gap", "intraday", "regime", "strength", "event", "long_break", "cue", "vix"]
@@ -703,7 +775,10 @@ def export_datasets(bars, out_dir, say=print, chain_csv=None) -> dict:
               float(pay["strike"][i]), "CE" if pay["kind"][i] > 0 else "PE", float(pay["iv"][i]), float(data.y[i]),
               float(pay["fwd_next"][i]), float(pay["tau_next"][i]), float(pay["value_next"][i])]
              for i in range(len(data))))
-        samples = build_samples(priced, decision_time=clock_time(15, 10), daily_bars=bars, regimes=regimes)
+        from .trained import history_cues, history_events
+
+        samples = build_samples(priced, decision_time=clock_time(15, 10), daily_bars=bars, regimes=regimes,
+                                cues=history_cues([b["day"] for b in bars]), events=history_events())
         counts["move"] = _write_csv(
             out / "move" / "move_dataset.csv",
             ["day", "spot", "regime", *MOVE_FEATURES, "target_log_move", "move_points"],
@@ -743,14 +818,17 @@ Raw history: Nifty 50 daily OHLC with the India VIX close, {first_day} to {last_
   sessions before. Falls are rows with move_pct <= -0.5.
 - gap/gap_dataset.csv: one row per night from 2011 (earlier index opens are mostly the previous close): gap
   = log(open / previous close), intraday = log(close / open), regime, close strength, weekend or holiday
-  break, VIX at the previous close. event and cue are empty: no event calendar or global cues stored yet.
+  break, VIX at the previous close, event (an FOMC decision or election result moves this open) and cue (the
+  last US close change known at the previous close: up / down beyond 0.5%, or flat). events_history.csv and
+  global_daily.csv are the event calendar and the overseas closes they come from (tools/fetch_market_history.py).
 - premium/premium_dataset.csv: one row per out-of-the-money option on the 2 nearest expiries per session
   (from NSE F&O bhavcopy, options that traded that day): the model's features, the option's IV and
   target_iv_change (its IV at the next close minus today's), plus the next close's futures, time left and
   price (what the premium error is scored on). nifty_fo_eod.csv is the daily Nifty futures and options file
   it was built from (one row per contract and day; contracts = traded that day).
 - move/move_dataset.csv: one row per session at the close: the move model's 28 features and
-  target_log_move (log of the next close over this close). Global cues and events are empty (not stored).
+  target_log_move (log of the next close over this close). us_ret is the US move known at the close;
+  event_next / event_in_window come from events_history.csv. remote_gap (GIFT Nifty) is empty: no history.
 """
 
 

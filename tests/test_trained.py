@@ -234,3 +234,75 @@ def test_premium_model_weighting_round_trip():
 
     m = PremiumModel(1, StagedTrees(), weighting="vega2")
     assert PremiumModel.from_dict({**m.to_dict(), "trees": StagedTrees().to_dict()}).weighting == "vega2"
+
+
+def test_gap_exposed_opens_by_event_time():
+    from datetime import date, time
+
+    from optionselling.carry import gap_exposed_opens
+    from optionselling.model import Event
+
+    days = ["2024-06-03", "2024-06-04", "2024-06-05", "2024-06-07", "2024-06-10"]
+    ev = [Event(day="2024-06-04", category="other", title="results", importance=3, at=time(8, 0)),     # before open
+          Event(day="2024-06-07", category="rbi", title="rbi", importance=3, at=time(10, 0)),          # in session
+          Event(day="2024-06-07", category="fed", title="fomc", importance=3, at=time(23, 30)),        # after close
+          Event(day="2024-06-05", category="global", title="minor", importance=2, at=time(23, 30))]
+    assert gap_exposed_opens(ev, days) == {date(2024, 6, 4), date(2024, 6, 10)}
+
+
+def test_history_cues_and_events():
+    from optionselling.trained import global_daily, history_cues, history_events
+
+    us = {r["day"]: r["spx"] for r in global_daily()}
+    if not us:
+        return
+    cues = history_cues(["2024-06-04", "2024-06-10"])
+    assert cues["2024-06-04"]["us_close"] == us["2024-06-03"]      # the US session before the Indian day
+    assert cues["2024-06-10"]["us_close"] == us["2024-06-07"]      # over the weekend: Friday's close
+    ev = history_events()
+    cats = {e.category for e in ev}
+    assert {"fed", "rbi", "budget", "other"} <= cats and all(e.at is not None for e in ev)
+    fed_2024 = [e for e in ev if e.category == "fed" and e.day.year == 2024]
+    assert len(fed_2024) == 8 and all(e.at.hour in (23, 0) for e in fed_2024)
+
+
+def test_seed_events_and_cues(tmp_path):
+    from optionselling.telemetry import TelemetryStore
+    from optionselling.trained import seed_daily_bars, seed_events_and_cues
+
+    store = TelemetryStore(str(tmp_path / "d.db"))
+    try:
+        seed_daily_bars(store)
+        events, cues = seed_events_and_cues(store)
+        assert events > 200 and cues > 4000
+        assert seed_events_and_cues(store) == (0, 0)          # nothing twice
+    finally:
+        store.close()
+
+
+def test_carry_counts_tonights_fomc_as_ahead():
+    from datetime import datetime, time
+
+    from optionselling.carry import gap_exposed_opens
+    from optionselling.clock import market_zone
+    from optionselling.model import Event
+
+    tonight = Event(day="2024-06-12", category="fed", title="fomc", importance=3, at=time(23, 30))
+    now = datetime(2024, 6, 12, 15, 10, tzinfo=market_zone())
+    assert now < datetime.combine(tonight.day, tonight.at, market_zone())
+    assert datetime(2024, 6, 13).date() in gap_exposed_opens([tonight], ["2024-06-12", "2024-06-13"])
+
+
+def test_trained_gap_model_uses_only_chosen_conditions():
+    from optionselling.carry import GapModel, trained_gap_model
+
+    raw = load_model_json("gap")
+    if raw is None:
+        return
+    m = trained_gap_model(history_bars())
+    used = raw.get("conditions_used") or {}
+    assert m.use_event == bool(used.get("event")) and m.use_cue == bool(used.get("cue"))
+    plain = GapModel(min_count=1, use_event=False)
+    plain.records = [{"gap": g, "regime": "calm", "strength": "mid", "event": e, "long_break": False, "cue": None,
+                      "vix": math.nan, "intraday": 0.0} for g, e in ((0.1, True), (0.2, False))]
+    assert sorted(plain.conditional(event=True)[0].tolist()) == [0.1, 0.2]   # event ignored

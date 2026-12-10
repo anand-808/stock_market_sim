@@ -27,7 +27,7 @@ from datetime import date, datetime
 
 import numpy as np
 
-from .clock import next_operating_day, session_bounds
+from .clock import market_zone, next_operating_day, session_bounds
 from .config import DEFAULT, Settings
 from .costs import CostModel
 from .model import Kind, finite
@@ -63,18 +63,45 @@ def cue_lean(gift_nifty: float | None, spot: float, us_change: float | None = No
     return None
 
 
+def gap_exposed_opens(events, days) -> set[date]:
+    """The opens (among `days`) a scheduled important event can move. An event after the close (an FOMC decision at
+    23:30 IST) moves the next session's open; one before the open (election counting from 08:00) that day's open;
+    one inside the session (RBI policy, the Budget) comes after the open, so no gap. Without a time: its own day."""
+    import bisect
+
+    ds = sorted({date.fromisoformat(str(d)[:10]) for d in days})
+    out: set[date] = set()
+    for e in events or ():
+        if e.importance < 3:
+            continue
+        if e.at is None:
+            out.add(e.day)
+            continue
+        if e.at >= DEFAULT.market_close:
+            j = bisect.bisect_right(ds, e.day)
+        elif e.at < DEFAULT.market_open:
+            j = bisect.bisect_left(ds, e.day)
+        else:
+            continue
+        if j < len(ds):
+            out.add(ds[j])
+    return out
+
+
 class GapModel:
     """Overnight gaps (log open over previous close) with their conditions."""
 
-    def __init__(self, min_count: int = 15, recent: int | None = None):
+    def __init__(self, min_count: int = 15, recent: int | None = None, use_event: bool = True, use_cue: bool = True):
         self.min_count = min_count
         self.recent = recent     # draw from the last `recent` nights only (None: all); see trained gap.json
+        self.use_event = use_event   # condition on event nights / the global cue (the trained file says which helped)
+        self.use_cue = use_cue
         self.records: list[dict] = []
 
     def fit(self, bars, regimes: dict | None = None, events=(), holidays=frozenset(), cues: dict | None = None) -> "GapModel":
         """`cues` ({day: {"gift_nifty", "us_close"}}, optional) adds the cue lean at each close; the
         closing VIX is kept when the bars carry it, so gaps can be rescaled to today's VIX."""
-        important = {e.day for e in events or () if e.importance >= 3}
+        important = gap_exposed_opens(events, [b["day"] for b in bars])
         cues = cues or {}
         self.records = []
         prev_us = None
@@ -111,7 +138,12 @@ class GapModel:
                             long_break: bool = False, cue: str | None = None,
                             regime_first: bool = False) -> tuple[list[dict], str]:
         """Records of the closest bucket with at least `min_count` of them. With `regime_first` the regime is
-        the last condition to be relaxed (the overnight decision); otherwise the close strength is."""
+        the last condition to be relaxed (the overnight decision); otherwise the close strength is. A condition the
+        model does not use (use_event, use_cue) is ignored."""
+        if not self.use_event:
+            event = False
+        if not self.use_cue:
+            cue = None
         layers = []
         if cue is not None:
             layers += [
@@ -138,6 +170,8 @@ class GapModel:
             ("all", lambda r: True),
         ]
         pool = self.records[-self.recent:] if self.recent else self.records
+        if not self.use_event:
+            pool = [{**r, "event": False} for r in pool]
         for label, keep in layers:
             recs = [r for r in pool if keep(r)]
             if len(recs) >= self.min_count or label == "all":
@@ -190,7 +224,8 @@ def trained_gap_model(bars, min_count: int = 15, regimes: dict | None = None, ev
     raw = load_model_json("gap")
     if not raw:
         return None
-    model = GapModel(min_count, raw.get("recent_nights"))
+    used = raw.get("conditions_used") or {}
+    model = GapModel(min_count, raw.get("recent_nights"), bool(used.get("event")), bool(used.get("cue")))
     model.records = [{**r, "vix": r["vix"] if r.get("vix") is not None else math.nan} for r in raw["records"]]
     newer = [b for b in bars if b["day"] >= raw["records_last_day"]]
     if len(newer) >= 2:
@@ -355,7 +390,11 @@ def carry_decision(priced: PricedChain, bars: list[dict], today: dict, now: date
     last_day = nxt
     for _ in range(rules.max_sessions - 1):
         last_day = next_operating_day(last_day, holidays)
-    ahead = [e for e in events or () if e.importance >= 3 and now.date() < e.day <= last_day]
+    # Events from now to the close of the last session held, by their time: an FOMC decision tonight (23:30 IST, dated
+    # today) counts; one already past does not. An event without a time is taken at the open.
+    window_end = session_bounds(last_day, cfg)[1]
+    ahead = [e for e in events or () if e.importance >= 3
+             and now < datetime.combine(e.day, e.at or cfg.market_open, market_zone(cfg)) <= window_end]
     if ahead and not rules.allow_event:
         return _skip(rules, reasons + [f"scheduled event ahead: {ahead[0].title} on {ahead[0].day}"], direction=direction)
     long_break = (nxt - now.date()).days > 1
@@ -367,7 +406,8 @@ def carry_decision(priced: PricedChain, bars: list[dict], today: dict, now: date
     if gm.n < 20:
         return _skip(rules, reasons + ["not enough history for the gap model"], direction=direction)
     regime = (regimes or {}).get(bars[-1]["day"], "calm") if bars else "calm"
-    cond = {"regime": regime, "strength": strength_bin(strength), "event": bool(ahead), "long_break": long_break}
+    cond = {"regime": regime, "strength": strength_bin(strength),
+            "event": nxt in gap_exposed_opens(ahead, [now.date(), nxt]), "long_break": long_break}
     first_gaps, basis = gm.conditional(**cond)
     threshold = rules.gap_threshold_pct / 100.0
     odds = gm.probabilities(direction, threshold, **cond)
