@@ -13,7 +13,10 @@ Writes, next to nifty_vix_daily.csv:
     policy days ahead, so a notice that names a date gives that date, and within 20 days the last release is the
     decision. The three off-cycle decisions (27 Mar 2020, 22 May 2020, 4 May 2022) are left out: not known ahead.
     Time: 11:00 to Sep 2016, 14:30 for the MPC to 2019, 10:00 from 2020 (all inside the session).
-  - budget: Union Budget days (interim ones too), from Wikipedia's table (Union_budget_of_India); 11:00 IST.
+  - budget: Union Budget days (interim ones too), from Wikipedia's table (Union_budget_of_India); 11:00 IST. The next
+    Budget is added as expected on 1 February (the day of every regular Budget since 2017) until it is listed.
+  - rbi also gets the meetings still to come from the RBI's yearly "Meeting Schedule of the Monetary Policy Committee"
+    release (decision on the last meeting day).
   - other: Lok Sabha election results, counting from 08:00 IST (before the open), per Wikipedia's election pages.
 All importance 3. Raw pages are kept in --raw-dir; with --offline nothing is downloaded again.
 """
@@ -170,6 +173,27 @@ def rbi_days(raw: Path, offline: bool) -> list[tuple[dt.date, str]]:
     return [(d, t) for d, t in decisions if d.isoformat() not in RBI_OFF_CYCLE]
 
 
+def rbi_scheduled(raw: Path, offline: bool) -> list[tuple[dt.date, str]]:
+    """MPC meetings the RBI has announced ahead: its yearly "Meeting Schedule of the Monetary Policy Committee"
+    release (found in the yearly press release pages), read meeting by meeting; the decision is the last day."""
+    out = []
+    for path in sorted(raw.glob("rbi_press_releases_*.htm")):
+        flat = re.sub(r"\s+", " ", path.read_text(encoding="utf-8", errors="replace"))
+        for prid in re.findall(r"prid=['\"]?(\d+)['\"]?>\s*Meeting Schedule of the Monetary Policy Committee", flat):
+            page = fetch(f"https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid={prid}",
+                         raw / f"rbi_pr_{prid}.htm", offline)
+            text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page)))
+            i = text.find("Dates of meetings")
+            if i < 0:
+                continue
+            body = text[i:i + 600]
+            for m in re.finditer(rf"({MONTHS}) ([\d, and]+?)(?:({MONTHS}) (\d{{1,2}}))?, (\d{{4}})", body):
+                month, last = (m.group(3), m.group(4)) if m.group(3) else (m.group(1), re.findall(r"\d+", m.group(2))[-1])
+                day = dt.datetime.strptime(f"{month} {last} {m.group(5)}", "%B %d %Y").date()
+                out.append((day, f"MPC meeting {m.group(0)} (scheduled)"))
+    return sorted(set(out))
+
+
 def _rbi_time(day: dt.date) -> str:
     return "11:00" if day < dt.date(2016, 10, 1) else "14:30" if day < dt.date(2020, 1, 1) else "10:00"
 
@@ -205,12 +229,25 @@ def events(raw: Path, offline: bool) -> list[dict]:
         day, at = _fomc_at(d)
         rows.append({"day": day, "at": at, "category": "fed", "title": f"FOMC decision ({d:%d %b %Y} New York)",
                      "importance": 3, "source": "federalreserve.gov"})
-    for d, t in rbi_days(raw, offline):
+    decided = rbi_days(raw, offline)
+    for d, t in decided:
         rows.append({"day": d.isoformat(), "at": _rbi_time(d), "category": "rbi", "title": f"RBI policy: {t[:90]}",
                      "importance": 3, "source": "rbi.org.in press releases"})
-    for d, t in budget_days(raw, offline):
+    last_decided = max(d for d, _ in decided)
+    for d, t in rbi_scheduled(raw, offline):          # meetings still to come, as the RBI scheduled them
+        if d > last_decided:
+            rows.append({"day": d.isoformat(), "at": _rbi_time(d), "category": "rbi", "title": f"RBI policy: {t}",
+                         "importance": 3, "source": "rbi.org.in MPC meeting schedule"})
+    budgets = budget_days(raw, offline)
+    for d, t in budgets:
         rows.append({"day": d.isoformat(), "at": "11:00", "category": "budget", "title": t, "importance": 3,
                      "source": "wikipedia Union_budget_of_India"})
+    # The next Budget before its date is notified: every regular Budget since 2017 came on 1 February.
+    nxt = dt.date(dt.date.today().year + (dt.date.today() >= dt.date(dt.date.today().year, 2, 1)), 2, 1)
+    if all(d != nxt for d, _ in budgets):
+        rows.append({"day": nxt.isoformat(), "at": "11:00", "category": "budget",
+                     "title": f"Union Budget {nxt.year}-{(nxt.year + 1) % 100:02d} (expected: 1 February, not yet notified)",
+                     "importance": 3, "source": "convention: every regular Budget on 1 February since 2017"})
     for d, t in election_days(raw, offline):
         rows.append({"day": d.isoformat(), "at": "08:00", "category": "other", "title": t, "importance": 3,
                      "source": "wikipedia general election pages"})

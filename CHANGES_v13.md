@@ -142,6 +142,8 @@ those. v13 ships the real history and trains the models on it, one at a time.
     2027 is the Fed's published schedule), 100 RBI policy decisions (rbi.org.in press releases, read year by year;
     the three off-cycle decisions of 2020 and 2022 left out), 19 Union Budgets with the interim ones (Wikipedia), 3
     Lok Sabha results days (Wikipedia; counting from 08:00).
+  - Meetings still to come: the RBI's published MPC schedule (2026-27: decision on 5 Feb 2027) and the next
+    Union Budget, expected on 1 February 2027 (every regular Budget since 2017) until its date is notified.
   - S&P 500, Nasdaq 100, US VIX and Nikkei 225 daily closes from 2008 (Yahoo Finance chart data).
 - The desk copies them into its `events` and `global_cues` tables when it starts
   (`trained.seed_events_and_cues`): the US close stored for an Indian day is the last US close before it, which
