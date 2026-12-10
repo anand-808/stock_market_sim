@@ -62,5 +62,20 @@ those. v13 ships the real history and trains the models on it, one at a time.
   picker, trade generator and overnight planner. A fresh fit takes 91 s on the laptop and minutes on the
   server; filtering with the trained model takes 0.1 s.
 
+## Model 3: fall-response table (step 7) — `fall.json`
+- 1,180 of 4,626 sessions fell 0.5% or more. Regimes come from the trained regime model (the regime at the
+  previous close), so the table's regime cells match what the desk shows.
+- **The next session's VIX usually eases after a fall** (median −0.10 after 0.5–1%, −0.26 after 1–2%, −0.49
+  after 2–3%, −1.29 after 3% or more): VIX has already jumped on the fall day. **Realised volatility rises with
+  the fall**: the next session runs at ×0.81 of the previous 20 after no fall, ×1.01 after 1–2%, ×1.10 after 3%
+  or more.
+- Out of sample (built on 2008–2018, scored on 449 falls in 2019–2026): 79% (VIX) and 76% (volatility) of
+  outcomes fell inside the table's 10–90% range, against 80% aimed for; quantile loss better than "what follows
+  any session" by 4% (VIX), 12% (next-session volatility) and 8% (5 sessions).
+- Not stable: the per-percent fall effect differs by more than half between the three periods and the VIX
+  effect is not clearly different from zero. The lookup uses the band cells (at least 15 falls) before the
+  regression, so the desk reads the empirical table.
+- The desk reads the trained table on the stored history (`fall_response.trained_fall_table`).
+
 ## Phone build
 - `tools/build_web.py` packs `optionselling/trained/` too, so the phone app imports it.

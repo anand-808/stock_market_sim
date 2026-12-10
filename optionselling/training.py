@@ -198,9 +198,109 @@ def train_regime(bars, say=print, warmup: int = 750, refit_every: int = 500) -> 
     }
 
 
+# --------------------------------------------------------------------------------------------
+# Fall-response table (step 7)
+# --------------------------------------------------------------------------------------------
+
+
+def _pinball(y: float, q: dict) -> float:
+    from .fall_response import QUANTILES, _qkey
+
+    total = 0.0
+    for level in QUANTILES:
+        pred = q.get(_qkey(level))
+        if pred is None or not math.isfinite(pred):
+            return math.nan
+        total += max(level * (y - pred), (level - 1) * (y - pred))
+    return total / len(QUANTILES)
+
+
+def model_regimes(bars) -> dict[str, str]:
+    """{day: regime} from the trained regime model filtered over `bars` (each day from data up to it)."""
+    from .regime import regime_observations, trained_regime_model
+
+    model = trained_regime_model(bars)
+    if model is None:
+        return {}
+    days, X = regime_observations(bars)
+    return {d: max(p, key=p.get) for d, p in zip(days, model.calls(X))}
+
+
+def train_fall(bars, say=print, split_day: str = "2019-01-01") -> dict:
+    from .fall_response import (ALL, BAND_LABELS, NO_FALL, FallResponseTable, _qkey, fall_events,
+                                stability_report)
+
+    regimes = model_regimes(bars)
+    source = "the trained regime model" if regimes else "the rule-based tags"
+    say(f"Fall study on {len(bars)} days with regimes from {source} (the regime at the previous close) ...")
+    table = FallResponseTable.from_bars(bars, regimes or None)
+    table.meta["regimes"] = "model" if regimes else "rules"
+    say(f"  {table.meta['falls']} sessions fell 0.5% or more out of {table.meta['sessions']}")
+    say("  after a fall of ...   count   VIX next session (median, 10%..90%)   volatility next session / 5 sessions vs "
+        "the 20 before")
+    for label in BAND_LABELS + (NO_FALL,):
+        cell = table.study[ALL][label]
+        v, m1, m5 = cell["vix_change"], cell["vol_multiple_1"], cell["vol_multiple_5"]
+        if v.get("count"):
+            say(f"  {label:<20} {v['count']:>6}   {v['q50']:+.2f} ({v['q10']:+.2f}..{v['q90']:+.2f})"
+                f"{'':>17}x{m1['q50']:.2f} / x{m5['q50']:.2f}")
+    for regime in ("calm", "trending", "stressed"):
+        cell = table.study.get(regime, {}).get(BAND_LABELS[1], {})
+        v = cell.get("vix_change", {})
+        if v.get("count"):
+            say(f"  falls of 1-2% starting {regime:<9}: {v['count']:>4}, VIX next session {v['q50']:+.2f}, "
+                f"volatility x{cell['vol_multiple_1']['q50']:.2f}")
+    # Out of sample: the table from the days before split_day, scored on the falls from split_day on.
+    cut = next(i for i, b in enumerate(bars) if b["day"] >= split_day)
+    train_table = FallResponseTable.from_bars(bars[:cut], regimes or None)
+    ev = fall_events(bars, regimes or None)
+    payoffs = ("vix_change", "vol_multiple_1", "vol_multiple_5")
+    scores = {p: {"inside_10_90": [], "pinball": [], "pinball_baseline": []} for p in payoffs}
+    base = train_table.study[ALL]
+    for i, day in enumerate(ev.days):
+        if day < split_day or ev.move_pct[i] > -0.5:
+            continue
+        hit = train_table.lookup(float(ev.move_pct[i]), ev.regime[i])
+        for p in payoffs:
+            y = float(ev.payoffs[p][i])
+            q = hit.vix_change if p == "vix_change" else (hit.vol_multiple or {}).get(int(p[-1]))
+            if not math.isfinite(y) or not q:
+                continue
+            # baseline: what usually follows any session (no knowledge of the fall), same quantiles
+            ref = {_qkey(level): base[NO_FALL][p].get(_qkey(level)) for level in (0.1, 0.25, 0.5, 0.75, 0.9)}
+            scores[p]["inside_10_90"].append(q[_qkey(0.1)] <= y <= q[_qkey(0.9)])
+            scores[p]["pinball"].append(_pinball(y, q))
+            scores[p]["pinball_baseline"].append(_pinball(y, ref))
+    oos = {}
+    for p, s in scores.items():
+        if not s["pinball"]:
+            continue
+        pb, pr = float(np.nanmean(s["pinball"])), float(np.nanmean(s["pinball_baseline"]))
+        oos[p] = {"falls": len(s["pinball"]), "inside_10_90": round(float(np.mean(s["inside_10_90"])), 4),
+                  "pinball": round(pb, 5), "pinball_baseline": round(pr, 5),
+                  "improvement_pct": round((pr - pb) / pr * 100.0, 2)}
+        say(f"  out of sample ({split_day} on, {oos[p]['falls']} falls) {p}: {oos[p]['inside_10_90']:.0%} inside the "
+            f"10%..90% range (aim 80%); quantile loss {oos[p]['improvement_pct']:+.1f}% vs 'what follows any day'")
+    stab = stability_report(bars, periods=3, regimes=regimes or None)
+    say(f"  stable across 3 periods: {'yes' if stab['stable'] else 'no'}"
+        + ("" if stab["stable"] else " (" + "; ".join(stab["reasons"]) + ")"))
+    payload = {"kind": "fall_response_model", "version": 1, "trained_at": _stamp(), "history": history_info(bars),
+               "table": table.to_dict(),
+               "validation": {"method": f"table built on days before {split_day}, scored on every fall of 0.5% or "
+                                        "more after it: share inside the table's 10%..90% range and the quantile "
+                                        "(pinball) loss against what follows any session",
+                              "out_of_sample": oos,
+                              "stability": {"stable": stab["stable"], "reasons": stab["reasons"],
+                                            "checks": stab.get("checks")}},
+               "use": "the desk reads this table on the stored Nifty history (fall_response.fall_table_cached): "
+                      "the evaluator's fall check and the exit manager's fall rule"}
+    return payload
+
+
 TRAINERS = {
     "volatility": train_volatility,
     "regime": train_regime,
+    "fall": train_fall,
 }
 
 
