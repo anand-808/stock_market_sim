@@ -117,7 +117,11 @@ those. v13 ships the real history and trains the models on it, one at a time.
   the next close is **26% further off** than with IV unchanged, because the gains are on options with little
   vega. So the desk only uses a trained premium model when it beats "IV unchanged" on the premium too
   (`premium_model.usable_for_desk`); this one does not, and `used_by_desk` is false in the file.
-- Next idea, not done: train on the premium error (vega-weighted) instead of the IV change.
+- Tried: training with each row weighted by its vega (`PremiumModel(weighting="vega" | "vega2")`, row weights in
+  `StagedTrees.fit`). Premium error against "IV unchanged", first / second half of the test period: no weights
+  -22.5% / -28.7%, vega -4.4% / -1.0%, vega squared -0.9% / +0.3%. The more the model aims at the premium,
+  the closer it gets to "IV unchanged", never clearly better: end-of-day chains hold no premium edge for it.
+  Stays off the desk (results in `weighting_tried` in premium.json).
 
 ## Model 6: move model (step 21) — `move.json`, trained, **no edge**
 - Calibrated tree classifier and quantile models on 28 features at each close (trend, range, chain walls and

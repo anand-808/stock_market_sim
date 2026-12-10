@@ -13459,5 +13459,31 @@
   "queue_imbalance": 0.0
  },
  "use": "not used by the desk: the premium it gives at the next close is further off than with IV unchanged",
- "used_by_desk": false
+ "used_by_desk": false,
+ "weighting": "none",
+ "weighting_tried": {
+  "how": "same rows and walk-forward (from session 250, 20-session blocks), rows weighted by Black-76 vega at the next close; premium error = |price with IV + predicted change - actual price| at the next close",
+  "none": {
+   "iv_squared_error_gain_pct": 19.8,
+   "premium_abs_error_gain_pct": {
+    "first_half": -22.5,
+    "second_half": -28.7
+   }
+  },
+  "vega": {
+   "iv_squared_error_gain_pct": 4.6,
+   "premium_abs_error_gain_pct": {
+    "first_half": -4.4,
+    "second_half": -1.0
+   }
+  },
+  "vega2": {
+   "iv_squared_error_gain_pct": 2.0,
+   "premium_abs_error_gain_pct": {
+    "first_half": -0.9,
+    "second_half": 0.3
+   }
+  },
+  "verdict": "no weighting beats 'IV unchanged' on the premium: the IV-change signal is on options with little vega"
+ }
 }
