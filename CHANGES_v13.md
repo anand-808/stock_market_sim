@@ -134,6 +134,26 @@ those. v13 ships the real history and trains the models on it, one at a time.
 ## Gap model calibration
 - The desk draws gaps from the last 1,250 nights only (see Model 4).
 
+## Exit guard: SL and target exits in a process of their own — `optionselling/exit_guard.py`
+- Before, the SimLab live positions' SL and target were checked only inside the web server, in its background
+  thread: a restart (every deploy), a crash or a long request left them unwatched.
+- `optionselling exit-guard --db data/desk.db` (on the server: the `optionselling-exits` service) checks them
+  every 15 s in market hours: it reads the broker connection the desk saved, values each position at the legs'
+  mid prices, trails the SL with the desk's own rule (`simlab.trail_levels`) and records an exit, with its
+  prices, in `exit_events`. Telegram alert from the guard itself when the desk is down.
+- What lives where:
+  - in the desk's memory (and its session file): the positions, as before;
+  - in SQLite, shared: `exit_book` (what the desk holds, republished on change), `exit_events` (exits the
+    guard found, until the desk applies them), `process_heartbeats` (desk and guard alive, what the guard
+    watches);
+  - in the guard's memory: the highest P and L seen per position (rebuilt from the book after a restart).
+- The desk applies recorded exits on its next beat, after a restart too, so an exit found while the desk was
+  down happens at the price seen then. An exit is dropped when the trader changed that position after the
+  guard's check (`levels_version`, bumped by every trader change: levels, exits, reopen).
+- Hand-off: the desk leaves a position to the guard only while the guard checked it in the last 45 s at its
+  current version; otherwise (guard stopped, token expired, a leg without a quote) the desk exits it itself, as
+  before. The "while you were away" card says when the guard takes over or lets go. Paper only.
+
 ## Event calendar and overseas closes — `events_history.csv`, `global_daily.csv`
 - `tools/fetch_market_history.py` builds both from public sources, keeping the raw pages
   (`Downloads\optionselling_training_data\history_raw`):

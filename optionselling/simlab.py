@@ -77,12 +77,49 @@ class SimPosition:
     max_loss: float | None = None
     margin_required: float = 0.0
     auto_exit_armed: bool = True
+    levels_version: int = 0   # bumped by every change the trader makes (levels, exits, reopen): the exit guard's
+                              # decisions apply only to the version they were made on (optionselling/exit_guard.py)
 
     @property
     def status(self) -> str:
         if any(leg.status == "open" for leg in self.legs):
             return "open"
         return "exited"
+
+
+def trail_levels(pnl: float, peak: float, sl: float, original_sl: float, target: float,
+                 trailing: bool) -> tuple[float, float, str | None]:
+    """The trailing SL rule, shared by SimLab and the exit guard: returns (peak, sl, note of the change or None).
+    The SL only tightens: to half its distance at a quarter of the target, to cost at half, to half the target
+    at three quarters."""
+    peak = max(peak, pnl)
+    note = None
+    if trailing and target > 0:
+        if peak >= 0.75 * target:
+            lock = round(0.50 * target, 0)
+            if lock > sl:
+                sl, note = lock, "locked 50% of target"
+        elif peak >= 0.50 * target:
+            if 0.0 > sl:
+                sl, note = 0.0, "trailed SL to cost"
+        elif peak >= 0.25 * target and original_sl < 0:
+            half = round(0.5 * original_sl, 0)
+            if half > sl:
+                sl, note = half, "tightened SL 50%"
+    return peak, sl, note
+
+
+def level_hit(pnl: float, sl: float, target: float) -> str | None:
+    """"sl_hit", "target_hit" or None for a position's P and L against its levels."""
+    if pnl <= sl:
+        return "sl_hit"
+    if target > 0 and pnl >= target:
+        return "target_hit"
+    return None
+
+
+def hit_note(hit: str, sl: float, target: float) -> str:
+    return f"SL hit ({sl:,.0f})" if hit == "sl_hit" else f"Target hit ({target:,.0f})"
 
 
 GTT_TRIGGERS = ("spot_above", "spot_below", "ltp_above", "ltp_below")
@@ -132,6 +169,9 @@ class SimulationSession:
         self.live_mode: bool = False
         self.auto_exit_on_levels: bool = True
         self.last_live_ts: datetime | None = None
+        # {trade_id: levels_version} the exit guard process is watching right now: their SL and target exits
+        # come from it (apply_guard_exit), not from evaluate_levels. Set by the desk on every beat.
+        self.guarded: dict[str, int] = {}
 
     def seed(
         self,
@@ -494,6 +534,7 @@ class SimulationSession:
         if trailing_sl is not None:
             pos.trailing_sl = bool(trailing_sl)
         pos.auto_exit_armed = True
+        pos.levels_version += 1
         if pos.sl_note.startswith("auto-exit paused"):
             pos.sl_note = "re-armed SL/Target"
         self.evaluate_levels()
@@ -542,34 +583,18 @@ class SimulationSession:
             if pos.status != "open":
                 continue
             pnl = self._position_pnl(pos)
-            pos.peak_gd = max(pos.peak_gd, pnl)
-
-            if pos.trailing_sl and pos.target_gd > 0:
-                if pos.peak_gd >= 0.75 * pos.target_gd:
-                    lock = round(0.50 * pos.target_gd, 0)
-                    if lock > pos.sl_gd:
-                        pos.sl_gd = lock
-                        pos.sl_note = "locked 50% of target"
-                elif pos.peak_gd >= 0.50 * pos.target_gd:
-                    if 0.0 > pos.sl_gd:
-                        pos.sl_gd = 0.0
-                        pos.sl_note = "trailed SL to cost"
-                elif pos.peak_gd >= 0.25 * pos.target_gd and pos.original_sl_gd < 0:
-                    half = round(0.5 * pos.original_sl_gd, 0)
-                    if half > pos.sl_gd:
-                        pos.sl_gd = half
-                        pos.sl_note = "tightened SL 50%"
-
-            if pnl <= pos.sl_gd:
-                pos.level_status = "sl_hit"
-                if self.auto_exit_on_levels and pos.auto_exit_armed:
-                    pos.sl_note = f"SL hit ({pos.sl_gd:,.0f})"
-                    self._exit_legs(pos.legs)
-            elif pos.target_gd > 0 and pnl >= pos.target_gd:
-                pos.level_status = "target_hit"
-                if self.auto_exit_on_levels and pos.auto_exit_armed:
-                    pos.sl_note = f"Target hit ({pos.target_gd:,.0f})"
-                    self._exit_legs(pos.legs)
+            pos.peak_gd, pos.sl_gd, note = trail_levels(pnl, pos.peak_gd, pos.sl_gd, pos.original_sl_gd,
+                                                        pos.target_gd, pos.trailing_sl)
+            if note:
+                pos.sl_note = note
+            # A live position the exit guard watches (at this version) is exited by the guard, not here.
+            guarded = self.live_mode and self.guarded.get(pos.trade_id) == pos.levels_version
+            hit = level_hit(pnl, pos.sl_gd, pos.target_gd)
+            if hit:
+                pos.level_status = hit
+                if self.auto_exit_on_levels and pos.auto_exit_armed and not guarded:
+                    pos.sl_note = hit_note(hit, pos.sl_gd, pos.target_gd)
+                    self._exit_legs(pos.legs, by_trader=False)
             else:
                 pos.level_status = "ok"
                 if not pos.auto_exit_armed:
@@ -659,21 +684,81 @@ class SimulationSession:
                 return pos, leg
         raise KeyError(f"unknown leg {leg_id!r} in {trade_id!r}")
 
-    def _exit_legs(self, targets: list[SimLeg]) -> int:
+    def _exit_legs(self, targets: list[SimLeg], by_trader: bool = True, prices: dict | None = None,
+                   spot: float | None = None, at: datetime | None = None) -> int:
+        """Exit the open legs among `targets` at their current price (or `prices` by leg id, from the exit
+        guard). A trader's exit bumps the position's levels_version, so a guard decision made before it lapses."""
         batch: list[tuple[SimLeg, dict]] = []
-        now = localize(now_local(self.cfg), self.cfg)
+        now = at or localize(now_local(self.cfg), self.cfg)
         for leg in targets:
             if leg.status != "open":
                 continue
             batch.append((leg, leg.snapshot()))
-            px, _, _ = self._leg_price_and_greeks(leg)
+            px = (prices or {}).get(leg.leg_id)
+            if px is None:
+                px, _, _ = self._leg_price_and_greeks(leg)
             leg.status = "exited"
-            leg.exit_price = round(px, 2)
-            leg.exit_spot = self.sim_spot
+            leg.exit_price = round(float(px), 2)
+            leg.exit_spot = self.sim_spot if spot is None else spot
             leg.exit_ts = now
         if batch:
             self._undo_stack.append(batch)
+            if by_trader:
+                for pos in self.positions:
+                    if any(any(leg is b for b, _ in batch) for leg in pos.legs):
+                        pos.levels_version += 1
         return len(batch)
+
+    # ---- the exit guard process (optionselling/exit_guard.py) ---------------------------------
+
+    def guard_book(self) -> list[dict]:
+        """What the exit guard needs for each open live position: legs, levels, and the version they belong to.
+        Empty unless the lab is in live mode (synthetic what-ifs have no market to watch)."""
+        if not self.live_mode:
+            return []
+        out = []
+        for pos in self.positions:
+            if pos.status != "open":
+                continue
+            realized = sum(leg.side * leg.units * pos.multiple * ((leg.exit_price or leg.entry) - leg.entry)
+                           for leg in pos.legs if leg.status != "open")
+            out.append({
+                "trade_id": pos.trade_id, "title": pos.title, "version": pos.levels_version,
+                "multiple": pos.multiple, "realized_gd": round(realized, 2),
+                "sl_gd": pos.sl_gd, "original_sl_gd": pos.original_sl_gd, "target_gd": pos.target_gd,
+                "peak_gd": pos.peak_gd, "trailing_sl": pos.trailing_sl,
+                "armed": bool(self.auto_exit_on_levels and pos.auto_exit_armed),
+                "legs": [{"leg_id": leg.leg_id, "kind": leg.kind.value, "strike": leg.strike,
+                          "expiry": leg.expiry.isoformat(), "side": leg.side, "units": leg.units, "entry": leg.entry}
+                         for leg in pos.legs if leg.status == "open"],
+            })
+        return out
+
+    def apply_guard_exit(self, event: dict) -> str:
+        """Apply an exit the guard recorded. Returns "applied" or why not: a position the trader changed since
+        (a newer levels_version), closed already, or paused, keeps the trader's decision."""
+        try:
+            pos = self._find_pos(str(event["trade_id"]))
+        except KeyError:
+            return "skipped: no such position"
+        if pos.status != "open":
+            return "skipped: already closed"
+        if int(event["version"]) < pos.levels_version:
+            return "skipped: SL/target or legs changed after the guard's check"
+        if not (self.auto_exit_on_levels and pos.auto_exit_armed):
+            return "skipped: auto-exit is paused for this position"
+        prices = {str(k): float(v) for k, v in (event.get("prices") or {}).items()}
+        legs = [leg for leg in pos.legs if leg.status == "open" and leg.leg_id in prices]
+        if not legs:
+            return "skipped: no open leg the guard priced"
+        at = event.get("at")
+        at = datetime.fromisoformat(at) if isinstance(at, str) else at
+        pos.sl_gd = max(pos.sl_gd, float(event.get("sl_gd", pos.sl_gd)))
+        pos.peak_gd = max(pos.peak_gd, float(event.get("peak_gd", pos.peak_gd)))
+        self._exit_legs(legs, by_trader=False, prices=prices, spot=event.get("spot"), at=at)
+        pos.level_status = str(event.get("hit") or "sl_hit")
+        pos.sl_note = f"{event.get('note') or hit_note(pos.level_status, pos.sl_gd, pos.target_gd)} (exit guard)"
+        return "applied"
 
     def exit_leg(self, trade_id: str, leg_id: str) -> int:
         _, leg = self._find_leg(trade_id, leg_id)
@@ -694,6 +779,7 @@ class SimulationSession:
             or pnl <= pos.sl_gd
             or (pos.target_gd > 0 and pnl >= pos.target_gd)
         )
+        pos.levels_version += 1
         if breached:
             pos.auto_exit_armed = False
             pos.sl_note = "auto-exit paused after reopen (Update SL/Target to re-arm)"

@@ -1196,6 +1196,12 @@ def _cmd_session_gap(args) -> None:
         print(json.dumps(store.session_gap(date.fromisoformat(args.day)), indent=2, default=str))
 
 
+def _cmd_exit_guard(args) -> None:
+    from .exit_guard import main as guard_main
+
+    raise SystemExit(guard_main(args.db, beat_seconds=args.every, once=args.once))
+
+
 def _cmd_ui(args) -> None:
     from .desk_login import LockoutRules, LoginConfigError, LoginSL, load_login, login_file_path
     from .webui import serve
@@ -1842,6 +1848,12 @@ def parser() -> argparse.ArgumentParser:
     td.add_argument("--chain-csv", help="the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py (premium and move)")
     td.set_defaults(fn=_cmd_training_data)
 
+    eg = sub.add_parser("exit-guard", help="SL and target exits for live SimLab positions, in a process of its own "
+                                           "beside the desk (paper only)")
+    eg.add_argument("--db", required=True, help="the desk's SQLite file (the desk publishes its positions there)")
+    eg.add_argument("--every", type=float, default=15.0, help="seconds between checks in market hours")
+    eg.add_argument("--once", action="store_true", help="check once, print the result and exit")
+    eg.set_defaults(fn=_cmd_exit_guard)
     wd = sub.add_parser("watchdog", help="alert when the data logger writes nothing for too long in market hours")
     wd.add_argument("--db", help="the data logger's SQLite file")
     wd.add_argument("--max-silence", type=float, default=10.0, help="minutes without a snapshot before alerting")
