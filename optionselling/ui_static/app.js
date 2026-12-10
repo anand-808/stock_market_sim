@@ -3153,6 +3153,12 @@
           if (anyExited) {
             actions.append(button("Reopen exited", () => simlabCall({ action: "reopen_position", trade_id: p.trade_id }), "quiet row-btn"));
           }
+          actions.append(button("Remove", () => {
+            const ask = anyOpen
+              ? `Remove ${p.trade_id} (${p.title})? It is still open: it is deleted without an exit, its P and L is not kept, and Undo cannot bring it back.`
+              : `Remove ${p.trade_id} (${p.title}) from the list? Undo cannot bring it back.`;
+            if (window.confirm(ask)) simlabCall({ action: "remove_position", trade_id: p.trade_id });
+          }, "quiet row-btn danger"));
           head.append(title, actions);
           card.append(head);
 
