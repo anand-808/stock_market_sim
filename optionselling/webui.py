@@ -241,6 +241,8 @@ class DeskState:
         self.live_day_spots: dict[date, list[float]] = {}
         self.live_daily_bars: list[dict] = []
         self._live_fallback_bars: tuple[date, list[dict]] | None = None
+        self._stored_bars_cache: tuple[tuple, list[dict]] | None = None   # one list per history, so model caches hit
+        self._own_bar_day: date | None = None    # last day the server built its own daily bar after the close
         self.simlab = SimulationSession(cfg)
         self.watched: dict[str, dict] = {}
         self._tick_seq = 0
@@ -1389,7 +1391,31 @@ class DeskState:
             self.opening_auto.tick(self)
         except Exception:
             log.exception("opening model timer failed")
+        try:
+            self._own_daily_bar()
+        except Exception:
+            log.exception("daily bar after the close failed")
         return stepped
+
+    def _own_daily_bar(self) -> None:
+        """After the close, add today's Nifty bar to the stored history from the desk's own live snapshots,
+        so the models keep learning from new days. Never replaces an imported bar; a later refresh of the shipped
+        history (optionselling/trained) replaces it with the broker's bar."""
+        if str(self.db_path) == ":memory:":
+            return
+        now = now_local(self.cfg)
+        today = now.date()
+        if self._own_bar_day == today or not is_operating_day(today):
+            return
+        _, close_dt = session_bounds(today, self.cfg)
+        if now < close_dt + timedelta(minutes=self.cfg.eod_capture_delay_minutes):
+            return
+        self._own_bar_day = today
+        store = TelemetryStore(self.db_path, self.cfg)
+        try:
+            store.build_daily_bar(today)
+        finally:
+            store.close()
 
     def _simlab_background_check(self, now_wall: float) -> None:
         """SimLab in live paper mode: keep checking GTT triggers and SL/target against live prices
@@ -1520,8 +1546,24 @@ class DeskState:
             source=frame.source,
         )
 
+    def stored_bars_before(self, store: TelemetryStore, day: date) -> list[dict]:
+        """Stored daily bars before `day`, as the same list object while the history is unchanged: the fitted
+        models (volatility, regime, fall table, gap model) are cached on the list, so they are refitted only
+        when a day is added, not on every refresh."""
+        n, last = store.conn.execute("SELECT COUNT(*), MAX(day) FROM daily_bars WHERE day < ?",
+                                     (day.isoformat(),)).fetchone()
+        key = (str(store.path) if hasattr(store, "path") else id(store), day.isoformat(), n, last)
+        with self.lock:
+            cached = self._stored_bars_cache
+        if cached and cached[0] == key:
+            return cached[1]
+        bars = [b for b in store.daily_bars() if b["day"] < day.isoformat()]
+        with self.lock:
+            self._stored_bars_cache = (key, bars)
+        return bars
+
     def _live_bars_for(self, frame: ChainFrame, store: TelemetryStore) -> tuple[list[dict], str]:
-        bars = [b for b in store.daily_bars() if b["day"] < frame.ts.date().isoformat()]
+        bars = self.stored_bars_before(store, frame.ts.date())
         if len(bars) >= 60:
             return bars, "stored"
         day = frame.ts.date()
@@ -2170,7 +2212,7 @@ class DeskState:
                 return {"mode": "stored", "empty": True, "at": jsonable(localize(at, self.cfg))}
             before = store.replay_chain(hit.frame.ts - timedelta(seconds=1), kinds=("intraday",))
             prev = before.frame if before and before.frame.ts.date() == hit.frame.ts.date() else None
-            bars = [b for b in store.daily_bars() if b["day"] < hit.frame.ts.date().isoformat()]
+            bars = self.stored_bars_before(store, hit.frame.ts.date())
             events = store.events_between(hit.frame.ts.date(), hit.frame.ts.date() + timedelta(days=10))
             news_items = news_between(store, hit.frame.ts - timedelta(days=1), hit.frame.ts)
         finally:
@@ -2706,6 +2748,16 @@ def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db
     server = make_server(cfg, host, port, db_path, seed, login_sl=login_sl, notifier=notifier,
                          notify_settings_file=notify_settings_file, live_orders=live_orders)
     state = server.desk_state
+    if str(state.db_path) != ":memory:":
+        from .trained import seed_daily_bars
+
+        store = TelemetryStore(state.db_path, cfg)
+        try:
+            added = seed_daily_bars(store)
+        finally:
+            store.close()
+        if added:
+            print(f"added {added} days of Nifty and VIX history to the stored daily bars", flush=True)
     if fill_days > 0:
         written = state.fill_demo(fill_days)["written_days"]
         if written:

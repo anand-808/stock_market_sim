@@ -844,6 +844,26 @@ def _cmd_premium_model(args) -> None:
               + ", ".join(f"{k} {v:.0%}" for k, v in model.importance(5)))
 
 
+def _cmd_train(args) -> None:
+    """Train one model (or all) on the real daily history and save it in optionselling/trained/."""
+    from .trained import history_bars
+    from .training import TRAINERS, train
+
+    cfg = _settings(args)
+    if args.db:
+        with closing(TelemetryStore(args.db, cfg)) as store:
+            bars = store.daily_bars()
+    else:
+        bars = history_bars()
+    names = list(TRAINERS) if args.model == "all" else [args.model]
+    unknown = [n for n in names if n not in TRAINERS]
+    if unknown:
+        raise SystemExit(f"unknown model {unknown[0]!r}: choose from {', '.join(TRAINERS)} or all")
+    for name in names:
+        print(f"== {name}")
+        train(name, bars)
+
+
 def _cmd_add_news(args) -> None:
     """Step 15: score a headline and keep it in the SQLite."""
     from .news import make_item, save_news
@@ -1794,6 +1814,11 @@ def parser() -> argparse.ArgumentParser:
     op.add_argument("--since", help="errors: only opens from this date, e.g. 2026-12-01")
     op.add_argument("--within", type=float, default=3.0, help="minutes after 9:15 a snapshot may be to count as the first print")
     op.set_defaults(fn=_cmd_opening)
+
+    tr = sub.add_parser("train", help="train models on the real Nifty history and save them in optionselling/trained/")
+    tr.add_argument("model", help="a model name, or all")
+    tr.add_argument("--db", help="use this store's daily bars instead of the shipped history")
+    tr.set_defaults(fn=_cmd_train)
 
     wd = sub.add_parser("watchdog", help="alert when the data logger writes nothing for too long in market hours")
     wd.add_argument("--db", help="the data logger's SQLite file")
