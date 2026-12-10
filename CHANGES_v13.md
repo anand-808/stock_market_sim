@@ -97,11 +97,51 @@ those. v13 ships the real history and trains the models on it, one at a time.
 - The overnight planner and the carry decision use the trained records plus the nights after them
   (`carry.trained_gap_model`, `carry.gap_model_for`).
 
+## Daily Nifty option chains: NSE F&O bhavcopy
+- `tools/fetch_nse_fo_bhavcopy.py` downloads NSE's public end-of-day F&O files (UDiFF from 8 Jul 2024, the
+  older format before) and keeps the Nifty futures and options rows in one layout. 11 Dec 2023 to 10 Dec 2026:
+  739 sessions, 1,232,348 rows (zips in `Downloads\nse_fo_bhavcopy`, the combined file in the premium and move
+  dataset folders).
+- `training.chain_history` turns it into one chain per session at the close: options that traded that day on
+  the 4 nearest expiries (an untraded contract only carries NSE's old close), the near futures, the Nifty close
+  as spot and the VIX close. Checked: ATM IV 14.3% with VIX at 14.7% on 26 Dec 2023.
+
+## Model 5: premium model (step 9) — `premium.json`, trained, **not used by the desk**
+- Staged regression trees predicting each out-of-the-money option's IV change to the next close, from 59,470
+  rows over 698 sessions (2 nearest expiries). Walk-forward from session 250, every 20-session block predicted
+  by a model fitted only on what was known before it.
+- IV change: squared error 19.8% below "IV unchanged", ahead in 95% of 22 blocks (t 7.95), +18.3% without the
+  best blocks. The gain is mostly on options 2–5 days from expiry (+35.8%); 5–10 days +4.1%, 10+ days +7.7%,
+  and the typical (absolute) error is slightly worse (1.84 vs 1.83 vol points).
+- The evaluator turns the IV change into a premium change (vega times change). Scored that way, the premium at
+  the next close is **26% further off** than with IV unchanged, because the gains are on options with little
+  vega. So the desk only uses a trained premium model when it beats "IV unchanged" on the premium too
+  (`premium_model.usable_for_desk`); this one does not, and `used_by_desk` is false in the file.
+- Next idea, not done: train on the premium error (vega-weighted) instead of the IV change.
+
+## Model 6: move model (step 21) — `move.json`, trained, **no edge**
+- Calibrated tree classifier and quantile models on 28 features at each close (trend, range, chain walls and
+  OI build-up, ATM IV, VIX, regime, days to expiry) for the move to the next close; 718 sessions, 4 expanding
+  folds, after costs, against "follow yesterday's direction".
+- It made 23 calls in 3 years and hit 48%, losing 23.7 points a call after costs in the first fold, and
+  stayed silent after; the rule beat it on Brier score in 3 of 4 folds. Buyer direction stays rule-based.
+  `move.build_samples` now takes real daily bars and model regimes, so it works on one snapshot a day.
+
+## Gap model calibration
+- The desk draws gaps from the last 1,250 nights only (see Model 4).
+
 ## Training datasets, one folder per model
-- `python -m optionselling.cli training-data --out <folder>` writes each model's own dataset (the rows and
-  features it learnt from) into `<folder>/<model>/`, with a copy of the raw history and of the trained model
-  file, plus a README describing every column. premium/ and move/ get a PENDING.md. Written for this release
-  to `C:\Users\anand\Downloads\optionselling_training_data`.
+- `python -m optionselling.cli training-data --out <folder> --chain-csv <nifty_fo_eod.csv>` writes each
+  model's own dataset (the rows and features it learnt from) into `<folder>/<model>/`, with a copy of the raw
+  history and of the trained model file, plus a README describing every column. Written for this release to
+  `C:\Users\anand\Downloads\optionselling_training_data`: volatility 4,648 rows, regime 4,633, fall 4,626,
+  gap 3,950, premium 59,470 (plus the F&O file), move 718 (plus the F&O file).
+
+## The simulation survives deploys
+- Each deploy changed the code fingerprint and the desk set the saved session aside, so SimLab positions,
+  GTTs and the synthetic market were lost on every restart. A session from older code is now carried over:
+  attributes the new code added are filled in, the page's main reads must work on it, and only if that fails
+  is it set aside (now 20 kept, not 5). The lost session of 10 Dec (an Iron butterfly) was restored.
 
 ## Phone build
 - `tools/build_web.py` packs `optionselling/trained/` too, so the phone app imports it.

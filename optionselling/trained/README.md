@@ -15,8 +15,12 @@ Refresh: fetch newer daily candles from the broker as JSON, then
 The desk copies this file into its `daily_bars` table each time it starts (`trained.seed_daily_bars`), and
 after each close adds that day's bar from its own snapshots (source `own`) until the next refresh replaces it.
 
+Daily Nifty option chains for the premium and move models are not stored here (107 MB): fetch them with
+`python tools/fetch_nse_fo_bhavcopy.py --start 2023-12-11 --end <day> --raw-dir <zips> --out nifty_fo_eod.csv`
+(NSE's public F&O bhavcopy, 739 sessions to 10 Dec 2026), then `train premium --chain-csv nifty_fo_eod.csv`.
+
 Each model's own dataset (features and targets, one folder per model) is written by
-`python -m optionselling.cli training-data --out <folder>`.
+`python -m optionselling.cli training-data --out <folder> [--chain-csv nifty_fo_eod.csv]`.
 
 ## Models
 
@@ -26,3 +30,5 @@ Each model's own dataset (features and targets, one folder per model) is written
 | `regime.json` | 3-state hidden Markov model (calm, trending, stressed) on trend, realised volatility and VIX | statistical | 4,633 days, 2008 to 2026 | regime at each close explains 12.8% of the next 5 sessions' volatility vs 5.4% for the rule-based tags; flagged stressed before 25% of the wildest tenth of weeks (rules 14%) | yes: regime view, picker, trade generator, overnight planner |
 | `fall.json` | Fall-response table: VIX and realised volatility after Nifty falls, by fall size and regime (event study plus location-scale quantile regression) | statistical | 4,626 sessions, 1,180 falls of 0.5% or more | built on 2008–2018, scored on 449 falls in 2019–2026: 76–79% inside its 10–90% range (aim 80%); quantile loss better than "what follows any day" by 12% (next-day volatility), 8% (5-day), 4% (VIX). The fall effect's size drifts between periods (stability check fails), so lookups use the band table first | yes: evaluator's fall check, exit manager's fall rule |
 | `gap.json` | Overnight gap model: every night's gap (open vs previous close) with its regime, close strength and weekend/holiday break; the desk draws from the closest bucket, rescaled to today's VIX | statistical (empirical) | 3,950 nights, 2011 to 2026 (opens before 2011 are mostly the previous close, so left out) | out of sample 2021–2026: quantile loss 3.0% better than all past gaps; drawing from the last 1,250 nights only, 75% inside 10–90% (aim 80%) and a gap beyond 0.5% expected on 23% of nights (actual 25%); with all nights it was 70% and 18%. No event calendar or global cues in the history yet | yes: overnight planner and carry decision |
+| `premium.json` | Premium model: staged regression trees for each out-of-the-money option's IV change to the next close | ML (gradient-boosted trees, numpy) | 59,470 option rows over 698 sessions, Dec 2023 to Dec 2026 (NSE F&O bhavcopy) | IV change: squared error 19.8% below "IV unchanged", ahead in 95% of 22 blocks; but the premium it gives at the next close is 26% further off (gains are on near-expiry options with little vega) | no: `used_by_desk` false; the desk needs it to beat "IV unchanged" on the premium too |
+| `move.json` | Move model: calibrated classifier and quantiles for the move to the next close, 28 features at the close | ML (scikit-learn trees) | 718 sessions, Jan 2024 to Dec 2026 | 23 calls in 3 years, 48% hit, loses after costs; the rule "follow yesterday's direction" beats it in 3 of 4 folds | no: buyer direction stays rule-based (only the verdict is stored, not the trees) |

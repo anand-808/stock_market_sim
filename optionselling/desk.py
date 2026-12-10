@@ -21,6 +21,7 @@ from .carry import CarryRules, carry_decision, gap_model_cached
 from .edge import scan_edges
 from .evaluator import EvaluatorSettings, evaluate_entry
 from .fall_response import fall_table_cached
+from .premium_model import trained_premium_model
 from .regime import regime_view
 from .pricing import PricedChain, atm_iv, implied_move, percentile_rank, price_chain, black_76_value
 from .picker import pick_view
@@ -366,7 +367,8 @@ def _evaluation_view(priced: PricedChain, expiry: date, ctx: dict | None, templa
     verdict = evaluate_entry(b, priced, ctx["bars"], priced.now, holding, cfg,
                               EvaluatorSettings(paths=ctx.get("paths", 1000)), ctx.get("hard"), regime=regime,
                               events=events, book=ctx.get("book"), news=ctx.get("news") or (),
-                              fall_table=fall_table, premium_model=ctx.get("premium_model"))
+                              fall_table=fall_table,
+                              premium_model=ctx.get("premium_model") or trained_premium_model(ctx["bars"]))
     out = verdict.summary()
     out.update({"key": ctx["key"], "title": b.title, "regime": regime})
     return out

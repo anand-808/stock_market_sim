@@ -847,7 +847,7 @@ def _cmd_premium_model(args) -> None:
 def _cmd_train(args) -> None:
     """Train one model (or all) on the real daily history and save it in optionselling/trained/."""
     from .trained import history_bars
-    from .training import TRAINERS, train
+    from .training import CHAIN_MODELS, TRAINERS, train
 
     cfg = _settings(args)
     if args.db:
@@ -855,13 +855,13 @@ def _cmd_train(args) -> None:
             bars = store.daily_bars()
     else:
         bars = history_bars()
-    names = list(TRAINERS) if args.model == "all" else [args.model]
+    names = [n for n in TRAINERS if args.chain_csv or n not in CHAIN_MODELS] if args.model == "all" else [args.model]
     unknown = [n for n in names if n not in TRAINERS]
     if unknown:
         raise SystemExit(f"unknown model {unknown[0]!r}: choose from {', '.join(TRAINERS)} or all")
     for name in names:
         print(f"== {name}")
-        train(name, bars)
+        train(name, bars, **({"chain_csv": args.chain_csv} if name in CHAIN_MODELS else {}))
 
 
 def _cmd_training_data(args) -> None:
@@ -876,7 +876,7 @@ def _cmd_training_data(args) -> None:
     else:
         bars = history_bars()
     print(f"Writing training datasets to {args.out}")
-    export_datasets(bars, args.out)
+    export_datasets(bars, args.out, chain_csv=args.chain_csv)
 
 
 def _cmd_add_news(args) -> None:
@@ -1833,11 +1833,13 @@ def parser() -> argparse.ArgumentParser:
     tr = sub.add_parser("train", help="train models on the real Nifty history and save them in optionselling/trained/")
     tr.add_argument("model", help="a model name, or all")
     tr.add_argument("--db", help="use this store's daily bars instead of the shipped history")
+    tr.add_argument("--chain-csv", help="premium and move: the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py")
     tr.set_defaults(fn=_cmd_train)
 
     td = sub.add_parser("training-data", help="write each model's training dataset to its own folder")
     td.add_argument("--out", required=True, help="folder to write into (one subfolder per model)")
     td.add_argument("--db", help="use this store's daily bars instead of the shipped history")
+    td.add_argument("--chain-csv", help="the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py (premium and move)")
     td.set_defaults(fn=_cmd_training_data)
 
     wd = sub.add_parser("watchdog", help="alert when the data logger writes nothing for too long in market hours")

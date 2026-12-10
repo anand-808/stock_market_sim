@@ -623,6 +623,33 @@ class PremiumModel:
         return cls.from_dict(json.loads(Path(path).read_text()))
 
 
+_TRAINED: dict = {}
+
+
+def usable_for_desk(validation: dict) -> bool:
+    """Walk-forward results good enough for the evaluator: IV change beats "IV unchanged" consistently, and the
+    premium at the next close comes out closer too."""
+    gain = (validation.get("premium") or {}).get("improvement_pct")
+    return bool(validation.get("beats_baseline")) and gain is not None and finite(gain) and gain > 0
+
+
+def trained_premium_model(bars) -> "PremiumModel | None":
+    """The model trained on real Nifty chains (optionselling/trained/premium.json), for the stored Nifty history only,
+    and only when its walk-forward validation beat "IV unchanged" both on the IV change and on the premium it gives
+    (the evaluator turns the IV change into a premium change, so a model that makes premiums worse is not used)."""
+    from .volatility import is_real_history
+
+    if not bars or not is_real_history(bars):
+        return None
+    if "model" not in _TRAINED:
+        from .trained import load_model_json
+
+        raw = load_model_json("premium")
+        ok = bool(raw) and usable_for_desk(raw.get("validation") or {})
+        _TRAINED["model"] = PremiumModel.from_dict(raw) if ok else None
+    return _TRAINED["model"]
+
+
 # --------------------------------------------------------------------------------------------
 # Walk-forward validation ("done when")
 # --------------------------------------------------------------------------------------------

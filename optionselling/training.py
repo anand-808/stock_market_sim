@@ -393,12 +393,189 @@ def train_gap(bars, say=print, split_day: str = "2021-01-01", recent: int = 1250
                    "plus nights after records_last_day from the stored history"}
 
 
+# --------------------------------------------------------------------------------------------
+# Daily Nifty option chains from NSE F&O bhavcopy (tools/fetch_nse_fo_bhavcopy.py)
+# --------------------------------------------------------------------------------------------
+
+
+def chain_history(chain_csv, bars, expiries: int = 4, min_contracts: float = 1.0, cfg=None) -> list:
+    """[(close time, ChainFrame)] per day from the combined Nifty F&O file: options that traded that day
+    (`min_contracts`) on the nearest `expiries` expiries, the near futures close, the day's Nifty close as spot and
+    the VIX close. A contract that did not trade is left out: its close is NSE's carried-over price."""
+    import csv
+    from datetime import date as _date
+
+    from .clock import session_bounds
+    from .config import DEFAULT
+    from .model import ChainFrame, ChainRow, Kind
+
+    cfg = cfg or DEFAULT
+    by_bar = {b["day"]: b for b in bars}
+    out = []
+
+    def flush(day, opts, futs):
+        bar = by_bar.get(day)
+        if bar is None or not opts:
+            return
+        d = _date.fromisoformat(day)
+        live = sorted({r["expiry"] for r in opts if r["expiry"] >= day})[:expiries]
+        rows = [ChainRow(expiry=r["expiry"], strike=float(r["strike"]),
+                         kind=Kind.UPPER if r["kind"] == "CE" else Kind.LOWER, ltp=float(r["close"]),
+                         volume=float(r["contracts"] or 0), oi=float(r["oi"] or 0))
+                for r in opts if r["expiry"] in live]
+        fut = sorted((r for r in futs if r["expiry"] >= day), key=lambda r: r["expiry"])
+        out.append((session_bounds(d, cfg)[1],
+                    ChainFrame(ts=session_bounds(d, cfg)[1], spot=float(bar["close"]), rows=rows,
+                               futures=float(fut[0]["close"]) if fut else math.nan,
+                               vix=float(bar["vix_close"]) if bar.get("vix_close") else math.nan, source="nse_bhavcopy")))
+
+    with open(chain_csv, newline="", encoding="utf-8") as fh:
+        day, opts, futs = None, [], []
+        for r in csv.DictReader(fh):
+            if r["day"] != day:
+                if day is not None:
+                    flush(day, opts, futs)
+                day, opts, futs = r["day"], [], []
+            if r["instrument"] == "FUT":
+                futs.append(r)
+            elif float(r["contracts"] or 0) >= min_contracts and float(r["close"] or 0) > 0:
+                opts.append(r)
+        if day is not None:
+            flush(day, opts, futs)
+    return out
+
+
+# --------------------------------------------------------------------------------------------
+# Premium model (step 9)
+# --------------------------------------------------------------------------------------------
+
+
+def train_premium(bars, say=print, chain_csv=None, ahead: int = 1, min_train: int = 250) -> dict:
+    from .harness import price_history
+    from .premium_model import PremiumModel, StagedTrees, iv_change_rows, usable_for_desk, walk_forward_validation
+
+    if not chain_csv:
+        raise ValueError("give --chain-csv: the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py")
+    say(f"Reading daily Nifty chains from {chain_csv} ...")
+    history = chain_history(chain_csv, bars)
+    say(f"  {len(history)} sessions ({history[0][0]:%Y-%m-%d} to {history[-1][0]:%Y-%m-%d}), "
+        f"{sum(len(f.rows) for _, f in history)} traded option closes on the nearest 4 expiries")
+    say("Pricing every chain (Black-76 IV per option, smile per expiry) ...")
+    priced = price_history(history)
+    say(f"  {len(priced)} sessions priced")
+    regimes = model_regimes(bars)
+    data = iv_change_rows(priced, ahead=ahead, regimes=regimes or None, bars=bars)
+    sessions = len(set(data.day_index.tolist()))
+    say(f"  {len(data)} training rows over {sessions} sessions: each an out-of-the-money option on the 2 nearest "
+        f"expiries; aim = its IV change to the next close (sd {data.y.std() * 100:.2f} vol points)")
+    make = lambda: PremiumModel(ahead, StagedTrees(n_trees=300, seed=5))  # noqa: E731
+    say(f"Walk-forward: first {min_train} sessions to train, then every 20-session block predicted by a model fitted "
+        f"only on rows known before it ...")
+    rep = walk_forward_validation(data, make, min_train_sessions=min_train)
+    o = rep["overall"]
+    say(f"  squared error {o['mse_model'] * 1e4:.3f} vs 'IV unchanged' {o['mse_baseline'] * 1e4:.3f} pts^2 "
+        f"({o['improvement_pct']:+.1f}%); mean abs {o['mae_model'] * 100:.3f} vs {o['mae_baseline'] * 100:.3f} pts")
+    say(f"  ahead in {rep['block_win_share']:.0%} of {rep['blocks']} blocks, t {rep['t_stat']:.2f}, without the best "
+        f"blocks {rep['without_best']['improvement_pct']:+.1f}%")
+    say(f"  premium error once the spot move is known: {rep['premium']['mae_model']:.2f} vs "
+        f"{rep['premium']['mae_baseline']:.2f} with IV unchanged ({rep['premium']['improvement_pct']:+.1f}%)")
+    for title, part in (("by regime", rep["by_regime"]), ("by days to expiry", rep["by_days_to_expiry"])):
+        say(f"  {title}: " + ", ".join(f"{k} {v['improvement_pct']:+.1f}% ({v['rows']})" for k, v in part.items()))
+    say(f"  beats 'IV unchanged' consistently: {'yes' if rep['beats_baseline'] else 'no'}"
+        + ("" if rep["beats_baseline"] else " (" + "; ".join(rep["reasons"]) + ")"))
+    use = usable_for_desk(rep)
+    say("  used by the desk: " + ("yes" if use else "no, " + ("the premium it gives is further off than with IV "
+                                                            "unchanged" if rep["beats_baseline"] else "see above")))
+    model = make().fit(data)
+    say(f"Fitted on all {len(data)} rows: {len(model.trees.trees)} trees; top features: "
+        + ", ".join(f"{k} {v:.0%}" for k, v in model.importance(6)))
+    payload = model.to_dict()
+    payload.update({
+        "trained_at": _stamp(), "history": history_info(bars),
+        "chain_history": {"source": "NSE F&O bhavcopy (Nifty options that traded that day, nearest 4 expiries)",
+                          "first_day": f"{history[0][0]:%Y-%m-%d}", "last_day": f"{history[-1][0]:%Y-%m-%d}",
+                          "sessions": len(history), "rows": len(data)},
+        "validation": _jsonable(rep),
+        "importance": dict(model.importance(len(model.features))),
+        "used_by_desk": use,
+        "use": ("the evaluator's premium check on the stored Nifty history (premium_model.trained_premium_model)"
+                if use else
+                "not used by the desk: the premium it gives at the next close is further off than with IV unchanged"
+                if rep["beats_baseline"] else
+                "not used by the desk: it did not beat 'IV unchanged' consistently in walk-forward validation"),
+    })
+    return payload
+
+
+# --------------------------------------------------------------------------------------------
+# Move model (step 21)
+# --------------------------------------------------------------------------------------------
+
+
+def train_move(bars, say=print, chain_csv=None, folds: int = 4) -> dict:
+    from datetime import time as clock_time
+
+    from .harness import price_history
+    from .move import FEATURES, available_backend, build_samples, walk_forward_validate
+
+    if not chain_csv:
+        raise ValueError("give --chain-csv: the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py")
+    say(f"Reading daily Nifty chains from {chain_csv} ...")
+    priced = price_history(chain_history(chain_csv, bars))
+    regimes = model_regimes(bars)
+    samples = build_samples(priced, decision_time=clock_time(15, 10), window_sessions=1, daily_bars=bars,
+                            regimes=regimes or None)
+    moves = np.array([s.move for s in samples]) * 100
+    say(f"  {len(samples)} decision samples ({samples[0].day} to {samples[-1].day}), one per session at the close; "
+        f"{len(FEATURES)} features (trend, range, chain walls and OI build-up, ATM IV, VIX, regime, days to expiry); "
+        f"label = the move to the next close (sd {moves.std():.2f}%)")
+    say(f"Walk-forward in {folds} expanding folds with backend {available_backend()} (probability of a move up / down "
+        f"beyond the threshold, calibrated; quantiles of the move) against the rule 'follow yesterday's direction' ...")
+    rep = walk_forward_validate(samples, folds=folds, min_train=max(250, len(samples) // 3))
+    for f in rep["folds"]:
+        m, r = f["model"], f["baseline"]
+        say(f"  fold {f['fold']}: Brier {m['brier']:.4f} vs {r['brier']:.4f}; calls {m['calls']} hit {m['hit_rate']:.2f} "
+            f"after costs {m['avg_move_after_costs']:+.1f} pts vs rule hit {r['hit_rate']:.2f} "
+            f"{r['avg_move_after_costs']:+.1f} pts -> {'beats' if f['beats'] else 'does not beat'}")
+    for title, groups in (("regime", rep["by_regime"]), ("day type", rep["by_day_type"])):
+        for name, g in groups.items():
+            say(f"  {title} {name:<12} model hit {g['model']['hit_rate']:.2f} ({g['model']['calls']} calls), rule hit "
+                f"{g['baseline']['hit_rate']:.2f}")
+    verdict = rep["verdict"]
+    say("Verdict: " + ("the model beats the rule consistently after costs" if verdict == "model" else
+                       "no consistent edge over the rule after costs: the buyer side stays rule-based"))
+    return {"kind": "move_model", "version": 1, "trained_at": _stamp(), "history": history_info(bars),
+            "samples": {"count": len(samples), "first_day": str(samples[0].day), "last_day": str(samples[-1].day),
+                        "decision": "at the close, from the end-of-day chain", "label": "log move to the next close"},
+            "backend": available_backend(), "features": list(FEATURES), "validation": _jsonable(rep),
+            "verdict": verdict,
+            "use": ("the model's fitted trees are not stored (scikit-learn objects); refit with this command"
+                    if verdict == "model" else
+                    "not used: it did not beat the rule-based signal consistently after costs, so buyer direction "
+                    "stays on the rules (move.BaselineSignal)")}
+
+
+def _jsonable(value):
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if hasattr(value, "item"):
+        value = value.item()
+    if isinstance(value, float):
+        return round(value, 8) if math.isfinite(value) else None
+    return value
+
+
 TRAINERS = {
     "volatility": train_volatility,
     "regime": train_regime,
     "fall": train_fall,
     "gap": train_gap,
+    "premium": train_premium,
+    "move": train_move,
 }
+CHAIN_MODELS = ("premium", "move")   # trained on daily option chains, given with --chain-csv
 
 
 # --------------------------------------------------------------------------------------------
@@ -459,9 +636,10 @@ def _fall_rows(bars):
         yield (d, float(ev.move_pct[i]), ev.regime[i] or "", *(float(ev.payoffs[p][i]) for p in PAYOFFS))
 
 
-def export_datasets(bars, out_dir, say=print) -> dict:
+def export_datasets(bars, out_dir, say=print, chain_csv=None) -> dict:
     """Write each model's own training dataset (the rows and features it learnt from) to out_dir/<model>/,
-    with a copy of the raw history and of the trained model file, and a README. Returns {model: rows}."""
+    with a copy of the raw history and of the trained model file, and a README. Returns {model: rows}.
+    chain_csv: the Nifty F&O file (tools/fetch_nse_fo_bhavcopy.py) for the premium and move datasets."""
     import json
     import shutil
     from pathlib import Path
@@ -500,12 +678,42 @@ def export_datasets(bars, out_dir, say=print) -> dict:
     if raw:
         keys = ["day", "gap", "intraday", "regime", "strength", "event", "long_break", "cue", "vix"]
         counts["gap"] = _write_csv(f / "gap_dataset.csv", keys, ([r.get(k) for k in keys] for r in raw["records"]))
-    for name, need in (("premium", "end-of-day option chain for every strike and expiry over hundreds of sessions"),
-                       ("move", "daily features from bars, the option chain (OI, IV), VIX, global cues and events")):
-        f = out / name
-        f.mkdir(exist_ok=True)
-        (f / "PENDING.md").write_text(f"# {name} model: not trained yet\n\nNeeds real data that is not stored yet: "
-                                      f"{need}.\n", encoding="utf-8")
+    if chain_csv:
+        from datetime import time as clock_time
+
+        from .harness import price_history
+        from .move import FEATURES as MOVE_FEATURES, build_samples
+        from .premium_model import iv_change_rows
+
+        say("  pricing the daily chains for the premium and move datasets ...")
+        priced = price_history(chain_history(chain_csv, bars))
+        regimes = model_regimes(bars) or None
+        for name in ("premium", "move"):
+            f = folder(name)
+            (f / "PENDING.md").unlink(missing_ok=True)
+            if Path(chain_csv).resolve() != (f / "nifty_fo_eod.csv").resolve():
+                shutil.copy2(chain_csv, f / "nifty_fo_eod.csv")
+        data = iv_change_rows(priced, regimes=regimes, bars=bars)
+        pay = data.premium
+        counts["premium"] = _write_csv(
+            out / "premium" / "premium_dataset.csv",
+            ["day", "regime", *data.features, "strike", "option", "iv", "target_iv_change", "fwd_next", "tau_next",
+             "value_next"],
+            ([data.days[int(data.day_index[i])], data.regime[i], *(float(v) for v in data.X[i]),
+              float(pay["strike"][i]), "CE" if pay["kind"][i] > 0 else "PE", float(pay["iv"][i]), float(data.y[i]),
+              float(pay["fwd_next"][i]), float(pay["tau_next"][i]), float(pay["value_next"][i])]
+             for i in range(len(data))))
+        samples = build_samples(priced, decision_time=clock_time(15, 10), daily_bars=bars, regimes=regimes)
+        counts["move"] = _write_csv(
+            out / "move" / "move_dataset.csv",
+            ["day", "spot", "regime", *MOVE_FEATURES, "target_log_move", "move_points"],
+            ([str(s.day), s.spot, s.regime, *s.vector(), s.move, s.move_points] for s in samples))
+    else:
+        for name in ("premium", "move"):
+            f = out / name
+            f.mkdir(exist_ok=True)
+            (f / "PENDING.md").write_text(f"# {name} dataset not written\n\nRun training-data with --chain-csv (the "
+                                          "Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py).\n", encoding="utf-8")
     info = history_info(bars)
     (out / "README.md").write_text(_DATASET_README.format(**info, counts=json.dumps(counts)), encoding="utf-8")
     for name, n in counts.items():
@@ -536,12 +744,18 @@ Raw history: Nifty 50 daily OHLC with the India VIX close, {first_day} to {last_
 - gap/gap_dataset.csv: one row per night from 2011 (earlier index opens are mostly the previous close): gap
   = log(open / previous close), intraday = log(close / open), regime, close strength, weekend or holiday
   break, VIX at the previous close. event and cue are empty: no event calendar or global cues stored yet.
-- premium/, move/: not trained yet; PENDING.md says what real data they need.
+- premium/premium_dataset.csv: one row per out-of-the-money option on the 2 nearest expiries per session
+  (from NSE F&O bhavcopy, options that traded that day): the model's features, the option's IV and
+  target_iv_change (its IV at the next close minus today's), plus the next close's futures, time left and
+  price (what the premium error is scored on). nifty_fo_eod.csv is the daily Nifty futures and options file
+  it was built from (one row per contract and day; contracts = traded that day).
+- move/move_dataset.csv: one row per session at the close: the move model's 28 features and
+  target_log_move (log of the next close over this close). Global cues and events are empty (not stored).
 """
 
 
-def train(name: str, bars, say=print) -> dict:
-    payload = TRAINERS[name](bars, say=say)
+def train(name: str, bars, say=print, **options) -> dict:
+    payload = TRAINERS[name](bars, say=say, **options)
     path = save_model_json(name, payload)
     say(f"Saved {path.relative_to(model_path(name).parent.parent.parent)}")
     return payload
