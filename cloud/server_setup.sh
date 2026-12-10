@@ -19,11 +19,24 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT=/opt/optionselling
 PORT=8765
 
+echo "== Swap (servers with under 3 GB of memory, like Oracle's free 1 GB AMD one)"
+if [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 3000000 ] && ! swapon --show | grep -q /swapfile; then
+  fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+  chmod 600 /swapfile
+  mkswap /swapfile >/dev/null
+  swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
 echo "== Packages"
 if ! command -v caddy >/dev/null || [ ! -x "$ROOT/venv/bin/python" ]; then
   timedatectl set-timezone Asia/Kolkata || true
   apt-get update -y
-  DEBIAN_FRONTEND=noninteractive apt-get install -y python3-venv python3-pip caddy sqlite3 curl
+  # Keep the firewall rules across reboots without asking (the Minimal image may not have this).
+  echo "iptables-persistent iptables-persistent/autosave_v4 boolean true" | debconf-set-selections
+  echo "iptables-persistent iptables-persistent/autosave_v6 boolean true" | debconf-set-selections
+  DEBIAN_FRONTEND=noninteractive apt-get install -y python3-venv python3-pip caddy sqlite3 curl \
+    iptables iptables-persistent
 fi
 
 echo "== Desk user and folders"
