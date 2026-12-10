@@ -378,7 +378,7 @@ class DeskState:
         one), score (first trades), case (the guide's worked example)."""
         from .opening import OpeningParams, muhurat_case, predict_open, summarize
         from .opening_auto import fetch_live, first_prints_by_expiry, gather_inputs, predict_batch, \
-            prints_from_frame, score_batch
+            prints_from_frame, score_batch, score_timing
 
         action = str(body.get("action") or "")
         if action == "case":
@@ -437,17 +437,19 @@ class DeskState:
                 return jsonable(self._opening_batch(int(body.get("batch_id") or 0)))
         if action == "score":
             batch_id = int(body.get("batch_id") or 0)
+            with self.lock:
+                open_time = datetime.fromisoformat(self._opening_batch(batch_id)["open_time"])
+            where = score_timing(open_time, now)     # refuses before the first trades are in
             prints, source = {}, ""
-            if feed is not None:
+            if where == "live" and feed is not None:
                 frame = fetch_live(feed, now)
                 prints, source = prints_from_frame(frame), f"live chain at {frame.ts:%H:%M:%S}"
             with self.lock:
                 if not any(prints.values()):
-                    item = self._opening_batch(batch_id)
-                    prints, source = first_prints_by_expiry(store, date.fromisoformat(item["open_time"][:10]), self.cfg)
+                    prints, source = first_prints_by_expiry(store, open_time.date(), self.cfg)
                 if not any(prints.values()):
-                    raise ValueError("no first trades found: connect the live broker after 9:15, or let the "
-                                     "logger store a snapshot within 3 minutes of the open")
+                    raise ValueError("no first trades found: connect the live broker between 9:15 and 9:45 on the "
+                                     "open day, or let the logger store a snapshot within 3 minutes of the open")
                 score_batch(store.conn, batch_id, prints, source, now)
                 return jsonable(self._opening_batch(batch_id))
         raise ValueError("action must be inputs, predict, batch, score, errors or case")
