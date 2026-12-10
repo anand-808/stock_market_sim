@@ -7,7 +7,12 @@ this machine; it is a pickle, so never point it at a file from anywhere else.
 Things that cannot or must not be saved are written as references and swapped back for the
 running desk's own objects on restore: locks, the SQLite store, a live broker feed, the Groww
 client (which holds credentials), the Telegram notifier and the simulator's listeners (its
-hooks to Telegram). A file saved by a different version of the code is ignored.
+hooks to Telegram).
+
+A file saved by a different version of the code is carried over too, so a deploy or an update does not
+wipe the simulation: attributes the newer code added are filled in (dataclass defaults, or the value a
+fresh desk starts with), then `check` must run on the restored desk. Only when loading or the check fails
+is the file set aside (<name>.set-aside-<time>, kept for export) and the desk starts fresh.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ import pickle
 import re
 import sqlite3
 import threading
+from dataclasses import MISSING, fields, is_dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -106,7 +112,44 @@ def save_session(state, path, attrs=SESSION_ATTRS, extra_files=()) -> bool:
         return False
 
 
-def restore_session(state, path, attrs=SESSION_ATTRS, extra_files=()) -> bool:
+def _ours(obj) -> bool:
+    return type(obj).__module__.startswith("optionselling") and hasattr(obj, "__dict__") and not isinstance(obj, type)
+
+
+def backfill(value, fresh=None, _seen=None) -> None:
+    """Give objects from an older session the attributes newer code expects: a dataclass's missing fields get
+    their defaults, and an object of the same type as `fresh` gets fresh's attributes it lacks; recursively."""
+    seen = set() if _seen is None else _seen
+    if id(value) in seen:
+        return
+    seen.add(id(value))
+    if isinstance(value, dict):
+        for v in list(value.values()):
+            backfill(v, None, seen)
+        return
+    if isinstance(value, (list, tuple, set, frozenset)):
+        for v in list(value):
+            backfill(v, None, seen)
+        return
+    if not _ours(value):
+        return
+    have = value.__dict__
+    if is_dataclass(value):
+        for f in fields(value):
+            if f.name not in have:
+                if f.default is not MISSING:
+                    setattr(value, f.name, f.default)
+                elif f.default_factory is not MISSING:
+                    setattr(value, f.name, f.default_factory())
+    twin = fresh.__dict__ if fresh is not None and type(fresh) is type(value) else {}
+    for k, v in twin.items():
+        if k not in have:
+            setattr(value, k, v)
+    for k, v in list(have.items()):
+        backfill(v, twin.get(k), seen)
+
+
+def restore_session(state, path, attrs=SESSION_ATTRS, extra_files=(), check=None) -> bool:
     source = Path(path)
     if not source.exists():
         return False
@@ -134,28 +177,35 @@ def restore_session(state, path, attrs=SESSION_ATTRS, extra_files=()) -> bool:
                 return getattr(state, "notifier", None)
             raise pickle.UnpicklingError(f"unknown reference {kind!r}")
 
+    before = {a: getattr(state, a) for a in attrs if hasattr(state, a)}
     try:
         data = SessionUnpickler(io.BytesIO(source.read_bytes())).load()
-        if not isinstance(data, dict) or data.get("code") != code_fingerprint(extra_files):
-            # Saved by a different version of the app: start fresh, but keep the file, so its paper
-            # trades can still be exported (desk_merge) instead of being lost.
-            kept = set_aside(source)
-            print(f"[desk] saved session was from a different version of the code; starting fresh "
-                  f"(kept as {kept.name if kept else 'nothing'})", flush=True)
-            return False
+        if not isinstance(data, dict) or not isinstance(data.get("attrs"), dict):
+            raise pickle.UnpicklingError("not a desk session")
+        same_code = data.get("code") == code_fingerprint(extra_files)
         with state.lock:
             for name, value in data["attrs"].items():
                 if name in attrs:
+                    if not same_code:
+                        backfill(value, before.get(name))
                     setattr(state, name, value)
+        if check is not None:
+            check(state)
+        if not same_code:
+            print("[desk] saved session was from an older version of the code; carried it over", flush=True)
         return True
     except Exception as err:
-        print(f"[desk] saved session ignored: {type(err).__name__}: {err}", flush=True)
-        set_aside(source)
+        with state.lock:      # back to the fresh desk, untouched by the half-restored session
+            for name, value in before.items():
+                setattr(state, name, value)
+        kept = set_aside(source)
+        print(f"[desk] saved session could not be used ({type(err).__name__}: {err}); starting fresh "
+              f"(kept as {kept.name if kept else 'nothing'})", flush=True)
         return False
 
 
 SET_ASIDE_MARK = ".set-aside-"
-KEEP_SET_ASIDE = 5
+KEEP_SET_ASIDE = 20
 
 
 def set_aside(source: Path) -> Path | None:
