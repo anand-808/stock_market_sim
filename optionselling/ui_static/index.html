@@ -45,13 +45,21 @@
 
   <section class="filters" aria-label="Data source" data-page="market strategies positions simulation orders">
     <div class="seg source-tabs" role="tablist" aria-label="Source">
-      <button type="button" role="tab" data-mode="synthetic" aria-selected="true">Practice market</button>
-      <button type="button" role="tab" data-mode="live" aria-selected="false">Live market</button>
+      <button type="button" role="tab" data-mode="live" aria-selected="true">Live market</button>
       <button type="button" role="tab" data-mode="stored" aria-selected="false">History</button>
+      <button type="button" role="tab" data-mode="synthetic" aria-selected="false">Practice market</button>
       <button type="button" role="tab" data-mode="simlab" aria-selected="false" hidden>Simulation</button>
       <button type="button" role="tab" data-mode="groww" aria-selected="false" hidden>Groww orders</button>
     </div>
-    <div class="group" data-for="synthetic">
+    <div class="group practice-bar" data-for="synthetic" hidden>
+      <label class="inp inline"><span>Spot</span><input id="pm-spot" type="number" step="10" min="100" max="10000000" inputmode="decimal"></label>
+      <div class="nudges" role="group" aria-label="Move the spot">
+        <button type="button" class="quiet row-btn" data-pm-nudge="-100">−100</button>
+        <button type="button" class="quiet row-btn" data-pm-nudge="-50">−50</button>
+        <button type="button" class="quiet row-btn" data-pm-nudge="50">+50</button>
+        <button type="button" class="quiet row-btn" data-pm-nudge="100">+100</button>
+      </div>
+      <label class="inp inline"><span>VIX</span><input id="pm-vix" type="number" step="0.5" min="1" max="150" inputmode="decimal"></label>
       <button id="step" type="button">Step +3 min</button>
       <label class="check"><input id="auto" type="checkbox"> Auto step</label>
       <select id="auto-pace" class="auto-pace" aria-label="Server auto step pace" hidden>
@@ -59,6 +67,7 @@
         <option value="realtime">every 3 min (real pace)</option>
       </select>
       <span id="auto-where" class="auto-where" hidden>runs on the server</span>
+      <button id="pm-restart" type="button" class="quiet" title="Start the practice market again from the session open (open paper trades are closed)">Restart market</button>
     </div>
     <div class="group" data-for="live" hidden>
       <span id="live-badge" class="status-pill">Not connected</span>
@@ -74,15 +83,25 @@
       <span id="groww-source-badge" class="status-pill">Groww Execution</span>
       <button id="groww-refresh-top" type="button">Refresh Orders &amp; Margin</button>
     </div>
-    <div class="group" data-for="stored" hidden>
+    <div class="group history-bar" data-for="stored" hidden>
       <div class="seg wrap" id="days" role="tablist" aria-label="Day"></div>
-      <div class="field">
+      <div class="replay">
+        <button id="replay-play" type="button" class="replay-play" aria-label="Play the day">▶ Play day</button>
+        <label class="field">Speed
+          <select id="replay-speed" aria-label="Replay speed">
+            <option value="2000">slow (2 s a step)</option>
+            <option value="1000" selected>normal (1 s a step)</option>
+            <option value="400">fast (0.4 s a step)</option>
+          </select>
+        </label>
         <button id="cap-prev" type="button" aria-label="Earlier snapshot">◀</button>
         <label class="field">Time <input id="cap-time" type="time" step="60"></label>
         <button id="cap-next" type="button" aria-label="Later snapshot">▶</button>
         <span id="cap-label" class="muted"></span>
       </div>
-      <button id="fill" type="button">Fill demo history</button>
+      <input id="replay-slider" class="replay-slider" type="range" min="0" max="0" step="1" value="0" aria-label="Time of day">
+      <div class="replay-ends muted"><span id="replay-start"></span><span id="replay-end"></span></div>
+      <button id="fill" type="button" class="quiet">Fill demo history</button>
     </div>
   </section>
 
@@ -715,9 +734,9 @@
             </summary>
             <div class="inputs-body">
           <div class="fieldset" role="group" aria-labelledby="market-title">
-            <div class="group-title" id="market-title">Synthetic market</div>
+            <div class="group-title" id="market-title">Practice market</div>
             <div class="fields" id="market-fields"></div>
-            <div class="note" id="market-note">Changing these starts a fresh synthetic market.</div>
+            <div class="note" id="market-note">Changes apply to the running market at once; the time and open trades are kept. A new seed starts a new market.</div>
           </div>
           <div class="fieldset" role="group" aria-labelledby="settings-title">
             <div class="group-title" id="settings-title">Settings</div>

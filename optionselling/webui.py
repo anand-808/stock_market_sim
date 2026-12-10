@@ -378,7 +378,7 @@ class DeskState:
         one), score (first trades), case (the guide's worked example)."""
         from .opening import OpeningParams, muhurat_case, predict_open, summarize
         from .opening_auto import fetch_live, first_prints_by_expiry, gather_inputs, predict_batch, \
-            prints_from_frame, score_batch
+            prints_from_frame, score_batch, score_timing
 
         action = str(body.get("action") or "")
         if action == "case":
@@ -437,17 +437,19 @@ class DeskState:
                 return jsonable(self._opening_batch(int(body.get("batch_id") or 0)))
         if action == "score":
             batch_id = int(body.get("batch_id") or 0)
+            with self.lock:
+                open_time = datetime.fromisoformat(self._opening_batch(batch_id)["open_time"])
+            where = score_timing(open_time, now)     # refuses before the first trades are in
             prints, source = {}, ""
-            if feed is not None:
+            if where == "live" and feed is not None:
                 frame = fetch_live(feed, now)
                 prints, source = prints_from_frame(frame), f"live chain at {frame.ts:%H:%M:%S}"
             with self.lock:
                 if not any(prints.values()):
-                    item = self._opening_batch(batch_id)
-                    prints, source = first_prints_by_expiry(store, date.fromisoformat(item["open_time"][:10]), self.cfg)
+                    prints, source = first_prints_by_expiry(store, open_time.date(), self.cfg)
                 if not any(prints.values()):
-                    raise ValueError("no first trades found: connect the live broker after 9:15, or let the "
-                                     "logger store a snapshot within 3 minutes of the open")
+                    raise ValueError("no first trades found: connect the live broker between 9:15 and 9:45 on the "
+                                     "open day, or let the logger store a snapshot within 3 minutes of the open")
                 score_batch(store.conn, batch_id, prints, source, now)
                 return jsonable(self._opening_batch(batch_id))
         raise ValueError("action must be inputs, predict, batch, score, errors or case")
@@ -1124,6 +1126,38 @@ class DeskState:
             self.daily_bars = [dict(b, open=b["open"] * scale, high=b["high"] * scale, low=b["low"] * scale,
                                     close=b["close"] * scale) for b in bars]
 
+    def adjust(self, market: dict | None) -> None:
+        """Change the running synthetic market in place: the clock, open trades, news and the
+        generator are kept, and the current snapshot is taken again with the new inputs.
+        (A new seed is a different random path, so that one still goes through reset.)"""
+        changes = {k: v for k, v in (market or {}).items() if k != "seed" and v not in (None, "")}
+        with self.lock:
+            feed = self.feed
+            # Only the inputs that were changed move: spot and VIX start from where the market is now.
+            current = dict(self.market, spot=feed.spot, vix=feed.vix)
+            params = market_params(dict(current, **changes))
+            if "spot" in changes:
+                feed.spot = float(params["spot"])
+            if "vix" in changes:
+                feed.vix = float(params["vix"])
+            feed.strike_step = params["strike_step"]
+            feed.strikes_each_side = int(params["strikes_each_side"])
+            feed.expiry_lead_days = (int(params["expiry_days"]), int(params["second_expiry_days"]))
+            feed.slope = float(params["slope"])
+            feed.curvature = float(params["curvature"])
+            self.market = params
+            # Same clock, so the walk adds no move: the snapshot shows exactly the inputs given.
+            self.frame = feed.fetch_frame(self.clock)
+            spots = self.day_spots.setdefault(self.clock.date(), [])
+            if spots:
+                spots[-1] = self.frame.spot
+            else:
+                spots.append(self.frame.spot)
+            if self.sim is not None and self.sim.open_positions():
+                priced = price_chain(self.frame, self.cfg, self.clock)
+                self.sim.mark(priced, self.clock, self.events())
+            self.dirty = True
+
     def advance(self, minutes: int | None = None) -> None:
         with self.lock:
             step = timedelta(minutes=minutes or self.cfg.capture_interval_minutes)
@@ -1426,6 +1460,8 @@ class DeskState:
                          carry_context=carry_ctx, evaluation_context=eval_ctx, pick_context=pick_ctx, events=events,
                          chain_expiry=chain_expiry)
         view["news"] = news_panel
+        # Spot and VIX as the market stands now (they move with every step), so editing starts from there.
+        market.update(spot=round(frame.spot, 2), vix=round(frame.vix, 2))
         view.update({"mode": "synthetic", "seed": seed, "market": market, "market_defaults": DEFAULT_MARKET})
         if sim_state is not None:
             sim_state.update({"available": True, "message": message, "overnight": jsonable(plans),
@@ -1504,6 +1540,25 @@ class DeskState:
         with self.lock:
             self._live_fallback_bars = (day, scaled)
         return scaled, "calibrated_fallback"
+
+    def _record_live(self, frame: ChainFrame, store: TelemetryStore) -> bool:
+        """Keep the live chain for the History tab: one snapshot per capture interval, in market
+        hours only. Skipped when the store already has a recent one (for example from the logger)."""
+        ts = localize(frame.ts, self.cfg)
+        if not is_operating_day(ts.date()):
+            return False
+        open_dt, close_dt = session_bounds(ts.date(), self.cfg)
+        if not (open_dt <= ts <= close_dt):
+            return False
+        try:
+            latest = store.latest_capture_time()
+            if latest is not None and abs((ts - localize(latest, self.cfg)).total_seconds()) < \
+                    self.cfg.capture_interval_minutes * 60:
+                return False
+            store.save_frame(frame)
+            return True
+        except Exception:   # recording is a convenience: never let it break the live view
+            return False
 
     def live_view(
         self,
@@ -1601,6 +1656,7 @@ class DeskState:
 
         store = self._store()
         try:
+            self._record_live(frame, store)
             bars, bars_source = self._live_bars_for(frame, store)
             events = store.events_between(frame.ts.date(), frame.ts.date() + timedelta(days=10))
             news_items = news_between(store, frame.ts - timedelta(days=1), frame.ts)
@@ -2057,10 +2113,12 @@ class DeskState:
             action = source.get("action", "none")
             if action == "reset":
                 self.reset(source.get("seed", self.seed), market=source.get("market") or {})
+            elif action == "adjust":
+                self.adjust(source.get("market") or {})
             elif action == "step":
                 self.advance()
             elif action != "none":
-                raise ValueError("action must be none, step or reset")
+                raise ValueError("action must be none, step, adjust or reset")
             if body.get("simulator"):
                 try:
                     self.sim_action(body["simulator"], cfg, templates, custom)
