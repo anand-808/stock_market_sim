@@ -1,8 +1,8 @@
 # optionselling v12: tab order, History replay, live practice market, page jump fix
 
 ## Tabs
-- New order and names: **Live market** · **History** · **Practice market** · Simulation · Groww Orders.
-  Live market is the first tab; a tab you chose before is still remembered.
+- The Market page's sources are in the order **Live market** · **History** · **Practice market**.
+  Live market is the first; a source you chose before is still remembered.
 - "Synthetic market" is now called Practice market and "Stored history" is now called History. The saved
   names inside the page (`synthetic`, `stored`) are unchanged, so saved choices still work.
 
@@ -29,7 +29,7 @@
 - A new **seed** is a different random path, so it still starts a new market. There is also a
   **Restart market** button, which asks first when paper trades are open.
 - A **practice bar** at the top of the tab: Spot with −100, −50, +50 and +100 buttons, VIX, Step,
-  Auto step and Restart. It stays in step with the same fields in the Inputs panel.
+  Auto step and Restart. It stays in step with the same fields on the Settings page.
 
 ## Page jumping after a change
 - iPhone Safari zooms in, and pans the page, when you tap a field whose text is under 16px; the desk's
@@ -38,8 +38,7 @@
   so the page moved. The page now keeps your place itself on every redraw (`keepPlace` in `app.js`),
   the same way in every browser.
 - "Waiting for input…" and "Updating…" float in a corner instead of pushing the page down.
-- Phone header: the buttons wrap under the title (the date no longer shows one word per line), and
-  the tab row scrolls sideways instead of making the page wider than the screen.
+- The page keeps its place without being thrown off by main's sticky header and menus.
 
 ## Tests
 - New `tests/test_practice_and_history.py`: a change keeps the time and the open trade; a big move hits the
