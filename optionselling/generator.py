@@ -213,11 +213,11 @@ class TradeGenerator:
         model = None
         if r.regime_source == "model" and len(bars) >= r.model_bars:
             if self._stale(self._model_at, self._model_first, bars, r.regime_refit_every):
-                from .regime import HiddenMarkovModel, regime_observations
+                from .regime import regime_model_for, regime_observations
 
                 _, X = regime_observations(bars)
                 try:
-                    self._model = HiddenMarkovModel(seed=0).fit(X)
+                    self._model = regime_model_for(bars, X)
                 except (ValueError, np.linalg.LinAlgError):
                     self._model = None
                 self._model_at, self._model_first = len(bars), bars[0]["day"]

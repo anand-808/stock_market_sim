@@ -42,5 +42,25 @@ those. v13 ships the real history and trains the models on it, one at a time.
 - After 10 Dec 2026: GJR-GARCH forecasts 14.7% for the next day and 15.3% over 20 sessions (VIX 14.5).
 - New: `to_dict` / `from_dict` / `refilter` on both forecasters; `volatility.trained_forecaster`.
 
+## Model 2: regime (step 8) — `regime.json`
+- On real Nifty the three hidden states split by **volatility level, not trend**: quiet (volatility 9.7%,
+  VIX 13.3, lasts about 39 sessions), normal (14.1%, VIX 18.5, about 24 sessions) and stressed (25.5%,
+  VIX 30.7, about 26 sessions). Their trend scores are almost the same (0.81, 0.79, 1.02 sd), so the old
+  naming called the quietest state "trending", which would have made the picker suggest trend trades in a
+  quiet market.
+- New naming rule (`HiddenMarkovModel._name_states`): when the two quieter states differ in trend by less
+  than 0.2 standard units (real Nifty 0.02; a synthetic market with a true trend regime 0.43), both are
+  calm, the model still decides stressed, and a non-stressed day is trending when its own 5-day move is at
+  least 1 sd. Regime callers now use `model.calls(X)`, which applies that split.
+- Walk-forward over 3,883 days (each day's regime from a model fitted only on data before it): the regime
+  explains **12.8%** of the next 5 sessions' realised volatility, against 5.4% for the rule-based tags.
+  Stressed calls were followed by 27.0% volatility (rules 22.8%), and the model was already stressed before
+  25% of the wildest tenth of weeks (rules 14%).
+- Stressed spells it finds: 2008–09, 2011 (euro crisis), Aug–Oct 2013 (taper), Aug 2015, Feb–Jul 2020
+  (COVID), Feb–Mar 2022 (Ukraine), Apr 2025 (tariffs), Mar–Apr 2026. After 10 Dec 2026: calm.
+- The desk uses the trained model on the stored history (`regime.trained_regime_model`) in the regime view,
+  picker, trade generator and overnight planner. A fresh fit takes 91 s on the laptop and minutes on the
+  server; filtering with the trained model takes 0.1 s.
+
 ## Phone build
 - `tools/build_web.py` packs `optionselling/trained/` too, so the phone app imports it.
