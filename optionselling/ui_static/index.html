@@ -85,6 +85,14 @@
     </div>
     <div class="group history-bar" data-for="stored" hidden>
       <div class="seg wrap" id="days" role="tablist" aria-label="Day"></div>
+      <div class="day-info" id="day-info" hidden>
+        <span id="day-tag" class="day-tag"></span>
+        <span id="day-avail" class="muted"></span>
+        <span class="day-actions">
+          <button id="day-keep" type="button" class="quiet"></button>
+          <button id="day-delete" type="button" class="quiet">Delete day</button>
+        </span>
+      </div>
       <div class="replay">
         <button id="replay-play" type="button" class="replay-play" aria-label="Play the day">▶ Play day</button>
         <label class="field">Speed
@@ -101,7 +109,12 @@
       </div>
       <input id="replay-slider" class="replay-slider" type="range" min="0" max="0" step="1" value="0" aria-label="Time of day">
       <div class="replay-ends muted"><span id="replay-start"></span><span id="replay-end"></span></div>
-      <button id="fill" type="button" class="quiet">Fill demo history</button>
+      <div class="fetch-row" id="fetch-row">
+        <label class="field">Fetch a real day <input id="fetch-date" type="date" min="2010-01-01" aria-label="Day to fetch"></label>
+        <button id="fetch-go" type="button">Fetch</button>
+        <button id="fill" type="button" class="quiet">Fill demo history</button>
+      </div>
+      <p class="muted small" id="fetch-status">Any past day: NSE's closing chain always, 5-minute prices from INDstocks where they exist. Days are kept for a week, unless you press Keep.</p>
     </div>
   </section>
 

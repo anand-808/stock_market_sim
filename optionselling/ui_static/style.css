@@ -960,3 +960,17 @@ html { overflow-anchor: none; }
 /* "Waiting for input…" and "Updating…" float in a corner, so showing them never pushes the page down. */
 #status { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 40;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); pointer-events: none; }
+
+/* History: day labels, what exists for a day, fetching a real day */
+.day-pill-tag { font-size: 0.72em; padding: 0 0.45em; border-radius: 0.6em; background: var(--wash); color: var(--text-muted); }
+.day-pill-tag[data-source="fetched"] { color: var(--series-1); }
+.day-pill-tag[data-source="recorded"] { color: var(--good-text); }
+.day-pill-tag[data-source="demo"] { color: var(--series-2); }
+.day-tag[data-source="fetched"] { color: var(--series-1); }
+.day-tag[data-source="recorded"] { color: var(--good-text); }
+.day-tag[data-source="demo"] { color: var(--series-2); }
+.day-info { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.5rem 0; }
+.day-tag { font-weight: 600; }
+.day-actions { display: inline-flex; gap: 0.5rem; margin-left: auto; }
+.fetch-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; margin-top: 0.75rem; }
+#fetch-status { margin: 0.4rem 0 0; }
