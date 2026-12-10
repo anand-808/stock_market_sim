@@ -2628,6 +2628,15 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
 SERVER_SESSION_ATTRS = tuple(a for a in SESSION_ATTRS if a != "watched")
 
 
+def session_works(state: "DeskState") -> None:
+    """Raises when a restored session cannot drive the desk (the page's main reads)."""
+    state.simlab.state()
+    for path in ("/data/trades", "/data/simlab"):
+        status, payload = handle_request(state, "GET", path)[:2]
+        if int(status) >= 500:
+            raise RuntimeError(f"GET {path} failed after restore: {payload}")
+
+
 class BackgroundRunner:
     """Server only: keeps the desk working while no page is open, and keeps it saved.
 
@@ -2764,7 +2773,8 @@ def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db
             print(f"filled demo history for {', '.join(written)}")
     session_path = None if str(state.db_path) == ":memory:" else Path(state.db_path).with_suffix(".session.pickle")
     state.session_path = session_path
-    if session_path is not None and restore_session(state, session_path, SERVER_SESSION_ATTRS):
+    if session_path is not None and restore_session(state, session_path, SERVER_SESSION_ATTRS,
+                                                    check=session_works):
         print(f"carried on from the saved session: market clock {state.clock:%Y-%m-%d %H:%M}, "
               f"server auto step {'on' if state.autorun.get('on') else 'off'}", flush=True)
     server.start_background(session_path)

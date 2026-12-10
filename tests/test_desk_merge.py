@@ -47,15 +47,19 @@ def test_phone_trades_move_to_the_laptop_once(tmp_path):
         laptop.close()
 
 
-def test_a_session_from_another_version_is_kept_and_exported(tmp_path):
+def test_a_session_that_cannot_be_used_is_kept_and_exported(tmp_path):
     folder = tmp_path / "phone"
     phone = DeskState(db_path=str(folder / "desk.db"))
     try:
         _place(phone)
         session = folder / "session.pickle"
         assert save_session(phone, session)
-        # Pretend the app was updated: the code fingerprint no longer matches.
-        assert not restore_session(phone, session, extra_files=(__file__,))
+
+        def broken(state):
+            raise RuntimeError("does not fit this version")
+
+        # The app was updated and the old session does not work with it.
+        assert not restore_session(phone, session, extra_files=(__file__,), check=broken)
         kept = list(folder.glob("session.pickle.set-aside-*"))
         assert len(kept) == 1 and not session.exists()
 
