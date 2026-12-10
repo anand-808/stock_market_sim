@@ -110,7 +110,7 @@ class _Tree:
 
 
 class StagedTrees:
-    """Sequential lightGBM for regression with squared error (numpy only).
+    """Sequential lightGBM for regression with squared error (numpy only), optionally weighted per row.
 
     Rows are expected sorted by time: with early stopping the latest `valid_share` of them choose the
     number of trees, then (refit_all) the ensemble is grown again on every row with that number."""
@@ -160,8 +160,10 @@ class StagedTrees:
             out.append(b)
         return out
 
-    def _best_split(self, binned, edges, g: np.ndarray, rows: np.ndarray, G: float, N: int):
-        parent = G * G / (N + self.l2)
+    def _best_split(self, binned, edges, g: np.ndarray, rows: np.ndarray, G: float, N: int, h=None):
+        """g: weighted residuals; h: row weights (None: all 1). Gains use the weight sums, leaf sizes the counts."""
+        H = float(h[rows].sum()) if h is not None else float(N)
+        parent = G * G / (H + self.l2)
         best, best_profit = None, 1e-12
         for f, e in enumerate(edges):
             m = len(e)
@@ -170,37 +172,40 @@ class StagedTrees:
             b = binned[f][rows]
             hg = np.bincount(b, weights=g, minlength=m + 2)
             hn = np.bincount(b, minlength=m + 2).astype(float)
-            cg, cn = np.cumsum(hg[:m]), np.cumsum(hn[:m])
-            mg, mn = hg[m + 1], hn[m + 1]
+            hh = np.bincount(b, weights=h[rows], minlength=m + 2) if h is not None else hn
+            cg, cn, ch = np.cumsum(hg[:m]), np.cumsum(hn[:m]), np.cumsum(hh[:m])
+            mg, mn, mh = hg[m + 1], hn[m + 1], hh[m + 1]
             for nan_left in ((False, True) if mn > 0 else (False,)):
                 lg = cg + (mg if nan_left else 0.0)
                 ln = cn + (mn if nan_left else 0.0)
-                rg, rn = G - lg, N - ln
+                lh = ch + (mh if nan_left else 0.0)
+                rg, rn, rh = G - lg, N - ln, H - lh
                 ok = (ln >= self.min_leaf) & (rn >= self.min_leaf)
                 if not ok.any():
                     continue
-                profit = np.where(ok, lg * lg / (ln + self.l2) + rg * rg / (rn + self.l2) - parent, -np.inf)
+                profit = np.where(ok, lg * lg / (lh + self.l2) + rg * rg / (rh + self.l2) - parent, -np.inf)
                 j = int(np.argmax(profit))
                 if profit[j] > best_profit:
                     best_profit, best = float(profit[j]), (f, j, nan_left, float(profit[j]))
         return best
 
-    def _grow(self, binned, edges, resid: np.ndarray, rows: np.ndarray) -> _Tree:
+    def _grow(self, binned, edges, resid: np.ndarray, rows: np.ndarray, h=None) -> _Tree:
         feat, thr, nan_left, left, right, value = [], [], [], [], [], []
 
         def grow(idx: np.ndarray, depth: int) -> int:
             i = len(feat)
             g = resid[idx]
             G, N = float(g.sum()), len(idx)
+            H = float(h[idx].sum()) if h is not None else float(N)
             feat.append(-1)
             thr.append(0.0)
             nan_left.append(False)
             left.append(-1)
             right.append(-1)
-            value.append(self.learning_rate * G / (N + self.l2))
+            value.append(self.learning_rate * G / (H + self.l2))
             if depth >= self.max_depth or N < 2 * self.min_leaf:
                 return i
-            split = self._best_split(binned, edges, g, idx, G, N)
+            split = self._best_split(binned, edges, g, idx, G, N, h)
             if split is None:
                 return i
             f, j, nl, gn = split
@@ -217,30 +222,30 @@ class StagedTrees:
         return _Tree(np.asarray(feat, dtype=np.int64), np.asarray(thr), np.asarray(nan_left, dtype=bool),
                      np.asarray(left, dtype=np.int64), np.asarray(right, dtype=np.int64), np.asarray(value))
 
-    def _trade(self, X, y, Xv=None, yv=None, n_trees: int | None = None) -> int:
+    def _trade(self, X, y, Xv=None, yv=None, n_trees: int | None = None, w=None, wv=None) -> int:
         n_trees = self.n_trees if n_trees is None else n_trees
         rng = np.random.default_rng(self.seed)
         edges = self._edges(X)
         binned = self._bin(X, edges)
-        self.base = float(np.mean(y))
+        self.base = float(np.average(y, weights=w))
         self.trees = []
         self.profit = np.zeros(X.shape[1])
         pred = np.full(len(y), self.base)
         pv = np.full(len(yv), self.base) if yv is not None else None
-        best_n, best_err = 0, float(np.mean((yv - self.base) ** 2)) if yv is not None else math.inf
+        best_n, best_err = 0, float(np.average((yv - self.base) ** 2, weights=wv)) if yv is not None else math.inf
         self.valid_curve = [best_err] if yv is not None else []
         all_rows = np.arange(len(y))
         for t in range(n_trees):
-            resid = y - pred
+            resid = (y - pred) * w if w is not None else y - pred
             rows = all_rows[rng.random(len(y)) < self.subsample] if self.subsample < 1.0 else all_rows
             if len(rows) < 2 * self.min_leaf:
                 rows = all_rows
-            tree = self._grow(binned, edges, resid, rows)
+            tree = self._grow(binned, edges, resid, rows, w)
             self.trees.append(tree)
             pred += tree.predict(X)
             if yv is not None:
                 pv += tree.predict(Xv)
-                err = float(np.mean((yv - pv) ** 2))
+                err = float(np.average((yv - pv) ** 2, weights=wv))
                 self.valid_curve.append(err)
                 if err < best_err - 1e-15:
                     best_err, best_n = err, t + 1
@@ -248,10 +253,16 @@ class StagedTrees:
                     break
         return best_n if yv is not None else len(self.trees)
 
-    def fit(self, X, y) -> "StagedTrees":
+    def fit(self, X, y, weights=None) -> "StagedTrees":
+        """weights: one per row (rows with a weight that is not finite and positive are left out); None: all equal."""
         X = np.asarray(X, dtype=float)
         y = np.asarray(y, dtype=float)
         keep = np.isfinite(y)
+        w = None
+        if weights is not None:
+            w = np.asarray(weights, dtype=float)
+            keep &= np.isfinite(w) & (w > 0)
+            w = w[keep] / w[keep].mean()       # mean 1, so l2 and the leaf sizes keep their meaning
         X, y = X[keep], y[keep]
         if len(y) < 4 * self.min_leaf:
             raise ValueError(f"need at least {4 * self.min_leaf} rows, have {len(y)}")
@@ -260,15 +271,16 @@ class StagedTrees:
             y = np.clip(y, lo, hi)
         cut = int(len(y) * (1.0 - self.valid_share))
         if self.early_stop and self.valid_share > 0 and cut >= 4 * self.min_leaf and len(y) - cut >= self.min_leaf:
-            best_n = self._trade(X[:cut], y[:cut], X[cut:], y[cut:])
+            wt, wv = (w[:cut], w[cut:]) if w is not None else (None, None)
+            best_n = self._trade(X[:cut], y[:cut], X[cut:], y[cut:], w=wt, wv=wv)
             if self.refit_all:
                 curve = self.valid_curve
-                self._trade(X, y, n_trees=best_n)
+                self._trade(X, y, n_trees=best_n, w=w)
                 self.valid_curve = curve
             else:
                 self.trees = self.trees[:best_n]
         else:
-            self._trade(X, y)
+            self._trade(X, y, w=w)
         return self
 
     def predict(self, X) -> np.ndarray:
@@ -500,13 +512,34 @@ def iv_change_rows(priced_history, ahead: int = 1, regimes: dict | None = None, 
 # --------------------------------------------------------------------------------------------
 
 
+WEIGHTINGS = ("none", "vega", "vega2")
+
+
+def row_weights(data: IVChangeData, weighting: str) -> np.ndarray | None:
+    """Training weights from each row's Black-76 vega at the next close (the premium an IV error costs):
+    "vega" or "vega2" (vega squared: the squared premium error); None for "none"."""
+    if weighting == "none":
+        return None
+    pay = data.premium
+    fwd, strike, tau, iv = pay["fwd_next"], pay["strike"], pay["tau_next"], pay["iv"]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sd = iv * np.sqrt(tau)
+        d1 = (np.log(fwd / strike) + 0.5 * sd * sd) / sd
+        vega = fwd * np.exp(-data.rate * tau) * np.exp(-0.5 * d1 * d1) / math.sqrt(2.0 * math.pi) * np.sqrt(tau)
+    vega = np.where(np.isfinite(vega) & (vega > 0), vega, np.nan)
+    return vega if weighting == "vega" else vega * vega
+
+
 class PremiumModel:
     """IV change model: features from the chain, a StagedTrees ensemble, and the step in sessions."""
 
     def __init__(self, ahead: int = 1, trees: StagedTrees | None = None, warn_share: float = 0.03,
                  fail_share: float = 0.08, max_moneyness_sd: float = 2.0, min_value: float = 2.0,
-                 min_days_to_expiry: float = 1.0, meta: dict | None = None):
+                 min_days_to_expiry: float = 1.0, meta: dict | None = None, weighting: str = "none"):
+        if weighting not in WEIGHTINGS:
+            raise ValueError(f"weighting must be one of {WEIGHTINGS}")
         self.ahead = ahead
+        self.weighting = weighting         # "vega2": rows count by vega squared, i.e. the squared premium error
         self.trees = trees or StagedTrees()
         self.warn_share = warn_share       # buyers: warn when the IV move alone takes this share of the premium
         self.fail_share = fail_share       # buyers: fail beyond this share
@@ -519,8 +552,8 @@ class PremiumModel:
     def fit(self, data: IVChangeData) -> "PremiumModel":
         if data.ahead != self.ahead:
             raise ValueError(f"rows step {data.ahead} sessions, the model steps {self.ahead}")
-        self.trees.fit(data.X, data.y)
-        self.meta.update({"rows": int(len(data)), "first": data.days[int(data.day_index.min())],
+        self.trees.fit(data.X, data.y, row_weights(data, self.weighting))
+        self.meta.update({"weighting": self.weighting, "rows": int(len(data)), "first": data.days[int(data.day_index.min())],
                           "last": data.days[int(data.day_index.max())], "trees": len(self.trees.trees)})
         return self
 
@@ -603,7 +636,8 @@ class PremiumModel:
         return {"kind": "premium_model", "version": 1, "ahead": self.ahead, "features": list(self.features),
                 "warn_share": self.warn_share, "fail_share": self.fail_share,
                 "max_moneyness_sd": self.max_moneyness_sd, "min_value": self.min_value,
-                "min_days_to_expiry": self.min_days_to_expiry, "meta": self.meta, "trees": self.trees.to_dict()}
+                "min_days_to_expiry": self.min_days_to_expiry, "weighting": self.weighting, "meta": self.meta,
+                "trees": self.trees.to_dict()}
 
     @classmethod
     def from_dict(cls, raw: dict) -> "PremiumModel":
@@ -613,7 +647,8 @@ class PremiumModel:
             raise ValueError("the stored model was built on a different feature list")
         return cls(int(raw["ahead"]), StagedTrees.from_dict(raw["trees"]), float(raw.get("warn_share", 0.03)),
                    float(raw.get("fail_share", 0.08)), float(raw.get("max_moneyness_sd", 2.0)),
-                   float(raw.get("min_value", 2.0)), float(raw.get("min_days_to_expiry", 1.0)), raw.get("meta"))
+                   float(raw.get("min_value", 2.0)), float(raw.get("min_days_to_expiry", 1.0)), raw.get("meta"),
+                   raw.get("weighting", "none"))
 
     def save(self, path) -> None:
         Path(path).write_text(json.dumps(self.to_dict()))

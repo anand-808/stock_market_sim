@@ -210,3 +210,27 @@ def test_premium_model_needs_better_premiums_too():
     assert usable_for_desk({"beats_baseline": True, "premium": {"improvement_pct": 3.0}})
     assert not usable_for_desk({"beats_baseline": True, "premium": {"improvement_pct": -26.0}})
     assert not usable_for_desk({"beats_baseline": False, "premium": {"improvement_pct": 3.0}})
+
+
+def test_staged_trees_weights():
+    import numpy as np
+
+    from optionselling.premium_model import StagedTrees
+
+    rng = np.random.default_rng(1)
+    X = rng.normal(size=(800, 2))
+    y = np.where(X[:, 0] > 0, 1.0, 0.0) + rng.normal(scale=0.1, size=800)
+    plain = StagedTrees(n_trees=40, early_stop=0, seed=2, clip=0).fit(X, y)
+    ones = StagedTrees(n_trees=40, early_stop=0, seed=2, clip=0).fit(X, y, np.ones(800))
+    assert np.allclose(plain.predict(X), ones.predict(X))
+    # rows on the right count 9 times more: the base moves to their side
+    w = np.where(X[:, 0] > 0, 9.0, 1.0)
+    weighted = StagedTrees(n_trees=1, early_stop=0, seed=2, clip=0, learning_rate=1e-9).fit(X, y, w)
+    assert weighted.base > plain.base + 0.3
+
+
+def test_premium_model_weighting_round_trip():
+    from optionselling.premium_model import PremiumModel, StagedTrees
+
+    m = PremiumModel(1, StagedTrees(), weighting="vega2")
+    assert PremiumModel.from_dict({**m.to_dict(), "trees": StagedTrees().to_dict()}).weighting == "vega2"
