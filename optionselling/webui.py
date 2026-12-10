@@ -1191,12 +1191,30 @@ class DeskState:
                 priced = price_chain(self.frame, self.cfg, nxt)
                 self.news.on_capture(self.sim, priced, nxt)       # headlines first, then the trades are marked
                 if self.sim.open_positions():
+                    self._feed_exit_manager_models()
                     self.sim.mark(priced, nxt, self.events())
                 if self.generator is not None:                    # step 16: loss check, then stage B entries
                     made = self.generator.on_capture(priced, nxt, self.daily_bars, self.today(), self.events(),
                                                      list(self.news.items), self._news_pause(nxt))
                     if made is not None:
                         self.sim_message = self._generator_text(made)
+
+    def _feed_exit_manager_models(self) -> None:
+        """The exit manager's fall rule needs the fall-response model and today's regime (both trained on the
+        real history when the desk has it)."""
+        em = self.sim.exit_manager if self.sim is not None else None
+        if em is None or not hasattr(em, "fall_table"):
+            return
+        from .fall_response import fall_table_cached
+        from .regime import regime_view
+
+        if em.fall_table is None:
+            em.fall_table = fall_table_cached(self.daily_bars)
+        try:
+            view = regime_view(self.daily_bars)
+        except Exception:
+            view = None
+        em.regime = view["regime"] if view else None
 
     def _news_pause(self, now: datetime) -> str | None:
         return f"news pause until {self.news.paused_until:%H:%M}" if self.news.paused(now) else None
@@ -1481,6 +1499,59 @@ class DeskState:
                 else:
                     self._note("simlab", f"Exit guard's exit of {e['trade_id']} not applied: {outcome}.")
                 self.dirty = True
+
+    def models_page(self) -> dict:
+        """GET /data/models: every trained model (status, validation, where the desk uses it), what they say about
+        the market now and about each open SimLab position, and where each part of the desk runs."""
+        from .models_view import market_now, model_cards, position_insights, runtime_map
+        from .pricing import atm_iv
+
+        now = now_local(self.cfg)
+        with self.lock:
+            lab = self.simlab
+            frame = lab.last_live_frame if lab.live_mode and lab.last_live_frame is not None else self.live_frame
+            practice_bars = list(self.daily_bars or ())
+            guard = dict(self.guard_info)
+            spot = lab.sim_spot if lab.live_mode else (frame.spot if frame is not None else math.nan)
+            vix = lab.sim_vix if lab.live_mode else (frame.vix if frame is not None else math.nan)
+        iv = expiry = None
+        if frame is not None:
+            try:
+                priced = price_chain(frame, self.cfg, now)
+                live = [e for e in priced.expiries() if priced.taus[e] > 0]
+                if live:
+                    expiry = live[0]
+                    iv = atm_iv(priced, expiry)
+            except Exception:
+                log.exception("models page: pricing the live chain failed")
+        # The real market: the stored daily history (the trained models' own data), as the live views use.
+        # The practice market's made-up history only when nothing is stored.
+        events, holidays, bars, source = [], frozenset(), [], "practice"
+        if str(self.db_path) != ":memory:":
+            store = TelemetryStore(self.db_path, self.cfg)
+            try:
+                events = store.events_between(now.date() - timedelta(days=1), now.date() + timedelta(days=30))
+                holidays = frozenset(store.holidays())
+                # After the close today's own bar counts (its close strength sets the gap model's bucket).
+                after_close = now >= session_bounds(now.date(), self.cfg)[1]
+                bars = self.stored_bars_before(store, now.date() + timedelta(days=1 if after_close else 0))
+            finally:
+                store.close()
+        if len(bars) >= 60:
+            source = "stored"
+        else:
+            bars = practice_bars
+        if not finite(spot) and bars:
+            spot, vix = float(bars[-1]["close"]), float(bars[-1].get("vix_close") or math.nan)
+        market = market_now(bars, spot, vix, now, events, iv=iv, expiry=expiry, cfg=self.cfg, holidays=holidays)
+        with self.lock:
+            positions = position_insights(self.simlab, market, now, self.cfg)
+        market = {k: v for k, v in market.items() if not k.startswith("_")}
+        return jsonable({"models": model_cards(), "market": market, "positions": positions,
+                         "simlab_live": bool(self.simlab.live_mode), "runtime": runtime_map(guard),
+                         "exit_guard": guard, "history": {"days": len(bars), "source": source,
+                                                          "first": bars[0]["day"] if bars else None,
+                                                          "last": bars[-1]["day"] if bars else None}})
 
     def _simlab_background_check(self, now_wall: float) -> None:
         """SimLab in live paper mode: keep checking GTT triggers and SL/target against live prices
@@ -2017,6 +2088,7 @@ class DeskState:
             current = self.sim.exit_manager
             if current is None or current.rules != rules:
                 self.sim.exit_manager = ExitManager(rules, cfg)
+            self._feed_exit_manager_models()
 
     def sim_action(self, spec: dict, cfg: Settings, templates: dict, custom: dict | None) -> None:
         """Place or exit a paper position on the synthetic market (manual price entry)."""
@@ -2461,6 +2533,8 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 elif _first(query, "advance") == "1":
                     state.advance()
                 return HTTPStatus.OK, state.synthetic_view()
+            if path == "/data/models":
+                return HTTPStatus.OK, state.models_page()
             if path == "/data/stored":
                 at = _first(query, "at")
                 return HTTPStatus.OK, state.stored_view(localize(datetime.fromisoformat(at), state.cfg) if at else None)
@@ -2588,6 +2662,7 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
                               HTTPStatus.UNAUTHORIZED)
 
         def _auth_logout(self) -> None:
+            self._read_json_body()   # read what was sent: closing with unread bytes resets the connection (Windows)
             if sl is not None:
                 sl.logout(self._token())
             self._json({"ok": True}, HTTPStatus.OK, {"Set-Cookie": cleared_cookie()})

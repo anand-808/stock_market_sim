@@ -134,6 +134,28 @@ those. v13 ships the real history and trains the models on it, one at a time.
 ## Gap model calibration
 - The desk draws gaps from the last 1,250 nights only (see Model 4).
 
+## Models page, and the trained models where they were missing
+- New **Models** page (menu, and the phone's bottom bar in place of Orders, which stays in the menu):
+  - What the models say now, on the real stored history (after the close with today's bar): regime with its
+    probability, volatility forecast and expected range to the nearest expiry, ATM IV against it, realized
+    volatility, today's move and the fall model's reading, the gap distribution for the next open with the
+    conditions behind it, scheduled events ahead.
+  - Every SimLab position through the models (also on the Simulation page): P and L at the next open's bad 5% and
+    median gap, chance the open is already beyond the SL, chance of a profit at expiry from the volatility forecast,
+    breakevens, and warnings (fall response on selling positions, stressed regime, events before expiry). Reading
+    only: nothing changes a position.
+  - Trained models: what each answers, its out-of-sample result, the data, and where the desk uses it; premium and
+    move shown as trained but not used, with why.
+  - What runs where: processes, memory, SQLite and files, with the exit guard's live status.
+  - `GET /data/models` (`optionselling/models_view.py`).
+- Fixes in how the models were used:
+  - SimLab positions (the ones traded on the desk) had no model reading at all; now they do (above).
+  - The paper exit manager was built without the fall-response model and never given the regime, so its fall rule
+    could not fire; it now gets both (`DeskState._feed_exit_manager_models`).
+  - The paper trade generator evaluated entries without the fall-response model (the evaluation view had it); it
+    now uses the same models as the view.
+- Fix: logout replied without reading the request body, which on Windows could reset the connection.
+
 ## Exit guard: SL and target exits in a process of their own — `optionselling/exit_guard.py`
 - Before, the SimLab live positions' SL and target were checked only inside the web server, in its background
   thread: a restart (every deploy), a crash or a long request left them unwatched.

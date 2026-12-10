@@ -808,6 +808,14 @@ small, .small { font-size: 11px; }
 #inputs-reset { align-self: flex-start; }
 
 .bottom-nav { display: none; }
+.mdl-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.mdl-card { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.mdl-card .mdl-q { font-weight: 600; }
+.mdl-card ul { margin: 0; padding-left: 18px; color: var(--text-secondary); font-size: 12px; }
+.mdl-state { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; align-self: flex-start; }
+.mdl-state.on { color: var(--good-text); background: rgba(0, 160, 120, 0.1); }
+.mdl-state.off { color: var(--text-muted); background: var(--wash); }
+.mdl-warn { color: var(--critical); }
 .nav-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); z-index: 40; }
 
 @media (max-width: 959px) {

@@ -6,7 +6,7 @@
 (function () {
   const byId = (id) => document.getElementById(id);
   const PAGES = {
-    market: "Market", strategies: "Strategies", positions: "Positions", simulation: "Simulation",
+    market: "Market", strategies: "Strategies", positions: "Positions", simulation: "Simulation", models: "Models",
     orders: "Groww orders", footprint: "Footprint", opening: "Opening model", news: "News", settings: "Settings",
   };
   const PAGE_MODE = { simulation: "simlab", orders: "groww" };
@@ -496,6 +496,136 @@
       opErr(err);
     }
   });
+
+  // ---------------------------------------------------------------- models
+
+  const pct = (v, d = 1) => (v === null || v === undefined ? "—" : fmt(v * 100, d) + "%");
+  const signedPct = (v, d = 2) => (v === null || v === undefined ? "—" : (v >= 0 ? "+" : "") + fmt(v, d) + "%");
+  const mtile = (label, value, sub, cls) =>
+    `<div class="tile ${cls || ""}"><span class="label">${esc(label)}</span><span class="value">${esc(value)}</span>` +
+    `<span class="sub">${esc(sub || "")}</span></div>`;
+
+  function drawModelsNow(m, hist) {
+    if (m.error) { byId("mdl-now").innerHTML = `<div class="note">${esc(m.error)}</div>`; return; }
+    const t = [];
+    const r = m.regime;
+    if (r) t.push(mtile("Regime", `${r.regime} ${fmt(r.probability * 100, 0)}%`,
+      `simple rules say ${r.rules || "—"}; as of ${r.day}`, r.regime === "stressed" ? "tile-neg" : ""));
+    const v = m.volatility;
+    if (v) {
+      t.push(mtile("Volatility forecast", pct(v.to_expiry), `${v.model.replace("_", " ")}, ${v.sessions} session(s)` +
+        (v.expiry ? ` to ${v.expiry}` : "")));
+      t.push(mtile("Expected range (1 sd)", `±${fmt(v.move_1sd_points, 0)}`,
+        `${fmt(v.range_1sd[0], 0)} – ${fmt(v.range_1sd[1], 0)}`));
+      if (v.iv !== null && v.iv !== undefined) {
+        const rich = v.iv > v.to_expiry;
+        t.push(mtile("ATM IV vs forecast", `${pct(v.iv)} / ${pct(v.to_expiry)}`,
+          rich ? "options priced above the forecast: selling has the edge" : "options priced at or below the forecast",
+          rich ? "tile-pos" : ""));
+      }
+      t.push(mtile("Realized (20 days)", pct(v.realized_20), "what Nifty actually moved"));
+    }
+    const f = m.fall;
+    if (f) t.push(mtile("Today's move", signedPct(f.move_pct), f.is_fall ? f.text : "not a fall: no fall warning",
+      f.is_fall && f.vol_next_session >= 1.25 ? "tile-neg" : ""));
+    const g = m.gap;
+    if (g) {
+      const q = g.quantiles_pct;
+      t.push(mtile(`Gap at the ${g.next_open} open`, `${signedPct(q.q05)} … ${signedPct(q.q95)}`,
+        `90% of ${g.nights} past nights like tonight; ±${fmt(Math.max(Math.abs(g.points_q05_q95[0]), Math.abs(g.points_q05_q95[1])), 0)} pts`));
+      t.push(mtile("Gap beyond 0.5% / 1%", `${pct(g.beyond_half_pct, 0)} / ${pct(g.beyond_one_pct, 0)}`,
+        "chance of nights like tonight", g.beyond_one_pct >= 0.1 ? "tile-neg" : ""));
+      const c = g.conditions;
+      byId("mdl-gap").textContent = `Gap model conditions: regime ${c.regime}, close ${c.strength}` +
+        `${g.close_strength_known ? "" : " (today's close not in yet: mid assumed)"}, ` +
+        `${c.event ? "an event moves this open" : "no event before the open"}, ` +
+        `${c.long_break ? "weekend or holiday ahead" : "one night"} — ${g.basis}.` +
+        (g.events_tonight.length ? " Tonight: " + g.events_tonight.join("; ") + "." : "");
+    }
+    byId("mdl-now").innerHTML = t.join("");
+    byId("mdl-now-note").textContent = `Nifty ${fmt(m.spot, 2)}, VIX ${fmt(m.vix, 2)} at ${String(m.at).slice(11, 16)}, ` +
+      (hist && hist.source === "stored" ? `from the real daily history ${hist.first} to ${hist.last} (${fmt(m.bars, 0)} days).`
+        : `from the practice market's made-up history (${fmt(m.bars, 0)} days): no real history stored yet.`);
+    const ev = m.events_ahead || [];
+    byId("mdl-events").textContent = ev.length ? "Scheduled events ahead: " +
+      ev.map((e) => `${e.title} (${e.day}${e.at ? " " + e.at : ""})`).join(" · ") : "No scheduled event in the next three weeks.";
+  }
+
+  function drawModelPositions(d) {
+    const table = byId("mdl-pos-table");
+    const rows = d.positions || [];
+    if (!rows.length) {
+      table.innerHTML = "";
+      byId("mdl-pos-notes").textContent = "No open SimLab position.";
+      return;
+    }
+    const head = ["Position", "P and L now", "SL / target", "Next open: bad 5%", "Next open: median",
+      "Chance open beyond SL", "Chance of profit at expiry", "Breakevens"];
+    const body = rows.map((p) => {
+      const o = p.overnight || {};
+      const e = p.expiry_odds || {};
+      const beyond = o.chance_below_sl;
+      return `<tr><td class="text">${esc(p.trade_id)} ${esc(p.title)}<br><span class="muted">${esc(p.side)}</span></td>` +
+        `<td>${rupees(p.pnl)}</td><td>${rupees(p.sl_gd)} / ${rupees(p.target_gd)}</td>` +
+        `<td>${rupees(o.pnl_q05)}</td><td>${rupees(o.pnl_median)}</td>` +
+        `<td class="${beyond >= 0.05 ? "mdl-warn" : ""}">${pct(beyond, 0)}</td>` +
+        `<td>${e.chance_profit === undefined ? "—" : pct(e.chance_profit, 0)}` +
+        `${e.expiry ? `<br><span class="muted">${esc(e.expiry)}</span>` : ""}</td>` +
+        `<td>${(e.breakevens || []).map((b) => fmt(b, 0)).join(" / ") || "—"}</td></tr>`;
+    });
+    table.innerHTML = `<thead><tr>${head.map((h, i) => `<th class="${i ? "" : "text"}">${esc(h)}</th>`).join("")}</tr></thead>` +
+      `<tbody>${body.join("")}</tbody>`;
+    const notes = rows.flatMap((p) => (p.notes || []).map((n) => `${p.trade_id}: ${n}`));
+    byId("mdl-pos-notes").innerHTML = (d.simlab_live ? "" : "SimLab is not on the live market: positions are valued at the lab's own Nifty price.<br>") +
+      (notes.length ? notes.map(esc).join("<br>") : "No warnings from the models.");
+  }
+
+  function drawModelCards(models) {
+    byId("mdl-cards").innerHTML = models.map((m) => `<div class="mdl-card">` +
+      `<span class="mdl-state ${m.used ? "on" : "off"}">${m.used ? "In use" : m.trained ? "Trained, not used" : "Not trained"}</span>` +
+      `<div class="mdl-q">${esc(m.name)}</div><div class="muted">${esc(m.question)}</div>` +
+      `<div>${esc(m.score)}</div>` +
+      (m.trained ? `<div class="muted">Trained ${esc(String(m.trained_at || "").slice(0, 10))} on ${esc(m.data_from)} – ${esc(m.data_to)} (${fmt(m.days, 0)} days)</div>` : "") +
+      (m.uses && m.uses.length ? `<ul>${m.uses.map((u) => `<li>${esc(u)}</li>`).join("")}</ul>` : "") +
+      `</div>`).join("");
+  }
+
+  function drawRuntime(d) {
+    byId("mdl-runtime").innerHTML = "<thead><tr><th class=\"text\">Part</th><th class=\"text\">Runs as</th>" +
+      "<th class=\"text\">Keeps its state in</th><th class=\"text\">What</th></tr></thead><tbody>" +
+      d.runtime.map((r) => `<tr><td class="text">${esc(r.part)}</td><td class="text">${esc(r.runs)}</td>` +
+        `<td class="text">${esc(r.keeps)}</td><td class="text">${esc(r.what)}</td></tr>`).join("") + "</tbody>";
+    const g = d.exit_guard || {};
+    const pill = byId("mdl-guard");
+    pill.textContent = "Exit guard: " + (g.running ? g.status : "not running (the desk checks exits itself)");
+    pill.className = "status-pill " + (g.running ? "ok" : "");
+  }
+
+  let modelsBusy = false;
+  async function loadModels() {
+    if (modelsBusy) return;
+    modelsBusy = true;
+    try {
+      const d = await api("/data/models");
+      drawModelPositions(d);
+      if (page === "models") {
+        drawModelsNow(d.market || {}, d.history);
+        drawModelCards(d.models || []);
+        drawRuntime(d);
+      }
+    } catch (err) {
+      byId("mdl-pos-notes").innerHTML = `<span class="error">${esc(err.message)}</span>`;
+      if (page === "models") byId("mdl-now").innerHTML = `<div class="note error">${esc(err.message)}</div>`;
+    } finally {
+      modelsBusy = false;
+    }
+  }
+  onShow.models = loadModels;
+  onShow.simulation = loadModels;
+  byId("mdl-refresh").addEventListener("click", loadModels);
+  setInterval(() => {
+    if ((page === "models" || page === "simulation") && document.visibilityState === "visible") loadModels();
+  }, 30000);
 
   // ---------------------------------------------------------------- start
 

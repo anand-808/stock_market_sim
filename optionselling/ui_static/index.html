@@ -21,6 +21,7 @@
       <button type="button" class="nav-item" data-go="strategies"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>Strategies</span></button>
       <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Positions</span></button>
       <button type="button" class="nav-item" data-go="simulation"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><span>Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></span></button>
+      <button type="button" class="nav-item" data-go="models"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6.5A4 4 0 0 0 9 20h1V3.5M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1 3 6.5A4 4 0 0 1 15 20h-1V3.5"/></svg><span>Models</span></button>
       <button type="button" class="nav-item" data-go="orders"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7z"/><path d="M4 7h16M9 11h6"/></svg><span>Groww orders <span id="groww-tab-badge" class="badge-count" hidden>0</span></span></button>
       <button type="button" class="nav-item" data-go="footprint"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18M12 6v12M18 4v14"/><path d="M4 8h4M10 10h4M16 7h4"/></svg><span>Footprint</span></button>
       <button type="button" class="nav-item" data-go="opening"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><span>Opening model</span></button>
@@ -594,6 +595,55 @@
         </details>
       </section>
 
+      <section class="card" data-page="models">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">What the models say now</div>
+            <div class="note" id="mdl-now-note">From the models trained on Nifty and India VIX daily history since 2008.</div>
+          </div>
+          <button type="button" id="mdl-refresh" class="btn">Refresh</button>
+        </div>
+        <section class="tiles" id="mdl-now" aria-label="Model readings"></section>
+        <div id="mdl-gap" class="note"></div>
+        <div id="mdl-events" class="note"></div>
+      </section>
+
+      <section class="card" data-page="models simulation" id="mdl-pos-card">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Your SimLab positions, through the models</div>
+            <div class="note">Overnight risk from the gap model (past nights like tonight, scaled to today's VIX),
+              odds at expiry from the volatility forecast, and warnings from the fall-response and regime models.
+              For reading only: nothing here changes a position.</div>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="mdl-pos-table" class="num"></table></div>
+        <div id="mdl-pos-notes" class="note"></div>
+      </section>
+
+      <section class="card" data-page="models">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Trained models</div>
+            <div class="note">Each model was tested on years it had not seen before the desk uses it. One that did not
+              beat the simple rule stays off, with the reason.</div>
+          </div>
+        </div>
+        <div id="mdl-cards" class="mdl-cards"></div>
+      </section>
+
+      <section class="card" data-page="models">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">What runs where</div>
+            <div class="note">Which parts run as their own process, which live in memory, and what is kept in the
+              database or in files.</div>
+          </div>
+          <span id="mdl-guard" class="status-pill">Exit guard</span>
+        </div>
+        <div class="table-wrap"><table id="mdl-runtime"></table></div>
+      </section>
+
       <section class="card" data-page="opening">
         <div class="card-head">
           <div>
@@ -797,7 +847,7 @@
     <button type="button" data-go="market"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><path d="M14 6h6v6"/></svg><span>Market</span></button>
     <button type="button" data-go="strategies"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>Strategies</span></button>
     <button type="button" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Positions</span></button>
-    <button type="button" data-go="orders"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7z"/><path d="M4 7h16M9 11h6"/></svg><span>Orders</span></button>
+    <button type="button" data-go="models"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6.5A4 4 0 0 0 9 20h1V3.5M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1 3 6.5A4 4 0 0 1 15 20h-1V3.5"/></svg><span>Models</span></button>
     <button type="button" id="bottom-more" aria-controls="side-nav"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>More</span></button>
   </nav>
   </div>

@@ -315,9 +315,16 @@ class TradeGenerator:
         return Generation(now, passed, rejected, situation, r.min_score)
 
     def _evaluate(self, b, priced, bars, now, holding, regime, events, book, news):
+        # The same models as the desk's evaluation view: the trained fall-response table and the premium model
+        # (the latter only when it passed its desk check; see premium_model.usable_for_desk).
+        from .fall_response import fall_table_cached
+        from .premium_model import trained_premium_model
+
+        fall_table = self.fall_table if self.fall_table is not None else fall_table_cached(bars)
+        premium_model = self.premium_model if self.premium_model is not None else trained_premium_model(bars)
         return evaluate_entry(b, priced, bars, now, holding, self.cfg, self.settings, self.hard, regime=regime,
-                               events=events, book=book, news=news, fall_table=self.fall_table,
-                               premium_model=self.premium_model)
+                               events=events, book=book, news=news, fall_table=fall_table,
+                               premium_model=premium_model)
 
     def _size(self, one, v1, side: str, holding: str, risk: RiskBook) -> tuple[int, dict]:
         r = self.rules
