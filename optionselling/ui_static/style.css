@@ -931,3 +931,32 @@ small, .small { font-size: 11px; }
   .idx-note { grid-column: 1 / -1; }
   .idx-live { top: 6px; right: 8px; }
 }
+
+/* ---------------------------------------------------------------- page stays put on redraw */
+
+/* The page corrects for redraws itself (keepPlace in app.js), the same way in every browser. */
+html { overflow-anchor: none; }
+/* iPhone Safari zooms in, and pans the page, on any field whose text is under 16px. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px; }
+}
+
+/* ---------------------------------------------------------------- practice market bar */
+
+.practice-bar .inp.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
+.practice-bar #pm-spot { width: 7.5em; }
+.practice-bar #pm-vix { width: 5em; }
+.practice-bar .nudges { display: inline-flex; gap: 4px; }
+
+/* ---------------------------------------------------------------- history replay */
+
+.history-bar { flex-direction: column; align-items: stretch; width: 100%; }
+.history-bar .replay { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.replay-play { font-weight: 600; min-width: 7.5em; }
+.replay-slider { width: 100%; accent-color: var(--series-1); }
+.replay-ends { display: flex; justify-content: space-between; margin-top: -4px; }
+.history-bar #fill { align-self: flex-start; }
+
+/* "Waiting for input…" and "Updating…" float in a corner, so showing them never pushes the page down. */
+#status { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); pointer-events: none; }

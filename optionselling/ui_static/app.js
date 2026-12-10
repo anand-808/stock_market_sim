@@ -4,9 +4,9 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
   const byId = (id) => document.getElementById(id);
   const CUSTOM = "custom";
-  const EMPTY_STORE = "No stored snapshots yet. Use Fill demo history, or start the data logger.";
+  const EMPTY_STORE = "No history yet. The desk records the live chain every 3 minutes while the Live market tab is open in market hours; for whole days keep the data logger running. To try it now, use Fill demo history.";
   const ui = {
-    mode: "synthetic",
+    mode: "live",      // the first tab; a tab you chose before is remembered instead
     data: null,
     strategy: "short_straddle",
     chainView: "prices",
@@ -17,6 +17,7 @@
     queued: null,
     seed: 7,
     marketValues: null,
+    marketChanges: {},   // practice-market inputs changed since the last update (sent as "adjust")
     marketDefaults: null,
     settings: {},
     edits: {},
@@ -378,12 +379,12 @@
     const market = byId("market-fields");
     for (const f of MARKET_FIELDS) {
       fieldInputs["market." + f.name] = numberField(market, f, null, (v) => {
-        if (f.name === "seed") ui.seed = v;
-        else {
-          ui.marketValues = ui.marketValues || {};
-          ui.marketValues[f.name] = v;
+        if (f.name === "seed") {   // a new seed is a different random path: a new market
+          ui.seed = v;
+          schedule("reset");
+          return;
         }
-        schedule("reset");
+        marketChanged(f.name, v);
       });
     }
     const settings = byId("settings-fields");
@@ -409,6 +410,48 @@
     }
   }
 
+  // Practice market: a change moves the running market at once (time and open trades are kept),
+  // and everything that depends on it (chain, IV smile, payoffs, evaluator, open trades) is redrawn.
+  const PM_SPOT = { name: "spot", step: 10, min: 100, max: 1e7 };
+  const PM_VIX = { name: "vix", step: 0.5, min: 1, max: 150 };
+
+  function marketChanged(name, v) {
+    ui.marketValues = ui.marketValues || {};
+    ui.marketValues[name] = v;
+    ui.marketChanges[name] = v;
+    const f = MARKET_FIELDS.find((x) => x.name === name);   // keep both copies of the field in step
+    if (f) setFieldValue(fieldInputs["market." + name], v, f);
+    if (name === "spot") setFieldValue(byId("pm-spot"), v, PM_SPOT);
+    if (name === "vix") setFieldValue(byId("pm-vix"), v, PM_VIX);
+    schedule("adjust");
+  }
+
+  function currentMarket(name) {
+    if (ui.marketChanges[name] !== undefined) return ui.marketChanges[name];
+    const m = ui.data && ui.data.mode === "synthetic" ? ui.data.market : null;
+    return m && isNum(m[name]) ? m[name] : (ui.marketValues || {})[name];
+  }
+
+  for (const [id, f] of [["pm-spot", PM_SPOT], ["pm-vix", PM_VIX]]) {
+    const input = byId(id);
+    input.addEventListener("input", () => {
+      const v = validNumber(input.value.trim(), f);
+      input.setAttribute("aria-invalid", String(v === null || v === ""));
+      if (v !== null && v !== "") marketChanged(f.name, v);
+    });
+  }
+  document.querySelectorAll("[data-pm-nudge]").forEach((b) => b.addEventListener("click", () => {
+    const spot = currentMarket("spot");
+    if (!isNum(spot)) return;
+    marketChanged("spot", Math.max(PM_SPOT.min, Math.round(spot + Number(b.dataset.pmNudge))));
+  }));
+  byId("pm-restart").addEventListener("click", () => {
+    const sim = ui.data && ui.data.simulator;
+    const open = sim && Array.isArray(sim.positions) ? sim.positions.filter((p) => p.status === "open").length : 0;
+    if (open && !window.confirm("Restart the practice market? Open paper trades are closed.")) return;
+    refresh("reset");
+  });
+
   function syncStaticFields(d) {
     if (d.mode === "synthetic" && d.market) {
       ui.marketDefaults = d.market_defaults || ui.marketDefaults;
@@ -418,6 +461,8 @@
         for (const f of MARKET_FIELDS) {
           setFieldValue(fieldInputs["market." + f.name], f.name === "seed" ? d.seed : d.market[f.name], f);
         }
+        setFieldValue(byId("pm-spot"), d.market.spot, PM_SPOT);
+        setFieldValue(byId("pm-vix"), d.market.vix, PM_VIX);
       }
     }
     for (const f of SETTING_FIELDS.concat(COST_FIELDS)) setFieldValue(fieldInputs["settings." + f.name], d.settings[f.name], f);
@@ -430,21 +475,22 @@
     const nonSynth = ui.mode !== "synthetic";
     for (const f of MARKET_FIELDS) fieldInputs["market." + f.name].disabled = nonSynth;
     byId("market-note").textContent = ui.mode === "stored"
-      ? "Market inputs apply to the synthetic market; stored history shows what was captured."
+      ? "Market inputs apply to the practice market; History shows what was recorded."
       : ui.mode === "live"
-      ? "Market inputs apply to the synthetic market; live market uses the connected broker."
-      : "Changing these starts a fresh synthetic market.";
+      ? "Market inputs apply to the practice market; Live market uses the connected broker."
+      : "Changes apply to the running market at once; the time and open trades are kept. A new seed starts a new market.";
   }
 
   // ------------------------------------------------------------------ requests
 
-  const RANK = { none: 0, step: 1, reset: 2 };
+  const RANK = { none: 0, step: 1, adjust: 2, reset: 3 };
   const merge = (a, b) => (!a ? b : !b ? a : RANK[b] > RANK[a] ? b : a);
   let pendingTimer = null;
   let pendingAction = null;
 
   function schedule(action) {
-    pendingAction = merge(pendingAction, ui.mode === "stored" && action === "reset" ? "none" : action);
+    const keep = ui.mode === "synthetic" || (action !== "reset" && action !== "adjust");
+    pendingAction = merge(pendingAction, keep ? action : "none");
     setStatus("Waiting for input…");
     clearTimeout(pendingTimer);
     pendingTimer = setTimeout(() => {
@@ -495,7 +541,11 @@
       body.source = { mode: "synthetic", action };
       if (action === "reset") {
         body.source.seed = ui.seed;
-        body.source.market = Object.assign({}, ui.marketValues || {});
+        body.source.market = Object.assign({}, ui.marketValues || {}, ui.marketChanges);
+        ui.marketChanges = {};
+      } else if (action === "adjust") {
+        body.source.market = Object.assign({}, ui.marketChanges);   // only what was changed
+        ui.marketChanges = {};
       }
     } else if (ui.mode === "live") {
       body.source = { mode: "live", action };
@@ -1423,7 +1473,7 @@
       byId("sim-mode").textContent = "";
       controls.hidden = true;
       byId("rm-controls").hidden = true;
-      byId("sim-message").textContent = "The paper simulator works on the synthetic market (manual price entry). Switch to Synthetic market to place trades.";
+      byId("sim-message").textContent = "The paper simulator works on the practice market. Switch to Practice market to place trades.";
       byId("sim-positions").replaceChildren();
       byId("sim-risk").replaceChildren();
       byId("sim-journal").replaceChildren();
@@ -1754,13 +1804,13 @@
   function headerStamp(d) {
     if (d.mode === "stored") {
       const flags = d.flags && d.flags.length ? ` · flags: ${d.flags.join(", ")}` : "";
-      return `Stored history · ${stamp(d.ts)} · snapshot #${d.capture_id} (${d.capture_kind})${flags}`;
+      return `History · ${stamp(d.ts)} · snapshot #${d.capture_id} (${d.capture_kind})${flags}`;
     }
     if (d.mode === "live") {
       const label = d.broker && d.broker.status ? d.broker.status.label : "Live broker";
       return `Live market · ${stamp(d.ts)} · ${label}`;
     }
-    return `Synthetic market · ${stamp(d.ts)} · seed ${d.seed}`;
+    return `Practice market · ${stamp(d.ts)} · seed ${d.seed}`;
   }
 
   function renderCharts() {
@@ -1775,6 +1825,53 @@
     drawChain(d);
     const s = findStrategy(d, ui.strategy);
     if (s && !s.error) drawPayoff(s, d);
+  }
+
+  // ------------------------------------------------------------------ keep your place on redraw
+  // Redrawing a part of the page above you changes its height. Chrome makes up for that itself,
+  // iPhone Safari does not, so the page seemed to jump after every change. Before a redraw we note
+  // where the field you are typing in (or the first marked block on screen) sits, and afterwards
+  // scroll by however far it moved. The browser's own correction is switched off in style.css,
+  // so the two never add up.
+  let placeDepth = 0;
+  const PLACE_SKIP = ".top, .side-nav, .bottom-nav, .nav-scrim, .modal-backdrop, #status";
+
+  function placeAnchors() {
+    const out = [];
+    const a = document.activeElement;
+    if (a && a !== document.body && a.matches("input, select, textarea, button")) {
+      const r = a.getBoundingClientRect();
+      if (r.height && r.bottom > 0 && r.top < window.innerHeight) out.push([a, r.top]);
+    }
+    const marked = [];
+    for (const el of document.querySelectorAll("[id]")) {
+      if (el.closest(PLACE_SKIP)) continue;   // the header and menus stay put on screen: no use as a marker
+      const r = el.getBoundingClientRect();
+      if (r.height && r.top >= 0 && r.top < window.innerHeight) marked.push([el, r.top]);
+    }
+    marked.sort((x, y) => x[1] - y[1]);
+    return out.concat(marked.slice(0, 12));
+  }
+
+  function keepPlace(fn) {
+    return function (...args) {
+      if (placeDepth > 0 || window.scrollY <= 0) return fn.apply(this, args);
+      placeDepth += 1;
+      const anchors = placeAnchors();
+      try {
+        return fn.apply(this, args);
+      } finally {
+        placeDepth -= 1;
+        for (const [el, top] of anchors) {
+          if (!el.isConnected) continue;
+          const r = el.getBoundingClientRect();
+          if (!r.height) continue;
+          const moved = r.top - top;
+          if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
+          break;
+        }
+      }
+    };
   }
 
   const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1999,13 +2096,65 @@
 
   // ------------------------------------------------------------------ stored controls
 
+  function showCapturePosition() {
+    const cap = ui.captures[ui.captureIndex];
+    const slider = byId("replay-slider");
+    slider.max = String(Math.max(ui.captures.length - 1, 0));
+    slider.value = String(Math.max(ui.captureIndex, 0));
+    slider.disabled = ui.captures.length < 2;
+    byId("replay-start").textContent = ui.captures.length ? clock(ui.captures[0].ts) : "";
+    byId("replay-end").textContent = ui.captures.length ? clock(ui.captures[ui.captures.length - 1].ts) : "";
+    byId("replay-play").disabled = ui.captures.length < 2;
+    if (!cap) { byId("cap-label").textContent = ""; return; }
+    byId("cap-time").value = clock(cap.ts);
+    byId("cap-label").textContent = `${ui.captureIndex + 1} of ${ui.captures.length}${cap.kind !== "intraday" ? " · " + cap.kind : ""}${cap.flags ? " · flagged" : ""}`;
+  }
+
   function loadCapture() {
     const cap = ui.captures[ui.captureIndex];
+    showCapturePosition();
     if (!cap) return Promise.resolve();
-    byId("cap-time").value = clock(cap.ts);
-    byId("cap-label").textContent = `#${cap.capture_id} · ${cap.kind}${cap.flags ? " · flagged" : ""} · ${ui.captureIndex + 1}/${ui.captures.length}`;
     return refresh("none");
   }
+
+  // Play the day: step through the day's snapshots one by one, as if the day were happening again.
+  // Everything on the page (chain, tiles, IV smile, strategies, evaluator) follows each snapshot.
+  const replay = { timer: null };
+
+  function replayPlaying() { return replay.timer !== null; }
+
+  function stopReplay() {
+    clearTimeout(replay.timer);
+    replay.timer = null;
+    byId("replay-play").textContent = "▶ Play day";
+    byId("replay-play").setAttribute("aria-label", "Play the day");
+  }
+
+  function replayTick() {
+    if (ui.mode !== "stored") { stopReplay(); return; }
+    if (ui.captureIndex >= ui.captures.length - 1) { stopReplay(); setNotice("End of the day reached."); return; }
+    if (ui.busy) { replay.timer = setTimeout(replayTick, 150); return; }   // wait for the last snapshot
+    ui.captureIndex += 1;
+    loadCapture();
+    replay.timer = setTimeout(replayTick, Number(byId("replay-speed").value) || 1000);
+  }
+
+  function startReplay() {
+    if (ui.captures.length < 2) return;
+    if (ui.captureIndex >= ui.captures.length - 1) ui.captureIndex = -1;   // at the end: start from the open
+    setNotice("");
+    byId("replay-play").textContent = "⏸ Pause";
+    byId("replay-play").setAttribute("aria-label", "Pause the replay");
+    replay.timer = setTimeout(replayTick, 0);
+  }
+
+  byId("replay-play").addEventListener("click", () => (replayPlaying() ? stopReplay() : startReplay()));
+  byId("replay-slider").addEventListener("input", () => {
+    stopReplay();
+    ui.captureIndex = Number(byId("replay-slider").value);
+    showCapturePosition();
+    schedule("none");   // the slider moves freely; the snapshot loads once it rests
+  });
 
   async function loadCoverage() {
     const list = byId("coverage");
@@ -2032,17 +2181,20 @@
   async function loadCaptures(day) {
     try {
       const c = await getJson("/data/captures" + (day ? `?day=${encodeURIComponent(day)}` : ""));
+      stopReplay();
       const days = byId("days");
       days.replaceChildren();
-      for (const dd of c.days) {
-        const b = button(dd, () => loadCaptures(dd));
+      const now = new Date();   // this device's own date (toISOString would give the UTC date)
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      for (const dd of c.days.slice(-7)) {   // the last week of recorded days
+        const b = button(dd === today ? "Today" : dd, () => loadCaptures(dd));
         b.setAttribute("role", "tab");
         b.setAttribute("aria-selected", String(dd === c.day));
         days.append(b);
       }
       ui.captures = c.captures;
       loadCoverage();
-      if (!c.captures.length) { setNotice(EMPTY_STORE); return; }
+      if (!c.captures.length) { showCapturePosition(); setNotice(EMPTY_STORE); return; }
       ui.captureIndex = c.captures.length - 1;
       await loadCapture();
     } catch (err) {
@@ -2057,12 +2209,15 @@
     let pick = 0;
     ui.captures.forEach((cap, i) => { if (clock(cap.ts) <= want) pick = i; });
     ui.captureIndex = pick;
+    stopReplay();
     loadCapture();
   });
   byId("cap-prev").addEventListener("click", () => {
+    stopReplay();
     if (ui.captureIndex > 0) { ui.captureIndex -= 1; loadCapture(); }
   });
   byId("cap-next").addEventListener("click", () => {
+    stopReplay();
     if (ui.captureIndex < ui.captures.length - 1) { ui.captureIndex += 1; loadCapture(); }
   });
   byId("fill").addEventListener("click", async () => {
@@ -2084,6 +2239,7 @@
   // ------------------------------------------------------------------ mode, chain view, inputs, theme
 
   function setMode(mode) {
+    if (mode !== "stored") stopReplay();
     if (mode === "synthetic" || mode === "live") ui.simlabPrevMode = mode;
     ui.mode = mode;
     saveUi();
@@ -2977,7 +3133,7 @@
     if (!editingLevel) {
       posBox.replaceChildren();
       if (!s.positions.length) {
-        posBox.append(div("note", "No positions in Simulation yet. Build a strategy or click any LTP on Live/Synthetic market, add it to the Order Basket, and click Execute in Simulation."));
+        posBox.append(div("note", "No positions in Simulation yet. Build a strategy or click any LTP on Live or Practice market, add it to the Order Basket, and click Execute in Simulation."));
       } else {
         for (const p of s.positions) {
           const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss"));
@@ -3705,6 +3861,15 @@
     }
   });
 
+  // Everything that redraws a part of the page keeps your place (see keepPlace).
+  renderAll = keepPlace(renderAll);
+  drawStrategy = keepPlace(drawStrategy);
+  drawSimulator = keepPlace(drawSimulator);
+  renderSimlab = keepPlace(renderSimlab);
+  renderBasket = keepPlace(renderBasket);
+  renderGroww = keepPlace(renderGroww);
+  renderWatchlist = keepPlace(renderWatchlist);
+
   buildStaticFields();
   if (window.innerWidth < 1100) byId("inputs-details").open = false;
   renderBasket();
@@ -3723,5 +3888,5 @@
       byId("auto").dispatchEvent(new Event("change"));
     }
   });
-  setMode(UI_MODES.includes(ui.mode) ? ui.mode : "synthetic");
+  setMode(UI_MODES.includes(ui.mode) ? ui.mode : "live");
 })();

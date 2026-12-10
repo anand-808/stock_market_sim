@@ -47,7 +47,7 @@
 
   function currentMode() {
     const b = document.querySelector("[data-mode][aria-selected='true']");
-    return b ? b.dataset.mode : "synthetic";
+    return b ? b.dataset.mode : "live";
   }
   function clickMode(mode) {
     const b = document.querySelector(`[data-mode="${mode}"]`);
@@ -67,7 +67,7 @@
     store(PAGE_KEY, name);
     // Pages that are app.js data sources switch the source; the others need a market source.
     if (PAGE_MODE[name]) clickMode(PAGE_MODE[name]);
-    else if (!MARKET_MODES.includes(currentMode())) clickMode(store(MARKET_KEY) || "synthetic");
+    else if (!MARKET_MODES.includes(currentMode())) clickMode(store(MARKET_KEY) || "live");   // Live market is the first source
     document.querySelectorAll("[data-page]").forEach((el) => {
       el.classList.toggle("page-on", el.dataset.page.split(" ").includes(name));
     });

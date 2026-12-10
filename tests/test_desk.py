@@ -100,7 +100,10 @@ def test_view_applies_market_settings_and_strategy_inputs(desk):
     untouched = next(x for x in view["strategies"] if x["key"] == "short_straddle")
     assert untouched["edited"] is False
     stepped = post_view(desk, {"source": {"mode": "synthetic", "action": "step"}, "settings": {"unit_multiple": 30}})
-    assert stepped["ts"] > view["ts"] and stepped["market"]["spot"] == 51000
+    # The Spot input follows the market as it moves, so a change starts from where it is now;
+    # the other market inputs stay as they were set.
+    assert stepped["ts"] > view["ts"] and stepped["market"]["spot"] == stepped["spot"]
+    assert stepped["market"]["strike_step"] == 100
 
 
 def test_view_custom_strategy(desk):
