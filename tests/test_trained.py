@@ -54,3 +54,36 @@ def test_trained_parameters_only_for_real_history():
     synthetic = synthetic_daily_bars(date(2022, 1, 3), 300, seed=3)
     assert trained_forecaster("gjr_garch", synthetic) is None
 
+
+def test_regime_model_round_trip_and_trend_split():
+    from optionselling.regime import HiddenMarkovModel, regime_observations
+
+    bars = history_bars()[-700:]
+    _, X = regime_observations(bars)
+    m = HiddenMarkovModel(seed=0, n_init=2).fit(X)
+    m2 = HiddenMarkovModel.from_dict(m.to_dict())
+    a, b = m.calls(X), m2.calls(X)
+    assert all(math.isclose(x[k], y[k], abs_tol=1e-9) for x, y in zip(a, b) for k in x)
+    m2.names = {0: "stressed", 1: "calm", 2: "calm"}
+    m2.trend_split = 1.0
+    calls = m2.calls(X)
+    for row, p in zip(X, calls):
+        if row[0] < 1.0:
+            assert p["trending"] == 0.0
+        else:
+            assert p["calm"] == 0.0
+        assert math.isclose(sum(p.values()), 1.0)
+
+
+def test_trained_regime_only_for_real_history():
+    from optionselling.regime import regime_model_for, regime_observations, trained_regime_model
+
+    raw = load_model_json("regime")
+    if raw is None:   # not trained yet in this checkout
+        return
+    real = history_bars()
+    assert trained_regime_model(real) is not None
+    synthetic = synthetic_daily_bars(date(2022, 1, 3), 300, seed=3)
+    assert trained_regime_model(synthetic) is None
+    _, X = regime_observations(synthetic)
+    assert regime_model_for(synthetic, X).loglik != raw["model"]["loglik"]

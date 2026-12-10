@@ -387,16 +387,16 @@ class OvernightPlanner:
 
         if len(bars) < self.model_bars:
             return rule_regime(bars) if len(bars) > 1 else {}
-        from .regime import HiddenMarkovModel, regime_observations
+        from .regime import regime_model_for, regime_observations
 
         days, X = regime_observations(bars)
         if self._regime_model is None or self._regime_fit_at + self.regime_refit_every <= len(bars):
             try:
-                self._regime_model = HiddenMarkovModel(seed=0).fit(X)
+                self._regime_model = regime_model_for(bars, X)
                 self._regime_fit_at = len(bars)
             except (ValueError, np.linalg.LinAlgError):
                 return rule_regime(bars)
-        probs = self._regime_model.regime_probabilities(self._regime_model.filter(X))
+        probs = self._regime_model.calls(X)
         return {d: max(p, key=p.get) for d, p in zip(days, probs)}
 
     def model(self, bars, events=(), holidays=frozenset()) -> tuple[GapModel, dict]:
