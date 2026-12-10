@@ -311,7 +311,7 @@ def _gap_scores(y: float, sample: np.ndarray) -> tuple[float, bool, float]:
     return loss, bool(qs[0] <= y <= qs[-1]), float(np.mean(np.abs(sample) >= 0.005))
 
 
-def train_gap(bars, say=print, split_day: str = "2021-01-01") -> dict:
+def train_gap(bars, say=print, split_day: str = "2021-01-01", recent: int = 1250) -> dict:
     from .carry import GAP_HISTORY_START, GapModel, close_strength, strength_bin
 
     used = [b for b in bars if b["day"] >= GAP_HISTORY_START]
@@ -339,8 +339,9 @@ def train_gap(bars, say=print, split_day: str = "2021-01-01") -> dict:
     test = [(r, prev) for r, prev in zip(model.records, used) if r["day"] >= split_day]
     past = GapModel()
     past.records = train_recs
+    recent_past = GapModel(recent=recent)   # rolling: each night sees the `recent` nights before it
     everything = np.array([r["gap"] for r in train_recs])
-    s = {"all_past_gaps": [], "conditioned": [], "conditioned_vix_scaled": []}
+    s = {"all_past_gaps": [], "conditioned": [], "conditioned_vix_scaled": [], "recent_conditioned_vix_scaled": []}
     inside = {k: [] for k in s}
     big_pred = {k: [] for k in s}
     big_true = []
@@ -351,6 +352,9 @@ def train_gap(bars, say=print, split_day: str = "2021-01-01") -> dict:
                 "conditioned": past.conditional_records(regime_first=True, **cond)[0],
                 "conditioned_vix_scaled": past.scaled_sample(prev.get("vix_close"), regime_first=True, **cond)[0]}
         cand["conditioned"] = np.array([r["gap"] for r in cand["conditioned"]])
+        recent_past.records = [r for r in model.records if r["day"] < rec["day"]]
+        cand["recent_conditioned_vix_scaled"] = recent_past.scaled_sample(prev.get("vix_close"), regime_first=True,
+                                                                          **cond)[0]
         big_true.append(abs(rec["gap"]) >= 0.005)
         for k, sample in cand.items():
             loss, ok, p_big = _gap_scores(rec["gap"], sample)
@@ -374,6 +378,9 @@ def train_gap(bars, say=print, split_day: str = "2021-01-01") -> dict:
                 "vix": None if not math.isfinite(r["vix"]) else round(r["vix"], 4)} for r in model.records]
     return {"kind": "gap_model", "version": 1, "trained_at": _stamp(), "history": history_info(bars),
             "records_first_day": records[0]["day"], "records_last_day": records[-1]["day"],
+            "recent_nights": recent,
+            "recent_choice": "draw from the last 1,250 nights only: chosen on 2016-2020 among all / 750 / 1,250 nights and "
+                             "widening multipliers 1.0-1.4 (lowest quantile loss), then scored on 2021-2026 below",
             "conditions": "regime (trained regime model, at the previous close), close strength (weak / mid / strong "
                           "third of the day's range), weekend or holiday break; scheduled events and global cues "
                           "(GIFT Nifty, US close) are not in the history yet, so every record has event false and cue null",

@@ -137,3 +137,16 @@ def test_export_datasets_one_folder_per_model(tmp_path):
             rows = list(csv.DictReader(fh))
         assert len(rows) == counts[name] and rows[0]["day"] <= rows[-1]["day"]
     assert (tmp_path / "premium" / "PENDING.md").exists() and (tmp_path / "README.md").exists()
+
+
+def test_gap_model_recent_window():
+    from optionselling.carry import GapModel, trained_gap_model
+
+    m = GapModel(min_count=1, recent=3)
+    m.records = [{"gap": g, "regime": "calm", "strength": "mid", "event": False, "long_break": False, "cue": None,
+                  "vix": math.nan, "intraday": 0.0} for g in (0.1, 0.2, 0.3, 0.4, 0.5)]
+    gaps, _ = m.conditional()
+    assert sorted(gaps.tolist()) == [0.3, 0.4, 0.5]
+    raw = load_model_json("gap")
+    if raw is not None:
+        assert trained_gap_model(history_bars()).recent == raw["recent_nights"]

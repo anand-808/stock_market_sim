@@ -66,8 +66,9 @@ def cue_lean(gift_nifty: float | None, spot: float, us_change: float | None = No
 class GapModel:
     """Overnight gaps (log open over previous close) with their conditions."""
 
-    def __init__(self, min_count: int = 15):
+    def __init__(self, min_count: int = 15, recent: int | None = None):
         self.min_count = min_count
+        self.recent = recent     # draw from the last `recent` nights only (None: all); see trained gap.json
         self.records: list[dict] = []
 
     def fit(self, bars, regimes: dict | None = None, events=(), holidays=frozenset(), cues: dict | None = None) -> "GapModel":
@@ -136,8 +137,9 @@ class GapModel:
             ("close strength", lambda r: r["strength"] == strength),
             ("all", lambda r: True),
         ]
+        pool = self.records[-self.recent:] if self.recent else self.records
         for label, keep in layers:
-            recs = [r for r in self.records if keep(r)]
+            recs = [r for r in pool if keep(r)]
             if len(recs) >= self.min_count or label == "all":
                 return recs, label
         return [], "none"
@@ -188,7 +190,7 @@ def trained_gap_model(bars, min_count: int = 15, regimes: dict | None = None, ev
     raw = load_model_json("gap")
     if not raw:
         return None
-    model = GapModel(min_count)
+    model = GapModel(min_count, raw.get("recent_nights"))
     model.records = [{**r, "vix": r["vix"] if r.get("vix") is not None else math.nan} for r in raw["records"]]
     newer = [b for b in bars if b["day"] >= raw["records_last_day"]]
     if len(newer) >= 2:
