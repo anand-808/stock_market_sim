@@ -92,5 +92,11 @@ those. v13 ships the real history and trains the models on it, one at a time.
 - The overnight planner and the carry decision use the trained records plus the nights after them
   (`carry.trained_gap_model`, `carry.gap_model_for`).
 
+## Training datasets, one folder per model
+- `python -m optionselling.cli training-data --out <folder>` writes each model's own dataset (the rows and
+  features it learnt from) into `<folder>/<model>/`, with a copy of the raw history and of the trained model
+  file, plus a README describing every column. premium/ and move/ get a PENDING.md. Written for this release
+  to `C:\Users\anand\Downloads\optionselling_training_data`.
+
 ## Phone build
 - `tools/build_web.py` packs `optionselling/trained/` too, so the phone app imports it.
