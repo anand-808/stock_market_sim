@@ -2,37 +2,54 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Desk">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#1a1a19">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
 <title>Option selling Desk</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="viz-root">
+<div class="app" id="app">
+  <nav id="side-nav" class="side-nav" aria-label="Main menu">
+    <div class="nav-brand">
+      <span class="nav-logo" aria-hidden="true">D</span>
+      <div><div class="nav-title">Option selling desk</div><div class="muted">Nifty · paper &amp; live</div></div>
+    </div>
+      <button type="button" class="nav-item" data-go="market"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><path d="M14 6h6v6"/></svg><span>Market</span></button>
+      <button type="button" class="nav-item" data-go="strategies"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>Strategies</span></button>
+      <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Positions</span></button>
+      <button type="button" class="nav-item" data-go="simulation"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><span>Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></span></button>
+      <button type="button" class="nav-item" data-go="orders"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7z"/><path d="M4 7h16M9 11h6"/></svg><span>Groww orders <span id="groww-tab-badge" class="badge-count" hidden>0</span></span></button>
+      <button type="button" class="nav-item" data-go="footprint"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18M12 6v12M18 4v14"/><path d="M4 8h4M10 10h4M16 7h4"/></svg><span>Footprint</span></button>
+      <button type="button" class="nav-item" data-go="opening"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><span>Opening model</span></button>
+      <button type="button" class="nav-item" data-go="news"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/></svg><span>News</span></button>
+      <button type="button" class="nav-item" data-go="settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
+    <div class="nav-foot muted" id="nav-foot">Paper trading unless you turn real orders on.</div>
+  </nav>
+  <div id="nav-scrim" class="nav-scrim" hidden></div>
+
+  <div class="viz-root">
   <header class="top">
+    <button id="nav-toggle" type="button" class="icon-btn" aria-label="Open menu" aria-controls="side-nav" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
     <div class="brand">
-      <div class="h1" role="heading" aria-level="1">Option selling desk</div>
+      <div class="h1" id="page-title" role="heading" aria-level="1">Market</div>
       <div id="stamp" class="muted"></div>
     </div>
     <div class="top-actions">
-      <span id="groww-badge" class="status-pill" title="Groww real order execution status">Groww: Not connected</span>
       <span id="status" class="status-pill" role="status" hidden></span>
-      <button id="notify-open" type="button" class="quiet" aria-haspopup="dialog" title="Telegram notifications">Telegram</button>
-      <button id="theme" type="button" class="quiet" aria-label="Switch colour theme">Theme: auto</button>
-      <button id="logout" type="button" class="quiet" hidden>Log out</button>
+      <span id="groww-badge" class="status-pill" title="Groww real order status">Groww: Not connected</span>
     </div>
   </header>
 
-  <section class="filters" aria-label="Data source">
-    <div class="seg" role="tablist" aria-label="Source">
+  <section class="filters" aria-label="Data source" data-page="market strategies positions simulation orders">
+    <div class="seg source-tabs" role="tablist" aria-label="Source">
       <button type="button" role="tab" data-mode="live" aria-selected="true">Live market</button>
       <button type="button" role="tab" data-mode="stored" aria-selected="false">History</button>
       <button type="button" role="tab" data-mode="synthetic" aria-selected="false">Practice market</button>
-      <button type="button" role="tab" data-mode="simlab" aria-selected="false">Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></button>
-      <button type="button" role="tab" data-mode="groww" aria-selected="false">Groww Orders <span id="groww-tab-badge" class="badge-count" hidden>0</span></button>
+      <button type="button" role="tab" data-mode="simlab" aria-selected="false" hidden>Simulation</button>
+      <button type="button" role="tab" data-mode="groww" aria-selected="false" hidden>Groww orders</button>
     </div>
     <div class="group practice-bar" data-for="synthetic" hidden>
       <label class="inp inline"><span>Spot</span><input id="pm-spot" type="number" step="10" min="100" max="10000000" inputmode="decimal"></label>
@@ -88,16 +105,6 @@
     </div>
   </section>
 
-  <section class="card search-card" aria-label="Search stocks and options">
-    <div class="search-bar">
-      <input id="search-input" type="search" placeholder="Search any stock, index, or option (e.g. RELIANCE, TCS, NIFTY 25000 CE)…" aria-label="Search stocks or options">
-      <button id="search-btn" type="button">Search</button>
-      <span id="search-hint" class="muted"></span>
-    </div>
-    <div id="search-results" class="search-results" hidden></div>
-    <div id="watchlist" class="watchlist" hidden></div>
-  </section>
-
   <div id="token-banner" class="notice token-banner" role="alert" hidden>
     <div class="token-banner-text" id="token-banner-text"></div>
     <div class="token-banner-form">
@@ -116,7 +123,19 @@
   </div>
   <div id="notice" class="notice" role="status" hidden></div>
 
-  <section id="simlab-panel" class="simlab-panel" hidden aria-label="Interactive what-if simulation">
+  <section class="index-strip" id="index-strip" aria-label="Index prices" data-page="market"></section>
+
+  <section class="card search-card" aria-label="Search stocks and options" data-page="market">
+    <div class="search-bar">
+      <input id="search-input" type="search" placeholder="Search any stock, index, or option (e.g. RELIANCE, TCS, NIFTY 25000 CE)…" aria-label="Search stocks or options">
+      <button id="search-btn" type="button">Search</button>
+      <span id="search-hint" class="muted"></span>
+    </div>
+    <div id="search-results" class="search-results" hidden></div>
+    <div id="watchlist" class="watchlist" hidden></div>
+  </section>
+
+  <section id="simlab-panel" class="simlab-panel" hidden aria-label="Interactive what-if simulation" data-page="simulation">
     <section class="card">
       <div class="card-head">
         <div>
@@ -250,32 +269,13 @@
     </section>
   </section>
 
-  <section id="groww-panel" class="simlab-panel" hidden aria-label="Groww Real Order Execution & Portfolio">
+  <section id="groww-panel" class="simlab-panel" hidden aria-label="Groww Real Order Execution & Portfolio" data-page="orders">
     <section class="card">
       <div class="card-head">
         <div>
-          <div class="h2" role="heading" aria-level="2">Groww order execution (live data stays on Indstocks)</div>
-          <div id="groww-conn-note" class="note">Connect your Groww Trading API token (₹0 free order tier; expires 06:00 IST) or API Key + Secret. All live market quotes stay on Indstocks.</div>
+          <div class="h2" role="heading" aria-level="2">Funds &amp; margin</div>
+          <div class="note">Connect Groww in <a href="#settings" data-go="settings">Settings</a>. Live market data stays on your data broker.</div>
         </div>
-        <div class="broker-actions">
-          <button id="groww-sync-btn" type="button">Sync account</button>
-          <button id="groww-disconnect-btn" type="button" class="quiet">Disconnect</button>
-        </div>
-      </div>
-      <div class="gtt-builder">
-        <label class="inp">
-          <span>Access token (direct)</span>
-          <input id="groww-token" type="password" placeholder="Paste Groww daily access token…" autocomplete="off">
-        </label>
-        <label class="inp">
-          <span>OR API key</span>
-          <input id="groww-api-key" type="text" placeholder="Groww User API key" autocomplete="off">
-        </label>
-        <label class="inp">
-          <span>API secret</span>
-          <input id="groww-api-secret" type="password" placeholder="Groww API secret" autocomplete="off">
-        </label>
-        <button id="groww-connect-btn" type="button" class="exec-sim">Save &amp; Connect Groww</button>
       </div>
       <div class="tiles" id="groww-margin-tiles"></div>
     </section>
@@ -309,52 +309,9 @@
   </section>
 
   <div class="layout" id="desk-layout">
-    <aside class="card inputs" aria-label="Inputs">
-      <details id="inputs-details" open>
-        <summary>
-          <span class="h2">Inputs</span>
-          <span class="muted">the desk recalculates as you type</span>
-        </summary>
-        <div class="inputs-body">
-          <div class="fieldset" id="broker-fieldset" role="group" aria-labelledby="broker-title">
-            <div class="group-title" id="broker-title">Live broker settings</div>
-            <label class="inp">
-              <span>Broker</span>
-              <select id="broker-select"></select>
-            </label>
-            <div id="broker-fields" class="broker-fields"></div>
-            <div class="broker-actions">
-              <button id="broker-connect" type="button">Save &amp; Connect</button>
-              <button id="broker-disconnect" type="button" class="quiet">Disconnect</button>
-            </div>
-            <div class="note" id="broker-status-text"></div>
-          </div>
-          <div class="fieldset" role="group" aria-labelledby="market-title">
-            <div class="group-title" id="market-title">Practice market</div>
-            <div class="fields" id="market-fields"></div>
-            <div class="note" id="market-note">Changes apply to the running market at once; the time and open trades are kept. A new seed starts a new market.</div>
-          </div>
-          <div class="fieldset" role="group" aria-labelledby="settings-title">
-            <div class="group-title" id="settings-title">Settings</div>
-            <div class="fields" id="settings-fields"></div>
-          </div>
-          <div class="fieldset" role="group" aria-labelledby="costs-title">
-            <div class="group-title" id="costs-title">Order costs</div>
-            <div class="fields" id="cost-fields"></div>
-          </div>
-          <div class="fieldset" role="group" aria-labelledby="risk-title">
-            <div class="group-title" id="risk-title">Risk limits for buying</div>
-            <div class="fields" id="risk-fields"></div>
-          </div>
-          <button id="inputs-reset" type="button" class="quiet">Reset all inputs</button>
-        </div>
-      </details>
-    </aside>
-
     <main id="main">
-      <section class="tiles" id="tiles" aria-label="Market state"></section>
-
-      <section class="card">
+      <section class="tiles" id="tiles" aria-label="Market state" data-page="market"></section>
+      <section class="card" data-page="market">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">Open interest by strike</div>
           <div class="legend" id="oi-legend"></div>
@@ -362,8 +319,7 @@
         <div class="chart" id="oi-chart"></div>
         <div class="note" id="buildup"></div>
       </section>
-
-      <div class="row">
+      <div class="row" data-page="market">
         <section class="card">
           <div class="card-head">
             <div class="h2" role="heading" aria-level="2">IV smile</div>
@@ -379,8 +335,29 @@
           <div class="summary" id="summary"></div>
         </section>
       </div>
+      <section class="card" data-page="market">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Option chain</div>
+            <div class="note" id="chain-expiry-note"></div>
+          </div>
+          <div class="seg small" id="chain-view">
+            <button type="button" data-view="prices" aria-pressed="true">Prices</button>
+            <button type="button" data-view="sens" aria-pressed="false">Greeks</button>
+          </div>
+        </div>
+        <div class="tabs-scroll chain-expiries"><div class="seg" id="chain-expiries" role="tablist" aria-label="Expiry"></div></div>
+        <div class="table-wrap"><table id="chain" class="num"></table></div>
+        <div class="note" id="chain-note"></div>
+      </section>
+      <section class="card" id="coverage-card" hidden data-page="market">
+        <div class="card-head">
+          <div class="h2" role="heading" aria-level="2">Snapshot coverage</div>
+        </div>
+        <div id="coverage" class="coverage"></div>
+      </section>
 
-      <section class="card">
+      <section class="card" data-page="strategies">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">Strategies</div>
           <div class="legend" id="payoff-legend"></div>
@@ -439,8 +416,7 @@
           <div class="note" id="carry-reasons"></div>
         </div>
       </section>
-
-      <section class="card" id="basket-card">
+      <section class="card" id="basket-card" data-page="strategies">
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Order basket <span id="basket-count" class="muted"></span></div>
@@ -448,7 +424,7 @@
           </div>
           <div class="basket-actions">
             <button id="basket-clear" type="button" class="quiet">Clear</button>
-            <button id="exec-real" type="button" class="exec-real" disabled title="Connect Groww in Groww Orders to enable real order placement">Execute Real (Groww)</button>
+            <button id="exec-real" type="button" class="exec-real" disabled title="Connect Groww in Settings to enable real order placement">Execute Real (Groww)</button>
             <button id="exec-sim" type="button" class="exec-sim">Execute in Simulation</button>
           </div>
         </div>
@@ -456,7 +432,7 @@
         <div class="table-wrap"><table id="basket-table" class="num"></table></div>
       </section>
 
-      <section class="card" id="sim-card">
+      <section class="card" id="sim-card" data-page="positions">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">Paper simulator</div>
           <div class="muted" id="sim-mode"></div>
@@ -535,8 +511,19 @@
           <div id="sim-journal" class="journal-list"></div>
         </details>
       </section>
+      <section class="card" id="history-card" data-page="positions">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Trade history</div>
+            <div class="note">Every paper trade saved on this desk, newest first. Trades marked <b>P-</b> came from the phone app.</div>
+          </div>
+          <button id="history-refresh" type="button" class="quiet">Refresh</button>
+        </div>
+        <div class="tiles" id="history-tiles"></div>
+        <div class="table-wrap"><table id="history-table" class="num"></table></div>
+      </section>
 
-      <section class="card" id="news-card" hidden>
+      <section class="card" id="news-card" hidden data-page="news">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">News and calendar</div>
           <div class="muted" id="news-window"></div>
@@ -559,29 +546,262 @@
         <div class="news-list" id="news-list"></div>
         <div class="note">News only reduces risk here: a major headline tightens SLs for a while, pauses new trades and makes the evaluator skip. It never opens a trade.</div>
       </section>
+      <div id="news-empty" class="notice" data-page="news">No news panel for this market yet. It shows on the practice and live markets once the desk has headlines or calendar events.</div>
 
-      <section class="card">
+      <section class="card" data-page="footprint">
         <div class="card-head">
-          <div class="h2" role="heading" aria-level="2">Option chain</div>
-          <div class="seg small" id="chain-view">
-            <button type="button" data-view="prices" aria-pressed="true">Prices</button>
-            <button type="button" data-view="sens" aria-pressed="false">Greeks</button>
+          <div>
+            <div class="h2" role="heading" aria-level="2">Footprint</div>
+            <div class="note" id="fp-sub">Volume at each price inside the candle: sellers hitting the bid × buyers lifting the ask.</div>
           </div>
+          <span id="fp-status" class="status-pill">Loading</span>
         </div>
-        <div class="table-wrap"><table id="chain" class="num"></table></div>
-        <div class="note" id="chain-note"></div>
+        <div class="fp-controls">
+          <label class="inp fp-inst"><span>Instrument</span><select id="fp-code"></select></label>
+          <div class="inp"><span>Candle</span><div class="seg small" id="fp-tf" role="group" aria-label="Candle length">
+            <button type="button" data-v="1">1m</button><button type="button" data-v="3">3m</button><button type="button" data-v="5">5m</button><button type="button" data-v="15">15m</button><button type="button" data-v="30">30m</button></div></div>
+          <label class="inp"><span>Row size</span><select id="fp-row">
+            <option value="auto">Auto</option><option>0.05</option><option>0.1</option><option>0.25</option><option>0.5</option><option>1</option><option>2</option><option>2.5</option><option>5</option><option>10</option></select></label>
+          <label class="inp"><span>Imbalance</span><select id="fp-ratio"><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
+          <div class="inp"><span>Show</span><div class="seg small" id="fp-mode" role="group" aria-label="Cell content">
+            <button type="button" data-v="bidask">Bid × Ask</button><button type="button" data-v="delta">Delta</button><button type="button" data-v="volume">Volume</button></div></div>
+        </div>
+        <div id="fp-live-hint" class="note" hidden>No live instrument yet. Footprints build from the broker stream: connect the broker in Settings and the
+          desk collects every streamed contract that trades (Nifty futures and anything on your watchlist). Until then, practise on the demo.</div>
+        <div id="fp-scroll" class="fp-scroll"><div id="fp-chart" class="fp-chart"></div></div>
+        <div class="fp-legend note"><span class="fp-key sell"></span>sellers (hit bid) <span class="fp-key buy"></span>buyers (lift ask)
+          <span class="fp-key poc"></span>POC: most traded row <span class="fp-key va"></span>value area (70%)
+          <b class="pos">bold green</b>/<b class="neg">red</b> = diagonal imbalance · shaded band = stacked imbalances · click a candle to read it</div>
       </section>
 
-      <section class="card" id="coverage-card" hidden>
+      <section class="card" data-page="footprint">
+        <div class="h2" role="heading" aria-level="2">Reading: <span id="fp-read-title"></span></div>
+        <ul id="fp-read" class="fp-read"></ul>
+      </section>
+
+      <section class="card" data-page="footprint">
+        <details>
+          <summary class="h2">How to read a footprint</summary>
+          <ul class="fp-help">
+            <li><b>Bid × Ask.</b> Left number: volume that sold into the bid (aggressive sellers). Right: volume that bought the ask (aggressive buyers). Delta = buyers − sellers.</li>
+            <li><b>Imbalance.</b> Compared diagonally: buyers at a price against sellers one row below (and sellers against buyers one row above). At the chosen ratio or more, the number turns bold.</li>
+            <li><b>Stacked imbalances.</b> Three or more in a row on one side: an aggressive push. The zone often holds as support (buy) or resistance (sell) when price comes back.</li>
+            <li><b>POC and value area.</b> The boxed row traded most; the thin bar marks where 70% traded. A POC at the top of a red candle or the bottom of a green one means the move came on thin volume.</li>
+            <li><b>Absorption.</b> A green candle on negative delta (or red on positive): aggressive orders were soaked up by passive ones, often near a turn.</li>
+            <li><b>Unfinished auction.</b> Both sides still traded at the exact high or low: the auction there is not done and price often revisits it.</li>
+            <li><b>Data limits.</b> The broker streams the last price, best bid/ask and cumulative volume, not each trade. Each tick's new volume is put at its last price and classed by the quote before it (Lee-Ready). Collection starts when the desk starts and lives in memory.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section class="card" data-page="opening">
         <div class="card-head">
-          <div class="h2" role="heading" aria-level="2">Snapshot coverage</div>
+          <div>
+            <div class="h2" role="heading" aria-level="2">Opening price model</div>
+            <div class="note">Where every Nifty option should open at 9:15, for every expiry. The desk runs it by itself at
+              <b>09:10</b> on trading days, once the futures pre-open price has settled, and scores it against the first trades.</div>
+          </div>
+          <span id="op-auto" class="status-pill">Automatic run</span>
         </div>
-        <div id="coverage" class="coverage"></div>
+        <div id="op-auto-note" class="note"></div>
       </section>
 
-      <div class="caution" id="caution"></div>
+      <section class="card" data-page="opening">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Inputs</div>
+            <div class="note">Fetched for you: previous closes from the desk's last snapshot, the futures pre-open price from the live broker. Type a value only to override it.</div>
+          </div>
+          <button id="op-fetch" type="button" class="quiet">Fetch again</button>
+        </div>
+        <div class="fields opening-form">
+          <label class="inp"><span>Open date</span><input id="op-date" type="date"></label>
+          <label class="inp"><span>Futures pre-open</span><input id="op-fut" type="number" step="0.05" placeholder="from the broker"></label>
+          <label class="inp"><span>Futures last close</span><input id="op-close" type="number" step="0.05" placeholder="from history"></label>
+          <label class="inp"><span>India VIX now (optional)</span><input id="op-vix" type="number" step="0.05" placeholder="starts at 9:15"></label>
+        </div>
+        <div id="op-inputs" class="op-inputs"></div>
+        <div class="actions-row">
+          <button id="op-predict" type="button" class="primary">Predict whole chain now</button>
+          <button id="op-example" type="button" class="quiet">Show worked example</button>
+        </div>
+        <div id="op-msg" class="note"></div>
+      </section>
+
+      <section class="card" data-page="opening" id="op-result-card" hidden>
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2" id="op-result-title">Predicted opening prices</div>
+            <div class="note" id="op-result-note"></div>
+          </div>
+          <button id="op-score" type="button" class="quiet" hidden>Score &amp; save errors</button>
+        </div>
+        <div class="tabs-scroll"><div class="seg" id="op-expiries" role="tablist" aria-label="Expiry"></div></div>
+        <div id="op-summary" class="tiles" hidden></div>
+        <div class="table-wrap"><table id="op-table" class="num op-chain"></table></div>
+      </section>
+
+      <section class="card" data-page="opening">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Past predictions</div>
+            <div class="note">Every run is kept with its inputs and the time it was made, so the score is honest.</div>
+          </div>
+          <button id="op-runs-refresh" type="button" class="quiet">Refresh</button>
+        </div>
+        <div class="table-wrap"><table id="op-runs" class="num"></table></div>
+      </section>
+
+      <section class="card" data-page="opening">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Error history</div>
+            <div class="note">Saved every day after the open is scored: how far off the model was, per expiry, next to the previous close it has to beat.
+              The download has every contract with its inputs (gap, moneyness, days to expiry, IV, delta…) for improving the model later.</div>
+          </div>
+          <button id="op-errors-csv" type="button">Download errors (CSV)</button>
+        </div>
+        <div id="op-score-tiles" class="tiles" hidden></div>
+        <div class="table-wrap"><table id="op-scores" class="num"></table></div>
+      </section>
+
+      <div class="settings-stack" data-page="settings">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <div class="h2" role="heading" aria-level="2">Broker connections</div>
+              <div class="note">Tokens and keys are kept on the computer running the desk, outside the project folder.</div>
+            </div>
+          </div>
+          <div class="settings-split">
+            <div class="settings-block">
+          <div class="fieldset" id="broker-fieldset" role="group" aria-labelledby="broker-title">
+            <div class="group-title" id="broker-title">Market data broker</div>
+            <label class="inp">
+              <span>Broker</span>
+              <select id="broker-select"></select>
+            </label>
+            <div id="broker-fields" class="broker-fields"></div>
+            <div class="broker-actions">
+              <button id="broker-connect" type="button">Save &amp; Connect</button>
+              <button id="broker-disconnect" type="button" class="quiet">Disconnect</button>
+            </div>
+            <div class="note" id="broker-status-text"></div>
+          </div>
+            </div>
+            <div class="settings-block" id="groww-settings">
+              <div class="group-title">Groww (real orders)</div>
+              <div id="groww-conn-note" class="note">Connect your Groww Trading API token (expires 06:00 IST) or API key + secret. Live market quotes stay on your data broker.</div>
+              <div class="broker-fields">
+                <label class="inp">
+                  <span>Access token (direct)</span>
+                  <input id="groww-token" type="password" placeholder="Paste Groww daily access token…" autocomplete="off">
+                </label>
+                <label class="inp">
+                  <span>Or API key</span>
+                  <input id="groww-api-key" type="text" placeholder="Groww user API key" autocomplete="off">
+                </label>
+                <label class="inp">
+                  <span>API secret</span>
+                  <input id="groww-api-secret" type="password" placeholder="Groww API secret" autocomplete="off">
+                </label>
+              </div>
+              <div class="broker-actions">
+                <button id="groww-connect-btn" type="button" class="primary">Save &amp; Connect</button>
+                <button id="groww-sync-btn" type="button">Sync account</button>
+                <button id="groww-disconnect-btn" type="button" class="quiet">Disconnect</button>
+              </div>
+              <div class="note" id="live-orders-state"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <div class="h2" role="heading" aria-level="2">Notifications</div>
+              <div class="note">Telegram alerts for trades, exits, risk and data problems.</div>
+            </div>
+            <button id="notify-open" type="button" aria-haspopup="dialog">Telegram</button>
+          </div>
+        </section>
+
+        <section class="card inputs">
+          <details id="inputs-details" open>
+            <summary>
+              <span class="h2">Market, strategy &amp; risk inputs</span>
+              <span class="muted">the desk recalculates as you type</span>
+            </summary>
+            <div class="inputs-body">
+          <div class="fieldset" role="group" aria-labelledby="market-title">
+            <div class="group-title" id="market-title">Practice market</div>
+            <div class="fields" id="market-fields"></div>
+            <div class="note" id="market-note">Changes apply to the running market at once; the time and open trades are kept. A new seed starts a new market.</div>
+          </div>
+          <div class="fieldset" role="group" aria-labelledby="settings-title">
+            <div class="group-title" id="settings-title">Settings</div>
+            <div class="fields" id="settings-fields"></div>
+          </div>
+          <div class="fieldset" role="group" aria-labelledby="costs-title">
+            <div class="group-title" id="costs-title">Order costs</div>
+            <div class="fields" id="cost-fields"></div>
+          </div>
+          <div class="fieldset" role="group" aria-labelledby="risk-title">
+            <div class="group-title" id="risk-title">Risk limits for buying</div>
+            <div class="fields" id="risk-fields"></div>
+          </div>
+          <button id="inputs-reset" type="button" class="quiet">Reset all inputs</button>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div class="h2" role="heading" aria-level="2">Desk status</div>
+            <button id="health-refresh" type="button" class="quiet">Refresh</button>
+          </div>
+          <div id="health" class="health-list"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <div class="h2" role="heading" aria-level="2">Move trades between desks</div>
+              <div class="note">On the phone app: Export trades, then Import the file here on the laptop. Imported trades are named P-… and open ones keep being managed here. Importing the same file twice adds nothing.</div>
+            </div>
+          </div>
+          <div class="actions-row">
+            <button id="export-trades" type="button">Export trades</button>
+            <button id="import-btn" type="button">Import trades file…</button>
+            <input id="import-file" type="file" accept=".json,application/json" hidden>
+          </div>
+          <div id="import-result" class="note"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div class="h2" role="heading" aria-level="2">Appearance &amp; account</div>
+          </div>
+          <div class="actions-row">
+            <button id="theme" type="button" aria-label="Switch colour theme">Theme: auto</button>
+            <button id="logout" type="button" class="danger" hidden>Log out</button>
+          </div>
+        </section>
+      </div>
+
+            <div class="caution" id="caution" data-page="market strategies"></div>
     </main>
   </div>
+
+  <nav class="bottom-nav" aria-label="Quick menu">
+    <button type="button" data-go="market"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><path d="M14 6h6v6"/></svg><span>Market</span></button>
+    <button type="button" data-go="strategies"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>Strategies</span></button>
+    <button type="button" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Positions</span></button>
+    <button type="button" data-go="orders"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7z"/><path d="M4 7h16M9 11h6"/></svg><span>Orders</span></button>
+    <button type="button" id="bottom-more" aria-controls="side-nav"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>More</span></button>
+  </nav>
+  </div>
+</div>
 
   <div id="groww-modal-backdrop" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="groww-modal-title">
     <div class="modal-card">
@@ -642,7 +862,8 @@
   </div>
 
   <div id="tip" class="tip" hidden></div>
-</div>
 <script src="/app.js"></script>
+<script src="/shell.js"></script>
+<script src="/footprint.js"></script>
 </body>
 </html>

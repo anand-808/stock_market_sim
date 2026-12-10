@@ -1,0 +1,504 @@
+"use strict";
+
+// The page frame: side menu (a drawer and bottom bar on phones), pages, and the pages app.js does
+// not draw: Settings extras, trade history and the opening-price model. Loaded after app.js; it
+// switches app.js's data source by clicking its (partly hidden) source tabs.
+(function () {
+  const byId = (id) => document.getElementById(id);
+  const PAGES = {
+    market: "Market", strategies: "Strategies", positions: "Positions", simulation: "Simulation",
+    orders: "Groww orders", footprint: "Footprint", opening: "Opening model", news: "News", settings: "Settings",
+  };
+  const PAGE_MODE = { simulation: "simlab", orders: "groww" };
+  const MARKET_MODES = ["synthetic", "live", "stored"];
+  const PAGE_KEY = "desk-page";
+  const MARKET_KEY = "desk-market-mode";
+  const app = byId("app");
+  const fmt = (v, d = 2) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—"
+    : Number(v).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d }));
+  const rupees = (v) => (v === null || v === undefined ? "—" : (v < 0 ? "−₹" : "₹") + fmt(Math.abs(v), 0));
+  const esc = (s) => String(s === null || s === undefined ? "" : s).replace(/[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function store(key, value) {
+    try {
+      if (value === undefined) return localStorage.getItem(key);
+      localStorage.setItem(key, value);
+    } catch (e) { /* private mode: the page still works */ }
+    return null;
+  }
+
+  async function api(url, body) {
+    const opts = { cache: "no-store" };
+    if (body !== undefined) {
+      opts.method = "POST";
+      opts.headers = { "Content-Type": "application/json" };
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    let data = {};
+    try { data = await res.json(); } catch (e) { data = { error: res.statusText }; }
+    if (res.status === 401 && data.login) { window.location.href = "/login"; throw new Error("login needed"); }
+    if (!res.ok || data.error) throw new Error(data.error || res.statusText);
+    return data;
+  }
+
+  // ---------------------------------------------------------------- navigation
+
+  function currentMode() {
+    const b = document.querySelector("[data-mode][aria-selected='true']");
+    return b ? b.dataset.mode : "live";
+  }
+  function clickMode(mode) {
+    const b = document.querySelector(`[data-mode="${mode}"]`);
+    if (b && currentMode() !== mode) b.click();
+  }
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+    if (MARKET_MODES.includes(b.dataset.mode)) store(MARKET_KEY, b.dataset.mode);
+  }));
+
+  let page = null;
+  const onShow = {};
+
+  function showPage(name, opts) {
+    if (!PAGES[name]) name = "market";
+    const o = opts || {};
+    page = name;
+    store(PAGE_KEY, name);
+    // Pages that are app.js data sources switch the source; the others need a market source.
+    if (PAGE_MODE[name]) clickMode(PAGE_MODE[name]);
+    else if (!MARKET_MODES.includes(currentMode())) clickMode(store(MARKET_KEY) || "live");   // Live market is the first source
+    document.querySelectorAll("[data-page]").forEach((el) => {
+      el.classList.toggle("page-on", el.dataset.page.split(" ").includes(name));
+    });
+    document.querySelectorAll("[data-go]").forEach((b) => {
+      if (b.dataset.go === name) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
+    byId("page-title").textContent = PAGES[name];
+    document.title = PAGES[name] + " · Option desk";
+    app.dataset.current = name;
+    closeNav();
+    if (!o.keepScroll) window.scrollTo(0, 0);
+    if (onShow[name]) onShow[name]();
+    if (window.deskRedraw) requestAnimationFrame(() => window.deskRedraw());
+  }
+
+  function openNav() {
+    app.classList.add("nav-open");
+    byId("nav-scrim").hidden = false;
+    byId("nav-toggle").setAttribute("aria-expanded", "true");
+  }
+  function closeNav() {
+    app.classList.remove("nav-open");
+    byId("nav-scrim").hidden = true;
+    byId("nav-toggle").setAttribute("aria-expanded", "false");
+  }
+  byId("nav-toggle").addEventListener("click", () => (app.classList.contains("nav-open") ? closeNav() : openNav()));
+  byId("bottom-more").addEventListener("click", openNav);
+  byId("nav-scrim").addEventListener("click", closeNav);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNav(); });
+  document.addEventListener("click", (e) => {
+    const go = e.target.closest("[data-go]");
+    if (!go) return;
+    e.preventDefault();
+    showPage(go.dataset.go);
+  });
+  byId("groww-badge").addEventListener("click", () => showPage("orders"));
+  byId("open-broker-settings").addEventListener("click", () => {
+    showPage("settings");
+    byId("broker-fieldset").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  // app.js switches source on its own too (Execute in Simulation, the Groww badge): follow it.
+  const modeWatch = new MutationObserver(() => {
+    const mode = currentMode();
+    const want = { simlab: "simulation", groww: "orders" }[mode];
+    if (want && page !== want) showPage(want);
+    else if (!want && PAGE_MODE[page]) showPage("market");
+  });
+  document.querySelectorAll("[data-mode]").forEach((b) => modeWatch.observe(b, { attributes: true, attributeFilter: ["aria-selected"] }));
+
+  // Placing from the strategy page or the basket shows up on Positions / Simulation: say where.
+  byId("sim-place").addEventListener("click", () => { if (page !== "positions") flash("Placed: see Positions"); });
+
+  function flash(text) {
+    const s = byId("status");
+    s.textContent = text;
+    s.hidden = false;
+    clearTimeout(flash.t);
+    flash.t = setTimeout(() => { if (s.textContent === text) s.hidden = true; }, 3000);
+  }
+
+  // The news page says so when app.js has nothing to show.
+  const newsCard = byId("news-card");
+  const syncNews = () => { byId("news-empty").hidden = !newsCard.hidden; };
+  new MutationObserver(syncNews).observe(newsCard, { attributes: true, attributeFilter: ["hidden"] });
+  syncNews();
+
+  // ---------------------------------------------------------------- settings
+
+  onShow.settings = () => {
+    byId("inputs-details").open = true;   // app.js folds it on small screens; here it is the page
+    loadHealth();
+  };
+
+  function healthRow(label, value, state) {
+    return `<div class="health-row"><span>${esc(label)}</span><b class="${state || ""}">${esc(value)}</b></div>`;
+  }
+
+  async function loadHealth() {
+    const box = byId("health");
+    try {
+      const h = await api("/data/health");
+      const lg = h.logger;
+      byId("live-orders-state").innerHTML = h.live_orders
+        ? '<b class="bad">Real orders are ON.</b> Every order still asks you to confirm it.'
+        : "Real orders are <b>off</b>: the desk only previews them. Start the desk with <code>--allow-live-orders</code> to place them.";
+      box.innerHTML = [
+        healthRow("Data broker", h.broker ? `${h.broker}${h.broker_connected ? " · connected" : " · not connected"}` : "none",
+          h.broker_connected ? "ok" : ""),
+        healthRow("Groww", h.groww_connected ? "connected" : "not connected", h.groww_connected ? "ok" : ""),
+        healthRow("Real orders", h.live_orders ? "ON" : "off (preview only)", h.live_orders ? "bad" : "ok"),
+        healthRow("Telegram", h.telegram ? "on" : "off", h.telegram ? "ok" : ""),
+        healthRow("Runs in the background", h.background ? "yes (server)" : "no", ""),
+        healthRow("Open paper positions", String(h.open_positions), ""),
+        lg ? healthRow("Data logger", lg.ok ? (lg.in_session ? "recording" : "market closed") : "problem", lg.ok ? "ok" : "bad") : "",
+        lg && lg.reason ? `<div class="note">${esc(lg.reason)}</div>` : "",
+        `<div class="note">Database: ${esc(h.db)}</div>`,
+      ].join("");
+    } catch (err) {
+      box.innerHTML = `<div class="note error">${esc(err.message)}</div>`;
+    }
+  }
+  byId("health-refresh").addEventListener("click", loadHealth);
+
+  byId("export-trades").addEventListener("click", async () => {
+    const out = byId("import-result");
+    out.textContent = "Exporting…";
+    try {
+      const bundle = await api("/data/export?source=" + (window.DESK_RELAY_URL !== undefined ? "phone" : "desk"));
+      const blob = new Blob([JSON.stringify(bundle)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `desk-trades-${bundle.exported_at.replace(/[:T]/g, "-").slice(0, 16)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      const s = bundle.summary || {};
+      out.textContent = `Exported ${s.positions || 0} position(s), ${s.open || 0} open. Send the file to the laptop and import it there.`;
+    } catch (err) {
+      out.textContent = "Export failed: " + err.message;
+    }
+  });
+
+  byId("import-btn").addEventListener("click", () => byId("import-file").click());
+  byId("import-file").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    const out = byId("import-result");
+    if (!file) return;
+    out.textContent = "Importing " + file.name + "…";
+    try {
+      const bundle = JSON.parse(await file.text());
+      const r = await api("/data/import", { bundle, prefix: "P-" });
+      out.innerHTML = `Added <b>${r.trades_added}</b> trade(s) to the history and <b>${r.positions_added}</b> position(s)` +
+        ` (${r.open_added} open, now managed here). Skipped ${r.trades_skipped + r.positions_skipped} already imported.` +
+        (r.unreadable.length ? `<br>Could not read: ${esc(r.unreadable.join("; "))}` : "");
+      flash("Trades imported");
+    } catch (err) {
+      out.textContent = "Import failed: " + err.message;
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  // ---------------------------------------------------------------- trade history
+
+  onShow.positions = loadHistory;
+  async function loadHistory() {
+    try {
+      const h = await api("/data/trades?limit=300");
+      const closed = h.closed || 0;
+      byId("history-tiles").innerHTML = [
+        ["Trades", String(h.trades.length)], ["Open", String(h.open || 0)],
+        ["Closed P&L", rupees(h.net || 0), (h.net || 0) >= 0 ? "tile-pos" : "tile-neg"],
+        ["Win rate", closed ? Math.round(100 * (h.wins || 0) / closed) + "%" : "—"],
+      ].map(([l, v, c]) => `<div class="tile ${c || ""}"><span class="label">${l}</span><span class="value">${v}</span></div>`).join("");
+      const rows = h.trades.map((t) => {
+        const gd = t.gd;
+        return `<tr><td class="text">${esc(t.trade_id)}${t.trade_id.startsWith("P-") ? ' <span class="chip">phone</span>' : ""}</td>` +
+          `<td class="text">${esc(t.strategy)}</td><td class="text">${esc((t.opened_local || "").replace("T", " ").slice(0, 16))}</td>` +
+          `<td>${fmt(t.entry_premium)}</td><td class="text ${t.status === "open" ? "status-open" : ""}">${esc(t.status)}</td>` +
+          `<td class="text">${esc(t.exit_reason || "")}</td>` +
+          `<td class="${gd > 0 ? "gd-pos" : gd < 0 ? "gd-neg" : ""}">${gd === null || gd === undefined ? "—" : rupees(gd)}</td></tr>`;
+      }).join("");
+      byId("history-table").innerHTML = h.trades.length
+        ? "<thead><tr><th class='text'>Trade</th><th class='text'>Strategy</th><th class='text'>Opened</th><th>Premium</th>" +
+          "<th class='text'>Status</th><th class='text'>Exit</th><th>P&amp;L</th></tr></thead><tbody>" + rows + "</tbody>"
+        : "<tbody><tr><td class='text muted'>No paper trades yet.</td></tr></tbody>";
+    } catch (err) {
+      byId("history-table").innerHTML = `<tbody><tr><td class="text error">${esc(err.message)}</td></tr></tbody>`;
+    }
+  }
+  byId("history-refresh").addEventListener("click", loadHistory);
+
+  // ---------------------------------------------------------------- opening-price model
+
+  const op = { batch: null, expiry: null, fetched: false };
+  const num = (id) => (byId(id).value === "" ? null : Number(byId(id).value));
+  const opMsg = (html) => { byId("op-msg").innerHTML = html; };
+  const opErr = (err) => opMsg(`<span class="error">${esc(err.message || err)}</span>`);
+  const hhmm = (iso) => String(iso || "").replace("T", " ").slice(0, 16);
+  const dayLabel = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+  onShow.opening = () => {
+    if (!op.fetched) fetchInputs();
+    loadRuns();
+  };
+
+  function overrides() {
+    return { open_date: byId("op-date").value || null, fut_preopen: num("op-fut"), fut_close: num("op-close"),
+      vix_now: num("op-vix") };
+  }
+
+  async function fetchInputs() {
+    op.fetched = true;
+    byId("op-inputs").innerHTML = '<span class="muted">Fetching inputs…</span>';
+    try {
+      const r = await api("/data/opening", Object.assign({ action: "inputs" }, overrides()));
+      const i = r.inputs;
+      byId("op-date").value = i.open_date;
+      const fill = (id, v) => { if (byId(id).value === "" && v !== null && v !== undefined) byId(id).placeholder = fmt(v); };
+      fill("op-fut", i.fut_preopen);
+      fill("op-close", i.fut_close);
+      const src = i.sources || {};
+      const chips = [
+        ["Futures close", i.fut_close === null ? "—" : fmt(i.fut_close), src.fut_close],
+        ["Futures pre-open", i.fut_preopen === null ? "from 9:08" : fmt(i.fut_preopen), src.fut_preopen],
+        ["Gap", i.fut_preopen === null ? "—" : (i.fut_preopen - i.fut_close >= 0 ? "+" : "") + fmt(i.fut_preopen - i.fut_close), ""],
+        ["VIX (prev close)", i.vix_ref === null ? "—" : fmt(i.vix_ref), src.vix],
+        ["Expiries", i.expiries.map(dayLabel).join(", "), ""],
+        ["Contracts", String(i.contracts), "every strike, calls and puts"],
+      ];
+      byId("op-inputs").innerHTML = '<div class="op-chips">' + chips.map(([l, v, t]) =>
+        `<div class="op-chip" title="${esc(t || "")}"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join("") + "</div>" +
+        (i.warnings.length ? `<div class="note bad">${i.warnings.map(esc).join("<br>")}</div>` : "") +
+        (r.missing ? `<div class="note">${i.warnings.some((w) => w.startsWith("live chain not fetched"))
+          ? "The live chain could not be fetched just now (above): try Fetch again, or type the futures pre-open price."
+          : esc(r.missing)}</div>` : "");
+    } catch (err) {
+      byId("op-inputs").innerHTML = `<div class="note error">${esc(err.message)}</div>`;
+    }
+  }
+  byId("op-fetch").addEventListener("click", fetchInputs);
+
+  function setAuto(a) {
+    const pill = byId("op-auto");
+    const on = a.enabled && a.live;
+    pill.textContent = !a.enabled ? "Automatic: needs the desk server" : on ? `Automatic at ${a.at}: on` : `Automatic at ${a.at}: waiting for broker`;
+    pill.className = "status-pill " + (on ? "ok" : "");
+    const last = a.state && a.state !== "waiting" ? ` Last run: ${esc(a.state)}, ${esc(a.message || "")}.` : "";
+    byId("op-auto-note").innerHTML = (a.enabled
+      ? (a.live ? "The live broker is connected: tomorrow's run will fetch the pre-open price by itself."
+        : "Connect the live broker in Settings before 9:10, or the automatic run cannot get the pre-open price.")
+      : "The automatic run happens on the laptop desk server (it is not available in the offline phone app).") + last;
+  }
+
+  function showBatch(b) {
+    op.batch = b;
+    const card = byId("op-result-card");
+    card.hidden = false;
+    const runs = b.runs || [];
+    if (!runs.some((r) => r.expiry === op.expiry)) op.expiry = runs.length ? runs[0].expiry : null;
+    byId("op-result-title").textContent = `Predicted opening prices · ${dayLabel(b.open_time.slice(0, 10))} open`;
+    const inp = b.inputs || {};
+    byId("op-result-note").innerHTML = `Made ${esc(hhmm(b.made_at))} (${b.source === "auto" ? "automatic" : "by hand"}). ` +
+      `Futures ${fmt(inp.fut_close)} → ${fmt(inp.fut_preopen)}.` +
+      (b.scored_at ? ` Scored ${esc(hhmm(b.scored_at))} from ${esc(b.score_source || "")}.` : "") +
+      (b.made_at >= b.open_time ? ' <b class="bad">Made after the open: not a fair test.</b>' : "");
+    byId("op-score").hidden = !!b.scored_at;
+    byId("op-expiries").innerHTML = runs.map((r) =>
+      `<button type="button" role="tab" data-exp="${esc(r.expiry)}" aria-selected="${r.expiry === op.expiry}">${esc(dayLabel(r.expiry))}</button>`).join("");
+    drawExpiry();
+  }
+
+  function drawExpiry() {
+    const run = (op.batch.runs || []).find((r) => r.expiry === op.expiry);
+    const rows = run ? run.rows : [];
+    const sm = run ? run.summary : { scored: 0 };
+    const sumBox = byId("op-summary");
+    sumBox.hidden = !sm.scored;
+    if (sm.scored) {
+      const better = sm.mae.model < sm.mae.prev_close;
+      sumBox.innerHTML = [
+        ["Contracts traded", String(sm.scored)],
+        ["Model error (avg ₹)", fmt(sm.mae.model), better ? "tile-pos" : "tile-neg"],
+        ["Previous close error", fmt(sm.mae.prev_close)],
+        ["Inside the range", `${sm.in_band}/${sm.scored}`],
+      ].map(([l, v, c]) => `<div class="tile ${c || ""}"><span class="label">${l}</span><span class="value">${v}</span></div>`).join("");
+    }
+    const by = {};
+    for (const r of rows) (by[r.strike] = by[r.strike] || {})[r.kind] = r;
+    const strikes = Object.keys(by).map(Number).sort((a, b) => a - b);
+    const fwd = (op.batch.inputs || {}).fut_preopen;
+    const atm = strikes.reduce((best, k) => (best === null || Math.abs(k - fwd) < Math.abs(best - fwd) ? k : best), null);
+    const scored = rows.some((r) => r.actual !== null);
+    const cell = (r, side) => {
+      if (!r) return side === "CE" ? "<td></td><td></td><td></td>" + (scored ? "<td></td>" : "") : (scored ? "<td></td>" : "") + "<td></td><td></td><td></td>";
+      const chg = r.point - r.prev_close;
+      const pred = `<td class="hl">${fmt(r.point)}<small class="${chg >= 0 ? "gd-pos" : "gd-neg"}"> ${chg >= 0 ? "+" : ""}${fmt(chg)}</small></td>`;
+      const range = `<td class="muted">${fmt(r.p10)}–${fmt(r.p90)}</td>`;
+      const prev = `<td>${fmt(r.prev_close)}</td>`;
+      let act = "";
+      if (scored) {
+        const hit = r.actual !== null && r.p10 <= r.actual && r.actual <= r.p90;
+        act = `<td class="${r.actual === null ? "muted" : hit ? "gd-pos" : "gd-neg"}">${r.actual === null ? "—" : fmt(r.actual)}</td>`;
+      }
+      return side === "CE" ? prev + range + pred + act : act + pred + range + prev;
+    };
+    const head = "<thead><tr>" + "<th class='side' colspan='" + (scored ? 4 : 3) + "'>CALLS</th><th></th><th class='side' colspan='" + (scored ? 4 : 3) + "'>PUTS</th></tr><tr>" +
+      "<th>Prev close</th><th>Likely range</th><th>Predicted open</th>" + (scored ? "<th>Actual</th>" : "") +
+      "<th class='side'>Strike</th>" + (scored ? "<th>Actual</th>" : "") + "<th>Predicted open</th><th>Likely range</th><th>Prev close</th></tr></thead>";
+    byId("op-table").innerHTML = rows.length ? head + "<tbody>" + strikes.map((k) =>
+      `<tr class="${k === atm ? "center" : ""}">${cell(by[k].CE, "CE")}<td class="strike-cell">${fmt(k, 0)}</td>${cell(by[k].PE, "PE")}</tr>`).join("") + "</tbody>" : "";
+    const center = byId("op-table").querySelector("tr.center");
+    if (center) center.scrollIntoView({ block: "nearest", inline: "center" });
+  }
+  byId("op-expiries").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-exp]");
+    if (!b) return;
+    op.expiry = b.dataset.exp;
+    byId("op-expiries").querySelectorAll("[data-exp]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    drawExpiry();
+  });
+
+  byId("op-predict").addEventListener("click", async () => {
+    opMsg("Predicting every strike of every expiry…");
+    byId("op-predict").disabled = true;
+    try {
+      const b = await api("/data/opening", Object.assign({ action: "predict" }, overrides()));
+      showBatch(b);
+      opMsg(`Saved as batch #${b.batch_id}: ${b.runs.reduce((n, r) => n + r.rows.length, 0)} contracts over ${b.runs.length} expiries.`);
+      loadRuns();
+      byId("op-result-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      opErr(err);
+    } finally {
+      byId("op-predict").disabled = false;
+    }
+  });
+
+  byId("op-score").addEventListener("click", async () => {
+    try {
+      showBatch(await api("/data/opening", { action: "score", batch_id: op.batch.batch_id }));
+      loadRuns();
+    } catch (err) {
+      byId("op-result-note").innerHTML += ` <span class="error">${esc(err.message)}</span>`;
+    }
+  });
+
+  byId("op-example").addEventListener("click", async () => {
+    try {
+      const r = await api("/data/opening", { action: "case" });
+      // The worked example is one expiry, shown in the same chain layout.
+      const rows = r.predictions.map((p) => ({ strike: p.strike, kind: p.kind === "U" ? "CE" : "PE", point: p.point,
+        p10: p.p10, p90: p.p90, prev_close: p.prev_close, actual: p.truth }));
+      const sm = r.summary;
+      showBatch({ batch_id: 0, made_at: "2026-11-08T14:00", open_time: "2026-11-08T14:20", source: "example",
+        inputs: { fut_close: 25032.4, fut_preopen: 25055.0 }, scored_at: "2026-11-08T14:20", score_source: "real first prints",
+        runs: [{ expiry: "2026-11-09", rows, summary: sm.scored ? { scored: sm.scored, mae: sm.mae, in_band: sm.in_band } : { scored: 0 } }] });
+      byId("op-result-title").textContent = "Worked example · Diwali Muhurat open, 8 Nov 2026";
+      byId("op-score").hidden = true;
+      byId("op-result-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      opErr(err);
+    }
+  });
+
+  async function loadRuns() {
+    const table = byId("op-runs");
+    try {
+      const r = await api("/data/opening");
+      setAuto(r.auto || {});
+      showScores(r.scores || []);
+      const list = r.batches || [];
+      table.innerHTML = list.length
+        ? "<thead><tr><th class='text'>For the open</th><th class='text'>Made</th><th class='text'>How</th><th>Expiries</th>" +
+          "<th class='text'>Score</th><th></th></tr></thead><tbody>" +
+          list.map((b) => `<tr><td class="text">${esc(dayLabel(b.open_time.slice(0, 10)))}</td><td class="text">${esc(hhmm(b.made_at))}</td>` +
+            `<td class="text">${b.source === "auto" ? '<span class="chip">auto</span>' : "by hand"}</td><td>${b.runs.length}</td>` +
+            `<td class="text">${b.scored_at ? "scored" : '<span class="muted">not yet</span>'}</td>` +
+            `<td><button type="button" class="row-btn" data-batch="${b.batch_id}">View</button></td></tr>`).join("") + "</tbody>"
+        : "<tbody><tr><td class='text muted'>No predictions yet. The first automatic one runs at 09:10 on the next trading day.</td></tr></tbody>";
+      if (!op.batch && list.length) showBatch(await api("/data/opening", { action: "batch", batch_id: list[0].batch_id }));
+    } catch (err) {
+      table.innerHTML = `<tbody><tr><td class="text error">${esc(err.message)}</td></tr></tbody>`;
+    }
+  }
+  byId("op-runs-refresh").addEventListener("click", loadRuns);
+
+  function showScores(scores) {
+    const table = byId("op-scores");
+    const tiles = byId("op-score-tiles");
+    tiles.hidden = !scores.length;
+    if (!scores.length) {
+      table.innerHTML = "<tbody><tr><td class='text muted'>No errors saved yet. They are saved after the first scored open.</td></tr></tbody>";
+      return;
+    }
+    const n = scores.reduce((a, r) => a + r.contracts, 0);
+    const w = (k) => scores.reduce((a, r) => a + r[k] * r.contracts, 0) / n;
+    const days = new Set(scores.map((r) => r.open_date)).size;
+    const beat = scores.filter((r) => r.mae_model < r.mae_prev_close).length;
+    tiles.innerHTML = [
+      ["Opens scored", String(days)], ["Contracts", n.toLocaleString("en-IN")],
+      ["Model error (avg ₹)", fmt(w("mae_model")), w("mae_model") < w("mae_prev_close") ? "tile-pos" : "tile-neg"],
+      ["Previous close error", fmt(w("mae_prev_close"))],
+      ["Beat the previous close", `${beat}/${scores.length} expiries`],
+      ["Inside the range", Math.round(100 * scores.reduce((a, r) => a + r.in_band, 0) / n) + "%"],
+    ].map(([l, v, c]) => `<div class="tile ${c || ""}"><span class="label">${l}</span><span class="value">${v}</span></div>`).join("");
+    table.innerHTML = "<thead><tr><th class='text'>Open</th><th class='text'>Expiry</th><th>Gap</th><th>Contracts</th>" +
+      "<th>Model error</th><th>Prev close error</th><th>Bias</th><th>Error %</th><th>In range</th></tr></thead><tbody>" +
+      scores.map((r) => `<tr><td class="text">${esc(dayLabel(r.open_date))}</td><td class="text">${esc(r.expiry ? dayLabel(r.expiry) : "—")}</td>` +
+        `<td>${r.gap >= 0 ? "+" : ""}${fmt(r.gap)}</td><td>${r.contracts}</td>` +
+        `<td class="${r.mae_model < r.mae_prev_close ? "gd-pos" : "gd-neg"}">${fmt(r.mae_model)}</td><td>${fmt(r.mae_prev_close)}</td>` +
+        `<td>${r.bias_model >= 0 ? "+" : ""}${fmt(r.bias_model)}</td><td>${fmt(100 * r.mape_model, 1)}%</td>` +
+        `<td>${r.in_band}/${r.contracts}</td></tr>`).join("") + "</tbody>";
+  }
+
+  byId("op-errors-csv").addEventListener("click", async () => {
+    const btn = byId("op-errors-csv");
+    btn.disabled = true;
+    try {
+      const r = await api("/data/opening", { action: "errors" });
+      if (!r.rows.length) { flash("No errors saved yet"); return; }
+      const cell = (v) => (v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+      const csv = [r.columns.join(","), ...r.rows.map((row) => row.map(cell).join(","))].join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = `opening-errors-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (err) {
+      flash("Download failed: " + err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  byId("op-runs").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-batch]");
+    if (!b) return;
+    try {
+      showBatch(await api("/data/opening", { action: "batch", batch_id: Number(b.dataset.batch) }));
+      byId("op-result-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      opErr(err);
+    }
+  });
+
+  // ---------------------------------------------------------------- start
+
+  const fromMode = { simlab: "simulation", groww: "orders" }[currentMode()];
+  showPage(store(PAGE_KEY) || fromMode || "market", { keepScroll: true });
+})();

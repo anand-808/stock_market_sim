@@ -403,8 +403,10 @@ def desk_view(frame: ChainFrame, cfg: Settings = DEFAULT, prev: ChainFrame | Non
               now: datetime | None = None, templates: dict | None = None, custom: dict | None = None,
               strikes_each_side: int = 12, after_days: float = 1.0, volatility_bars=None,
               edge_window_days: float = 1.0, events=(), carry_context: dict | None = None,
-              evaluation_context: dict | None = None, pick_context: dict | None = None) -> dict:
-    """Everything the desk page shows for one snapshot, with the page's inputs applied."""
+              evaluation_context: dict | None = None, pick_context: dict | None = None,
+              chain_expiry: date | None = None) -> dict:
+    """Everything the desk page shows for one snapshot, with the page's inputs applied.
+    chain_expiry picks the option chain's expiry (default: the nearest, as the rest of the page)."""
     priced = price_chain(frame, cfg, now)
     expiry = priced.nearest_expiry()
     if expiry is None:
@@ -412,17 +414,25 @@ def desk_view(frame: ChainFrame, cfg: Settings = DEFAULT, prev: ChainFrame | Non
     feats = analyze(frame, expiry=expiry, prev=prev, priced=priced, cfg=cfg)
     step = feats.strike_step
     center = priced.central_strike(expiry)
-    activity = {a.strike: a for a in feats.activity}
     templates = templates or {}
 
     strikes = [n for n in frame.strikes(expiry) if abs(n - center) <= strikes_each_side * step + 1e-9]
+    if chain_expiry is None or chain_expiry == expiry or chain_expiry not in priced.expiries():
+        chain_expiry, chain_feats, chain_center, chain_strikes = expiry, feats, center, strikes
+    else:
+        chain_feats = analyze(frame, expiry=chain_expiry, prev=prev, priced=priced, cfg=cfg)
+        chain_center = priced.central_strike(chain_expiry)
+        chain_step = chain_feats.strike_step
+        chain_strikes = [n for n in frame.strikes(chain_expiry)
+                         if abs(n - chain_center) <= strikes_each_side * chain_step + 1e-9]
+    chain_activity = {a.strike: a for a in chain_feats.activity}
     chain = [
         {
             "strike": strike,
-            "upper": _option_cell(priced, expiry, strike, Kind.UPPER, activity.get(strike)),
-            "lower": _option_cell(priced, expiry, strike, Kind.LOWER, activity.get(strike)),
+            "upper": _option_cell(priced, chain_expiry, strike, Kind.UPPER, chain_activity.get(strike)),
+            "lower": _option_cell(priced, chain_expiry, strike, Kind.LOWER, chain_activity.get(strike)),
         }
-        for strike in strikes
+        for strike in chain_strikes
     ]
 
     curve = priced.curves.get(expiry)
@@ -478,6 +488,12 @@ def desk_view(frame: ChainFrame, cfg: Settings = DEFAULT, prev: ChainFrame | Non
         "summary": summary_text(feats),
         "caution": CAUTION,
         "chain": chain,
+        "chain_expiry": chain_expiry,
+        "chain_days_to_expiry": chain_feats.days_to_expiry,
+        "chain_central_strike": chain_center,
+        "chain_futures": priced.futures[chain_expiry],
+        "chain_walls": {name: (info.strike if info else None)
+                        for name, info in (("call_wall", chain_feats.call_wall), ("put_wall", chain_feats.put_wall))},
         "curve": curve_view,
         "strategies": strategies,
         "templates": [template_to_dict(t) for t in FULL_LIBRARY.values()],

@@ -73,6 +73,7 @@ except Exception as err:
         if os.path.exists("/persist/" + name):
             os.replace("/persist/" + name, f"/persist/{name}.old-{stamp}")
     state = open_desk()
+state.session_path = browser_runtime.SESSION_FILE  # so Export trades also finds sessions set aside
 
 try:
     state.fill_demo(3)  # synthetic history for the stored-data view, only written if missing

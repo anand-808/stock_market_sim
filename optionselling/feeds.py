@@ -350,6 +350,9 @@ class IndstocksFeed(_APIFeed):
     BASE_URL = "https://api.indstocks.com"
     WS_URL = "wss://ws-prices.indstocks.com/api/v1/ws/prices"
     NIFTY_INDEX_ID = "40000001"
+    # The index strip at the top of the market page: (key, name, REST scrip code).
+    INDEX_QUOTES = (("NIFTY", "Nifty 50", "NIDX_40000001"), ("BANKNIFTY", "Bank Nifty", "NIDX_40000003"),
+                    ("SENSEX", "Sensex", "BIDX_40000006"))
     TOKEN_RESET_CLOCK = time(7, 0)
 
     def __init__(
@@ -373,6 +376,7 @@ class IndstocksFeed(_APIFeed):
         self.underlying_id = str(underlying_id)
         self.cache_dir = Path(cache_dir)
         self._http_get = http_get
+        self._sleep = _wallclock.sleep   # replaced in tests
         self._ws_factory = ws_factory
         self._on_tick = on_tick
         self.auto_stream = auto_stream
@@ -388,7 +392,9 @@ class IndstocksFeed(_APIFeed):
         self._instruments_day: date | None = None
 
         self._ticks: dict[str, dict] = {}
-        self._watched: set[str] = {f"NIDX:{self.underlying_id}"}
+        self._watched: set[str] = {f"NIDX:{self.underlying_id}"} | {c.replace("_", ":") for _, _, c in self.INDEX_QUOTES}
+        self.extra_expiries: set[date] = set()   # later expiries the page asked for, fetched with the nearest ones
+        self._index_prev: dict[str, float] = {}  # previous closes of the index strip (they do not change in a day)
         self._ws = None
         self._ws_thread: threading.Thread | None = None
         self._ws_stop = threading.Event()
@@ -485,19 +491,31 @@ class IndstocksFeed(_APIFeed):
 
     # ---- HTTP client ---------------------------------------------------------------------
 
+    RATE_LIMIT_RETRIES = (1.0, 2.5, 5.0)   # seconds to wait after each HTTP 429 before trying again
+    EXPIRY_GAP_SECONDS = 0.35               # pause between the option-chain calls of one snapshot
+
     def _get(self, path: str, params: dict | None = None, timeout: float = 20.0):
         token = self._require_token()
-        if self._http_get is not None:
-            resp = self._http_get(self.BASE_URL + path, headers={"Authorization": token}, params=params, timeout=timeout)
-        else:
-            import requests
+        for wait in (*self.RATE_LIMIT_RETRIES, None):
+            if self._http_get is not None:
+                resp = self._http_get(self.BASE_URL + path, headers={"Authorization": token}, params=params, timeout=timeout)
+            else:
+                import requests
 
-            resp = requests.get(
-                self.BASE_URL + path,
-                headers={"Authorization": token},
-                params=params,
-                timeout=timeout,
-            )
+                resp = requests.get(
+                    self.BASE_URL + path,
+                    headers={"Authorization": token},
+                    params=params,
+                    timeout=timeout,
+                )
+            if getattr(resp, "status_code", 200) != 429 or wait is None:
+                break
+            # Rate limited: wait (as the broker asks, when it says) and try again.
+            try:
+                asked = float((getattr(resp, "headers", None) or {}).get("Retry-After") or 0)
+            except (TypeError, ValueError):
+                asked = 0.0
+            self._sleep(min(max(wait, asked), 10.0))
         if getattr(resp, "status_code", 200) in (401, 403):
             self._mark_token_rejected(f"HTTP {resp.status_code}: token rejected or expired")
             raise TokenExpiredError(
@@ -904,7 +922,50 @@ class IndstocksFeed(_APIFeed):
         with self._lock:
             all_exp = sorted({exp for (exp, _, _) in self._fno_contracts})
         live = [exp for exp in all_exp if tau_years(now, exp, self.cfg) > 0]
-        return live[: self.expiries]
+        return live[: self.expiries] + sorted(e for e in self.extra_expiries if e in live[self.expiries:])
+
+    def available_expiries(self, now: datetime) -> list[date]:
+        """Every option expiry still running, from the instrument master (fetched or not)."""
+        now = localize(now, self.cfg)
+        self.ensure_instruments(now)
+        with self._lock:
+            all_exp = sorted({exp for (exp, _, _) in self._fno_contracts})
+        return [exp for exp in all_exp if tau_years(now, exp, self.cfg) > 0]
+
+    def fetch_indices(self) -> list[dict]:
+        """Nifty 50, Bank Nifty and Sensex: live price (the stream's last tick, else REST) and the day's change."""
+        self._require_token()
+        rest: dict = {}
+        try:
+            resp = self._get("/market/quotes/full",
+                             params={"scrip-codes": ",".join(c for _, _, c in self.INDEX_QUOTES)}, timeout=10.0)
+            body = resp.json()
+            rest = (body.get("data") if isinstance(body, dict) else None) or {}
+        except TokenExpiredError:
+            raise
+        except Exception as err:
+            log.debug("Indstocks index quotes failed: %s", err)
+        out = []
+        for key, name, code in self.INDEX_QUOTES:
+            sid = code.split("_")[1]
+            with self._lock:
+                tick = dict(self._ticks.get(sid) or {})
+            data = rest.get(code) or {}
+            ltp = tick.get("ltp")
+            if ltp is None:
+                v = _first_number(data, "live_price", "ltp", "last_price")
+                ltp = v if finite(v) else None
+            prev = _first_number(data, "prev_close", "previous_close", "previous_close_price")
+            if not finite(prev):
+                prev = tick.get("prev_close") or self._index_prev.get(key, math.nan)
+            if finite(prev) and prev > 0:
+                self._index_prev[key] = prev
+            else:
+                prev = None
+            change = ltp - prev if ltp is not None and prev else None
+            out.append({"key": key, "name": name, "ltp": ltp, "prev_close": prev, "change": change,
+                        "change_pct": change / prev * 100.0 if change is not None else None})
+        return out
 
     def _extract_chain_payload(self, data: dict, expiry: date, rows_out: list[dict], watch_list: list[dict]) -> tuple[float, float, float]:
         spot = _first_number(data, "underlying_ltp", "spot", "spot_price")
@@ -1008,7 +1069,9 @@ class IndstocksFeed(_APIFeed):
         watch_contracts: list[dict] = []
         spot = futures = vix = math.nan
 
-        for expiry in expiries:
+        for n, expiry in enumerate(expiries):
+            if n:
+                self._sleep(self.EXPIRY_GAP_SECONDS)   # stay under the broker's rate limit
             resp = self._get(
                 "/market/option-chain",
                 params={

@@ -23,6 +23,7 @@ only the login page, its script, the stylesheet and /auth/ are open:
     POST /data/watch                               add/remove/refresh watched live quotes
     GET  /data/stream                              Server-Sent Events stream of live price ticks
     GET  /data/notify                              Telegram notifications: set up?, categories, counts
+    GET  /data/footprint?code=&tf=&row=&count=&ratio=  footprint candles from the live ticks (code=DEMO: practice)
     POST /data/notify                              {"action": "test"} | {"action": "categories", "categories": {...}}
 
 POST /data/view body:
@@ -68,6 +69,7 @@ from .generator import SIZINGS, STAGES, TradeGenerator, PaperTrader
 from .news import NewsSL, NewsItem, NewsRules, make_item, news_between, save_news
 from .overnight import OvernightPlanner
 from .exits import ExitManager, ExitManagerRules
+from .footprint import DEMO_CODE, FootprintBook, demo_book
 from .feeds import (
     BROKER_SPECS,
     BrokerConfigError,
@@ -81,6 +83,8 @@ from .feeds import (
 from .groww import GrowwTrader
 from .model import ChainFrame, ChainRow, Kind, finite
 from .pricing import price_chain
+from .desk_merge import MAX_IMPORT_BYTES, export_bundle, import_bundle
+from .opening_auto import OpeningAuto
 from .private_files import broker_file, write_private
 from .session_store import SESSION_ATTRS, restore_session, save_session
 from .simlab import SimulationSession
@@ -93,10 +97,12 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "ui_static"
 STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
+                "/shell.js": "shell.js", "/footprint.js": "footprint.js",
                 "/login": "login.html", "/login.html": "login.html", "/login.js": "login.js"}
 OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
 MAX_BODY_BYTES = 1_000_000
 LIVE_CHAIN_TTL_SECONDS = 15.0
+INDEX_TTL_SECONDS = 3.0          # the index strip's REST quote, between stream ticks
 
 # Background running (server only). Wall-clock seconds between the server's own synthetic steps:
 # "fast" matches the page's Auto step; "realtime" takes one 3-minute step every 3 minutes.
@@ -213,6 +219,8 @@ class DeskState:
         # even then every order request must carry "confirm": true (the page sends it only after
         # the person confirms). Reading the account (margins, orders, positions) is always allowed.
         self.live_orders = bool(live_orders)
+        self.session_path: Path | None = None   # where the session is saved (set by serve / the phone build)
+        self.opening_auto = OpeningAuto(cfg)     # the 9:10 opening-price prediction (server only)
         self.db_path = db_path or cfg.sqlite_path
         self.lock = threading.RLock()
         self.market = dict(DEFAULT_MARKET)
@@ -229,6 +237,7 @@ class DeskState:
         self.live_frame: ChainFrame | None = None
         self.live_prev: ChainFrame | None = None
         self.live_last_fetch_wall: float = 0.0
+        self._index_cache: tuple[float, dict] | None = None   # (monotonic time, index strip)
         self.live_day_spots: dict[date, list[float]] = {}
         self.live_daily_bars: list[dict] = []
         self._live_fallback_bars: tuple[date, list[dict]] | None = None
@@ -237,6 +246,8 @@ class DeskState:
         self._tick_seq = 0
         self._tick_cond = threading.Condition()
         self._closed = False
+        self.footprint = FootprintBook()           # bid/ask volume per price inside each candle, from live ticks
+        self._footprint_demo: tuple[date, FootprintBook] | None = None
         self.news = NewsSL([], NewsRules(), cfg)        # step 15: headlines and live alerts in the paper
         self.overnight = OvernightPlanner(cfg=cfg)         # step 14: plans for paper trades before the close
 
@@ -306,6 +317,176 @@ class DeskState:
         else:
             raise ValueError("action must be test or categories")
         return self.notify_status()
+
+    # ---- opening-price model and desk health --------------------------------------------------
+
+    def _opening_payload(self, preds, extra: dict | None = None) -> dict:
+        from .opening import summarize
+
+        return jsonable({**(extra or {}), "predictions": [p.to_dict() for p in preds], "summary": summarize(preds)})
+
+    def opening_runs(self) -> dict:
+        from .opening import model_version, runs
+        from .opening_auto import AUTO_AT, batches
+
+        from .opening import daily_scores
+
+        store = self.sim.store if self.sim is not None else None
+        with self.lock:
+            listed = runs(store.conn) if store is not None else []
+            grouped = batches(store.conn) if store is not None else []
+            scores = daily_scores(store.conn, 90) if store is not None else []
+        return jsonable({"batches": grouped, "scores": scores, "runs": [r for r in reversed(listed) if not r.get("batch_id")][:30],
+                         "model_version": model_version(), "auto": dict(self.opening_auto.status,
+                         enabled=self.opening_auto.enabled and self.background, at=AUTO_AT.strftime("%H:%M"),
+                         live=self.live_feed is not None)})
+
+    def _opening_rows(self, run_id: int) -> list[dict]:
+        rows = self.sim.store.conn.execute(
+            "SELECT contract, point, p10, p50, p90, prev_close, base_delta, iv, actual FROM opening_predictions "
+            "WHERE run_id = ?", (run_id,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(zip(("contract", "point", "p10", "p50", "p90", "prev_close", "base_delta", "iv", "actual"), r))
+            d["strike"], d["kind"] = float(d["contract"][:-2]), d["contract"][-2:]
+            out.append(d)
+        return sorted(out, key=lambda d: (d["strike"], d["kind"]))
+
+    def _opening_batch(self, batch_id: int) -> dict:
+        from .opening_auto import batches
+
+        conn = self.sim.store.conn
+        item = next((b for b in batches(conn, 500) if b["batch_id"] == batch_id), None)
+        if item is None:
+            raise ValueError(f"no opening batch {batch_id}")
+        for run in item["runs"]:
+            rows = self._opening_rows(run["run_id"])
+            run["rows"] = rows
+            scored = [r for r in rows if r["actual"] is not None]
+            if scored:
+                n = len(scored)
+                run["summary"] = {"scored": n,
+                                  "mae": {"model": sum(abs(r["point"] - r["actual"]) for r in scored) / n,
+                                          "prev_close": sum(abs(r["prev_close"] - r["actual"]) for r in scored) / n},
+                                  "in_band": sum(r["p10"] <= r["actual"] <= r["p90"] for r in scored)}
+            else:
+                run["summary"] = {"scored": 0}
+        return item
+
+    def opening_action(self, body: dict) -> dict:
+        """POST /data/opening: inputs (fetch them), predict (whole chain, every expiry), batch (show
+        one), score (first trades), case (the guide's worked example)."""
+        from .opening import OpeningParams, muhurat_case, predict_open, summarize
+        from .opening_auto import fetch_live, first_prints_by_expiry, gather_inputs, predict_batch, \
+            prints_from_frame, score_batch
+
+        action = str(body.get("action") or "")
+        if action == "case":
+            preds = predict_open(muhurat_case(), OpeningParams())
+            return jsonable({"label": "Diwali Muhurat open, 8 Nov 2026 (in-sample)",
+                             "predictions": [p.to_dict() for p in preds], "summary": summarize(preds)})
+        store = self.sim.store if self.sim is not None else None
+        if store is None:
+            raise ValueError("this desk has no database")
+
+        def num(name):
+            value = body.get(name)
+            return None if value in (None, "") else float(value)
+
+        now = now_local(self.cfg)
+        feed = self.live_feed
+        if action in ("inputs", "predict"):
+            open_date = date.fromisoformat(str(body["open_date"])) if body.get("open_date") else None
+            live = None
+            if feed is not None:
+                try:
+                    live = fetch_live(feed, now)   # network: outside the desk lock
+                except Exception as err:
+                    live, fetch_error = None, f"{type(err).__name__}: {err}"
+                else:
+                    fetch_error = None
+            else:
+                fetch_error = None
+            kw = dict(fut_preopen=num("fut_preopen"), fut_close=num("fut_close"), vix_now=num("vix_now"), live=live)
+            with self.lock:
+                try:
+                    inputs = gather_inputs(store, feed if live is not None else None, now, open_date, self.cfg, **kw)
+                    missing = None
+                except ValueError as err:
+                    if action == "predict" or "pre-open" not in str(err):
+                        raise
+                    # Show what is known; the pre-open price has to be typed (no live broker).
+                    kw["fut_preopen"] = 0.0
+                    inputs = gather_inputs(store, feed if live is not None else None, now, open_date, self.cfg, **kw)
+                    inputs.fut_preopen, inputs.sources["fut_preopen"] = None, str(err)
+                    missing = str(err)
+                if fetch_error:
+                    inputs.warnings.append("live chain not fetched: " + fetch_error)
+                if action == "inputs":
+                    return jsonable({"inputs": inputs.describe(), "missing": missing})
+                result = predict_batch(store.conn, store, inputs, now, "manual", cfg=self.cfg)
+                return jsonable(dict(self._opening_batch(result["batch_id"]), late=result["late"]))
+        if action == "errors":
+            from .opening import error_rows
+
+            with self.lock:
+                columns, rows = error_rows(store.conn, date.fromisoformat(body["since"]) if body.get("since") else None)
+            return jsonable({"columns": columns, "rows": [list(r) for r in rows]})
+        if action == "batch":
+            with self.lock:
+                return jsonable(self._opening_batch(int(body.get("batch_id") or 0)))
+        if action == "score":
+            batch_id = int(body.get("batch_id") or 0)
+            prints, source = {}, ""
+            if feed is not None:
+                frame = fetch_live(feed, now)
+                prints, source = prints_from_frame(frame), f"live chain at {frame.ts:%H:%M:%S}"
+            with self.lock:
+                if not any(prints.values()):
+                    item = self._opening_batch(batch_id)
+                    prints, source = first_prints_by_expiry(store, date.fromisoformat(item["open_time"][:10]), self.cfg)
+                if not any(prints.values()):
+                    raise ValueError("no first trades found: connect the live broker after 9:15, or let the "
+                                     "logger store a snapshot within 3 minutes of the open")
+                score_batch(store.conn, batch_id, prints, source, now)
+                return jsonable(self._opening_batch(batch_id))
+        raise ValueError("action must be inputs, predict, batch, score, errors or case")
+
+    def health(self) -> dict:
+        """Desk status for Settings: data logger, orders, notifications, broker connections."""
+        from .watchdog import check
+
+        db_ok = str(self.db_path) != ":memory:"
+        logger = check(self.db_path, cfg=self.cfg) if db_ok else None
+        with self.lock:
+            feed = self.live_feed
+            open_n = sum(1 for p in self.sim.positions.values() if p.status == "open") if self.sim else 0
+        return jsonable({
+            "live_orders": self.live_orders,
+            "telegram": self.notifier is not None,
+            "background": self.background,
+            "broker": self.broker_name,
+            "broker_connected": feed is not None,
+            "groww_connected": self.groww_trader is not None,
+            "open_positions": open_n,
+            "db": str(self.db_path),
+            "logger": None if logger is None else {"ok": logger.ok, "in_session": logger.in_session,
+                                                   "reason": logger.reason, "last": logger.last_capture},
+        })
+
+    def trade_history(self, limit: int = 200) -> dict:
+        """Paper trades in the database, newest first: this desk's and any imported ones."""
+        store = self.sim.store if self.sim is not None else None
+        if store is None:
+            return {"trades": []}
+        with self.lock:
+            rows = store.conn.execute(
+                "SELECT trade_id, opened_local, strategy, entry_premium, status, closed_local, exit_reason, gd "
+                "FROM sim_trades ORDER BY opened_ts DESC LIMIT ?", (max(1, min(limit, 2000)),)).fetchall()
+        trades = [dict(r) for r in rows]
+        closed = [t for t in trades if t["status"] != "open" and t["gd"] is not None]
+        return jsonable({"trades": trades, "closed": len(closed), "open": sum(t["status"] == "open" for t in trades),
+                         "net": sum(t["gd"] for t in closed), "wins": sum(t["gd"] > 0 for t in closed)})
 
     def close(self) -> None:
         if self.notifier is not None:
@@ -459,7 +640,7 @@ class DeskState:
         with self.lock:
             trader = self.groww_trader
         if trader is None:
-            raise BrokerConfigError("Groww order execution is not connected. Connect Groww in Broker settings first.")
+            raise BrokerConfigError("Groww order execution is not connected. Connect Groww in Settings first.")
         return trader
 
     def groww_action(self, body: dict) -> dict:
@@ -582,6 +763,10 @@ class DeskState:
 
     def _on_live_tick(self, tick: dict) -> None:
         sid = str(tick.get("id") or "")
+        try:
+            self._record_footprint(tick)
+        except Exception:
+            log.exception("footprint tick failed")
         with self.lock:
             for code, item in list(self.watched.items()):
                 if str(item.get("id")) == sid or code == tick.get("ws_code"):
@@ -598,6 +783,35 @@ class DeskState:
         with self._tick_cond:
             self._tick_seq += 1
             self._tick_cond.notify_all()
+
+    def _record_footprint(self, tick: dict) -> None:
+        code = str(tick.get("ws_code") or tick.get("id") or "")
+        if not code or tick.get("ltp") is None:
+            return
+        ts = tick.get("ts")
+        when = datetime.fromisoformat(ts) if isinstance(ts, str) else now_local(self.cfg)
+        self.footprint.add_tick(code, when, tick["ltp"], tick.get("bid"), tick.get("ask"), tick.get("volume"),
+                                symbol=str(tick.get("symbol") or ""))
+
+    def footprint_view(self, query: dict) -> dict:
+        def arg(name, default=None):
+            v = query.get(name, [default])[0]
+            return default if v in (None, "") else v
+        listed = self.footprint.instruments()
+        code = arg("code") or (listed[0]["code"] if listed else DEMO_CODE)
+        row = arg("row", "auto")
+        row = None if row == "auto" else float(row)
+        tf, count, ratio = int(arg("tf", 5)), int(arg("count", 12)), float(arg("ratio", 3))
+        if code == DEMO_CODE:
+            today = now_local(self.cfg).date()
+            if self._footprint_demo is None or self._footprint_demo[0] != today:
+                self._footprint_demo = (today, demo_book(today, now_local(self.cfg).tzinfo))
+            view = self._footprint_demo[1].view(DEMO_CODE, tf, row, count, ratio)
+        else:
+            view = self.footprint.view(code, tf, row, count, ratio)
+        view["instruments"] = listed
+        view["live"] = code != DEMO_CODE
+        return jsonable(view)
 
     def broker_status(self) -> dict:
         with self.lock:
@@ -644,6 +858,7 @@ class DeskState:
                 self.live_frame = None
                 self.live_prev = None
                 self.live_last_fetch_wall = 0.0
+                self._index_cache = None
                 self._save_broker_state(credentials={})
                 return self.broker_status()
 
@@ -1168,6 +1383,10 @@ class DeskState:
                 self._tick_seq += 1
                 self._tick_cond.notify_all()
         self._simlab_background_check(now_wall)
+        try:
+            self.opening_auto.tick(self)
+        except Exception:
+            log.exception("opening model timer failed")
         return stepped
 
     def _simlab_background_check(self, now_wall: float) -> None:
@@ -1214,7 +1433,8 @@ class DeskState:
 
     def synthetic_view(self, cfg: Settings | None = None, templates: dict | None = None,
                        custom: dict | None = None, after_days: float = 1.0, edge_window_days: float = 1.0,
-                       carry_sessions: int = 1, evaluate: dict | None = None, picker: dict | None = None) -> dict:
+                       carry_sessions: int = 1, evaluate: dict | None = None, picker: dict | None = None,
+                       chain_expiry: date | None = None) -> dict:
         with self.lock:
             frame, prev, clock, seed, market = self.frame, self.prev, self.clock, self.seed, dict(self.market)
             bars = self.daily_bars
@@ -1235,7 +1455,8 @@ class DeskState:
             message, self.sim_message = self.sim_message, ""
         view = desk_view(frame, cfg or self.cfg, prev=prev, now=clock, templates=templates, custom=custom,
                          after_days=after_days, volatility_bars=bars, edge_window_days=edge_window_days,
-                         carry_context=carry_ctx, evaluation_context=eval_ctx, pick_context=pick_ctx, events=events)
+                         carry_context=carry_ctx, evaluation_context=eval_ctx, pick_context=pick_ctx, events=events,
+                         chain_expiry=chain_expiry)
         view["news"] = news_panel
         # Spot and VIX as the market stands now (they move with every step), so editing starts from there.
         market.update(spot=round(frame.spot, 2), vix=round(frame.vix, 2))
@@ -1347,6 +1568,7 @@ class DeskState:
         picker: dict | None = None,
         evaluate: dict | None = None,
         force_refresh: bool = False,
+        chain_expiry: date | None = None,
     ) -> dict:
         broker_info = self.broker_status()
         with self.lock:
@@ -1363,6 +1585,13 @@ class DeskState:
 
         now = now_local(cfg or self.cfg)
         try:
+            # A later expiry the page picked is fetched with the nearest ones until another is picked.
+            wanted = {chain_expiry} if chain_expiry is not None else set()
+            if hasattr(feed, "extra_expiries") and wanted != feed.extra_expiries:
+                feed.extra_expiries = wanted
+                with self.lock:
+                    have = self.live_frame is not None and chain_expiry in self.live_frame.expiries()
+                force_refresh = force_refresh or (chain_expiry is not None and not have)
             with self.lock:
                 stale = (
                     force_refresh
@@ -1455,7 +1684,14 @@ class DeskState:
             events=events,
             evaluation_context=eval_ctx,
             pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items},
+            chain_expiry=chain_expiry,
         )
+        try:
+            later = feed.available_expiries(now) if hasattr(feed, "available_expiries") else []
+        except Exception:
+            later = []
+        if later:
+            view["chain_expiries"] = [e.isoformat() for e in later]
         view["news"] = news_view(news_items, events, frame.ts, cfg or self.cfg)
         view.update({
             "mode": "live",
@@ -1483,7 +1719,7 @@ class DeskState:
         with self.lock:
             feed = self.live_feed
         if feed is None:
-            raise BrokerConfigError("No live broker connected. Connect Indstocks in Broker settings first.")
+            raise BrokerConfigError("No live broker connected. Connect your data broker in Settings first.")
         now = now_local(self.cfg)
         with self.lock:
             stale = (
@@ -1796,6 +2032,40 @@ class DeskState:
             raise ValueError("generator action must be generator_stage, generator_place, generator_shutdown "
                              "or generator_resume")
 
+    def index_strip(self, view: dict | None = None) -> dict:
+        """Nifty 50, Bank Nifty and Sensex for the top of the market page: live from the broker (cached a few
+        seconds), else Nifty from the view on screen."""
+        with self.lock:
+            feed = self.live_feed
+            cached = self._index_cache
+        view = view or {}
+        if feed is not None and hasattr(feed, "fetch_indices"):
+            strip = None
+            if cached is not None and _wallclock.monotonic() - cached[0] < INDEX_TTL_SECONDS:
+                strip = cached[1]
+            else:
+                try:
+                    strip = {"live": True, "items": feed.fetch_indices()}
+                    with self.lock:
+                        self._index_cache = (_wallclock.monotonic(), strip)
+                except Exception as err:
+                    log.debug("index quotes failed: %s", err)
+            if strip is not None:
+                note = "" if view.get("mode") == "live" else "Live index prices; the market below is " + (
+                    "the practice market." if view.get("mode", "synthetic") == "synthetic" else "stored history.")
+                return {**strip, "note": note}
+        items = [{"key": key, "name": name, "ltp": None, "prev_close": None, "change": None, "change_pct": None}
+                 for key, name in (("NIFTY", "Nifty 50"), ("BANKNIFTY", "Bank Nifty"), ("SENSEX", "Sensex"))]
+        spot, prev = view.get("spot"), view.get("prev_spot")
+        if isinstance(spot, (int, float)) and math.isfinite(spot):
+            items[0]["ltp"] = spot
+            if isinstance(prev, (int, float)) and math.isfinite(prev) and prev > 0:
+                items[0].update(prev_close=prev, change=spot - prev, change_pct=(spot - prev) / prev * 100.0)
+        mode = view.get("mode") or "synthetic"
+        note = "Connect a broker in Settings for live index prices." + (
+            " Nifty here is the practice market's." if mode == "synthetic" else "")
+        return {"live": False, "items": items, "note": note}
+
     def view(self, body: dict) -> dict:
         """POST /data/view: apply the page's inputs to synthetic, live, or stored history."""
         if not isinstance(body, dict):
@@ -1825,8 +2095,18 @@ class DeskState:
             if (body.get("source") or {}).get("mode", "synthetic") != "synthetic":
                 raise ValueError("headlines are added on the synthetic market (use add-news for stored history)")
             self.add_headline(body["news"])
+        chain_expiry = date.fromisoformat(body["chain_expiry"]) if body.get("chain_expiry") else None
         source = body.get("source") or {"mode": "synthetic"}
         mode = source.get("mode", "synthetic")
+        view = self._view_for(mode, source, body, cfg, templates, custom, after_days, edge_window, carry_sessions,
+                              evaluate, picker, generator, chain_expiry)
+        if isinstance(view, dict):
+            view.setdefault("chain_expiries", view.get("expiries") or [])
+            view["indices"] = self.index_strip(view)
+        return view
+
+    def _view_for(self, mode, source, body, cfg, templates, custom, after_days, edge_window, carry_sessions,
+                  evaluate, picker, generator, chain_expiry) -> dict:
         if mode == "synthetic":
             action = source.get("action", "none")
             if action == "reset":
@@ -1842,7 +2122,8 @@ class DeskState:
                     self.sim_action(body["simulator"], cfg, templates, custom)
                 except (KeyError, GuardrailError) as err:
                     self.sim_message = f"Not done: {err}"
-            view = self.synthetic_view(cfg, templates, custom, after_days, edge_window, carry_sessions, evaluate, picker)
+            view = self.synthetic_view(cfg, templates, custom, after_days, edge_window, carry_sessions, evaluate, picker,
+                                       chain_expiry=chain_expiry)
             view["generator"] = self.generator_view(cfg, bool((generator or {}).get("show")))
             return view
         if mode == "live":
@@ -1858,11 +2139,13 @@ class DeskState:
                 picker,
                 evaluate=evaluate,
                 force_refresh=(action == "refresh"),
+                chain_expiry=chain_expiry,
             )
         if mode == "stored":
             at = source.get("at")
             when = localize(datetime.fromisoformat(at), self.cfg) if at else None
-            view = self.stored_view(when, cfg, templates, custom, after_days, edge_window, picker)
+            view = self.stored_view(when, cfg, templates, custom, after_days, edge_window, picker,
+                                    chain_expiry=chain_expiry)
             view["simulator"] = {"available": False}
             return view
         raise ValueError("source mode must be synthetic, live or stored")
@@ -1874,7 +2157,7 @@ class DeskState:
 
     def stored_view(self, at: datetime | None = None, cfg: Settings | None = None, templates: dict | None = None,
                     custom: dict | None = None, after_days: float = 1.0, edge_window_days: float = 1.0,
-                    picker: dict | None = None) -> dict:
+                    picker: dict | None = None, chain_expiry: date | None = None) -> dict:
         store = self._store()
         try:
             at = at or store.latest_capture_time()
@@ -1894,7 +2177,7 @@ class DeskState:
                          after_days=after_days, volatility_bars=bars if len(bars) >= 60 else None,
                          edge_window_days=edge_window_days, events=events,
                          pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items}
-                         if len(bars) >= 60 else None)
+                         if len(bars) >= 60 else None, chain_expiry=chain_expiry)
         view["news"] = news_view(news_items, events, hit.frame.ts, cfg or self.cfg)
         view.update({
             "mode": "stored",
@@ -2032,7 +2315,7 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
     path = url.path
 
     def read_json() -> dict:
-        if len(body) > MAX_BODY_BYTES:
+        if len(body) > (MAX_IMPORT_BYTES if path == "/data/import" else MAX_BODY_BYTES):
             raise ValueError("request too large")
         return json.loads(body or b"{}")
 
@@ -2077,6 +2360,16 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
             if path == "/data/captures":
                 day = _first(query, "day")
                 return HTTPStatus.OK, state.captures(date.fromisoformat(day) if day else None)
+            if path == "/data/opening":
+                return HTTPStatus.OK, state.opening_runs()
+            if path == "/data/footprint":
+                return HTTPStatus.OK, state.footprint_view(query)
+            if path == "/data/health":
+                return HTTPStatus.OK, state.health()
+            if path == "/data/export":
+                return HTTPStatus.OK, export_bundle(state, _first(query, "source", "desk"))
+            if path == "/data/trades":
+                return HTTPStatus.OK, state.trade_history(int(_first(query, "limit", 200)))
             if path == "/data/coverage":
                 start, end = _first(query, "start"), _first(query, "end")
                 return HTTPStatus.OK, state.coverage(date.fromisoformat(start) if start else None,
@@ -2096,6 +2389,11 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 return HTTPStatus.OK, state.watch_action(read_json())
             if path == "/data/notify":
                 return HTTPStatus.OK, state.notify_action(read_json())
+            if path == "/data/opening":
+                return HTTPStatus.OK, state.opening_action(read_json())
+            if path == "/data/import":
+                req = read_json()
+                return HTTPStatus.OK, import_bundle(state, req.get("bundle") or req, req.get("prefix") or "P-")
             if path == "/data/fill-demo":
                 days = max(1, min(int(_first(query, "days", 3)), 20))
                 return HTTPStatus.OK, state.fill_demo(days)
@@ -2267,7 +2565,7 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
                 if url.path == "/auth/logout":
                     return self._auth_logout()
                 length = int(self.headers.get("Content-Length") or 0)
-                if length > MAX_BODY_BYTES:
+                if length > (MAX_IMPORT_BYTES if url.path == "/data/import" else MAX_BODY_BYTES):
                     return self._error(HTTPStatus.BAD_REQUEST, "request too large")
                 result = handle_request(state, "POST", self.path, self.rfile.read(length))
                 state.dirty = True
@@ -2411,6 +2709,7 @@ def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db
         if written:
             print(f"filled demo history for {', '.join(written)}")
     session_path = None if str(state.db_path) == ":memory:" else Path(state.db_path).with_suffix(".session.pickle")
+    state.session_path = session_path
     if session_path is not None and restore_session(state, session_path, SERVER_SESSION_ATTRS):
         print(f"carried on from the saved session: market clock {state.clock:%Y-%m-%d %H:%M}, "
               f"server auto step {'on' if state.autorun.get('on') else 'off'}", flush=True)

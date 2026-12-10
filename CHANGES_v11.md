@@ -70,3 +70,48 @@
   - `runs`: list the logged runs;
   - `case`: the built-in Muhurat case;
   - `calibrate`: a grid search over scored runs that only reports, and warns below 10 opens.
+
+## One trade store: phone trades move to the laptop
+
+- The laptop desk is the one place paper trades live; the phone opens it over Tailscale
+  (`start_desk.ps1` on Windows, `start_desk.sh` on Linux). The desk's data now sits in `data/`
+  inside the repo folder (ignored by git).
+- `desk_merge.py`: Settings › Export trades writes the desk's paper trades to a file: the trade
+  history tables and the positions themselves, including sessions set aside by an older version.
+  Settings › Import trades adds them to another desk, renamed `P-…` so ids never clash.
+  - Open positions keep being marked and managed by the importing desk.
+  - Importing the same file twice adds nothing.
+  - Endpoints: `GET /data/export`, `POST /data/import` (up to 20 MB), `GET /data/trades`.
+- A saved session from a different code version is now kept as `<name>.set-aside-<time>`
+  (the newest 5), not deleted, so its trades can still be exported.
+
+## New layout
+
+- Side menu with pages: Market, Strategies, Positions, Simulation, Groww orders, Opening model,
+  News and Settings. On phones the menu is a drawer, with a bottom bar for the main pages.
+- Settings holds the broker connections (data broker and Groww), Telegram, every input, desk
+  status (`GET /data/health`), trade export/import, theme and log out.
+- New in the page:
+  - trade history with closed P&L and win rate (Positions);
+  - the opening-price model: predict and log, score logged runs, worked example
+    (`GET`/`POST /data/opening`);
+  - whether real orders are on.
+- Groww-style look: white cards, green accent, dark mode kept. Page frame in `ui_static/shell.js`;
+  `app.js` is unchanged apart from a redraw hook and two messages.
+
+## Opening model on its own, with its errors kept
+
+- `opening_auto.py`: every trading day at 09:10 the desk server fetches the inputs and predicts
+  every strike, calls and puts, of up to 6 expiries (one logged run per expiry, one batch).
+  - Previous closes come from the last real stored snapshot, or from the live chain.
+  - The futures prices depend on the time of day. On the morning of the open, the broker's live
+    price is the pre-open price. The evening before, it is the last close.
+  - Demo (synthetic) history is never mixed with real prices.
+- From 09:15:20 the batch is scored against the first trades in the live chain. Contracts not yet
+  traded today are left out. Telegram category `opening`.
+- Every scored contract keeps its error and its features. The `opening_errors` view has the gap,
+  moneyness, days to expiry, IV, delta and variance minutes, plus the baseline errors. A daily
+  summary per expiry goes in `opening_scores`.
+  - Opening page: Error history card and Download errors (CSV).
+  - CLI: `optionselling opening errors [--csv FILE] [--since DATE]`.
+- Indstocks: HTTP 429 rate limits are waited out, and the per-expiry chain calls are spaced out.

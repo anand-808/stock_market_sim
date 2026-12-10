@@ -20,6 +20,7 @@ import pickle
 import re
 import sqlite3
 import threading
+from datetime import datetime
 from pathlib import Path
 
 # The parts of DeskState that make up "where you were". Broker connections are not here: the
@@ -60,9 +61,8 @@ def _live_types():
     return locks, TelemetryStore, sqlite3.Connection, _APIFeed, GrowwTrader, Notifier
 
 
-def save_session(state, path, attrs=SESSION_ATTRS, extra_files=()) -> bool:
+def _pickler_class(listeners):
     locks, Store, Conn, LiveFeed, Trader, Notifier = _live_types()
-    listeners = getattr(getattr(state, "sim", None), "listeners", None)
 
     class SessionPickler(pickle.Pickler):
         def persistent_id(self, obj):
@@ -82,6 +82,11 @@ def save_session(state, path, attrs=SESSION_ATTRS, extra_files=()) -> bool:
                 return ("groww",)
             return None
 
+    return SessionPickler
+
+
+def save_session(state, path, attrs=SESSION_ATTRS, extra_files=()) -> bool:
+    SessionPickler = _pickler_class(getattr(getattr(state, "sim", None), "listeners", None))
     try:
         buf = io.BytesIO()
         with state.lock:  # one consistent moment, not half a step
@@ -132,8 +137,11 @@ def restore_session(state, path, attrs=SESSION_ATTRS, extra_files=()) -> bool:
     try:
         data = SessionUnpickler(io.BytesIO(source.read_bytes())).load()
         if not isinstance(data, dict) or data.get("code") != code_fingerprint(extra_files):
-            source.unlink()  # saved by a different version of the app: start fresh
-            print("[desk] saved session was from a different version of the code; starting fresh", flush=True)
+            # Saved by a different version of the app: start fresh, but keep the file, so its paper
+            # trades can still be exported (desk_merge) instead of being lost.
+            kept = set_aside(source)
+            print(f"[desk] saved session was from a different version of the code; starting fresh "
+                  f"(kept as {kept.name if kept else 'nothing'})", flush=True)
             return False
         with state.lock:
             for name, value in data["attrs"].items():
@@ -142,8 +150,56 @@ def restore_session(state, path, attrs=SESSION_ATTRS, extra_files=()) -> bool:
         return True
     except Exception as err:
         print(f"[desk] saved session ignored: {type(err).__name__}: {err}", flush=True)
-        try:
-            source.unlink()
-        except OSError:
-            pass
+        set_aside(source)
         return False
+
+
+SET_ASIDE_MARK = ".set-aside-"
+KEEP_SET_ASIDE = 5
+
+
+def set_aside(source: Path) -> Path | None:
+    """Rename a session file the desk cannot use to <name>.set-aside-<time>, keeping the newest few."""
+    try:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        target = source.with_name(f"{source.name}{SET_ASIDE_MARK}{stamp}")
+        source.replace(target)
+        old = sorted(source.parent.glob(f"{source.name}{SET_ASIDE_MARK}*"))
+        for extra in old[:-KEEP_SET_ASIDE]:
+            extra.unlink()
+        return target
+    except OSError:
+        return None
+
+
+def sim_to_bytes(sim) -> bytes:
+    """Pickle one Simulator (its positions and journal) the way sessions are saved."""
+    buf = io.BytesIO()
+    _pickler_class(getattr(sim, "listeners", None))(buf, protocol=pickle.HIGHEST_PROTOCOL).dump(
+        {"code": code_fingerprint(), "sim": sim})
+    return buf.getvalue()
+
+
+def load_sim(data: bytes):
+    """The Simulator in a saved session or in sim_to_bytes output, whatever code version saved it
+    (the classes must still fit). Live connections come back as None. None when there is none."""
+    makers = {"lock": threading.Lock, "RLock": threading.RLock, "Condition": threading.Condition,
+              "Event": threading.Event}
+
+    class Loose(pickle.Unpickler):
+        def persistent_load(self, pid):
+            kind = pid[0]
+            if kind == "lock":
+                return makers.get(pid[1], threading.RLock)()
+            if kind == "count":
+                return itertools.count(pid[1], pid[2])
+            if kind == "listeners":
+                return []
+            return None
+
+    payload = Loose(io.BytesIO(data)).load()
+    if not isinstance(payload, dict):
+        return None
+    if "sim" in payload:
+        return payload["sim"]
+    return (payload.get("attrs") or {}).get("sim")
