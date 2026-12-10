@@ -103,9 +103,38 @@ ReadWritePaths=$ROOT/data $ROOT/.config
 [Install]
 WantedBy=multi-user.target
 UNIT
+# The exit guard: SL and target exits for live SimLab positions in a process of its own, so a desk that is
+# restarting, busy or down still has its positions watched (optionselling/exit_guard.py). Paper only.
+cat > /etc/systemd/system/optionselling-exits.service <<UNIT
+[Unit]
+Description=Option selling desk: exit guard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=desk
+Group=desk
+WorkingDirectory=$ROOT
+Environment=HOME=$ROOT
+Environment=PYTHONPATH=$ROOT/app
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Asia/Kolkata
+ExecStart=$ROOT/venv/bin/python -m optionselling.cli exit-guard --db $ROOT/data/desk.db
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$ROOT/data $ROOT/.config
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 systemctl daemon-reload
-systemctl enable --quiet optionselling-desk
+systemctl enable --quiet optionselling-desk optionselling-exits
 systemctl restart optionselling-desk
+systemctl restart optionselling-exits
 
 echo "== HTTPS"
 # A chosen name (DESK_DOMAIN, e.g. a DuckDNS one) is remembered, so later updates keep it.

@@ -69,7 +69,7 @@ switch ($Action) {
         if ($LASTEXITCODE -ne 0) { throw "tar failed" }
         Send-File $bundle "/tmp/desk-data.tar.gz"
         Remove-Item $bundle; Remove-Item -Recurse -Force $stage
-        Invoke-Remote 'set -e; d=/opt/optionselling/data; s=$(date +%Y%m%d-%H%M%S); sudo systemctl stop optionselling-desk; sudo mkdir -p $d/replaced-$s; for f in desk.db desk.db-wal desk.db-shm desk.session.pickle; do if [ -e $d/$f ]; then sudo mv $d/$f $d/replaced-$s/; fi; done; sudo tar -xzf /tmp/desk-data.tar.gz -C $d; rm -f /tmp/desk-data.tar.gz; sudo chown -R desk:desk $d; sudo systemctl start optionselling-desk; echo Data replaced. The old files are in $d/replaced-$s'
+        Invoke-Remote 'set -e; d=/opt/optionselling/data; s=$(date +%Y%m%d-%H%M%S); sudo systemctl stop optionselling-exits optionselling-desk; sudo mkdir -p $d/replaced-$s; for f in desk.db desk.db-wal desk.db-shm desk.session.pickle; do if [ -e $d/$f ]; then sudo mv $d/$f $d/replaced-$s/; fi; done; sudo tar -xzf /tmp/desk-data.tar.gz -C $d; rm -f /tmp/desk-data.tar.gz; sudo chown -R desk:desk $d; sudo systemctl start optionselling-desk optionselling-exits; echo Data replaced. The old files are in $d/replaced-$s'
     }
     "backup" {
         $dir = Join-Path $repo "data\server-backups"
