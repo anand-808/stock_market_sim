@@ -3,7 +3,7 @@
 # The upload script (cloud/server.ps1) runs this on the server; you never need to run it by hand.
 #
 #   sudo bash cloud/server_setup.sh            # from the unpacked code folder
-#   DESK_DOMAIN=desk.example.com sudo -E bash cloud/server_setup.sh   # your own domain instead of sslip.io
+#   sudo DESK_DOMAIN=mydesk.duckdns.org bash cloud/server_setup.sh   # a chosen name (remembered for later updates)
 #
 # What it sets up (safe to run again: each run only updates the code and restarts):
 #   /opt/optionselling/app    the code (replaced on every update)
@@ -108,13 +108,23 @@ systemctl enable --quiet optionselling-desk
 systemctl restart optionselling-desk
 
 echo "== HTTPS"
-if [ -z "${DESK_DOMAIN:-}" ]; then
-  ip="$(curl -fsS --max-time 10 https://api.ipify.org || true)"
-  [ -n "$ip" ] || { echo "could not find this server's public IP; set DESK_DOMAIN" >&2; exit 1; }
-  DESK_DOMAIN="${ip//./-}.sslip.io"     # a free name that points at this IP, so Caddy can get a certificate
+# A chosen name (DESK_DOMAIN, e.g. a DuckDNS one) is remembered, so later updates keep it.
+DOMAIN_FILE="$ROOT/desk_domain"
+if [ -n "${DESK_DOMAIN:-}" ]; then
+  echo "$DESK_DOMAIN" > "$DOMAIN_FILE"
+elif [ -s "$DOMAIN_FILE" ]; then
+  DESK_DOMAIN="$(cat "$DOMAIN_FILE")"
 fi
+# The IP's sslip.io name always answers too, so an old bookmark keeps working.
+ip="$(curl -fsS --max-time 10 https://api.ipify.org || true)"
+SSLIP=""
+[ -n "$ip" ] && SSLIP="${ip//./-}.sslip.io"
+[ -n "${DESK_DOMAIN:-}" ] || DESK_DOMAIN="$SSLIP"
+[ -n "$DESK_DOMAIN" ] || { echo "could not find this server's public IP; set DESK_DOMAIN" >&2; exit 1; }
+SITES="$DESK_DOMAIN"
+[ -n "$SSLIP" ] && [ "$SSLIP" != "$DESK_DOMAIN" ] && SITES="$DESK_DOMAIN, $SSLIP"
 cat > /etc/caddy/Caddyfile <<CADDY
-$DESK_DOMAIN {
+$SITES {
 	encode gzip
 	header {
 		Strict-Transport-Security "max-age=31536000"

@@ -1,6 +1,7 @@
 # Run the desk on your cloud server from this laptop (Windows PowerShell, uses the ssh built into Windows).
 #
 #   .\cloud\server.ps1 -Server 1.2.3.4                    # install or update the desk (code from this branch)
+#   .\cloud\server.ps1 -Server 1.2.3.4 -Domain mydesk.duckdns.org   # also switch to a chosen web address (remembered)
 #   .\cloud\server.ps1 -Server 1.2.3.4 -Action senddata   # once: move this laptop's trades and history up
 #   .\cloud\server.ps1 -Server 1.2.3.4 -Action backup     # copy the server's database down to .\data\server-backups
 #   .\cloud\server.ps1 -Server 1.2.3.4 -Action logs       # the desk's last log lines
@@ -12,7 +13,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Server,
     [ValidateSet("deploy", "senddata", "backup", "logs", "ssh")][string]$Action = "deploy",
     [string]$Key = (Join-Path $HOME ".ssh\oracle_desk"),
-    [string]$User = "ubuntu"
+    [string]$User = "ubuntu",
+    [ValidatePattern("^$|^[a-z0-9][a-z0-9.-]*[a-z0-9]$")][string]$Domain = ""
 )
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
@@ -45,7 +47,9 @@ switch ($Action) {
         Write-Host "Sending code at commit $commit to $Server ..."
         Send-File $bundle "/tmp/desk-code.tar.gz"
         Remove-Item $bundle
-        Invoke-Remote -Tty 'set -e; rm -rf /tmp/desk-code; mkdir -p /tmp/desk-code; tar -xzf /tmp/desk-code.tar.gz -C /tmp/desk-code; rm -f /tmp/desk-code.tar.gz; sudo bash /tmp/desk-code/cloud/server_setup.sh'
+        $setup = 'sudo bash /tmp/desk-code/cloud/server_setup.sh'
+        if ($Domain) { $setup = 'sudo DESK_DOMAIN=' + $Domain.ToLower() + ' bash /tmp/desk-code/cloud/server_setup.sh' }
+        Invoke-Remote -Tty ('set -e; rm -rf /tmp/desk-code; mkdir -p /tmp/desk-code; tar -xzf /tmp/desk-code.tar.gz -C /tmp/desk-code; rm -f /tmp/desk-code.tar.gz; ' + $setup)
     }
     "senddata" {
         if (-not (Test-Path "data\desk.db")) { throw "no data\desk.db on this laptop" }
