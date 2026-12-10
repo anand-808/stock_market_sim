@@ -264,6 +264,10 @@ class DeskState:
         self._autorun_last_wall = 0.0
         self._simlab_last_wall = 0.0
         self._simlab_last_error = ""
+        self._guard_conn = None          # the desk's side of the exit guard process (optionselling/exit_guard.py)
+        self._guard_beat_wall = 0.0
+        self._guard_holder: str | None = None   # who exits live SimLab positions: "guard" or "desk"
+        self.guard_info: dict = {}
 
         self.reset(seed)
         self.sim = Simulator(
@@ -499,6 +503,12 @@ class DeskState:
             self._closed = True
             self._tick_cond.notify_all()
         with self.lock:
+            if self._guard_conn is not None:
+                try:
+                    self._guard_conn.close()
+                except Exception:
+                    pass
+                self._guard_conn = None
             if self.live_feed is not None:
                 try:
                     self.live_feed.close()
@@ -1324,6 +1334,7 @@ class DeskState:
                 "clock": self.clock.isoformat(),
                 "seq": self.away_seq,
                 "simlab_watching": bool(self.simlab.live_mode and self.live_feed is not None),
+                "exit_guard": dict(self.guard_info),
                 "open_trades": len(sim.open_positions()) if sim is not None else 0,
                 "realized_total": sum(p.final_gd or 0.0 for p in sim.closed_positions()) if sim is not None else 0.0,
                 "open_gd": sum(p.last_mark.gd for p in sim.open_positions() if p.last_mark is not None)
@@ -1388,6 +1399,10 @@ class DeskState:
                 self._tick_cond.notify_all()
         self._simlab_background_check(now_wall)
         try:
+            self._exit_guard_beat(now_wall)
+        except Exception:
+            log.exception("exit guard hand-off failed")
+        try:
             self.opening_auto.tick(self)
         except Exception:
             log.exception("opening model timer failed")
@@ -1416,6 +1431,56 @@ class DeskState:
             store.build_daily_bar(today)
         finally:
             store.close()
+
+    def _exit_guard_beat(self, now_wall: float) -> None:
+        """The desk's side of the exit guard: publish the open live positions, say the desk is alive, take the
+        list of positions the guard is watching (their SL and target exits are left to it), and apply the exits
+        it recorded, including any recorded while the desk was down."""
+        if str(self.db_path) == ":memory:":
+            return
+        from . import exit_guard as eg
+
+        if self._guard_conn is None:
+            self._guard_conn = eg.connect(self.db_path)
+        conn = self._guard_conn
+        with self.lock:
+            book = self.simlab.guard_book()
+        eg.publish_book(conn, book)
+        if now_wall - self._guard_beat_wall >= 5.0 or self._guard_beat_wall == 0.0:
+            eg.beat(conn, eg.DESK, "running")
+            self._guard_beat_wall = now_wall
+        watching = eg.guard_watching(conn)
+        events = eg.pending_exits(conn)
+        hb = eg.heartbeat(conn, eg.GUARD)
+        with self.lock:
+            lab = self.simlab
+            lab.guarded = watching
+            self.guard_info = {"running": bool(hb and hb["age"] <= eg.GUARD_FRESH_SECONDS),
+                               "status": (hb or {}).get("status") or "not running", "watching": sorted(watching)}
+            holder = None
+            if book:
+                holder = "guard" if all(watching.get(p["trade_id"]) == p["version"] for p in book) else "desk"
+            if holder != self._guard_holder and holder is not None:
+                if holder == "guard":
+                    self._note("simlab", f"Exit guard is watching SL and target for {len(book)} live SimLab "
+                                         f"position(s), in its own process.")
+                else:
+                    self._note("simlab", f"Exit guard not watching every live position "
+                                         f"({self.guard_info['status']}): the desk checks SL and target itself.")
+                self.dirty = True
+            self._guard_holder = holder
+            for e in events:
+                outcome = lab.apply_guard_exit(e)
+                eg.mark_applied(conn, e["event_id"], outcome)
+                pos = next((p for p in lab.positions if p.trade_id == e["trade_id"]), None)
+                if outcome == "applied" and pos is not None:
+                    text = (f"SimLab {pos.trade_id} ({pos.title}) closed by the exit guard: {e.get('note')} at "
+                            f"{e.get('at', '')[11:16]}.")
+                    self._note("simlab", text, gd=lab._position_pnl(pos))
+                    self._notify("trades", text)
+                else:
+                    self._note("simlab", f"Exit guard's exit of {e['trade_id']} not applied: {outcome}.")
+                self.dirty = True
 
     def _simlab_background_check(self, now_wall: float) -> None:
         """SimLab in live paper mode: keep checking GTT triggers and SL/target against live prices
