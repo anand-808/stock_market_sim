@@ -1,7 +1,7 @@
 {
  "kind": "gap_model",
  "version": 1,
- "trained_at": "2026-12-10T16:19:38+00:00",
+ "trained_at": "2026-12-10T16:31:03+00:00",
  "history": {
   "first_day": "2008-03-03",
   "last_day": "2026-12-10",
@@ -12,6 +12,8 @@
  },
  "records_first_day": "2011-01-04",
  "records_last_day": "2026-12-10",
+ "recent_nights": 1250,
+ "recent_choice": "draw from the last 1,250 nights only: chosen on 2016-2020 among all / 750 / 1,250 nights and widening multipliers 1.0-1.4 (lowest quantile loss), then scored on 2021-2026 below",
  "conditions": "regime (trained regime model, at the previous close), close strength (weak / mid / strong third of the day's range), weekend or holiday break; scheduled events and global cues (GIFT Nifty, US close) are not in the history yet, so every record has event false and cue null",
  "buckets": {
   "regime=calm": {
@@ -86,6 +88,13 @@
     "improvement_pct": 2.96,
     "inside_10_90": 0.7026,
     "predicted_beyond_half_pct": 0.1826
+   },
+   "recent_conditioned_vix_scaled": {
+    "nights": 1473,
+    "quantile_loss_bp": 13.5851,
+    "improvement_pct": 2.95,
+    "inside_10_90": 0.7461,
+    "predicted_beyond_half_pct": 0.2311
    }
   },
   "actual_beyond_half_pct": 0.2505

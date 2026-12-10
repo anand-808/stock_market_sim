@@ -86,7 +86,12 @@ those. v13 ships the real history and trains the models on it, one at a time.
 - Out of sample (records to 2020, scored on 1,473 nights from 2021): conditioning on regime and close strength
   is 1.9% better than all past gaps, rescaling to today's VIX 3.0% better. **But the VIX-scaled range is too
   narrow**: 70% of nights inside its 10–90% range (aim 80%), and it expects a gap beyond 0.5% on 18% of nights
-  against 25% that happened. Overnight risk is still understated; a calibration of the VIX scaling is pending.
+  against 25% that happened.
+- **Calibrated: the desk now draws from the last 1,250 nights (about 5 years) only** (`GapModel.recent`,
+  `recent_nights` in gap.json). Chosen on 2016–2020 among all / 750 / 1,250 nights and widening multipliers
+  1.0–1.4, then scored on 2021–2026: 75% inside the 10–90% range (was 70%) and a gap beyond 0.5% expected on
+  23% of nights (was 18%; actual 25%), at the same quantile loss. Gaps have grown relative to VIX in recent
+  years, so older nights made the range too narrow.
 - Not in the history yet: the event calendar (RBI, budget, results) and global cues (GIFT Nifty, US close), so
   every record has no event and no cue; the desk adds them for nights it records from now on.
 - The overnight planner and the carry decision use the trained records plus the nights after them
