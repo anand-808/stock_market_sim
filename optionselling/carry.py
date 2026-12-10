@@ -170,6 +170,45 @@ class GapModel:
         return np.array([r["gap"] for r in self.records])
 
 
+# Nifty's index open is only a real auction price from the pre-open session NSE started in late 2010:
+# before 2011 about 35-50% of opens equal the previous close, which would hide most overnight risk.
+GAP_HISTORY_START = "2011-01-01"
+
+
+def trained_gap_model(bars, min_count: int = 15, regimes: dict | None = None, events=(), holidays=frozenset(),
+                      cues: dict | None = None) -> "GapModel | None":
+    """The gap records trained on the real Nifty history (optionselling/trained/gap.json), plus the nights after
+    its last day taken from `bars`; None when there is no trained file or `bars` is not real history."""
+    from .volatility import is_real_history
+
+    if not is_real_history(bars):
+        return None
+    from .trained import load_model_json
+
+    raw = load_model_json("gap")
+    if not raw:
+        return None
+    model = GapModel(min_count)
+    model.records = [{**r, "vix": r["vix"] if r.get("vix") is not None else math.nan} for r in raw["records"]]
+    newer = [b for b in bars if b["day"] >= raw["records_last_day"]]
+    if len(newer) >= 2:
+        model.records += GapModel(min_count).fit(newer, regimes, events, holidays, cues).records
+    return model
+
+
+def gap_model_for(bars, regimes: dict | None = None, events=(), holidays=frozenset(), cues: dict | None = None,
+                  min_count: int = 15) -> "GapModel":
+    """The trained gap model on the real history, otherwise a fit on `bars` (from 2011 for real history)."""
+    trained = trained_gap_model(bars, min_count, regimes, events, holidays, cues)
+    if trained is not None:
+        return trained
+    from .volatility import is_real_history
+
+    if is_real_history(bars):
+        bars = [b for b in bars if b["day"] >= GAP_HISTORY_START] or bars
+    return GapModel(min_count).fit(bars, regimes, events, holidays, cues)
+
+
 _GAP_CACHE: dict = {}
 
 
@@ -178,7 +217,7 @@ def gap_model_cached(bars, regimes: dict | None = None) -> GapModel:
     key = (id(bars), len(bars), bars[-1]["day"] if bars else None)
     model = _GAP_CACHE.get(key)
     if model is None:
-        model = GapModel().fit(bars, regimes)
+        model = gap_model_for(bars, regimes)
         if len(_GAP_CACHE) > 16:
             _GAP_CACHE.clear()
         _GAP_CACHE[key] = model
@@ -322,7 +361,7 @@ def carry_decision(priced: PricedChain, bars: list[dict], today: dict, now: date
         reasons.append(f"{(nxt - now.date()).days - 1} non-operating day(s) ahead: theta is counted in calendar "
                        "days and the gap is drawn from long-break history")
 
-    gm = gap_model or GapModel().fit(bars, regimes, events, holidays)
+    gm = gap_model or gap_model_for(bars, regimes, events, holidays)
     if gm.n < 20:
         return _skip(rules, reasons + ["not enough history for the gap model"], direction=direction)
     regime = (regimes or {}).get(bars[-1]["day"], "calm") if bars else "calm"
@@ -450,7 +489,7 @@ def carry_rule_builder(cfg: Settings = DEFAULT, rules: CarryRules | None = None,
             return "warming up"
         if ctx.get("_gap_at", -10 ** 6) + refit_every <= len(bars):
             ctx["_regimes"] = rule_regime(bars)
-            ctx["_gap"] = GapModel().fit(bars, ctx["_regimes"], ctx.get("events", ()), ctx.get("holidays", frozenset()))
+            ctx["_gap"] = gap_model_for(bars, ctx["_regimes"], ctx.get("events", ()), ctx.get("holidays", frozenset()))
             ctx["_gap_at"] = len(bars)
         signal = signal_for(priced, ctx) if signal_for is not None else None
         sim = ctx.get("sim")

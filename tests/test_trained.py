@@ -103,3 +103,21 @@ def test_trained_fall_table_only_for_real_history():
     assert trained_fall_table(synthetic) is None
     hit = table.lookup(-1.5, "calm")
     assert hit.is_fall and hit.count >= 15 and hit.vix_change
+
+
+def test_trained_gap_model_skips_unreal_opens_and_adds_new_nights():
+    from optionselling.carry import GAP_HISTORY_START, gap_model_for, trained_gap_model
+
+    raw = load_model_json("gap")
+    if raw is None:   # not trained yet in this checkout
+        return
+    assert raw["records_first_day"] >= GAP_HISTORY_START
+    real = history_bars()
+    model = trained_gap_model(real)
+    assert model is not None and model.n == len(raw["records"])
+    extra = dict(real[-1], day="2099-01-05", open=real[-1]["close"] * 1.01, close=real[-1]["close"] * 1.02)
+    longer = real + [extra]
+    assert trained_gap_model(longer).n == len(raw["records"]) + 1
+    synthetic = synthetic_daily_bars(date(2022, 1, 3), 300, seed=3)
+    assert trained_gap_model(synthetic) is None
+    assert gap_model_for(synthetic).n == len(synthetic) - 1

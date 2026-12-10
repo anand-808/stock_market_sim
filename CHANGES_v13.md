@@ -77,5 +77,20 @@ those. v13 ships the real history and trains the models on it, one at a time.
   regression, so the desk reads the empirical table.
 - The desk reads the trained table on the stored history (`fall_response.trained_fall_table`).
 
+## Model 4: overnight gap model (steps 14 and 23) — `gap.json`
+- **Nifty's daily open before 2011 is mostly the previous close** (35–50% of 2008–2010 gaps are zero; NSE's
+  pre-open auction started in late 2010), which hides overnight risk. The gap model uses nights from 2011 only
+  (`carry.GAP_HISTORY_START`), also when it fits on stored history without a trained file.
+- 3,950 nights: a gap beyond 0.5% on 25% of nights and beyond 1% on 7%. Stressed regime: sd 1.11% and beyond
+  0.5% on 51% of nights, against 0.47% and 20% when calm. After a weekend or holiday: beyond 0.5% on 31%.
+- Out of sample (records to 2020, scored on 1,473 nights from 2021): conditioning on regime and close strength
+  is 1.9% better than all past gaps, rescaling to today's VIX 3.0% better. **But the VIX-scaled range is too
+  narrow**: 70% of nights inside its 10–90% range (aim 80%), and it expects a gap beyond 0.5% on 18% of nights
+  against 25% that happened. Overnight risk is still understated; a calibration of the VIX scaling is pending.
+- Not in the history yet: the event calendar (RBI, budget, results) and global cues (GIFT Nifty, US close), so
+  every record has no event and no cue; the desk adds them for nights it records from now on.
+- The overnight planner and the carry decision use the trained records plus the nights after them
+  (`carry.trained_gap_model`, `carry.gap_model_for`).
+
 ## Phone build
 - `tools/build_web.py` packs `optionselling/trained/` too, so the phone app imports it.

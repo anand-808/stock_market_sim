@@ -26,7 +26,7 @@ from datetime import datetime, time, timedelta
 
 import numpy as np
 
-from .carry import GapModel, close_strength, cue_lean, strength_bin
+from .carry import GapModel, close_strength, cue_lean, gap_model_for, strength_bin
 from .clock import market_zone, next_operating_day, session_bounds, tau_years
 from .config import DEFAULT, Settings
 from .costs import CostModel
@@ -402,7 +402,7 @@ class OvernightPlanner:
     def model(self, bars, events=(), holidays=frozenset()) -> tuple[GapModel, dict]:
         regimes = self.regimes(bars)
         if self._model is None or self._fit_at + self.refit_every <= len(bars):
-            self._model = GapModel(self.rules.min_records).fit(bars, regimes, events, holidays, self.cues)
+            self._model = gap_model_for(bars, regimes, events, holidays, self.cues, self.rules.min_records)
             self._fit_at = len(bars)
         return self._model, regimes
 
