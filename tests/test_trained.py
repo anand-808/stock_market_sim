@@ -150,3 +150,63 @@ def test_gap_model_recent_window():
     raw = load_model_json("gap")
     if raw is not None:
         assert trained_gap_model(history_bars()).recent == raw["recent_nights"]
+
+
+def _fo_csv(tmp_path, bars):
+    """A small Nifty F&O file in tools/fetch_nse_fo_bhavcopy.py's layout: two expiries, a futures row, one untraded."""
+    import csv
+
+    path = tmp_path / "fo.csv"
+    fields = ("day", "instrument", "expiry", "strike", "kind", "open", "high", "low", "close", "settle", "contracts",
+              "oi", "oi_change", "underlying")
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fields)
+        w.writeheader()
+        for b in bars:
+            spot = b["close"]
+            w.writerow({"day": b["day"], "instrument": "FUT", "expiry": "2099-01-29", "close": spot + 30})
+            for expiry in ("2099-01-08", "2099-01-15"):
+                for k in range(-3, 4):
+                    strike = round(spot / 50) * 50 + 50 * k
+                    for kind in ("CE", "PE"):
+                        w.writerow({"day": b["day"], "instrument": "OPT", "expiry": expiry, "strike": strike,
+                                    "kind": kind, "close": 100 + 10 * abs(k), "contracts": 0 if k == 3 else 5,
+                                    "oi": 1000})
+    return path
+
+
+def test_chain_history_from_bhavcopy(tmp_path):
+    from optionselling.model import Kind
+    from optionselling.training import chain_history
+
+    bars = history_bars()[-3:]
+    hist = chain_history(_fo_csv(tmp_path, bars), bars)
+    assert [ts.date().isoformat() for ts, _ in hist] == [b["day"] for b in bars]
+    ts, frame = hist[-1]
+    assert frame.spot == bars[-1]["close"] and frame.futures == bars[-1]["close"] + 30
+    assert frame.vix == bars[-1]["vix_close"] and frame.source == "nse_bhavcopy"
+    assert len(frame.rows) == 2 * 6 * 2           # untraded strikes left out
+    assert {r.kind for r in frame.rows} == {Kind.UPPER, Kind.LOWER}
+
+
+def test_premium_model_trained_only_for_real_and_validated(monkeypatch):
+    from optionselling import premium_model as pm
+
+    real = history_bars()[-60:]
+    synthetic = [{**b, "source": "synthetic"} for b in real]
+    assert pm.trained_premium_model(synthetic) is None
+    monkeypatch.setattr(pm, "_TRAINED", {})
+    raw = load_model_json("premium")
+    got = pm.trained_premium_model(real)
+    if raw is None or not pm.usable_for_desk(raw["validation"]):
+        assert got is None
+    else:
+        assert got is not None and got.features == tuple(raw["features"]) or list(got.features) == raw["features"]
+
+
+def test_premium_model_needs_better_premiums_too():
+    from optionselling.premium_model import usable_for_desk
+
+    assert usable_for_desk({"beats_baseline": True, "premium": {"improvement_pct": 3.0}})
+    assert not usable_for_desk({"beats_baseline": True, "premium": {"improvement_pct": -26.0}})
+    assert not usable_for_desk({"beats_baseline": False, "premium": {"improvement_pct": 3.0}})
