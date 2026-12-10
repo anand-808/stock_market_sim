@@ -134,6 +134,25 @@ those. v13 ships the real history and trains the models on it, one at a time.
 ## Gap model calibration
 - The desk draws gaps from the last 1,250 nights only (see Model 4).
 
+## Track record of the models
+- After every close (once today's own bar is in) the desk saves what the gap, volatility, regime and fall models
+  said, in the SQLite table `model_forecasts`. Scores are worked out from the daily bars when the page asks, so
+  each forecast is scored as soon as the bars it needs arrive.
+- At start the desk replays the past year (250 trading days) in a low-priority background thread, so there is a
+  record from day one; it is redone only after a retrain (and fills missing days otherwise). Each replayed day
+  sees only the bars up to it. The models' fitted settings came from the full history, so the replay flatters
+  them; the live record is the real test. Days after the training cut-off show as their own group.
+- Fix: the trained gap model now uses only the stored nights up to the last bar it is given (a history cut at
+  an earlier day no longer sees later gaps). Live use is unchanged.
+- Models page: "Track record: did the models get it right?" with a card per model (verdict and the numbers
+  behind it) and a day-by-day table; the Today page shows the gap model's record in the market read.
+  `GET /data/track_record`.
+- First replay (Dec 2025 to Dec 2026): the gap model's 90% range held on 84% of nights (too narrow); the
+  volatility forecast's ±1 sd range held on 73% (about right, but realized volatility was a median 0.77× the
+  forecast and the forecast was closer than the 20-day average only 46% of the time); stressed regime days were
+  followed by more volatility than calm ones (18.8% against 11.8%); the fall model's 10-90% range held on 68% of
+  63 falls (too narrow).
+
 ## Page redesign
 - Menu in three groups: Trade (Today, Market, Strategies, Simulation, Paper trader), Insight (Models, Opening model,
   Footprint, News), Account (Groww orders, Settings). On phones the bottom bar is Today, Market, Strategies,

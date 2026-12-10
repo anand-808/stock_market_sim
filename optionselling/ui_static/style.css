@@ -808,6 +808,15 @@ small, .small { font-size: 11px; }
 #inputs-reset { align-self: flex-start; }
 
 .bottom-nav { display: none; }
+/* ---------------------------------------------------------------- track record */
+.track-line { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.track-line span { color: var(--text-secondary); }
+.track-line b { font-weight: 600; text-align: right; white-space: nowrap; }
+.track-recent-title { margin-top: 14px; }
+.mdl-state.warn { background: rgba(235, 91, 60, 0.12); color: var(--critical); }
+.track-hit { color: var(--good-text); font-weight: 650; }
+.track-miss { color: var(--critical); font-weight: 650; }
+
 /* ---------------------------------------------------------------- redesign: navigation groups, Today */
 .nav-group { font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--text-muted); padding: 14px 12px 4px; }

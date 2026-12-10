@@ -150,6 +150,10 @@ def market_now(bars, spot: float, vix: float, now: datetime, events=(), iv: floa
                        "vol_next_session": resp.vol_median(1) if resp.is_fall else None,
                        "vix_next_session": resp.vix_median() if resp.is_fall else None, "band": resp.band,
                        "count": resp.count}
+        if resp.is_fall:
+            one = resp.vol_multiple.get(1) or resp.vol_multiple.get("1") or {}
+            out["fall"]["vol_band_1"] = [one.get("q10"), one.get("q90")]
+            out["fall"]["vix_band"] = [resp.vix_change.get("q10"), resp.vix_change.get("q90")]
     elif finite(move):
         out["fall"] = {"move_pct": move, "is_fall": False, "text": f"move {move:+.2f}% (no fall table)"}
 
@@ -307,6 +311,10 @@ def runtime_map(guard_info: dict | None = None) -> list[dict]:
         {"part": "Daily history, events, US closes", "runs": "desk",
          "keeps": "SQLite tables daily_bars, events, global_cues (seeded from trained/*.csv at start)",
          "what": "what the models read"},
+        {"part": "Track record", "runs": "desk: saves after each close; the past-year replay runs once in a "
+                                           "low-priority background thread (again only after a retrain)",
+         "keeps": "SQLite model_forecasts (what the models said); scores worked out from daily_bars when asked",
+         "what": "did the gap, volatility, regime and fall models get it right"},
         {"part": "Paper trades and journal", "runs": "desk", "keeps": "SQLite sim_trades, sim_journal",
          "what": "every trade and change, kept for good"},
         {"part": "Broker token and secrets", "runs": "—",

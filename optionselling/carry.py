@@ -226,7 +226,11 @@ def trained_gap_model(bars, min_count: int = 15, regimes: dict | None = None, ev
         return None
     used = raw.get("conditions_used") or {}
     model = GapModel(min_count, raw.get("recent_nights"), bool(used.get("event")), bool(used.get("cue")))
-    model.records = [{**r, "vix": r["vix"] if r.get("vix") is not None else math.nan} for r in raw["records"]]
+    # Only the nights `bars` has reached: a history cut at an earlier day (the track record's replay) must not see
+    # the gaps after it.
+    last = str(bars[-1]["day"])[:10]
+    model.records = [{**r, "vix": r["vix"] if r.get("vix") is not None else math.nan} for r in raw["records"]
+                     if str(r["day"])[:10] <= last]
     newer = [b for b in bars if b["day"] >= raw["records_last_day"]]
     if len(newer) >= 2:
         model.records += GapModel(min_count).fit(newer, regimes, events, holidays, cues).records
