@@ -1,7 +1,7 @@
 {
  "kind": "move_model",
  "version": 1,
- "trained_at": "2026-12-10T16:53:56+00:00",
+ "trained_at": "2026-12-10T17:29:31+00:00",
  "history": {
   "first_day": "2008-03-03",
   "last_day": "2026-12-10",
@@ -55,10 +55,10 @@
     "fold": 1,
     "model": {
      "samples": 117,
-     "brier": 0.24108908,
-     "calls": 23,
-     "hit_rate": 0.47826087,
-     "avg_move_after_costs": -23.74347826
+     "brier": 0.24325584,
+     "calls": 26,
+     "hit_rate": 0.5,
+     "avg_move_after_costs": -22.05769231
     },
     "baseline": {
      "samples": 117,
@@ -73,10 +73,10 @@
     "fold": 2,
     "model": {
      "samples": 117,
-     "brier": 0.21977868,
-     "calls": 0,
-     "hit_rate": null,
-     "avg_move_after_costs": null
+     "brier": 0.21994526,
+     "calls": 1,
+     "hit_rate": 0.0,
+     "avg_move_after_costs": -83.85
     },
     "baseline": {
      "samples": 117,
@@ -91,7 +91,7 @@
     "fold": 3,
     "model": {
      "samples": 117,
-     "brier": 0.23793579,
+     "brier": 0.23726516,
      "calls": 0,
      "hit_rate": null,
      "avg_move_after_costs": null
@@ -109,7 +109,7 @@
     "fold": 4,
     "model": {
      "samples": 117,
-     "brier": 0.2286778,
+     "brier": 0.22848805,
      "calls": 0,
      "hit_rate": null,
      "avg_move_after_costs": null
@@ -127,10 +127,10 @@
   "overall": {
    "model": {
     "samples": 468,
-    "brier": 0.23187034,
-    "calls": 23,
-    "hit_rate": 0.47826087,
-    "avg_move_after_costs": -23.74347826
+    "brier": 0.23223858,
+    "calls": 27,
+    "hit_rate": 0.48148148,
+    "avg_move_after_costs": -24.3462963
    },
    "baseline": {
     "samples": 468,
@@ -144,10 +144,10 @@
    "trending": {
     "model": {
      "samples": 114,
-     "brier": 0.22651531,
-     "calls": 6,
-     "hit_rate": 0.66666667,
-     "avg_move_after_costs": -24.55833333
+     "brier": 0.22712124,
+     "calls": 7,
+     "hit_rate": 0.57142857,
+     "avg_move_after_costs": -33.02857143
     },
     "baseline": {
      "samples": 114,
@@ -160,10 +160,10 @@
    "calm": {
     "model": {
      "samples": 311,
-     "brier": 0.23080293,
-     "calls": 17,
-     "hit_rate": 0.41176471,
-     "avg_move_after_costs": -23.45588235
+     "brier": 0.23125067,
+     "calls": 20,
+     "hit_rate": 0.45,
+     "avg_move_after_costs": -21.3075
     },
     "baseline": {
      "samples": 311,
@@ -176,7 +176,7 @@
    "stressed": {
     "model": {
      "samples": 43,
-     "brier": 0.25378749,
+     "brier": 0.25295059,
      "calls": 0,
      "hit_rate": null,
      "avg_move_after_costs": null
@@ -194,10 +194,10 @@
    "weekday": {
     "model": {
      "samples": 376,
-     "brier": 0.22867172,
-     "calls": 19,
-     "hit_rate": 0.52631579,
-     "avg_move_after_costs": -16.64210526
+     "brier": 0.22915529,
+     "calls": 23,
+     "hit_rate": 0.52173913,
+     "avg_move_after_costs": -18.58478261
     },
     "baseline": {
      "samples": 376,
@@ -210,7 +210,7 @@
    "pre-weekend": {
     "model": {
      "samples": 92,
-     "brier": 0.24494295,
+     "brier": 0.24483984,
      "calls": 4,
      "hit_rate": 0.25,
      "avg_move_after_costs": -57.475

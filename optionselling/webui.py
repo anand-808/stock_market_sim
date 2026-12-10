@@ -2758,15 +2758,19 @@ def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db
                          notify_settings_file=notify_settings_file, live_orders=live_orders)
     state = server.desk_state
     if str(state.db_path) != ":memory:":
-        from .trained import seed_daily_bars
+        from .trained import seed_daily_bars, seed_events_and_cues
 
         store = TelemetryStore(state.db_path, cfg)
         try:
             added = seed_daily_bars(store)
+            events, cues = seed_events_and_cues(store)
         finally:
             store.close()
         if added:
             print(f"added {added} days of Nifty and VIX history to the stored daily bars", flush=True)
+        if events or cues:
+            print(f"added {events} scheduled events (FOMC, RBI, Budget, elections) and the US close for {cues} days",
+                  flush=True)
     if fill_days > 0:
         written = state.fill_demo(fill_days)["written_days"]
         if written:

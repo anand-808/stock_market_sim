@@ -134,6 +134,38 @@ those. v13 ships the real history and trains the models on it, one at a time.
 ## Gap model calibration
 - The desk draws gaps from the last 1,250 nights only (see Model 4).
 
+## Event calendar and overseas closes — `events_history.csv`, `global_daily.csv`
+- `tools/fetch_market_history.py` builds both from public sources, keeping the raw pages
+  (`Downloads\optionselling_training_data\history_raw`):
+  - 257 scheduled events 2011–2027, all importance 3, each with its IST time: 135 FOMC decisions
+    (federalreserve.gov; 14:00 New York = 23:30 or 00:30 IST; unscheduled meetings and notation votes left out;
+    2027 is the Fed's published schedule), 100 RBI policy decisions (rbi.org.in press releases, read year by year;
+    the three off-cycle decisions of 2020 and 2022 left out), 19 Union Budgets with the interim ones (Wikipedia), 3
+    Lok Sabha results days (Wikipedia; counting from 08:00).
+  - S&P 500, Nasdaq 100, US VIX and Nikkei 225 daily closes from 2008 (Yahoo Finance chart data).
+- The desk copies them into its `events` and `global_cues` tables when it starts
+  (`trained.seed_events_and_cues`): the US close stored for an Indian day is the last US close before it, which
+  is what the data logger records live. The carry rule "no carry trade into a scheduled event" now has a real
+  calendar to check.
+- Fix: that rule only looked at events dated after today, so an FOMC decision at 23:30 IST tonight did not
+  count. It now compares times, as the overnight planner already did.
+- What they tell about the next open (2011–2026): the US move known at the Indian close does not predict the
+  gap's direction (correlation -0.04), though gaps are wider after a US day beyond 1%; the US move after the
+  Indian close does (+0.53), but it is not known when the desk decides at the close. FOMC and election nights
+  have a gap beyond 0.5% on 39% of nights against 24%.
+
+## Gap model with events and the US cue
+- Each night's record now says whether an event moves that open (`carry.gap_exposed_opens`: after the close ->
+  next open, before the open -> that open, inside the session -> no gap) and the US cue lean.
+- Four variants scored as the desk draws (last 1,250 nights, VIX-scaled), chosen on 2016–2020, reported on
+  2021–2026 (quantile loss, choose / test): none 14.19 / 13.59 bp; event 14.22 / 13.61 bp; cue 14.18 / 13.65 bp; event and cue 14.19 / 13.64 bp. The best gained 0.05%, under the 0.5% a condition must earn,
+  so the desk uses neither (`conditions_used` in gap.json, honoured by `GapModel.use_event` / `use_cue`): VIX
+  scaling already carries what these nights add.
+
+## Move model with the US cue and events
+- `us_ret`, `event_next` and `event_in_window` are now filled from the history. Still no edge: 27 calls, 48% hit,
+  loses after costs; the rule beats it in 3 of 4 folds.
+
 ## Training datasets, one folder per model
 - `python -m optionselling.cli training-data --out <folder> --chain-csv <nifty_fo_eod.csv>` writes each
   model's own dataset (the rows and features it learnt from) into `<folder>/<model>/`, with a copy of the raw
