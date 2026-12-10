@@ -243,6 +243,10 @@ class DeskState:
         self._live_fallback_bars: tuple[date, list[dict]] | None = None
         self._stored_bars_cache: tuple[tuple, list[dict]] | None = None   # one list per history, so model caches hit
         self._own_bar_day: date | None = None    # last day the server built its own daily bar after the close
+        self._track_day: date | None = None      # last day the models' forecasts were saved for the track record
+        self.track_replay = {"state": "idle", "done": 0, "total": 0, "written": 0}
+        self._track_cache: tuple | None = None
+        self._track_stop = threading.Event()
         self.simlab = SimulationSession(cfg)
         self.watched: dict[str, dict] = {}
         self._tick_seq = 0
@@ -497,6 +501,7 @@ class DeskState:
                          "net": sum(t["gd"] for t in closed), "wins": sum(t["gd"] > 0 for t in closed)})
 
     def close(self) -> None:
+        self._track_stop.set()
         if self.notifier is not None:
             self.notifier.close(timeout=3.0)
         with self._tick_cond:
@@ -1428,6 +1433,10 @@ class DeskState:
             self._own_daily_bar()
         except Exception:
             log.exception("daily bar after the close failed")
+        try:
+            self._record_track_forecast()
+        except Exception:
+            log.exception("track record: saving today's forecasts failed")
         return stepped
 
     def _own_daily_bar(self) -> None:
@@ -1449,6 +1458,95 @@ class DeskState:
             store.build_daily_bar(today)
         finally:
             store.close()
+
+    def _record_track_forecast(self) -> None:
+        """After the close (and after today's own bar), save what the models say for the track record, once a
+        day. Needs today's bar in the stored history; without it (no live data today) nothing is saved."""
+        if str(self.db_path) == ":memory:":
+            return
+        from . import track_record as tr
+
+        now = now_local(self.cfg)
+        today = now.date()
+        if self._track_day == today or not is_operating_day(today):
+            return
+        _, close_dt = session_bounds(today, self.cfg)
+        if now < close_dt + timedelta(minutes=self.cfg.eod_capture_delay_minutes + 1):
+            return
+        self._track_day = today
+        store = TelemetryStore(self.db_path, self.cfg)
+        try:
+            tr.ensure_schema(store.conn)
+            if tr.has_forecast(store.conn, today.isoformat(), "live"):
+                return
+            bars = self.stored_bars_before(store, today + timedelta(days=1))
+            if len(bars) < 300 or str(bars[-1]["day"])[:10] != today.isoformat():
+                log.info("track record: no bar for %s, nothing saved", today)
+                return
+            events = store.events_between(today - timedelta(days=1), today + timedelta(days=30))
+            payload, made_at = tr.forecast_after_close(bars, self.cfg, events, frozenset(store.holidays()))
+            if payload:
+                tr.record(store.conn, today.isoformat(), "live", made_at, payload, tr.models_signature())
+                self._note("models", f"Track record: saved the models' forecasts for {today:%d %b}.")
+        finally:
+            store.close()
+
+    def start_track_replay(self) -> threading.Thread | None:
+        """Replay the past year for the track record in a background thread (once per set of trained models;
+        later starts only add missing days). Runs at low priority with short pauses so the desk stays quick."""
+        if str(self.db_path) == ":memory:":
+            return None
+
+        def run() -> None:
+            from . import track_record as tr
+
+            try:
+                import os
+                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)   # Linux: this thread only
+            except (AttributeError, OSError):
+                pass
+            self.track_replay.update(state="running", done=0, total=0)
+
+            def progress(done: int, total: int) -> None:
+                self.track_replay.update(done=done, total=total)
+
+            store = TelemetryStore(self.db_path, self.cfg)
+            try:
+                written = tr.replay(store, self.cfg, pause=0.05, stop=self._track_stop.is_set, progress=progress)
+                self.track_replay.update(state="done", written=written)
+                if written:
+                    log.info("track record: replayed %d past days", written)
+            except Exception:
+                log.exception("track record: replay failed")
+                self.track_replay.update(state="failed")
+            finally:
+                store.close()
+
+        thread = threading.Thread(target=run, name="track-replay", daemon=True)
+        thread.start()
+        return thread
+
+    def track_record_page(self) -> dict:
+        """GET /data/track_record: the saved forecasts scored against what happened."""
+        from . import track_record as tr
+
+        if str(self.db_path) == ":memory:":
+            return {"groups": [], "recent": [], "replay": dict(self.track_replay), "note": "no database"}
+        store = TelemetryStore(self.db_path, self.cfg)
+        try:
+            tr.ensure_schema(store.conn)
+            n, last = store.conn.execute("SELECT COUNT(*), MAX(made_at) FROM model_forecasts").fetchone()
+            bars_n, bars_last = store.conn.execute("SELECT COUNT(*), MAX(day) FROM daily_bars").fetchone()
+            key = (n, last, bars_n, bars_last)
+            cached = self._track_cache
+            if cached and cached[0] == key:
+                card = cached[1]
+            else:
+                card = tr.scorecard(tr.load(store.conn), store.daily_bars(), tr.training_cutoff())
+                self._track_cache = (key, card)
+        finally:
+            store.close()
+        return jsonable({**card, "replay": dict(self.track_replay)})
 
     def _exit_guard_beat(self, now_wall: float) -> None:
         """The desk's side of the exit guard: publish the open live positions, say the desk is alive, take the
@@ -2539,6 +2637,8 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 return HTTPStatus.OK, state.synthetic_view()
             if path == "/data/models":
                 return HTTPStatus.OK, state.models_page()
+            if path == "/data/track_record":
+                return HTTPStatus.OK, state.track_record_page()
             if path == "/data/stored":
                 at = _first(query, "at")
                 return HTTPStatus.OK, state.stored_view(localize(datetime.fromisoformat(at), state.cfg) if at else None)
@@ -2919,6 +3019,7 @@ def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db
         written = state.fill_demo(fill_days)["written_days"]
         if written:
             print(f"filled demo history for {', '.join(written)}")
+    state.start_track_replay()
     session_path = None if str(state.db_path) == ":memory:" else Path(state.db_path).with_suffix(".session.pickle")
     state.session_path = session_path
     if session_path is not None and restore_session(state, session_path, SERVER_SESSION_ATTRS,
