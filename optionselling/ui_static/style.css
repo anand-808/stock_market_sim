@@ -706,3 +706,44 @@ body.login-page { min-height: 100vh; margin: 0; padding: 16px; justify-content: 
 .away-events { margin: 0; padding-left: 18px; font-size: 12px; max-height: 220px; overflow: auto; }
 .away-events li { margin: 2px 0; }
 .away-events .when { color: var(--text-secondary); margin-right: 6px; font-variant-numeric: tabular-nums; }
+/* ---------------------------------------------------------------- page stays put on redraw */
+
+/* The page corrects for redraws itself (keepPlace in app.js), the same way in every browser. */
+html { overflow-anchor: none; }
+/* iPhone Safari zooms in, and pans the page, on any field whose text is under 16px. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px; }
+}
+
+/* ---------------------------------------------------------------- practice market bar */
+
+.practice-bar .inp.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
+.practice-bar #pm-spot { width: 7.5em; }
+.practice-bar #pm-vix { width: 5em; }
+.practice-bar .nudges { display: inline-flex; gap: 4px; }
+
+/* ---------------------------------------------------------------- history replay */
+
+.history-bar { flex-direction: column; align-items: stretch; width: 100%; }
+.history-bar .replay { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.replay-play { font-weight: 600; min-width: 7.5em; }
+.replay-slider { width: 100%; accent-color: var(--series-1); }
+.replay-ends { display: flex; justify-content: space-between; margin-top: -4px; }
+.history-bar #fill { align-self: flex-start; }
+
+/* ---------------------------------------------------------------- phone header and tabs */
+
+@media (max-width: 640px) {
+  /* The buttons go under the title instead of squeezing the date into one word per line. */
+  .top { flex-wrap: wrap; align-items: flex-start; }
+  .brand { flex: 1 1 100%; }
+  .top-actions { flex-wrap: wrap; }
+  /* The tab row scrolls sideways by itself; the page never gets wider than the screen. */
+  .filters > .seg[role="tablist"] { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .filters > .seg[role="tablist"]::-webkit-scrollbar { display: none; }
+  .filters > .seg[role="tablist"] button { flex: 0 0 auto; }
+}
+
+/* "Waiting for input…" and "Updating…" float in a corner, so showing them never pushes the page down. */
+#status { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); pointer-events: none; }
