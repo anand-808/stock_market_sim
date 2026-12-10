@@ -121,3 +121,19 @@ def test_trained_gap_model_skips_unreal_opens_and_adds_new_nights():
     synthetic = synthetic_daily_bars(date(2022, 1, 3), 300, seed=3)
     assert trained_gap_model(synthetic) is None
     assert gap_model_for(synthetic).n == len(synthetic) - 1
+
+
+def test_export_datasets_one_folder_per_model(tmp_path):
+    import csv
+
+    from optionselling.training import export_datasets
+
+    bars = history_bars()
+    counts = export_datasets(bars, tmp_path, say=lambda *_: None)
+    assert counts["volatility"] == len(bars)
+    for name in ("volatility", "regime", "fall"):
+        assert (tmp_path / name / "raw_nifty_vix_daily.csv").exists()
+        with open(tmp_path / name / f"{name}_dataset.csv", newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        assert len(rows) == counts[name] and rows[0]["day"] <= rows[-1]["day"]
+    assert (tmp_path / "premium" / "PENDING.md").exists() and (tmp_path / "README.md").exists()
