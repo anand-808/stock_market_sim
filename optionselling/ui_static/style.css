@@ -1098,6 +1098,47 @@ html { overflow-anchor: none; }
 .strat-meta .credit { color: var(--good-text); }
 .strat-meta .debit { color: var(--text-secondary); }
 .strat-about { margin-top: 10px; }
+/* Best for now: the three suggestions */
+.suggest-box { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--wash); }
+.suggest-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.suggest-head .note { max-width: 62ch; }
+.suggest-btn { flex: none; font-weight: 600; color: var(--accent); border-color: var(--accent); background: var(--surface-1); }
+.suggest-btn[aria-pressed="true"] { color: var(--text-secondary); border-color: var(--border); font-weight: 500; }
+.suggest-body { display: flex; flex-direction: column; gap: 10px; }
+.suggest-situation { font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.suggest-situation b { color: var(--text-primary); font-weight: 600; }
+.suggest-aside { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--critical); color: var(--text-primary);
+  background: var(--surface-1); font-size: 13px; line-height: 1.4; }
+.suggest-aside b { color: var(--critical); }
+.suggest-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.suggest-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--surface-1); min-width: 0; }
+.suggest-card.current { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.suggest-card.blocked { opacity: .7; }
+.suggest-rank { position: absolute; top: 8px; left: 10px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 700; color: var(--surface-1); background: var(--accent); }
+.suggest-card .payoff-icon { height: 52px; margin: 0 0 2px 28px; width: calc(100% - 28px); }
+.suggest-title { font-size: 14px; font-weight: 650; line-height: 1.25; }
+.suggest-title .side { margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
+.suggest-nums { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.suggest-nums b { color: var(--text-primary); font-weight: 600; }
+.suggest-why { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.35;
+  color: var(--text-secondary); }
+.suggest-why li::before { content: "·"; display: inline-block; width: 12px; color: var(--text-muted); font-weight: 700; }
+.suggest-why li.plus::before { content: "+"; color: var(--good-text); }
+.suggest-why li.minus::before { content: "−"; color: var(--critical); }
+.suggest-same { font-size: 11px; color: var(--text-muted); }
+.suggest-card .use-btn { align-self: flex-start; margin-top: auto; }
+.suggest-next { font-size: 12px; color: var(--text-secondary); line-height: 1.6; }
+.suggest-next button { padding: 1px 8px; font-size: 12px; margin: 0 4px 0 0; }
+@media (max-width: 900px) {
+  .suggest-grid { grid-template-columns: none; }
+}
+@media (max-width: 700px) {
+  .suggest-head { flex-direction: column; }
+  .suggest-btn { align-self: stretch; }
+}
 .strat-about b { color: var(--text-primary); font-weight: 600; }
 @media (max-width: 700px) {
   /* phone: each outlook is one row that scrolls sideways */

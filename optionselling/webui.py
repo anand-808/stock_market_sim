@@ -1725,7 +1725,7 @@ class DeskState:
             news_items = list(self.news.items)
             if eval_ctx is not None:
                 eval_ctx["news"] = news_items
-            pick_ctx = {"bars": bars, "rank": bool((picker or {}).get("rank")),
+            pick_ctx = {"bars": bars, "rank": bool((picker or {}).get("rank")), "suggest": bool((picker or {}).get("suggest")),
                         "book": self.book() if self.sim is not None else None, "news": news_items}
             plans = self.overnight_plans(cfg)
             news_panel = news_view(news_items, events, clock, cfg or self.cfg, self.news)
@@ -1978,7 +1978,7 @@ class DeskState:
             edge_window_days=edge_window_days,
             events=events,
             evaluation_context=eval_ctx,
-            pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items},
+            pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "suggest": bool((picker or {}).get("suggest")), "news": news_items},
             chain_expiry=chain_expiry,
         )
         try:
@@ -2567,7 +2567,7 @@ class DeskState:
         view = desk_view(hit.frame, cfg or self.cfg, prev=prev, now=hit.frame.ts, templates=templates, custom=custom,
                          after_days=after_days, volatility_bars=bars if len(bars) >= 60 else None,
                          edge_window_days=edge_window_days, events=events,
-                         pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items}
+                         pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "suggest": bool((picker or {}).get("suggest")), "news": news_items}
                          if len(bars) >= 60 else None, chain_expiry=chain_expiry)
         view["news"] = news_view(news_items, events, hit.frame.ts, cfg or self.cfg)
         view.update({

@@ -24,7 +24,9 @@ from .fall_response import fall_table_cached
 from .premium_model import trained_premium_model
 from .regime import regime_view
 from .pricing import PricedChain, atm_iv, implied_move, percentile_rank, price_chain, black_76_value
+from .picker import _clean as _picker_clean
 from .picker import pick_view
+from .suggest import suggest
 from .volatility import fit_cached, forecast_report
 from .strategies import (
     DIRECT,
@@ -392,15 +394,39 @@ def _evaluation_view(priced: PricedChain, expiry: date, ctx: dict | None, templa
     return out
 
 
-def _picks_view(priced: PricedChain, ctx: dict | None, cfg: Settings, events) -> dict | None:
-    """Step 12 candidates for both sides (ranked by the evaluator when asked)."""
+def _picks_view(priced: PricedChain, ctx: dict | None, cfg: Settings, events, templates: dict | None = None
+                ) -> dict | None:
+    """Step 12 candidates for both sides (ranked by the evaluator when asked), and the best three of the whole
+    library now when the page asks for suggestions."""
     if not ctx or not ctx.get("bars"):
         return None
     out = {"rank": bool(ctx.get("rank"))}
     for side in ("selling", "buying"):
         out[side] = pick_view(priced, ctx["bars"], side, priced.now, events, evaluate=bool(ctx.get("rank")), cfg=cfg,
                               book=ctx.get("book"), news=ctx.get("news") or ())
-    return out if out["selling"] or out["buying"] else None
+    if ctx.get("suggest"):
+        out["suggest"] = suggest_view(priced, ctx["bars"], events, cfg, templates, ctx.get("book"), ctx.get("news") or ())
+    return out if out["selling"] or out["buying"] or out.get("suggest") else None
+
+
+def suggest_view(priced: PricedChain, bars, events, cfg: Settings, templates: dict | None = None,
+                 book: dict | None = None, news=()) -> dict:
+    """The best three strategies of the whole library now (optionselling.suggest)."""
+    if not bars or len(bars) < 10:
+        return {"error": "needs at least 10 days of history"}
+    from .picker import PickerRules, sessions_to_expiry
+    from .volatility import fit_cached
+
+    rules = PickerRules()
+    try:
+        forecast = float(fit_cached(rules.forecaster, bars).forecast(sessions_to_expiry(priced)))
+    except (ValueError, ArithmeticError, np.linalg.LinAlgError):
+        forecast = None
+    try:
+        return _picker_clean(suggest(priced, bars, priced.now, events, news, cfg, templates, book, forecast=forecast,
+                                     rules=rules))
+    except (ValueError, KeyError, ArithmeticError) as err:
+        return {"error": f"{type(err).__name__}: {err}"}
 
 
 def news_view(items, events, now: datetime, cfg: Settings, sl=None, limit: int = 20) -> dict:
@@ -479,7 +505,7 @@ def desk_view(frame: ChainFrame, cfg: Settings = DEFAULT, prev: ChainFrame | Non
     regime = regime_view(volatility_bars) if volatility_bars else None
     evaluation = _evaluation_view(priced, expiry, evaluation_context, templates, custom, cfg, events,
                                   regime["regime"] if regime else None)
-    picks = _picks_view(priced, pick_context, cfg, events)
+    picks = _picks_view(priced, pick_context, cfg, events, templates)
 
     return jsonable({
         "volatility": volatility,

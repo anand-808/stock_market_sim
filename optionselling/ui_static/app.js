@@ -29,6 +29,7 @@
     riskLimits: {},
     edgeWindow: 1,
     pickRank: false,
+    suggest: false,
     generator: { show: false },
     newsImportance: "auto",
     exitManager: { on: false, wall_break: "exit", event_action: "tighten" },
@@ -58,7 +59,7 @@
   // browser's localStorage, so a refresh continues where you were. Nothing leaves the device.
   const UI_STORE = "desk.ui.v1";
   const UI_KEEP = ["mode", "strategy", "chainView", "settings", "edits", "custom", "family", "afterDays",
-    "holding", "riskLimits", "edgeWindow", "pickRank", "basket", "basketTitle", "basketExitRules",
+    "holding", "riskLimits", "edgeWindow", "pickRank", "suggest", "basket", "basketTitle", "basketExitRules",
     "basketSLOverride", "basketTargetOverride", "basketTrailingSL", "gttLoadedLegs", "gttLoadedTitle",
     "simlabPrevMode", "autoStep"];
   const UI_MODES = ["synthetic", "live", "stored", "simlab", "groww"];
@@ -538,7 +539,7 @@
     }
     const body = { settings: ui.settings, templates, custom: ui.custom, after_days: ui.afterDays,
       risk_limits: ui.riskLimits, edge_window_days: ui.edgeWindow, carry_sessions: carrySessions(),
-      evaluate: { key: ui.strategy, holding: ui.holding }, picker: { rank: ui.pickRank },
+      evaluate: { key: ui.strategy, holding: ui.holding }, picker: { rank: ui.pickRank, suggest: ui.suggest },
       generator: Object.assign({}, ui.generator), chain_expiry: ui.chainExpiry || null };
     if (ui.mode === "synthetic") {
       body.source = { mode: "synthetic", action };
@@ -709,6 +710,115 @@
   }
 
   byId("pick-rank").addEventListener("change", () => { ui.pickRank = byId("pick-rank").checked; schedule("none"); });
+
+  // Best for now: the three strategies of the whole library that suit this minute's market (optionselling/suggest.py).
+  // On while the button is pressed; every refresh brings a new ranking as the market and the clock move.
+  const SIDE_WORD = { selling: "Selling", buying: "Buying" };
+  const escapeHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+  function useSuggestion(key, family) {
+    if (family && ui.family !== family) {
+      const tab = document.querySelector(`[data-family="${family}"]`);
+      if (tab) tab.click();
+    }
+    selectStrategy(key);
+    const build = byId("payoff-legend");
+    const card = build && build.closest("section.card");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function suggestSituation(sg) {
+    const s = sg.situation || {};
+    const t = sg.time || {};
+    const parts = [];
+    const trend = s.trend > 0 ? "up" : s.trend < 0 ? "down" : "no clear trend";
+    parts.push(`<b>${escapeHtml(s.regime || "–")}</b> market, ${s.trend ? "trend <b>" + trend + "</b>" : trend}${isNum(s.trend_z) ? " (z " + signed(s.trend_z, 2) + ")" : ""}`);
+    if (isNum(s.iv)) parts.push(`IV ${ivPct(s.iv, 1)} vs forecast ${ivPct(s.forecast, 1)}: <b>${escapeHtml(s.iv_verdict)}</b>`);
+    if (isNum(s.put_wall) && isNum(s.call_wall)) parts.push(`${s.inside_range ? "inside" : "outside"} the walls ${num(s.put_wall)}–${num(s.call_wall)}`);
+    parts.push(s.event ? `event ahead: <b>${escapeHtml(s.event)}</b>` : "no major event in the next day");
+    if (s.sharp_fall) parts.push("<b>sharp fall</b>" + (s.iv_spiked ? ", IV already spiked" : ""));
+    if (isNum(t.sessions_to_expiry)) parts.push(`${t.sessions_to_expiry} session${t.sessions_to_expiry === 1 ? "" : "s"} to expiry`);
+    if (isNum(t.minutes_left)) parts.push(t.minutes_left > 0 ? `${Math.floor(t.minutes_left / 60)}h ${t.minutes_left % 60}m of the session left` : "market closed");
+    const at = sg.at ? sg.at.slice(11, 16) : "";
+    return parts.join(" · ") + `. <span class="muted">As of ${escapeHtml(at)}: ${sg.considered} strategies scored, ` +
+      `${sg.evaluated} simulated${sg.shown_once ? ", " + sg.shown_once + " with the same payoff as another shown once" : ""}.</span>`;
+  }
+
+  function suggestCard(d, x, i) {
+    const card = div("suggest-card" + (x.key === ui.strategy ? " current" : "") + (x.blocked && x.blocked.length ? " blocked" : ""));
+    const view = findStrategy(d, x.key);
+    const icon = document.createElement("div");
+    icon.innerHTML = payoffIconSvg(view && view.icon, "sg-" + x.key);
+    const title = div("suggest-title", x.title);
+    const side = document.createElement("span");
+    side.className = "side";
+    side.textContent = SIDE_WORD[x.family] || x.family;
+    title.append(side);
+    const meta = div("strat-meta");
+    meta.innerHTML = view ? tileMeta(view) : "";
+    const n = x.numbers || {};
+    const nums = div("suggest-nums");
+    if (isNum(n.prob_profit)) nums.insertAdjacentHTML("beforeend", `<span>Chance of profit <b>${num(n.prob_profit * 100)}%</b></span>`);
+    if (isNum(n.expected_value)) nums.insertAdjacentHTML("beforeend", `<span>Expected <b>${n.expected_value >= 0 ? "+" : "−"}₹${num(Math.abs(n.expected_value))}</b></span>`);
+    if (isNum(n.tail_loss)) nums.insertAdjacentHTML("beforeend", `<span>Bad day (worst 5%) <b>−₹${num(Math.abs(n.tail_loss))}</b></span>`);
+    const why = document.createElement("ul");
+    why.className = "suggest-why";
+    for (const r of (x.reasons || []).slice(0, 6)) {
+      const li = document.createElement("li");
+      if (isNum(r.points)) li.className = r.points > 0 ? "plus" : "minus";
+      li.textContent = r.text;
+      why.append(li);
+    }
+    card.append(div("suggest-rank", String(i + 1)), icon.firstChild, title, meta);
+    if (nums.childNodes.length) card.append(nums);
+    card.append(why);
+    if (x.same_as && x.same_as.length) card.append(div("suggest-same", "Same payoff at expiry: " + x.same_as.join(", ")));
+    const chosen = x.key === ui.strategy;
+    const use = button(chosen ? "Selected" : "Use this", () => useSuggestion(x.key, x.family), "use-btn" + (chosen ? " quiet" : ""),
+      `Use suggestion ${i + 1}: ${x.title}`);
+    card.append(use);
+    return card;
+  }
+
+  function drawSuggest(d) {
+    const btn = byId("suggest-btn");
+    const body = byId("suggest-body");
+    btn.setAttribute("aria-pressed", String(!!ui.suggest));
+    btn.textContent = ui.suggest ? "Hide suggestions" : "Suggest the best 3";
+    body.hidden = !ui.suggest;
+    if (!ui.suggest) { body.replaceChildren(); return; }
+    const sg = d && d.picks && d.picks.suggest;
+    if (!sg) { body.replaceChildren(div("note", "Working out the best three… (needs at least 10 days of history)")); return; }
+    if (sg.error) { body.replaceChildren(div("note", "No suggestions: " + sg.error)); return; }
+    const parts = [];
+    const sit = div("suggest-situation");
+    sit.innerHTML = suggestSituation(sg);
+    parts.push(sit);
+    if (sg.no_trade && sg.no_trade.best) {
+      const aside = div("suggest-aside");
+      aside.innerHTML = "<b>Standing aside looks best right now.</b> " +
+        escapeHtml((sg.no_trade.reasons || []).join("; ") || "nothing scores above no trade") +
+        ". The three below are the best if you do trade.";
+      parts.push(aside);
+    }
+    const grid = div("suggest-grid");
+    sg.top.forEach((x, i) => grid.append(suggestCard(d, x, i)));
+    parts.push(grid);
+    if (sg.next && sg.next.length) {
+      const next = div("suggest-next", "Next closest: ");
+      for (const x of sg.next) next.append(button(x.title, () => useSuggestion(x.key, x.family), "quiet", `Use ${x.title}`));
+      next.append("· or browse all of them below.");
+      parts.push(next);
+    }
+    body.replaceChildren(...parts);
+  }
+
+  byId("suggest-btn").addEventListener("click", () => {
+    ui.suggest = !ui.suggest;
+    saveUi();
+    drawSuggest(ui.data);
+    if (ui.suggest) schedule("none");
+  });
 
   function drawEvaluation(d) {
     const box = byId("eval-box");
@@ -1244,6 +1354,7 @@
     }
     drawStrategy(ui.data);
     drawPicks(ui.data);
+    drawSuggest(ui.data);
     drawSimulator(ui.data);
     schedule("none");
   }
@@ -2073,6 +2184,7 @@
     drawSummary(d);
     drawStrategy(d);
     drawPicks(d);
+    drawSuggest(d);
     drawEvaluation(d);
     drawEdge(d);
     drawCarry(d);
@@ -4177,6 +4289,7 @@
   renderGroww = keepPlace(renderGroww);
   renderWatchlist = keepPlace(renderWatchlist);
   drawIndexStrip = keepPlace(drawIndexStrip);
+  drawSuggest = keepPlace(drawSuggest);
 
   buildStaticFields();
   if (window.innerWidth < 1100) byId("inputs-details").open = false;

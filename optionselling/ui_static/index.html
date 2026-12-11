@@ -443,6 +443,18 @@
             <div class="note">Selling or buying, grouped by the market each one suits. Each picture is that strategy's own payoff at expiry, built from today's prices.</div>
           </div>
         </div>
+        <div id="suggest-box" class="suggest-box">
+          <div class="suggest-head">
+            <div>
+              <div class="group-title">Best for now</div>
+              <div class="note" id="suggest-note">The three that suit this minute's market best, from every strategy on
+                both sides: the regime, trend, IV against its forecast, walls, events, news, days to expiry and the
+                clock, then a simulation of each front-runner.</div>
+            </div>
+            <button type="button" id="suggest-btn" class="suggest-btn" aria-pressed="false">Suggest the best 3</button>
+          </div>
+          <div id="suggest-body" class="suggest-body" hidden></div>
+        </div>
         <div class="seg" id="family-tabs" role="tablist" aria-label="Side">
           <button type="button" role="tab" data-family="selling" aria-selected="true">Selling</button>
           <button type="button" role="tab" data-family="buying" aria-selected="false">Buying</button>

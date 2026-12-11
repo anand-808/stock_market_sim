@@ -106,6 +106,36 @@
   gzipped, the same as with 30.
 - `test_background`: no longer fails now and then (ticks exactly one gap apart could round to just under it).
 
+## Strategies: Best for now (the best three, suggested)
+- **"Suggest the best 3"** at the top of the Strategies tab ranks all 61 strategies, both sides, for this minute's
+  market and shows the top three as cards numbered 1, 2, 3. Each card has:
+  - the payoff picture, the credit or debit, and whether the risk is capped;
+  - the simulated chance of profit, the expected result after costs, and the bad day (average of the worst 5%);
+  - the reasons, each marked + or −;
+  - a **Use this** button, which switches to Selling or Buying and selects that strategy to build.
+  The five next-closest are listed under the cards; the full gallery stays below for browsing. The ranking is
+  worked out again on every refresh while the panel is open, so it follows the market and the clock.
+- **How it ranks** (`optionselling/suggest.py`):
+  1. Each strategy is built at today's prices and revalued for a typical move over the time it would be held
+     (a buy for the session, a sale to expiry, at most a week; one and two typical moves), one IV point and one
+     day. That gives its exposure to direction, to volatility, to a big move either way and to time decay,
+     whatever its name.
+  2. Those exposures are scored against what the other models read: the regime (hidden Markov model), the
+     trend, IV against the GJR-GARCH forecast, the chain walls, a major event in the next day, a sharp fall
+     and an IV spike, a major headline, the sessions to expiry, and the minutes left in the session (an
+     intraday buy late in the day scores lower).
+  3. The ten best-fitting go through the entry evaluator with the fall-response table and the premium model,
+     as the trade generator uses it: simulated paths, stop and target, costs, hard rules. Its expected value
+     per unit of tail loss moves the rank. A hard-rule breach puts a strategy last. The evaluator's own
+     "max loss above max profit" rule turns down every credit trade, so it does not gate here.
+  4. **Standing aside** is shown first when the picker's no-trade case holds on both sides, a major headline is
+     in, or no front-runner has a positive expected value after costs. The three are still shown.
+  5. Strategies with the same payoff at expiry (a short call condor and a short put condor, say) are shown once,
+     with the others named.
+- Nothing in it is trained on outcomes yet. A ranker trained on past days would have to beat these rules
+  walk-forward before the desk used it, as the volatility and regime models did (the premium and move models
+  did not, and stay off).
+
 ## Recording
 - The desk now records the live chain **every 5 minutes** (`record_interval_minutes`, was 3), about
   1.4 MB a day.

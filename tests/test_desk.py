@@ -270,6 +270,14 @@ def test_view_strategy_picker_both_sides(desk):
         post_view(desk, {"picker": "yes"})
 
 
+def test_view_suggests_the_best_three_when_asked(desk):
+    assert "suggest" not in post_view(desk, {})["picks"]
+    sg = post_view(desk, {"picker": {"suggest": True}})["picks"]["suggest"]
+    assert len(sg["top"]) == 3 and sg["considered"] == len(FULL_LIBRARY)
+    assert all(x["key"] in FULL_LIBRARY and x["family"] in ("selling", "buying") and x["reasons"] for x in sg["top"])
+    assert sg["situation"]["regime"] in ("calm", "trending", "stressed") and "minutes_left" in sg["time"]
+
+
 def test_view_paper_exit_manager(desk):
     view = post_view(desk, {"exit_manager": {"on": True, "wall_break": "tighten", "event_action": "hedge"}})
     rm = view["simulator"]["exit_manager"]
