@@ -18,7 +18,7 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 | 1.4 Pass gate | done: **no rule passes** |
 | 1.5 Trade filter, ML and DL | done: no filtered rule passes |
 | 1.6 Signal model, ML and DL | done: neither passes |
-| 1.7 Exit model, ML and DL | to do |
+| 1.7 Exit model, ML and DL | in progress: `optionselling/exit_lab.py` drafted (not committed, not run) |
 | 1.8 Model scoreboard | partly: gate verdicts and the Algo page scoreboard |
 | 2.1 Chart page | done |
 | 2.2 Algo overlays | done: book and shadow trades, open stops and targets, a rule's backtest trades |
@@ -161,3 +161,11 @@ money have too few trades for the gate and lose on the real prices since Apr 202
   cache for 09:16), 250+ daily bars, the playbook, disk (1 GB) and memory (120 MB). Problems go to Telegram
   and the Algo page. In the session, no fresh bar for 5 minutes sends one alert a day; no entries meanwhile.
 - To do: a Telegram command to switch it off (the Algo page switch works from the phone meanwhile).
+
+## Where to resume (12 Dec 2026, 02:20 IST)
+- 1.7 exit model: `optionselling/exit_lab.py` is written but untested and uncommitted. Next: add a `exits` stage
+  to `tools/run_lab.py` (load each intraday rule's `data/lab/<rule>.pkl`, `exit_dataset` per rule, rule one-hot
+  columns, `sequence_inputs` at meta.row, `walk_forward_models(..., ["hold"], first_test=2021)`, then
+  `policy_report` against the fixed exits), a small test, run it, record the result here.
+- Then: weekly refresh of expired option candles, estimator intraday calibration, joining the 61 strategies
+  (3.1), the overnight plan for swing trades, a Telegram off command, Phase 5 after your compliance check (5.0).
