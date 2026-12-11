@@ -1,0 +1,155 @@
+"""Nifty 1-minute bars for the Charts page, kept in the desk database.
+
+The bars come from INDstocks' 1-minute candles while its daily token is valid; a finished day is stored in the
+table `chart_bars` and never fetched again, today is fetched again at most every 20 seconds. Without a token
+the page still gets whatever is stored, and for days with nothing stored, 1-minute bars built from the desk's
+own recorded spot ticks. The page computes the indicators itself (charts.js), so the server only sends bars.
+
+Algo trades (entries and exits) are sent with the bars as markers when the algo's paper book has any.
+"""
+from __future__ import annotations
+
+import logging
+import sqlite3
+import time as _time
+from datetime import date, datetime, timedelta
+from typing import Callable
+
+from .clock import market_zone, now_local, previous_trading_days, session_bounds
+from .config import DEFAULT, Settings
+
+log = logging.getLogger(__name__)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS chart_bars (
+    symbol TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    o REAL, h REAL, l REAL, c REAL,
+    PRIMARY KEY (symbol, ts)
+);
+"""
+NIFTY_CODE = "NIDX_40000001"
+FULL_DAY = 370                 # a stored day with at least this many bars counts as complete
+TODAY_REFRESH_SECONDS = 20.0
+LINKS = {
+    "groww": "https://groww.in/charts/indices/nifty",
+    "groww_options": "https://groww.in/options/nifty",
+    "tradingview": "https://www.tradingview.com/chart/?symbol=NSE%3ANIFTY",
+}
+
+
+class ChartBars:
+    def __init__(self, conn: sqlite3.Connection, feed_getter: Callable[[], object | None], cfg: Settings = DEFAULT,
+                 holidays=frozenset()):
+        self.conn = conn
+        self.feed_getter = feed_getter
+        self.cfg = cfg
+        self.holidays = holidays
+        self._today_fetched = 0.0
+        with self.conn:
+            self.conn.executescript(SCHEMA)
+
+    def _window(self, day: date) -> tuple[int, int]:
+        open_dt, close_dt = session_bounds(day, self.cfg)
+        return int(open_dt.timestamp()), int(close_dt.timestamp())
+
+    def stored(self, day: date) -> list[tuple]:
+        lo, hi = self._window(day)
+        rows = self.conn.execute("SELECT ts, o, h, l, c FROM chart_bars WHERE symbol = ? AND ts >= ? AND ts < ? "
+                                 "ORDER BY ts", ("NIFTY", lo, hi)).fetchall()
+        return [tuple(r) for r in rows]
+
+    def _fetch(self, day: date) -> int:
+        feed = self.feed_getter()
+        if feed is None:
+            return 0
+        from .history_days import IndstocksHistory
+        try:
+            got = IndstocksHistory(feed, self.cfg).candles([NIFTY_CODE], day, 1).get(NIFTY_CODE) or []
+        except Exception as err:
+            log.info("chart bars for %s not fetched: %s", day, err)
+            return 0
+        rows = [("NIFTY", int(c["ts"]), c.get("o"), c.get("h"), c.get("l"), c.get("c")) for c in got
+                if c.get("ts") is not None and c.get("c")]
+        lo, hi = self._window(day)
+        rows = [r for r in rows if lo <= r[1] < hi]
+        with self.conn:
+            self.conn.executemany("INSERT OR REPLACE INTO chart_bars (symbol, ts, o, h, l, c) VALUES (?, ?, ?, ?, ?, ?)",
+                                  rows)
+        return len(rows)
+
+    def _from_ticks(self, day: date) -> list[tuple]:
+        lo, hi = self._window(day)
+        try:
+            ticks = self.conn.execute("SELECT ts, spot FROM market_ticks WHERE ts >= ? AND ts < ? AND spot > 0 "
+                                      "ORDER BY ts", (lo, hi)).fetchall()
+        except sqlite3.Error:
+            return []
+        bars: dict[int, list[float]] = {}
+        for ts, spot in ticks:
+            m = int(ts) // 60 * 60
+            b = bars.get(m)
+            if b is None:
+                bars[m] = [spot, spot, spot, spot]
+            else:
+                b[1], b[2], b[3] = max(b[1], spot), min(b[2], spot), spot
+        return [(m, *v) for m, v in sorted(bars.items())]
+
+    def days(self, count: int, now: datetime) -> list[date]:
+        today = now.date()
+        past = previous_trading_days(today, count, self.holidays)
+        days = sorted(d for d in past if d < today)
+        if today.weekday() < 5 and today not in self.holidays and now >= session_bounds(today, self.cfg)[0]:
+            days.append(today)
+        return days[-count:]
+
+    def bars(self, count: int = 5, now: datetime | None = None) -> dict:
+        now = now or now_local(self.cfg)
+        count = max(1, min(int(count), 30))
+        out, sources = [], set()
+        for day in self.days(count, now):
+            have = self.stored(day)
+            is_today = day == now.date()
+            stale = is_today and _time.monotonic() - self._today_fetched > TODAY_REFRESH_SECONDS
+            if len(have) < FULL_DAY and (not is_today or stale):
+                if is_today:
+                    self._today_fetched = _time.monotonic()
+                if self._fetch(day):
+                    have = self.stored(day)
+            if have:
+                sources.add("indstocks")
+            else:
+                have = self._from_ticks(day)
+                if have:
+                    sources.add("desk ticks")
+            out.extend(have)
+        markers = self.markers(out[0][0] if out else None)
+        zone = market_zone(self.cfg)
+        return {"symbol": "NIFTY 50", "bars": [[t, o, h, l, c] for t, o, h, l, c in out],
+                "source": ", ".join(sorted(sources)) or "none", "tz_offset_seconds": int(
+                    datetime.now(zone).utcoffset().total_seconds()) if zone else 19800,
+                "markers": markers, "links": LINKS,
+                "note": ("Bars come from INDstocks while its token is valid; set it in Settings to fill missing days."
+                         if "indstocks" not in sources else "")}
+
+    def markers(self, since: int | None) -> list[dict]:
+        """Entries and exits of the algo's paper trades since `since` (epoch seconds), if the book exists."""
+        if since is None:
+            return []
+        try:
+            rows = self.conn.execute("SELECT entry_ts, exit_ts, side, rule, net, status FROM algo_trades "
+                                     "WHERE entry_ts >= ? ORDER BY entry_ts", (since,)).fetchall()
+        except sqlite3.Error:
+            return []
+        out = []
+        for entry_ts, exit_ts, side, rule, net, status in rows:
+            out.append({"time": int(entry_ts), "kind": "entry", "side": int(side), "text": str(rule)})
+            if exit_ts:
+                out.append({"time": int(exit_ts), "kind": "exit", "side": int(side),
+                            "text": f"{rule} {'+' if (net or 0) >= 0 else ''}{round(net or 0)}"})
+        return out
+
+
+def tick_window(day: date, cfg: Settings = DEFAULT) -> tuple[datetime, datetime]:
+    open_dt, close_dt = session_bounds(day, cfg)
+    return open_dt, close_dt + timedelta(minutes=1)

@@ -99,7 +99,8 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "ui_static"
 STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
-                "/shell.js": "shell.js", "/footprint.js": "footprint.js",
+                "/shell.js": "shell.js", "/footprint.js": "footprint.js", "/charts.js": "charts.js",
+                "/lightweight-charts.js": "lightweight-charts.js",
                 "/login": "login.html", "/login.html": "login.html", "/login.js": "login.js"}
 OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
 MAX_BODY_BYTES = 1_000_000
@@ -2723,6 +2724,15 @@ class DeskState:
             store.close()
         return jsonable({"written_days": written})
 
+    # ---- Charts page ------------------------------------------------------------------------
+
+    def chart_data(self, days: int = 5) -> dict:
+        """Nifty 1-minute bars of the last `days` sessions for the Charts page (see chart_data.py)."""
+        if getattr(self, "_chart_bars", None) is None:
+            from .chart_data import ChartBars
+            self._chart_bars = ChartBars(self.sim.store.conn, self._history_feed, self.cfg)
+        return self._chart_bars.bars(days)
+
     # ---- History: real past days ------------------------------------------------------------
 
     def _history_feed(self):
@@ -3020,6 +3030,8 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 return HTTPStatus.OK, view
             if path == "/data/opening":
                 return HTTPStatus.OK, state.opening_runs()
+            if path == "/data/chart":
+                return HTTPStatus.OK, state.chart_data(int(_first(query, "days", "5") or 5))
             if path == "/data/footprint":
                 return HTTPStatus.OK, state.footprint_view(query)
             if path == "/data/health":

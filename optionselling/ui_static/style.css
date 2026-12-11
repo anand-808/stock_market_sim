@@ -1149,3 +1149,15 @@ html { overflow-anchor: none; }
   .strat-tile { scroll-snap-align: start; padding: 7px 9px 8px; }
   .payoff-icon { height: 36px; }
 }
+
+/* Charts page (charts.js) */
+.chart-controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin: 10px 0; }
+.chart-toggles { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--text-primary); }
+.chart-toggles label { display: inline-flex; align-items: center; gap: 4px; }
+.chart-links { display: flex; gap: 8px; margin-left: auto; }
+.chart-link { border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; font-size: 13px; color: var(--text-primary); text-decoration: none; background: var(--surface-1); }
+.chart-link:hover { background: var(--wash); }
+.chart-main { height: 420px; width: 100%; }
+.chart-lower { height: 150px; width: 100%; margin-top: 6px; }
+.chart-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
+@media (max-width: 700px) { .chart-main { height: 320px; } .chart-lower { height: 120px; } .chart-links { margin-left: 0; } }

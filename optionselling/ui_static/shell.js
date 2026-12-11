@@ -9,7 +9,7 @@
   const placeKept = (fn) => (window.deskKeepPlace ? window.deskKeepPlace(fn) : fn)();
   const PAGES = {
     today: "Today", market: "Market", strategies: "Strategies", positions: "Paper trader", simulation: "Simulation",
-    models: "Models",
+    models: "Models", charts: "Charts",
     orders: "Groww orders", footprint: "Footprint", opening: "Opening model", news: "News", settings: "Settings",
   };
   const PAGE_MODE = { simulation: "simlab", orders: "groww" };
