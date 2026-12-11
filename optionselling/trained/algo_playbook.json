@@ -1,5 +1,5 @@
 {
- "built": "2026-12-12T01:45:24",
+ "built": "2026-12-12T02:12:16",
  "note": "Exits chosen by the walk-forward for the latest year; out-of-sample record from 2018 on estimated option prices (real recorded prices from April 2025 in 'recorded'). Only rules that passed the gate trade in the book; every rule runs as a shadow.",
  "sources": [
   {

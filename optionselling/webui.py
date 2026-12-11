@@ -2756,12 +2756,13 @@ class DeskState:
 
     # ---- Charts page ------------------------------------------------------------------------
 
-    def chart_data(self, days: int = 5) -> dict:
-        """Nifty 1-minute bars of the last `days` sessions for the Charts page (see chart_data.py)."""
+    def chart_data(self, days: int = 5, rule: str | None = None) -> dict:
+        """Nifty 1-minute bars of the last `days` sessions for the Charts page (see chart_data.py), with `rule`'s
+        backtest trades when one is asked for."""
         if getattr(self, "_chart_bars", None) is None:
             from .chart_data import ChartBars
             self._chart_bars = ChartBars(self.sim.store.conn, self._history_feed, self.cfg, lock=self.lock)
-        return self._chart_bars.bars(days)
+        return self._chart_bars.bars(days, rule=rule)
 
     # ---- History: real past days ------------------------------------------------------------
 
@@ -3061,7 +3062,8 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
             if path == "/data/opening":
                 return HTTPStatus.OK, state.opening_runs()
             if path == "/data/chart":
-                return HTTPStatus.OK, state.chart_data(int(_first(query, "days", "5") or 5))
+                return HTTPStatus.OK, state.chart_data(int(_first(query, "days", "5") or 5),
+                                                       (_first(query, "rule", "") or "")[:64] or None)
             if path == "/data/algo":
                 return HTTPStatus.OK, state.algo_view()
             if path == "/data/footprint":
