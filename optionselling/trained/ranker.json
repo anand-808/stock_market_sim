@@ -1,7 +1,7 @@
 {
  "kind": "strategy_ranker",
  "version": 1,
- "trained_at": "2026-12-11T14:26:45+00:00",
+ "trained_at": "2026-12-11T15:29:23+00:00",
  "history": {
   "first_day": "2008-03-03",
   "last_day": "2026-12-10",
@@ -25,7 +25,12 @@
    "bear_call_spread"
   ],
   "label": "result after costs / capital tied up; sales to expiry with stop and target at closes, buys to the next close; synthetic chain from the close and the VIX",
-  "real": null
+  "real": {
+   "sessions": 590,
+   "first_day": "2024-07-08",
+   "last_day": "2026-12-07",
+   "source": "NSE F&O bhavcopy"
+  }
  },
  "features": [
   "vix",
@@ -769,6 +774,215 @@
    "gate_beats_years": {
     "rules": 11,
     "short_straddle": 8
+   }
+  },
+  "real": {
+   "overall": {
+    "model": {
+     "days": 590,
+     "mean_pct": 0.62876891,
+     "sd_pct": 9.31398775,
+     "mean_per_sd": 0.06750802,
+     "worst_5pct_pct": -22.61534594,
+     "traded_pct": 100.0
+    },
+    "model_gate": {
+     "days": 590,
+     "mean_pct": 0.63433866,
+     "sd_pct": 9.30379608,
+     "mean_per_sd": 0.06818063,
+     "worst_5pct_pct": -22.61534594,
+     "traded_pct": 99.49152542
+    },
+    "short_straddle": {
+     "days": 590,
+     "mean_pct": 0.60164206,
+     "sd_pct": 9.32283012,
+     "mean_per_sd": 0.06453427,
+     "worst_5pct_pct": -23.0931872,
+     "traded_pct": 100.0
+    },
+    "rules": {
+     "days": 590,
+     "mean_pct": 0.30362377,
+     "sd_pct": 23.21911894,
+     "mean_per_sd": 0.01307646,
+     "worst_5pct_pct": -34.72720636,
+     "traded_pct": 100.0
+    },
+    "rules_core": {
+     "days": 590,
+     "mean_pct": 0.02576964,
+     "sd_pct": 7.88809985,
+     "mean_per_sd": 0.0032669,
+     "worst_5pct_pct": -15.89077642,
+     "traded_pct": 100.0
+    },
+    "average": {
+     "days": 590,
+     "mean_pct": -0.455623,
+     "sd_pct": 5.05522384,
+     "mean_per_sd": -0.09012914,
+     "worst_5pct_pct": -8.92161689,
+     "traded_pct": 100.0
+    }
+   },
+   "yearly": {
+    "2024": {
+     "model": {
+      "days": 121,
+      "mean_pct": 0.33552949,
+      "sd_pct": 8.89669973,
+      "mean_per_sd": 0.03771393,
+      "worst_5pct_pct": -18.10765291,
+      "traded_pct": 100.0
+     },
+     "model_gate": {
+      "days": 121,
+      "mean_pct": 0.36268777,
+      "sd_pct": 8.8454168,
+      "mean_per_sd": 0.0410029,
+      "worst_5pct_pct": -18.10765291,
+      "traded_pct": 97.52066116
+     },
+     "short_straddle": {
+      "days": 121,
+      "mean_pct": 0.13772915,
+      "sd_pct": 9.14680279,
+      "mean_per_sd": 0.01505763,
+      "worst_5pct_pct": -20.37112077,
+      "traded_pct": 100.0
+     },
+     "rules": {
+      "days": 121,
+      "mean_pct": -0.59006626,
+      "sd_pct": 6.71101565,
+      "mean_per_sd": -0.08792503,
+      "worst_5pct_pct": -14.29534331,
+      "traded_pct": 100.0
+     },
+     "rules_core": {
+      "days": 121,
+      "mean_pct": -0.6420816,
+      "sd_pct": 8.54763592,
+      "mean_per_sd": -0.07511803,
+      "worst_5pct_pct": -16.32577371,
+      "traded_pct": 100.0
+     },
+     "average": {
+      "days": 121,
+      "mean_pct": -0.30669587,
+      "sd_pct": 6.11918486,
+      "mean_per_sd": -0.05012038,
+      "worst_5pct_pct": -9.74729975,
+      "traded_pct": 100.0
+     }
+    },
+    "2025": {
+     "model": {
+      "days": 241,
+      "mean_pct": 1.29946847,
+      "sd_pct": 8.21708625,
+      "mean_per_sd": 0.15814225,
+      "worst_5pct_pct": -20.10360456,
+      "traded_pct": 100.0
+     },
+     "model_gate": {
+      "days": 241,
+      "mean_pct": 1.29946847,
+      "sd_pct": 8.21708625,
+      "mean_per_sd": 0.15814225,
+      "worst_5pct_pct": -20.10360456,
+      "traded_pct": 100.0
+     },
+     "short_straddle": {
+      "days": 241,
+      "mean_pct": 1.32333125,
+      "sd_pct": 8.16618454,
+      "mean_per_sd": 0.16205013,
+      "worst_5pct_pct": -20.10360456,
+      "traded_pct": 100.0
+     },
+     "rules": {
+      "days": 241,
+      "mean_pct": -1.07572318,
+      "sd_pct": 13.25144731,
+      "mean_per_sd": -0.08117779,
+      "worst_5pct_pct": -40.33588007,
+      "traded_pct": 100.0
+     },
+     "rules_core": {
+      "days": 241,
+      "mean_pct": 0.86779345,
+      "sd_pct": 7.39103762,
+      "mean_per_sd": 0.11741159,
+      "worst_5pct_pct": -13.64965497,
+      "traded_pct": 100.0
+     },
+     "average": {
+      "days": 241,
+      "mean_pct": -0.90209671,
+      "sd_pct": 4.36246817,
+      "mean_per_sd": -0.20678586,
+      "worst_5pct_pct": -8.63723727,
+      "traded_pct": 100.0
+     }
+    },
+    "2026": {
+     "model": {
+      "days": 228,
+      "mean_pct": 0.07545039,
+      "sd_pct": 10.50153524,
+      "mean_per_sd": 0.0071847,
+      "worst_5pct_pct": -26.51840567,
+      "traded_pct": 100.0
+     },
+     "model_gate": {
+      "days": 228,
+      "mean_pct": 0.07545039,
+      "sd_pct": 10.50153524,
+      "mean_per_sd": 0.0071847,
+      "worst_5pct_pct": -26.51840567,
+      "traded_pct": 100.0
+     },
+     "short_straddle": {
+      "days": 228,
+      "mean_pct": 0.08500331,
+      "sd_pct": 10.44465754,
+      "mean_per_sd": 0.00813845,
+      "worst_5pct_pct": -26.51840567,
+      "traded_pct": 100.0
+     },
+     "rules": {
+      "days": 228,
+      "mean_pct": 2.23590055,
+      "sd_pct": 34.34278924,
+      "mean_per_sd": 0.06510539,
+      "worst_5pct_pct": -39.17825306,
+      "traded_pct": 100.0
+     },
+     "rules_core": {
+      "days": 228,
+      "mean_pct": -0.50983448,
+      "sd_pct": 7.95135444,
+      "mean_per_sd": -0.0641192,
+      "worst_5pct_pct": -17.25863791,
+      "traded_pct": 100.0
+     },
+     "average": {
+      "days": 228,
+      "mean_pct": -0.06272834,
+      "sd_pct": 5.07592482,
+      "mean_per_sd": -0.01235801,
+      "worst_5pct_pct": -8.42876016,
+      "traded_pct": 100.0
+     }
+    }
+   },
+   "years": 3,
+   "gate_beats_years": {
+    "rules": 2,
+    "short_straddle": 1
    }
   }
  },
