@@ -508,10 +508,27 @@ class TelemetryStore:
         rows = self.conn.execute("SELECT * FROM daily_bars WHERE day >= ? AND day <= ?", (lo, hi)).fetchall()
         return sorted((dict(r) for r in rows), key=lambda r: r["day"])
 
-    def build_daily_bar(self, day: date, source: str = "own") -> dict | None:
+    def save_official_bar(self, day: date, bar: dict, source: str = "broker") -> bool:
+        """The exchange's own figures for a day from the broker. Replaces a bar the desk built from its own ticks,
+        never an imported one (kite, nse). False when it was not saved."""
+        existing = self.conn.execute("SELECT source FROM daily_bars WHERE day = ?", (day.isoformat(),)).fetchone()
+        if existing is not None and existing["source"] not in ("own", source):
+            return False
+        prev = self.conn.execute("SELECT open, high, low, close FROM daily_bars WHERE day < ? ORDER BY day DESC LIMIT 1",
+                                 (day.isoformat(),)).fetchone()
+        if prev is not None and all(abs(float(prev[k]) - float(bar[k])) < 1e-6 for k in ("open", "high", "low", "close")):
+            return False        # the previous day's figures again: no session today
+        vix = bar.get("vix_close")
+        self.save_daily_bar(day, bar["open"], bar["high"], bar["low"], bar["close"],
+                            float(vix) if vix is not None else math.nan, source)
+        return True
+
+    def build_daily_bar(self, day: date, source: str = "own", full_session_minutes: float | None = None) -> dict | None:
         """Open, high, low and close of Nifty from our own snapshots and ticks for one day.
 
-        Never replaces a bar from another source (for example a NSE import).
+        Never replaces a bar from another source (for example a NSE import). With `full_session_minutes` the ticks
+        must start that close to the open and end that close to the close, else no bar (a bar from part of the
+        day has the wrong open, close and range).
         """
         open_dt, close_dt = session_bounds(day, self.cfg)
         start, end = int(open_dt.timestamp()), int(close_dt.timestamp()) + 3600
@@ -521,6 +538,10 @@ class TelemetryStore:
         if not rows:
             return None
         rows = sorted(rows, key=lambda r: r["ts"])
+        if full_session_minutes is not None:
+            slack = full_session_minutes * 60
+            if rows[0]["ts"] > open_dt.timestamp() + slack or rows[-1]["ts"] < close_dt.timestamp() - slack:
+                return None
         spots = [r["spot"] for r in rows]
         vixs = [r["vix"] for r in rows if r["vix"] is not None]
         existing = self.conn.execute("SELECT source FROM daily_bars WHERE day = ?", (day.isoformat(),)).fetchone()

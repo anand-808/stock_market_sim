@@ -243,7 +243,9 @@ class DeskState:
         self._live_fallback_bars: tuple[date, list[dict]] | None = None
         self._stored_bars_cache: tuple[tuple, list[dict]] | None = None   # one list per history, so model caches hit
         self._own_bar_day: date | None = None    # last day the server built its own daily bar after the close
+        self._own_bar_try = 0.0                  # wall time of the last attempt at today's bar (retried every 5 min)
         self._track_day: date | None = None      # last day the models' forecasts were saved for the track record
+        self._track_try = 0.0
         self.track_replay = {"state": "idle", "done": 0, "total": 0, "written": 0}
         self._track_cache: tuple | None = None
         self._track_stop = threading.Event()
@@ -1440,9 +1442,10 @@ class DeskState:
         return stepped
 
     def _own_daily_bar(self) -> None:
-        """After the close, add today's Nifty bar to the stored history from the desk's own live snapshots,
-        so the models keep learning from new days. Never replaces an imported bar; a later refresh of the shipped
-        history (optionselling/trained) replaces it with the broker's bar."""
+        """After the close, add today's Nifty bar to the stored history so the models keep learning from new days:
+        the exchange's own open, high, low and close from the broker; without a broker, the desk's own ticks, but
+        only when they cover the whole session (ticks from when the page happened to be open give a wrong open,
+        close and range). Retried every 5 minutes until one is saved. Never replaces an imported bar."""
         if str(self.db_path) == ":memory:":
             return
         now = now_local(self.cfg)
@@ -1452,10 +1455,29 @@ class DeskState:
         _, close_dt = session_bounds(today, self.cfg)
         if now < close_dt + timedelta(minutes=self.cfg.eod_capture_delay_minutes):
             return
-        self._own_bar_day = today
+        wall = _wallclock.time()
+        if wall - self._own_bar_try < 300:
+            return
+        self._own_bar_try = wall
+        bar = None
+        feed = self.live_feed
+        if feed is not None:
+            try:
+                bar = feed.fetch_day_bar()
+            except Exception as err:
+                log.warning("daily bar: the broker's day figures failed: %s", err)
         store = TelemetryStore(self.db_path, self.cfg)
         try:
-            store.build_daily_bar(today)
+            existing = store.conn.execute("SELECT source FROM daily_bars WHERE day = ?",
+                                          (today.isoformat(),)).fetchone()
+            if existing is not None and existing["source"] not in ("own", "broker"):
+                self._own_bar_day = today          # imported already
+            elif bar is not None:
+                if store.save_official_bar(today, bar):
+                    self._own_bar_day = today
+                    log.info("daily bar for %s from the broker: close %.2f", today, bar["close"])
+            elif store.build_daily_bar(today, full_session_minutes=20) is not None:
+                self._own_bar_day = today
         finally:
             store.close()
 
@@ -1473,23 +1495,47 @@ class DeskState:
         _, close_dt = session_bounds(today, self.cfg)
         if now < close_dt + timedelta(minutes=self.cfg.eod_capture_delay_minutes + 1):
             return
-        self._track_day = today
+        wall = _wallclock.time()
+        if wall - self._track_try < 120:
+            return
+        self._track_try = wall
         store = TelemetryStore(self.db_path, self.cfg)
         try:
             tr.ensure_schema(store.conn)
-            if tr.has_forecast(store.conn, today.isoformat(), "live"):
-                return
             bars = self.stored_bars_before(store, today + timedelta(days=1))
             if len(bars) < 300 or str(bars[-1]["day"])[:10] != today.isoformat():
-                log.info("track record: no bar for %s, nothing saved", today)
+                return                              # today's bar is not in yet: tried again in 2 minutes
+            saved = store.conn.execute("SELECT payload FROM model_forecasts WHERE day = ? AND source = 'live'",
+                                       (today.isoformat(),)).fetchone()
+            close = float(bars[-1]["close"])
+            if saved is not None and abs((json.loads(saved[0]).get("close") or 0) - close) < 0.01:
+                self._track_day = today             # saved from this very bar
                 return
             events = store.events_between(today - timedelta(days=1), today + timedelta(days=30))
             payload, made_at = tr.forecast_after_close(bars, self.cfg, events, frozenset(store.holidays()))
             if payload:
                 tr.record(store.conn, today.isoformat(), "live", made_at, payload, tr.models_signature())
-                self._note("models", f"Track record: saved the models' forecasts for {today:%d %b}.")
+                self._track_day = today
+                self._note("models", f"Track record: saved the models' forecasts for {today:%d %b}"
+                                     f"{' (again, the day bar changed)' if saved is not None else ''}.")
+            self._refresh_calibration(store)
         finally:
             store.close()
+
+    def _refresh_calibration(self, store: TelemetryStore) -> None:
+        """Set the gap and fall range widening from the scored track record (results before today only)."""
+        from . import calibration
+        from . import track_record as tr
+
+        rows = tr.load(store.conn)
+        if not rows:
+            return
+        cal = tr.walk_forward(tr.score_rows(rows, store.daily_bars()))
+        g, f = cal["gap"], cal["fall"]
+        calibration.set_scale("gap", g["scale"], nights=g["nights"], through=g["through"])
+        calibration.set_scale("fall", f["scale"], falls=f["falls"])
+        with self.lock:
+            self._track_cache = None
 
     def start_track_replay(self) -> threading.Thread | None:
         """Replay the past year for the track record in a background thread (once per set of trained models;
@@ -1513,6 +1559,7 @@ class DeskState:
             store = TelemetryStore(self.db_path, self.cfg)
             try:
                 written = tr.replay(store, self.cfg, pause=0.05, stop=self._track_stop.is_set, progress=progress)
+                self._refresh_calibration(store)
                 self.track_replay.update(state="done", written=written)
                 if written:
                     log.info("track record: replayed %d past days", written)
@@ -1546,7 +1593,9 @@ class DeskState:
                 self._track_cache = (key, card)
         finally:
             store.close()
-        return jsonable({**card, "replay": dict(self.track_replay)})
+        from .calibration import info
+
+        return jsonable({**card, "replay": dict(self.track_replay), "applied": info()})
 
     def _exit_guard_beat(self, now_wall: float) -> None:
         """The desk's side of the exit guard: publish the open live positions, say the desk is alive, take the
@@ -1786,7 +1835,11 @@ class DeskState:
         when a day is added, not on every refresh."""
         n, last = store.conn.execute("SELECT COUNT(*), MAX(day) FROM daily_bars WHERE day < ?",
                                      (day.isoformat(),)).fetchone()
-        key = (str(store.path) if hasattr(store, "path") else id(store), day.isoformat(), n, last)
+        # The last bar's own figures too: a day bar replaced by the broker's keeps the count and the day.
+        tail = store.conn.execute("SELECT open, high, low, close, vix_close, source FROM daily_bars WHERE day = ?",
+                                  (last,)).fetchone() if last else None
+        key = (str(store.path) if hasattr(store, "path") else id(store), day.isoformat(), n, last,
+               tuple(tail) if tail else None)
         with self.lock:
             cached = self._stored_bars_cache
         if cached and cached[0] == key:

@@ -111,8 +111,11 @@ def _important_ahead(events, now: datetime, until: datetime, cfg: Settings) -> l
 
 
 def market_now(bars, spot: float, vix: float, now: datetime, events=(), iv: float | None = None,
-               expiry: date | None = None, cfg: Settings = DEFAULT, holidays=frozenset()) -> dict:
-    """Regime, volatility forecast, fall response and tonight's gap distribution, from the trained models."""
+               expiry: date | None = None, cfg: Settings = DEFAULT, holidays=frozenset(), calibrated: bool = True) -> dict:
+    """Regime, volatility forecast, fall response and tonight's gap distribution, from the trained models. With
+    `calibrated` (the default) the gap and fall ranges are widened as the track record says; the track record
+    itself saves the raw ones."""
+    from .calibration import scale
     from .carry import close_strength, gap_exposed_opens, gap_model_cached, strength_bin
     from .fall_response import fall_table_cached, session_move_pct
     from .regime import regime_view
@@ -152,7 +155,13 @@ def market_now(bars, spot: float, vix: float, now: datetime, events=(), iv: floa
                        "count": resp.count}
         if resp.is_fall:
             one = resp.vol_multiple.get(1) or resp.vol_multiple.get("1") or {}
-            out["fall"]["vol_band_1"] = [one.get("q10"), one.get("q90")]
+            band = [one.get("q10"), one.get("q90")]
+            s = scale("fall") if calibrated else 1.0
+            mid = one.get("q50")
+            if s != 1.0 and all(x is not None and x > 0 for x in (*band, mid)):
+                band = [math.exp(math.log(mid) + s * (math.log(x) - math.log(mid))) for x in band]
+                out["fall"]["range_scale"] = s
+            out["fall"]["vol_band_1"] = band
             out["fall"]["vix_band"] = [resp.vix_change.get("q10"), resp.vix_change.get("q90")]
     elif finite(move):
         out["fall"] = {"move_pct": move, "is_fall": False, "text": f"move {move:+.2f}% (no fall table)"}
@@ -166,10 +175,11 @@ def market_now(bars, spot: float, vix: float, now: datetime, events=(), iv: floa
     cond = {"regime": regime, "strength": strength_bin(strength),
             "event": nxt in gap_exposed_opens(tonight, [now.date(), nxt]), "long_break": (nxt - now.date()).days > 1}
     gm = gap_model_cached(bars)
-    sample, basis = gm.scaled_sample(vix if finite(vix) else None, regime_first=True, **cond)
+    sample, basis = gm.scaled_sample(vix if finite(vix) else None, calibrate=calibrated, regime_first=True, **cond)
     if len(sample):
         q = np.quantile(sample, [0.05, 0.25, 0.5, 0.75, 0.95])
         out["gap"] = {"next_open": nxt.isoformat(), "nights": int(len(sample)), "basis": basis, "conditions": cond,
+                      "range_scale": scale("gap") if calibrated else 1.0,
                       "close_strength_known": after_close, "quantiles_pct": {k: float(v) * 100 for k, v in
                                                                              zip(("q05", "q25", "q50", "q75", "q95"), q)},
                       "beyond_half_pct": float(np.mean(np.abs(sample) >= 0.005)),
