@@ -47,6 +47,7 @@
     gttLoadedLegs: null,
     gttLoadedTitle: "",
     simlab: null,
+    simIndices: null,  // the Simulation tab's index box (from /data/indices)
     simlabPrevMode: "synthetic",
     groww: null,
     autoStep: false,
@@ -1934,7 +1935,8 @@
   }
 
   function drawIndexStrip(d) {
-    const strip = d.indices;
+    // The Simulation tab has its own box (the same three indices), the market pages take it from the view.
+    const strip = ui.mode === "simlab" ? ui.simIndices : d && d.indices;
     const box = byId("index-strip");
     if (!strip || !strip.items) { box.hidden = true; return; }
     box.hidden = false;
@@ -2405,6 +2407,7 @@
     byId("groww-panel").hidden = mode !== "groww";
     byId("desk-layout").hidden = mode === "simlab" || mode === "groww";
     byId("coverage-card").hidden = mode !== "stored";
+    drawIndexStrip(ui.data);   // the Simulation tab and the market pages each have their own index box
     setNotice("");
     if (mode !== "live") hideTokenBanner();
     if (mode === "synthetic") refresh("none");
@@ -3138,7 +3141,19 @@
     }
   }
 
+  async function loadSimIndices() {
+    try {
+      ui.simIndices = await getJson("/data/indices?for=simlab");
+    } catch (err) {
+      ui.simIndices = null;   // no box rather than an error: the phone copy has no server to ask
+    }
+    if (ui.mode === "simlab") drawIndexStrip(null);
+  }
+  // Every 5 seconds while the Simulation tab is open (and the page is visible), like the live market's box.
+  setInterval(() => { if (ui.mode === "simlab" && !document.hidden) loadSimIndices(); }, 5000);
+
   async function loadSimlab() {
+    loadSimIndices();
     try {
       const res = await getJson(`/data/simlab?source_mode=${encodeURIComponent(ui.simlabPrevMode)}`);
       ui.simlab = res;

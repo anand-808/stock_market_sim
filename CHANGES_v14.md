@@ -43,6 +43,9 @@
   open, high and low show "—"; from the open they fill in and high and low follow the price; **Close appears only
   after 15:30**. They come from the INDstocks quote, else from today's 5-minute candles (fetched at most once a
   minute).
+- **Simulation tab:** the same box, with Nifty 50, Bank Nifty and Sensex, sits above the what-if panel and refreshes
+  every 5 seconds while the tab is open. With a broker connected it is the live box (prices and the day's figures);
+  without one, Nifty is the simulation's price. New route `GET /data/indices?for=simlab`.
 
 ## Recording
 - The desk now records the live chain **every 5 minutes** (`record_interval_minutes`, was 3), about
@@ -61,4 +64,4 @@
   previous day's OI; the live-expiry path in batches of five; missing candles reported, not invented;
   weekend and future days refused; the last-5-trading-days rule with on-demand days going the next day and Keep; the past-week backfill replacing demo days, trying
   each day once a day and getting 5-minute prices once INDstocks connects; demo days starting at the real open; labels for older days; the desk routes, with the
-  fetch refused offline; the evening fetch running once; recording every 5 minutes; the index box's day figures in History, NSE's index file giving the whole day, and the live box waiting for the open and the close.
+  fetch refused offline; the evening fetch running once; recording every 5 minutes; the index box's day figures in History, NSE's index file giving the whole day, the live box waiting for the open and the close; the Simulation tab's box.

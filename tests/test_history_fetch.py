@@ -416,3 +416,24 @@ def test_live_strip_waits_for_the_open_and_the_close(tmp_path):
     assert closed["close"] == 25900.0
     weekend = state._live_session(strip, at(11, 0, d=12))
     assert weekend["session"] == "closed" and weekend["items"][0]["close"] == 25900.0
+
+
+def test_simulation_tab_gets_the_same_three_indices(tmp_path):
+    state = DeskState(db_path=str(tmp_path / "desk.db"))
+    status, strip = handle_request(state, "GET", "/data/indices?for=simlab")
+    assert status == 200 and [i["key"] for i in strip["items"]] == ["NIFTY", "BANKNIFTY", "SENSEX"]
+    assert strip["live"] is False and strip["items"][0]["ltp"] == state.simlab.sim_spot   # no broker: the sim's Nifty
+    assert "simulation's" in strip["note"]
+
+    class Feed:                                  # a broker: the same live box as the market page
+        def fetch_indices(self):
+            return [{"key": k, "name": n, "ltp": 100.0, "prev_close": 99.0, "change": 1.0, "change_pct": 1.0,
+                     "open": 99.5, "high": 100.5, "low": 99.0}
+                    for k, n in (("NIFTY", "Nifty 50"), ("BANKNIFTY", "Bank Nifty"), ("SENSEX", "Sensex"))]
+    state.live_feed = Feed()
+    state._index_cache = None
+    status, strip = handle_request(state, "GET", "/data/indices?for=simlab")
+    assert strip["live"] is True and len(strip["items"]) == 3 and "session" in strip
+    assert strip["note"] == "Live index prices; the positions below are the simulation's."
+    status, _ = handle_request(state, "GET", "/data/indices?for=market")
+    assert status == 400

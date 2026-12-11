@@ -2351,8 +2351,9 @@ class DeskState:
                 except Exception as err:
                     log.debug("index quotes failed: %s", err)
             if strip is not None:
-                note = "" if view.get("mode") == "live" else "Live index prices; the market below is " + (
-                    "the practice market." if view.get("mode", "synthetic") == "synthetic" else "stored history.")
+                note = {"live": "", "simlab": "Live index prices; the positions below are the simulation's.",
+                        "stored": "Live index prices; the market below is stored history."}.get(
+                    view.get("mode") or "synthetic", "Live index prices; the market below is the practice market.")
                 return {**self._live_session(strip), "note": note}
         items = [{"key": key, "name": name, "ltp": None, "prev_close": None, "change": None, "change_pct": None}
                  for key, name in (("NIFTY", "Nifty 50"), ("BANKNIFTY", "Bank Nifty"), ("SENSEX", "Sensex"))]
@@ -2363,8 +2364,16 @@ class DeskState:
                 items[0].update(prev_close=prev, change=spot - prev, change_pct=(spot - prev) / prev * 100.0)
         mode = view.get("mode") or "synthetic"
         note = "Connect a broker in Settings for live index prices." + (
-            " Nifty here is the practice market's." if mode == "synthetic" else "")
+            " Nifty here is the practice market's." if mode == "synthetic"
+            else " Nifty here is the simulation's." if mode == "simlab" and items[0]["ltp"] is not None else "")
         return {"live": False, "items": items, "note": note}
+
+    def simlab_index_strip(self) -> dict:
+        """The Simulation tab's index box: the same Nifty 50, Bank Nifty and Sensex as the live market page; without
+        a broker, Nifty is the simulation's price."""
+        with self.lock:
+            spot = getattr(self.simlab, "sim_spot", None)
+        return self.index_strip({"mode": "simlab", "spot": spot})
 
     def _live_session(self, strip: dict, now: datetime | None = None) -> dict:
         """The live strip's day: no open, high or low before 09:15, and no close until the 15:30 close (the price
@@ -2906,6 +2915,10 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 q = _first(query, "q", "")
                 limit = max(1, min(int(_first(query, "limit", 25)), 60))
                 return HTTPStatus.OK, state.search(q, limit=limit)
+            if path == "/data/indices":
+                if _first(query, "for", "simlab") != "simlab":
+                    raise ValueError("indices: for must be simlab (the market pages get them with /data/view)")
+                return HTTPStatus.OK, state.simlab_index_strip()
             if path == "/data/quote":
                 code = _first(query, "code", "")
                 if not code:
