@@ -21,7 +21,7 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 | 1.7 Exit model, ML and DL | to do |
 | 1.8 Model scoreboard | partly: gate verdicts and the Algo page scoreboard |
 | 2.1 Chart page | done |
-| 2.2 Algo overlays | partly: book-trade arrows; SL/target lines and backtest trades to do |
+| 2.2 Algo overlays | done: book and shadow trades, open stops and targets, a rule's backtest trades |
 | 2.3 Open in Groww / TradingView | done |
 | 3.1 One decision engine | partly: passed rules against "no trade"; the 61 strategies not joined yet |
 | 3.2 Risk book | done: limits, event blackout; expiry day handled by days-to-expiry minimums |
@@ -105,6 +105,11 @@ money have too few trades for the gate and lose on the real prices since Apr 202
 - Charts page (Insight menu): Nifty 1m to daily, EMA 9/21/50, VWAP, Supertrend, Bollinger, RSI or MACD,
   the algo's book trades as arrows; Open in Groww and Open in TradingView. Bars from INDstocks while its
   token is valid (kept in table chart_bars), desk ticks otherwise.
+- Overlays (12 Dec 2026): book trades (blue arrows), shadow trades (light blue, a toggle), each open trade's
+  Nifty stop (red dashed, 'trail' once it moves) and target (green dashed), and any rule's backtest trades
+  of the last 90 days (gold; `trained/algo_backtest_trades.json` from `tools/export_playbook.py`).
+  Checked: on 11 Dec the backtest and the server's shadow run both sold the 25750 PE at 12:00 and took the
+  target (backtest 12:19, +Rs 1,492; shadow 12:20, +Rs 1,564 on estimated quotes).
 
 ## Phase 3
 

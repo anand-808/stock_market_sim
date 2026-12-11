@@ -720,7 +720,7 @@
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Nifty 50</div>
-            <div class="note">Candles with the indicators the algo reads. Arrows mark the algo's paper trades.</div>
+            <div class="note">Candles with the indicators the algo reads. Arrows mark the algo's paper trades (blue: book, light blue: shadow), gold marks a rule's backtest trades; dashed lines are open trades' stops and targets.</div>
           </div>
           <span id="chart-status" class="status-pill">Loading</span>
         </div>
@@ -733,6 +733,9 @@
             <label><input type="checkbox" id="chart-vwap"> VWAP</label>
             <label><input type="checkbox" id="chart-st"> Supertrend</label>
             <label><input type="checkbox" id="chart-bb"> Bollinger</label></div></div>
+          <div class="inp"><span>Algo</span><div class="chart-toggles">
+            <label><input type="checkbox" id="chart-shadow"> Shadow trades</label></div></div>
+          <label class="inp"><span>Backtest trades</span><select id="chart-bt"><option value="">None</option></select></label>
           <div class="inp"><span>Lower pane</span><div class="seg small" id="chart-lower-pick" role="group" aria-label="Lower pane">
             <button type="button" data-lower="rsi">RSI 14</button><button type="button" data-lower="macd">MACD</button></div></div>
           <div class="chart-links">

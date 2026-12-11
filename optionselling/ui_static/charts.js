@@ -12,10 +12,10 @@
   const LW = window.LightweightCharts;
   const app = byId("app");
   const STORE = "desk.charts.v1";
-  const st = { tf: 5, days: 5, ema: true, vwap: true, st: false, bb: false, lower: "rsi" };
+  const st = { tf: 5, days: 5, ema: true, vwap: true, st: false, bb: false, lower: "rsi", shadow: true, bt: "" };
   try { Object.assign(st, JSON.parse(localStorage.getItem(STORE) || "{}")); } catch (e) { /* ignore */ }
   const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } };
-  let data = null, timer = null, busy = false, offset = 19800;
+  let data = null, timer = null, busy = false, offset = 19800, priceLines = [];
 
   // ---------------------------------------------------------------- indicators
 
@@ -204,14 +204,32 @@
         : { time: b.time, value: m.hist[i], color: m.hist[i] >= 0 ? "rgba(0,179,134,0.5)" : "rgba(235,91,60,0.5)" })));
     }
     const snap = (t) => { const local = t + offset; const b = bars.findLast((x) => x.time <= local); return b ? b.time : null; };
-    const marks = (data.markers || []).map((mk) => ({
-      time: snap(mk.time),
-      position: mk.kind === "entry" ? (mk.side > 0 ? "belowBar" : "aboveBar") : (mk.side > 0 ? "aboveBar" : "belowBar"),
-      color: mk.kind === "entry" ? "#5367ff" : "#8b8d99",
+    // the algo's paper trades (book in blue, shadow lighter) and the chosen rule's backtest trades (gold)
+    const where = (kind, side) => (kind === "entry" ? (side > 0 ? "belowBar" : "aboveBar") : (side > 0 ? "aboveBar" : "belowBar"));
+    const algo = (data.markers || []).filter((mk) => !mk.shadow || st.shadow).map((mk) => ({
+      time: snap(mk.time), position: where(mk.kind, mk.side),
+      color: mk.kind === "entry" ? (mk.shadow ? "#9aa5ff" : "#5367ff") : "#8b8d99",
       shape: mk.kind === "entry" ? (mk.side > 0 ? "arrowUp" : "arrowDown") : "circle",
-      text: mk.text,
-    })).filter((mk) => mk.time !== null).sort((a, b) => a.time - b.time);
-    candles.setMarkers(marks);
+      text: (mk.shadow ? "shadow · " : "") + mk.text,
+    }));
+    const tested = (data.backtest || []).flatMap((t) => [
+      { time: snap(t.entry), position: where("entry", t.side), color: "#c9a227", shape: t.side > 0 ? "arrowUp" : "arrowDown",
+        text: `test ${t.trade} ${Math.round(t.strike)} ${t.kind}` },
+      { time: snap(t.exit), position: where("exit", t.side), color: "#c9a227", shape: "square",
+        text: `test ${t.reason} ${t.net >= 0 ? "+" : ""}${Math.round(t.net)}` },
+    ]);
+    candles.setMarkers([...algo, ...tested].filter((mk) => mk.time !== null).sort((a, b) => a.time - b.time));
+    // open trades: stop (it moves when it trails) and target, on Nifty
+    priceLines.forEach((line) => candles.removePriceLine(line));
+    priceLines = [];
+    for (const lv of data.levels || []) {
+      if (lv.shadow && !st.shadow) continue;
+      const tag = (lv.shadow ? "shadow " : "") + lv.source;
+      const line = (price, color, title) => priceLines.push(candles.createPriceLine({ price, color, lineWidth: 1,
+        lineStyle: LW.LineStyle.Dashed, axisLabelVisible: true, title }));
+      if (lv.stop) line(lv.stop, css("--critical", "#eb5b3c"), `${tag} ${lv.trailing ? "trail" : "stop"}`);
+      if (lv.target) line(lv.target, css("--good", "#00b386"), `${tag} target`);
+    }
     const last = bars[bars.length - 1];
     byId("chart-legend").textContent = last
       ? `Nifty 50 · ${st.tf === "D" ? "daily" : st.tf + "-minute"} · last ${last.c.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
@@ -224,7 +242,8 @@
     busy = true;
     const pill = byId("chart-status");
     try {
-      const res = await fetch(`/data/chart?days=${st.days}`, { cache: "no-store" });
+      const rule = st.bt ? `&rule=${encodeURIComponent(st.bt)}` : "";
+      const res = await fetch(`/data/chart?days=${st.days}${rule}`, { cache: "no-store" });
       const body = await res.json();
       if (res.status === 401 && body.login) { window.location.href = "/login"; return; }
       if (!res.ok || body.error) throw new Error(body.error || res.statusText);
@@ -232,7 +251,15 @@
       offset = Number(body.tz_offset_seconds || 19800);
       byId("chart-groww").href = body.links.groww;
       byId("chart-tv").href = body.links.tradingview;
-      byId("chart-note").textContent = body.note || "";
+      const pick = byId("chart-bt");
+      const names = body.backtest_rules || [];
+      if (pick.options.length !== names.length + 1) {
+        pick.innerHTML = '<option value="">None</option>' + names.map((n) => `<option value="${n}">${n}</option>`).join("");
+      }
+      if (st.bt && !names.includes(st.bt)) st.bt = "";
+      pick.value = st.bt;
+      const btNote = st.bt ? `Gold: ${st.bt}'s backtest trades (lab run ${String(body.backtest_built || "").slice(0, 10)}).` : "";
+      byId("chart-note").textContent = [body.note || "", btNote].filter(Boolean).join(" ");
       pill.textContent = body.bars.length ? `Source: ${body.source}` : "No data";
       draw(fit);
     } catch (e) {
@@ -250,7 +277,7 @@
   function syncControls() {
     press("chart-tf", "tf", st.tf); press("chart-lower-pick", "lower", st.lower);
     byId("chart-days").value = String(st.days);
-    for (const k of ["ema", "vwap", "st", "bb"]) byId(`chart-${k}`).checked = !!st[k];
+    for (const k of ["ema", "vwap", "st", "bb", "shadow"]) byId(`chart-${k}`).checked = !!st[k];
   }
   byId("chart-tf").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -261,9 +288,10 @@
     st.lower = b.dataset.lower; keep(); syncControls(); draw(false);
   });
   byId("chart-days").addEventListener("change", (e) => { st.days = Number(e.target.value); keep(); load(true); });
-  for (const k of ["ema", "vwap", "st", "bb"]) {
+  for (const k of ["ema", "vwap", "st", "bb", "shadow"]) {
     byId(`chart-${k}`).addEventListener("change", (e) => { st[k] = e.target.checked; keep(); draw(false); });
   }
+  byId("chart-bt").addEventListener("change", (e) => { st.bt = e.target.value; keep(); load(false); });
   syncControls();
 
   function onPage() { return app.dataset.current === "charts" && !document.hidden; }

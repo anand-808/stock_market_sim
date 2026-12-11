@@ -5,14 +5,18 @@ table `chart_bars` and never fetched again, today is fetched again at most every
 the page still gets whatever is stored, and for days with nothing stored, 1-minute bars built from the desk's
 own recorded spot ticks. The page computes the indicators itself (charts.js), so the server only sends bars.
 
-Algo trades (entries and exits) are sent with the bars as markers when the algo's paper book has any.
+Algo trades (entries and exits, book and shadow) are sent with the bars as markers, the open trades' stops and
+targets as levels, and on request one rule's backtest trades over the same days (trained/algo_backtest_trades.json,
+written by tools/export_playbook.py).
 """
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import time as _time
 from datetime import date, datetime
+from pathlib import Path
 from typing import Callable
 
 from .clock import market_zone, now_local, previous_trading_days, session_bounds
@@ -28,6 +32,7 @@ CREATE TABLE IF NOT EXISTS chart_bars (
     PRIMARY KEY (symbol, ts)
 );
 """
+BACKTEST_TRADES = Path(__file__).resolve().parent / "trained" / "algo_backtest_trades.json"
 NIFTY_CODE = "NIDX_40000001"
 VIX_CODE = "NIDX_40000107"
 FULL_DAY = 370                 # a stored day with at least this many 1-minute bars counts as complete
@@ -137,35 +142,76 @@ class ChartBars:
             out.extend(have)
         return out, sources
 
-    def bars(self, count: int = 5, now: datetime | None = None) -> dict:
+    def bars(self, count: int = 5, now: datetime | None = None, rule: str | None = None) -> dict:
         count = max(1, min(int(count), 30))
         out, sources = self.series(count, now)
-        markers = self.markers(out[0][0] if out else None)
+        since = out[0][0] if out else None
+        markers = self.markers(since)
+        names, built, tested = backtest_trades(since, rule)
         zone = market_zone(self.cfg)
         return {"symbol": "NIFTY 50", "bars": [[t, o, h, l, c] for t, o, h, l, c in out],
                 "source": ", ".join(sorted(sources)) or "none", "tz_offset_seconds": int(
                     datetime.now(zone).utcoffset().total_seconds()) if zone else 19800,
-                "markers": markers, "links": LINKS,
+                "markers": markers, "levels": self.levels(), "links": LINKS,
+                "backtest_rules": names, "backtest_built": built, "backtest": tested,
                 "note": ("Bars come from INDstocks while its token is valid; set it in Settings to fill missing days."
                          if "indstocks" not in sources else "")}
 
     def markers(self, since: int | None) -> list[dict]:
-        """Entries and exits of the algo's paper trades since `since` (epoch seconds), if the book exists."""
+        """Entries and exits of the algo's paper trades (book and shadow) since `since` (epoch seconds)."""
         if since is None:
             return []
         try:
             with self.lock:
-                rows = self.conn.execute("SELECT entry_ts, exit_ts, side, source, net, status FROM algo_trades "
-                                         "WHERE entry_ts >= ? AND shadow = 0 ORDER BY entry_ts", (since,)).fetchall()
+                rows = self.conn.execute(
+                    "SELECT entry_ts, exit_ts, side, source, net, shadow, reason, trade, strike, kind FROM algo_trades "
+                    "WHERE entry_ts >= ? ORDER BY entry_ts", (since,)).fetchall()
         except sqlite3.Error:
             return []
         out = []
-        for entry_ts, exit_ts, side, rule, net, status in rows:
-            out.append({"time": int(entry_ts), "kind": "entry", "side": int(side), "text": str(rule)})
+        for entry_ts, exit_ts, side, rule, net, shadow, reason, trade, strike, kind in rows:
+            what = f"{trade} {int(strike or 0)} {kind}"
+            out.append({"time": int(entry_ts), "kind": "entry", "side": int(side), "shadow": bool(shadow),
+                        "text": f"{rule} {what}"})
             if exit_ts:
-                out.append({"time": int(exit_ts), "kind": "exit", "side": int(side),
-                            "text": f"{rule} {'+' if (net or 0) >= 0 else ''}{round(net or 0)}"})
+                out.append({"time": int(exit_ts), "kind": "exit", "side": int(side), "shadow": bool(shadow),
+                            "text": f"{rule} {reason or ''} {'+' if (net or 0) >= 0 else ''}{round(net or 0)}"})
         return out
+
+    def levels(self) -> list[dict]:
+        """Nifty stop and target of each open algo trade (the stop moves when it trails)."""
+        try:
+            with self.lock:
+                rows = self.conn.execute("SELECT source, shadow, side, stop, target, moved FROM algo_trades "
+                                         "WHERE status = 'open' ORDER BY id").fetchall()
+        except sqlite3.Error:
+            return []
+        return [{"source": r[0], "shadow": bool(r[1]), "side": int(r[2]), "stop": r[3], "target": r[4],
+                 "trailing": bool(r[5])} for r in rows]
+
+
+_BT_CACHE: dict = {"mtime": None, "data": None}
+
+
+def backtest_trades(since: int | None, rule: str | None, path: Path = BACKTEST_TRADES):
+    """(rules with backtest trades, when the file was built, `rule`'s trades entered at or after `since`)."""
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return [], None, []
+    if _BT_CACHE["mtime"] != mtime or _BT_CACHE.get("path") != str(path):
+        try:
+            _BT_CACHE.update(mtime=mtime, path=str(path), data=json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return [], None, []
+    data = _BT_CACHE["data"] or {}
+    trades = data.get("trades") or {}
+    names = sorted(trades)
+    if not rule or since is None or rule not in trades:
+        return names, data.get("built"), []
+    cols = data.get("columns") or []
+    rows = [dict(zip(cols, t)) for t in trades[rule]]
+    return names, data.get("built"), [t for t in rows if int(t.get("entry", 0)) >= since]
 
 
 class _NoLock:
