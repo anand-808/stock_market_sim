@@ -47,6 +47,11 @@
   every 5 seconds while the tab is open. With a broker connected it is the live box (prices and the day's figures);
   without one, Nifty is the simulation's price. New route `GET /data/indices?for=simlab`.
 
+## Fix: Simulation tab, sideways scroll on the phone
+- A position's leg table scrolled sideways no longer jumps back to the left on each live update: the table keeps its
+  scroll when the cards are redrawn, and a live update waits while you are scrolling (until 1.2 s after it stops).
+  A click's own result (Exit, Update SL/Target, ...) still draws at once.
+
 ## Recording
 - The desk now records the live chain **every 5 minutes** (`record_interval_minutes`, was 3), about
   1.4 MB a day.

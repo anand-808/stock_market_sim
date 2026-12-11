@@ -2940,7 +2940,7 @@
           ui.simlab = msg.simlab;
           updateSimlabBadge(msg.simlab);
           if (ui.mode === "simlab" && msg.simlab.live_mode) {
-            renderSimlab(msg.simlab);
+            renderSimlab(msg.simlab, { tick: true });
           }
         }
       } catch (e) { /* ignore malformed tick frame */ }
@@ -3204,7 +3204,15 @@
     badge.hidden = n === 0;
   }
 
-  function renderSimlab(s) {
+  const SIMLAB_SCROLL_QUIET_MS = 1200;
+  let simlabScrollAt = 0;
+  let simlabScrollTimer = null;
+  // scroll does not bubble: listen in the capture phase for any leg table scrolled sideways
+  byId("simlab-positions").addEventListener("scroll", (e) => {
+    if (e.target.classList && e.target.classList.contains("table-wrap")) simlabScrollAt = Date.now();
+  }, { capture: true, passive: true });
+
+  function renderSimlab(s, opts) {
     if (!s) return;
     updateSimlabBadge(s);
     const isLive = !!s.live_mode;
@@ -3301,7 +3309,17 @@
 
     const posBox = byId("simlab-positions");
     const editingLevel = document.activeElement && posBox.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
-    if (!editingLevel) {
+    // A live tick while a leg table is being scrolled sideways waits until the scrolling stops (a rebuilt table
+    // would jump back to the left); a click's own result always draws at once.
+    const scrolling = opts && opts.tick && Date.now() - simlabScrollAt < SIMLAB_SCROLL_QUIET_MS;
+    if (scrolling) {
+      clearTimeout(simlabScrollTimer);
+      simlabScrollTimer = setTimeout(() => { if (ui.mode === "simlab" && ui.simlab) renderSimlab(ui.simlab, { tick: true }); },
+        SIMLAB_SCROLL_QUIET_MS);
+    }
+    if (!editingLevel && !scrolling) {
+      const scrollKept = {};   // each position's leg table keeps its sideways scroll across the rebuild
+      posBox.querySelectorAll(".table-wrap[data-trade]").forEach((w) => { scrollKept[w.dataset.trade] = w.scrollLeft; });
       posBox.replaceChildren();
       if (!s.positions.length) {
         posBox.append(div("note", "No positions in Simulation yet. Build a strategy or click any LTP on Live or Practice market, add it to the Order Basket, and click Execute in Simulation."));
@@ -3394,8 +3412,10 @@
             }
           }
           wrap.append(tbl);
+          wrap.dataset.trade = p.trade_id;
           card.append(wrap);
           posBox.append(card);
+          if (scrollKept[p.trade_id]) wrap.scrollLeft = scrollKept[p.trade_id];
         }
       }
     }
