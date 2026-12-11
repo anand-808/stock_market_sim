@@ -75,7 +75,9 @@ def test_the_live_chain_is_recorded_for_history_once_per_interval(tmp_path, cfg)
         one_min_later = localize(datetime(2026, 12, 9, 10, 1), cfg)
         assert state._record_live(feed.fetch_frame(one_min_later), store) is False    # too soon
         three_min_later = localize(datetime(2026, 12, 9, 10, 3), cfg)
-        assert state._record_live(feed.fetch_frame(three_min_later), store) is True
+        assert state._record_live(feed.fetch_frame(three_min_later), store) is False  # still inside 5 minutes
+        five_min_later = localize(datetime(2026, 12, 9, 10, 5), cfg)
+        assert state._record_live(feed.fetch_frame(five_min_later), store) is True
         evening = localize(datetime(2026, 12, 9, 19, 0), cfg)
         assert state._record_live(feed.fetch_frame(evening), store) is False          # market closed
         sunday = localize(datetime(2026, 12, 13, 10, 0), cfg)
