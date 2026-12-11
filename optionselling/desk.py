@@ -24,13 +24,16 @@ from .fall_response import fall_table_cached
 from .premium_model import trained_premium_model
 from .regime import regime_view
 from .pricing import PricedChain, atm_iv, implied_move, percentile_rank, price_chain, black_76_value
+from .picker import _clean as _picker_clean
 from .picker import pick_view
+from .suggest import suggest
 from .volatility import fit_cached, forecast_report
 from .strategies import (
     DIRECT,
     FULL_LIBRARY,
     INVERSE,
     LIBRARY,
+    STRATEGY_INFO,
     Leg,
     ExitRules,
     StrategyBuild,
@@ -175,11 +178,11 @@ def strategy_view(b: StrategyBuild, priced: PricedChain, cfg: Settings, span_pct
     desc = describe(b, priced, cfg)
     grid = spot * (1.0 + np.linspace(-span_pct, span_pct, points))
     table_grid = [spot * (1 + m / 100) for m in TABLE_MOVES_PCT]
-    desc["curve"] = {
-        "prices": grid,
-        "at_expiry": payoff_at_expiry(b, grid),
-        "today": payoff_today(b, grid, tau, priced.rate, iv_for, futures_ratio=ratio),
-        "after": payoff_after(b, grid, after_days, tau, priced.rate, iv_for, futures_ratio=ratio),
+    desc["curve"] = {  # rounded to the paisa: 61 strategies' curves go out with every view
+        "prices": _rounded(grid),
+        "at_expiry": _rounded(payoff_at_expiry(b, grid)),
+        "today": _rounded(payoff_today(b, grid, tau, priced.rate, iv_for, futures_ratio=ratio)),
+        "after": _rounded(payoff_after(b, grid, after_days, tau, priced.rate, iv_for, futures_ratio=ratio)),
         "after_days": after_days,
     }
     desc["table"] = [
@@ -202,12 +205,28 @@ def _library_view(key: str, template: StrategyTemplate, units: int, priced: Pric
             expiry = pick_expiry(priced, template.expiry_rule) or expiry
         b = build(template, priced, expiry, units=units, cfg=cfg)
         view = strategy_view(b, priced, cfg, after_days=after_days)
+        view["icon"] = payoff_icon(b, priced.frame.spot)
     except ValueError as err:
         view = {"key": key, "title": template.title, "error": str(err)}
     view["edited"] = edited
     view["units"] = units
     view["family"] = template.family
+    view["outlook"], view["about"] = STRATEGY_INFO.get(key, ("neutral", ""))
     return view
+
+
+def payoff_icon(b: StrategyBuild, spot: float, points: int = 41) -> dict:
+    """The strategy's own payoff at expiry, for its icon on the page: from the built legs and today's prices, over
+    a range that shows every strike with room on both sides (so the shape, not the scale, is what you see)."""
+    strikes = [c.strike for c in b.legs]
+    reach = max(max(abs(k - spot) for k in strikes), spot * 0.004) * 1.8 + spot * 0.003
+    grid = np.linspace(spot - reach, spot + reach, points)
+    return {"prices": _rounded(grid, 1), "pnl": _rounded(payoff_at_expiry(b, grid), 1), "spot": spot}
+
+
+def _rounded(values, places: int = 2) -> list[float]:
+    """Numbers for the page, cut to what a chart can show (keeps the JSON small)."""
+    return [round(float(v), places) for v in values]
 
 
 def custom_build(spec: dict, priced: PricedChain, expiry: date, cfg: Settings) -> StrategyBuild:
@@ -255,6 +274,7 @@ def _custom_view(spec: dict, priced: PricedChain, expiry: date, cfg: Settings, a
         b = custom_build(spec, priced, expiry, cfg)
         view = strategy_view(b, priced, cfg, after_days=after_days)
         view["family"] = side_of(b)
+        view["icon"] = payoff_icon(b, priced.frame.spot)
     except ValueError as err:
         view = {"key": CUSTOM_KEY, "title": CUSTOM_TITLE, "error": str(err), "family": "custom"}
     view["edited"] = True
@@ -374,15 +394,40 @@ def _evaluation_view(priced: PricedChain, expiry: date, ctx: dict | None, templa
     return out
 
 
-def _picks_view(priced: PricedChain, ctx: dict | None, cfg: Settings, events) -> dict | None:
-    """Step 12 candidates for both sides (ranked by the evaluator when asked)."""
+def _picks_view(priced: PricedChain, ctx: dict | None, cfg: Settings, events, templates: dict | None = None
+                ) -> dict | None:
+    """Step 12 candidates for both sides (ranked by the evaluator when asked), and the best three of the whole
+    library now when the page asks for suggestions."""
     if not ctx or not ctx.get("bars"):
         return None
     out = {"rank": bool(ctx.get("rank"))}
     for side in ("selling", "buying"):
         out[side] = pick_view(priced, ctx["bars"], side, priced.now, events, evaluate=bool(ctx.get("rank")), cfg=cfg,
                               book=ctx.get("book"), news=ctx.get("news") or ())
-    return out if out["selling"] or out["buying"] else None
+    if ctx.get("suggest"):
+        out["suggest"] = suggest_view(priced, ctx["bars"], events, cfg, templates, ctx.get("book"), ctx.get("news") or (),
+                                      ctx.get("today"))
+    return out if out["selling"] or out["buying"] or out.get("suggest") else None
+
+
+def suggest_view(priced: PricedChain, bars, events, cfg: Settings, templates: dict | None = None,
+                 book: dict | None = None, news=(), today: dict | None = None) -> dict:
+    """The best three strategies of the whole library now (optionselling.suggest)."""
+    if not bars or len(bars) < 10:
+        return {"error": "needs at least 10 days of history"}
+    from .picker import PickerRules, sessions_to_expiry
+    from .volatility import fit_cached
+
+    rules = PickerRules()
+    try:
+        forecast = float(fit_cached(rules.forecaster, bars).forecast(sessions_to_expiry(priced)))
+    except (ValueError, ArithmeticError, np.linalg.LinAlgError):
+        forecast = None
+    try:
+        return _picker_clean(suggest(priced, bars, priced.now, events, news, cfg, templates, book, forecast=forecast,
+                                     rules=rules, today=today))
+    except (ValueError, KeyError, ArithmeticError) as err:
+        return {"error": f"{type(err).__name__}: {err}"}
 
 
 def news_view(items, events, now: datetime, cfg: Settings, sl=None, limit: int = 20) -> dict:
@@ -461,7 +506,7 @@ def desk_view(frame: ChainFrame, cfg: Settings = DEFAULT, prev: ChainFrame | Non
     regime = regime_view(volatility_bars) if volatility_bars else None
     evaluation = _evaluation_view(priced, expiry, evaluation_context, templates, custom, cfg, events,
                                   regime["regime"] if regime else None)
-    picks = _picks_view(priced, pick_context, cfg, events)
+    picks = _picks_view(priced, pick_context, cfg, events, templates)
 
     return jsonable({
         "volatility": volatility,

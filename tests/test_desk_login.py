@@ -260,3 +260,29 @@ def test_cookie_is_secure_only_on_the_https_server(monkeypatch):
     assert "Secure" not in session_cookie("abc", 60) and "Secure" not in cleared_cookie()
     monkeypatch.setenv("OPTIONSELLING_SECURE_COOKIE", "1")
     assert session_cookie("abc", 60).endswith("; Secure") and cleared_cookie().endswith("; Secure")
+
+
+def test_large_json_answers_go_out_gzipped_when_the_browser_accepts_it(tmp_path, cfg):
+    import gzip
+
+    server = make_server(cfg, "127.0.0.1", 0, str(tmp_path / "desk.db"), seed=5)
+    thread = threading.Thread(None, server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        body = json.dumps({"source": {"mode": "synthetic", "action": "none"}})
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+        conn.request("POST", "/data/view", body=body,
+                     headers={"Content-Type": "application/json", "Accept-Encoding": "gzip, deflate"})
+        res = conn.getresponse()
+        raw = res.read()
+        assert res.status == 200 and res.getheader("Content-Encoding") == "gzip"
+        view = json.loads(gzip.decompress(raw))
+        assert len(raw) < len(json.dumps(view)) / 2 and view["strategies"]
+        conn.request("POST", "/data/view", body=body, headers={"Content-Type": "application/json"})
+        plain = conn.getresponse()
+        assert plain.getheader("Content-Encoding") is None and json.loads(plain.read())["strategies"]
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()

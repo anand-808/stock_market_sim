@@ -452,3 +452,34 @@ def test_undo_and_reopen_after_live_auto_exit(tmp_path, cfg):
         assert after_rearm["positions"][0]["status"] == "exited"
     finally:
         state.close()
+
+
+def test_index_strip_day_figures_from_the_quote_else_from_todays_candles(tmp_path, cfg, monkeypatch):
+    import optionselling.feeds as feeds_mod
+
+    zone = market_zone(cfg)
+    monkeypatch.setattr(feeds_mod, "now_local", lambda cfg=None: datetime(2026, 12, 11, 11, 0, tzinfo=zone))
+    calls = []
+
+    def http_get(url, headers=None, params=None, timeout=20):
+        calls.append(url)
+        if url.endswith("/market/quotes/full"):
+            return _FakeResp(200, json_data={"data": {
+                "NIDX_40000001": {"live_price": 25900.0, "prev_close": 25719.45, "day_open": 25800.0,
+                                  "day_high": 25950.0, "day_low": 25750.0},
+                "NIDX_40000003": {"live_price": 64000.0, "prev_close": 63518.4},
+                "BIDX_40000006": {"live_price": 84000.0, "prev_close": 83647.5}}})
+        if "/market/historical/5minute" in url:
+            assert params["scrip-codes"] == "NIDX_40000001,NIDX_40000003,BIDX_40000006"
+            candles = [{"ts": 1, "o": 63600.0, "h": 63900.0, "l": 63550.0, "c": 63800.0, "v": 0},
+                       {"ts": 2, "o": 63800.0, "h": 64100.0, "l": 63700.0, "c": 64000.0, "v": 0}]
+            return _FakeResp(200, json_data={"data": {"NIDX_40000003": {"candles": candles}}})
+        return _FakeResp(404, text="not found")
+
+    feed = IndstocksFeed(token="t", cache_dir=tmp_path / "inst", cfg=cfg, http_get=http_get, auto_stream=False)
+    got = {i["key"]: i for i in feed.fetch_indices()}
+    assert (got["NIFTY"]["open"], got["NIFTY"]["high"], got["NIFTY"]["low"]) == (25800.0, 25950.0, 25750.0)
+    assert (got["BANKNIFTY"]["open"], got["BANKNIFTY"]["high"], got["BANKNIFTY"]["low"]) == (63600.0, 64100.0, 63550.0)
+    assert got["SENSEX"]["open"] is None                       # neither the quote nor a candle: left blank
+    feed.fetch_indices()
+    assert sum("/market/historical/" in u for u in calls) == 1   # the candles are asked for once a minute

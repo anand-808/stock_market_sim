@@ -847,7 +847,7 @@ def _cmd_premium_model(args) -> None:
 def _cmd_train(args) -> None:
     """Train one model (or all) on the real daily history and save it in optionselling/trained/."""
     from .trained import history_bars
-    from .training import CHAIN_MODELS, TRAINERS, train
+    from .training import CHAIN_CHECKED, CHAIN_MODELS, TRAINERS, train
 
     cfg = _settings(args)
     if args.db:
@@ -861,7 +861,7 @@ def _cmd_train(args) -> None:
         raise SystemExit(f"unknown model {unknown[0]!r}: choose from {', '.join(TRAINERS)} or all")
     for name in names:
         print(f"== {name}")
-        train(name, bars, **({"chain_csv": args.chain_csv} if name in CHAIN_MODELS else {}))
+        train(name, bars, **({"chain_csv": args.chain_csv} if name in CHAIN_MODELS + CHAIN_CHECKED else {}))
 
 
 def _cmd_training_data(args) -> None:
@@ -1839,7 +1839,8 @@ def parser() -> argparse.ArgumentParser:
     tr = sub.add_parser("train", help="train models on the real Nifty history and save them in optionselling/trained/")
     tr.add_argument("model", help="a model name, or all")
     tr.add_argument("--db", help="use this store's daily bars instead of the shipped history")
-    tr.add_argument("--chain-csv", help="premium and move: the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py")
+    tr.add_argument("--chain-csv", help="premium and move: the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py "
+                    "(ranker: checked on it too)")
     tr.set_defaults(fn=_cmd_train)
 
     td = sub.add_parser("training-data", help="write each model's training dataset to its own folder")

@@ -49,7 +49,7 @@ if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyCon
 }
 New-Item -ItemType Directory -Force data | Out-Null
 
-$deskArgs = @("-m", "optionselling.cli", "ui", "--port", $Port, "--db", "data/desk.db", "--fill-days", "3")
+$deskArgs = @("-m", "optionselling.cli", "ui", "--port", $Port, "--db", "data/desk.db")
 if ($AllowLiveOrders) { $deskArgs += "--allow-live-orders" }
 if ($Https) {
     # The desk listens on this PC only; Tailscale serve gives it an HTTPS address on your tailnet.

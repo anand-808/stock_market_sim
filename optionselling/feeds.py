@@ -26,7 +26,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Callable
 
-from .clock import is_operating_day, localize, market_zone, now_local, tau_years
+from .clock import is_operating_day, localize, market_zone, now_local, session_bounds, tau_years
 from .config import DEFAULT, Settings
 from .model import ChainFrame, ChainRow, Kind, as_float, finite
 from .pricing import black_76_value
@@ -985,8 +985,52 @@ class IndstocksFeed(_APIFeed):
             else:
                 prev = None
             change = ltp - prev if ltp is not None and prev else None
+            th, tl = tick.get("high"), tick.get("low")      # the stream's day high/low, when it sends them
+            day = {"open": _first_number(data, "open", "day_open", "open_price"),
+                   "high": th if isinstance(th, (int, float)) and finite(th)
+                   else _first_number(data, "high", "day_high", "high_price"),
+                   "low": tl if isinstance(tl, (int, float)) and finite(tl)
+                   else _first_number(data, "low", "day_low", "low_price")}
             out.append({"key": key, "name": name, "ltp": ltp, "prev_close": prev, "change": change,
-                        "change_pct": change / prev * 100.0 if change is not None else None})
+                        "change_pct": change / prev * 100.0 if change is not None else None,
+                        **{k: v if finite(v) else None for k, v in day.items()}})
+        if any(it["open"] is None or it["high"] is None or it["low"] is None for it in out):
+            bars = self._index_day_bars()
+            for it in out:
+                bar = bars.get(it["key"]) or {}
+                for k in ("open", "high", "low"):
+                    if it[k] is None and finite(bar.get(k, math.nan)):
+                        it[k] = bar[k]
+        return out
+
+    def _index_day_bars(self) -> dict[str, dict]:
+        """Today's open, high and low of each strip index from its 5-minute candles (cached a minute): for when the
+        quote does not carry them. {} before the open, on a closed day, or when the call fails."""
+        now = now_local(self.cfg)
+        cached = getattr(self, "_index_bars_cache", None)
+        if cached and _wallclock.monotonic() - cached[0] < 60.0 and cached[2] == now.date():
+            return cached[1]
+        out: dict[str, dict] = {}
+        open_dt, _ = session_bounds(now.date(), self.cfg)
+        if now.weekday() < 5 and now >= open_dt:
+            try:
+                codes = {code: key for key, _, code in self.INDEX_QUOTES}
+                resp = self._get("/market/historical/5minute", params={
+                    "scrip-codes": ",".join(codes), "start_time": int(open_dt.timestamp() * 1000),
+                    "end_time": int(now.timestamp() * 1000)}, timeout=10.0)
+                data = (resp.json() or {}).get("data") or {}
+                for code, key in codes.items():
+                    candles = (data.get(code) or {}).get("candles") or []
+                    if candles:
+                        candles = sorted(candles, key=lambda c: c.get("ts", 0))
+                        out[key] = {"open": as_float(candles[0].get("o")),
+                                    "high": max(as_float(c.get("h")) for c in candles),
+                                    "low": min(as_float(c.get("l")) for c in candles)}
+            except TokenExpiredError:
+                raise
+            except Exception as err:
+                log.debug("Indstocks index candles failed: %s", err)
+        self._index_bars_cache = (_wallclock.monotonic(), out, now.date())
         return out
 
     def _extract_chain_payload(self, data: dict, expiry: date, rows_out: list[dict], watch_list: list[dict]) -> tuple[float, float, float]:

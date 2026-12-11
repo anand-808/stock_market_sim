@@ -26,7 +26,7 @@ from optionselling.harness import Plan, price_history, backtest, store_history, 
 from optionselling.pricing import price_chain
 from optionselling.buyer import RiskBook, RiskLimits
 from optionselling.simulator import Simulator
-from optionselling.strategies import FULL_LIBRARY, LIBRARY, STRIKE_STYLES
+from optionselling.strategies import CORE_KEYS, FULL_LIBRARY, LIBRARY, STRIKE_STYLES
 from optionselling.volatility import synthetic_daily_bars
 
 ZONE = market_zone(DEFAULT)
@@ -67,7 +67,9 @@ def test_rules_check_their_inputs():
 def test_candidates_cover_both_libraries_strike_styles_and_holding_types():
     variants = TradeGenerator().variants()
     keys = {v[0] for v in variants}
-    assert keys == set(FULL_LIBRARY)
+    assert keys == set(CORE_KEYS)                    # the strategies added later only when named in keys
+    named = {v[0] for v in TradeGenerator(GeneratorRules(keys=("bull_call_spread", "iron_condor"))).variants()}
+    assert named == {"bull_call_spread", "iron_condor"}
     styles = {v[1] for v in variants if v[0] == "iron_condor"}
     assert styles == set(STRIKE_STYLES)
     assert {v[1] for v in variants if v[0] == "iron_butterfly"} == {AS_BUILT}

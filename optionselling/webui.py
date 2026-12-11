@@ -46,6 +46,7 @@ POST /data/view body:
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import json
 import logging
 import math
@@ -103,6 +104,7 @@ STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.
 OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
 MAX_BODY_BYTES = 1_000_000
 LIVE_CHAIN_TTL_SECONDS = 15.0
+GZIP_MIN_BYTES = 2048            # JSON answers larger than this go out gzipped when the browser accepts it
 INDEX_TTL_SECONDS = 3.0          # the index strip's REST quote, between stream ticks
 
 # Background running (server only). Wall-clock seconds between the server's own synthetic steps:
@@ -271,9 +273,14 @@ class DeskState:
         self._autorun_last_wall = 0.0
         self._simlab_last_wall = 0.0
         self._simlab_last_error = ""
-        self._history_rotated_on: date | None = None    # History keeps a week: rotation runs once a day
+        self._history_rotated_on: date | None = None    # old History days are removed once a day
         self._history_autofetch_on: date | None = None  # the evening fetch of the day just ended, once a day
         self._history_fetching = False
+        # History's rotation and automatic fetches run from the server's background beat only when the real desk
+        # server turns this on (serve()), so tests and the phone copy never download anything by themselves.
+        self.history_auto = False
+        self._history_backfill_on: date | None = None    # the day the tried list below belongs to
+        self._history_backfill_tried: set[tuple[date, bool]] = set()  # (day, INDstocks connected) tried today
         self._guard_conn = None          # the desk's side of the exit guard process (optionselling/exit_guard.py)
         self._guard_beat_wall = 0.0
         self._guard_holder: str | None = None   # who exits live SimLab positions: "guard" or "desk"
@@ -1452,10 +1459,11 @@ class DeskState:
             self.opening_auto.tick(self)
         except Exception:
             log.exception("opening model timer failed")
-        try:
-            self.history_housekeeping()
-        except Exception:
-            log.exception("history housekeeping failed")
+        if self.history_auto:
+            try:
+                self.history_housekeeping()
+            except Exception:
+                log.exception("history housekeeping failed")
         try:
             self._own_daily_bar()
         except Exception:
@@ -1783,7 +1791,8 @@ class DeskState:
             news_items = list(self.news.items)
             if eval_ctx is not None:
                 eval_ctx["news"] = news_items
-            pick_ctx = {"bars": bars, "rank": bool((picker or {}).get("rank")),
+            pick_ctx = {"bars": bars, "today": self.today(), "rank": bool((picker or {}).get("rank")),
+                        "suggest": bool((picker or {}).get("suggest")),
                         "book": self.book() if self.sim is not None else None, "news": news_items}
             plans = self.overnight_plans(cfg)
             news_panel = news_view(news_items, events, clock, cfg or self.cfg, self.news)
@@ -2040,7 +2049,7 @@ class DeskState:
             edge_window_days=edge_window_days,
             events=events,
             evaluation_context=eval_ctx,
-            pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items},
+            pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "suggest": bool((picker or {}).get("suggest")), "news": news_items},
             chain_expiry=chain_expiry,
         )
         try:
@@ -2396,11 +2405,13 @@ class DeskState:
 
     def index_strip(self, view: dict | None = None) -> dict:
         """Nifty 50, Bank Nifty and Sensex for the top of the market page: live from the broker (cached a few
-        seconds), else Nifty from the view on screen."""
+        seconds), else Nifty from the view on screen. History shows Nifty's day on screen instead."""
+        view = view or {}
+        if view.get("mode") == "stored" and view.get("ts"):
+            return self._history_index_strip(view)
         with self.lock:
             feed = self.live_feed
             cached = self._index_cache
-        view = view or {}
         if feed is not None and hasattr(feed, "fetch_indices"):
             strip = None
             if cached is not None and _wallclock.monotonic() - cached[0] < INDEX_TTL_SECONDS:
@@ -2413,9 +2424,10 @@ class DeskState:
                 except Exception as err:
                     log.debug("index quotes failed: %s", err)
             if strip is not None:
-                note = "" if view.get("mode") == "live" else "Live index prices; the market below is " + (
-                    "the practice market." if view.get("mode", "synthetic") == "synthetic" else "stored history.")
-                return {**strip, "note": note}
+                note = {"live": "", "simlab": "Live index prices; the positions below are the simulation's.",
+                        "stored": "Live index prices; the market below is stored history."}.get(
+                    view.get("mode") or "synthetic", "Live index prices; the market below is the practice market.")
+                return {**self._live_session(strip), "note": note}
         items = [{"key": key, "name": name, "ltp": None, "prev_close": None, "change": None, "change_pct": None}
                  for key, name in (("NIFTY", "Nifty 50"), ("BANKNIFTY", "Bank Nifty"), ("SENSEX", "Sensex"))]
         spot, prev = view.get("spot"), view.get("prev_spot")
@@ -2425,8 +2437,96 @@ class DeskState:
                 items[0].update(prev_close=prev, change=spot - prev, change_pct=(spot - prev) / prev * 100.0)
         mode = view.get("mode") or "synthetic"
         note = "Connect a broker in Settings for live index prices." + (
-            " Nifty here is the practice market's." if mode == "synthetic" else "")
+            " Nifty here is the practice market's." if mode == "synthetic"
+            else " Nifty here is the simulation's." if mode == "simlab" and items[0]["ltp"] is not None else "")
         return {"live": False, "items": items, "note": note}
+
+    def simlab_index_strip(self) -> dict:
+        """The Simulation tab's index box: the same Nifty 50, Bank Nifty and Sensex as the live market page; without
+        a broker, Nifty is the simulation's price."""
+        with self.lock:
+            spot = getattr(self.simlab, "sim_spot", None)
+        return self.index_strip({"mode": "simlab", "spot": spot})
+
+    def _live_session(self, strip: dict, now: datetime | None = None) -> dict:
+        """The live strip's day: no open, high or low before 09:15, and no close until the 15:30 close (the price
+        then is the close). On a weekend or holiday the last price is that session's close."""
+        now = localize(now or now_local(self.cfg), self.cfg)
+        open_dt, close_dt = session_bounds(now.date(), self.cfg)
+        trading = is_operating_day(now.date(), self._holidays())
+        session = "closed" if not trading or now >= close_dt else "open" if now >= open_dt else "pre"
+        items = []
+        for it in strip.get("items") or []:
+            it = dict(it)
+            if session == "pre":
+                it.update(open=None, high=None, low=None, close=None)
+            elif session == "open":
+                it["close"] = None
+                ltp = it.get("ltp")
+                if isinstance(ltp, (int, float)):   # the day's range includes the price right now
+                    if isinstance(it.get("high"), (int, float)):
+                        it["high"] = max(it["high"], ltp)
+                    if isinstance(it.get("low"), (int, float)):
+                        it["low"] = min(it["low"], ltp)
+            else:
+                it["close"] = it.get("ltp")
+            items.append(it)
+        return {**strip, "items": items, "session": session}
+
+    def _holidays(self):
+        if str(self.db_path) == ":memory:":
+            return frozenset()
+        store = self._store()
+        try:
+            return store.holidays()
+        finally:
+            store.close()
+
+    def _history_index_strip(self, view: dict) -> dict:
+        """History: Nifty 50 on the day on screen. Previous close, open, high, low and close from the stored daily
+        bars (NSE's figures; a day the desk recorded itself has its own bar after the close), else from the day's
+        stored snapshots; the price is the snapshot's."""
+        ts = localize(datetime.fromisoformat(str(view["ts"])), self.cfg)
+        day = ts.date()
+        item = {"key": "NIFTY", "name": "Nifty 50", "ltp": None, "prev_close": None, "change": None,
+                "change_pct": None, "open": None, "high": None, "low": None, "close": None}
+        spot = view.get("spot")
+        if isinstance(spot, (int, float)) and math.isfinite(spot):
+            item["ltp"] = spot
+        source = ""
+        store = self._store()
+        try:
+            bars = store.daily_bars(day - timedelta(days=15), day)
+            bar = next((b for b in bars if b["day"] == day.isoformat()), None)
+            prev = next((b for b in reversed(bars) if b["day"] < day.isoformat()), None)
+            if bar:
+                item.update({k: bar.get(k) for k in ("open", "high", "low", "close")})
+                source = {"own": "the desk's own recording", "indstocks": "INDstocks candles"}.get(
+                    bar.get("source"), "NSE")
+            else:
+                open_dt, close_dt = session_bounds(day, self.cfg)
+                rows = store.conn.execute(
+                    "SELECT ts, spot FROM market_ticks WHERE ts >= ? AND ts <= ? AND spot IS NOT NULL ORDER BY ts",
+                    (int(open_dt.timestamp()), int(close_dt.timestamp()) + 3600)).fetchall()
+                spots = [r["spot"] for r in rows]
+                if len(spots) >= 2:                       # one closing snapshot alone says nothing about the day
+                    item.update(open=spots[0], high=max(spots), low=min(spots),
+                                close=spots[-1] if ts >= close_dt else None)
+                    source = "the stored snapshots"
+            if prev and isinstance(prev.get("close"), (int, float)):
+                item["prev_close"] = prev["close"]
+        finally:
+            store.close()
+        for k in ("open", "high", "low", "close", "prev_close"):
+            v = item.get(k)
+            item[k] = v if isinstance(v, (int, float)) and math.isfinite(v) else None
+        if item["ltp"] is not None and item["prev_close"]:
+            item["change"] = item["ltp"] - item["prev_close"]
+            item["change_pct"] = item["change"] / item["prev_close"] * 100.0
+        name = f"{day:%a} {day.day} {day:%b %Y}"
+        note = (f"Nifty 50 on {name}: the price is this snapshot's; open, high, low and close are the day's, from "
+                f"{source}." if source else f"Nifty 50 on {name}: no open, high, low or close stored for this day.")
+        return {"live": False, "history": True, "day": day.isoformat(), "items": [item], "note": note}
 
     def view(self, body: dict) -> dict:
         """POST /data/view: apply the page's inputs to synthetic, live, or stored history."""
@@ -2538,7 +2638,7 @@ class DeskState:
         view = desk_view(hit.frame, cfg or self.cfg, prev=prev, now=hit.frame.ts, templates=templates, custom=custom,
                          after_days=after_days, volatility_bars=bars if len(bars) >= 60 else None,
                          edge_window_days=edge_window_days, events=events,
-                         pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "news": news_items}
+                         pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "suggest": bool((picker or {}).get("suggest")), "news": news_items}
                          if len(bars) >= 60 else None, chain_expiry=chain_expiry)
         view["news"] = news_view(news_items, events, hit.frame.ts, cfg or self.cfg)
         view.update({
@@ -2564,7 +2664,7 @@ class DeskState:
         return jsonable({
             "days": days,
             "day_info": day_info,
-            "keep_days": self.cfg.history_keep_days,
+            "recent_days": self.cfg.history_recent_days,
             "can_fetch": True,
             "fetching": self._history_fetching,
             "day": day,
@@ -2602,6 +2702,15 @@ class DeskState:
             for day in previous_trading_days(today - timedelta(days=1), days, store.holidays()):
                 if store.captures_between(*day_bounds(day, self.cfg)):
                     continue
+                # Start each practice day where the real Nifty opened that day (and at its VIX), when the stored
+                # daily history has the day, so a demo day is not thousands of points away from the real market.
+                bars = store.daily_bars(day - timedelta(days=10), day)
+                bar = next((b for b in reversed(bars) if b["day"] == day.isoformat()), None)
+                if bar and bar.get("open"):
+                    vix = bar.get("vix_close") or next((b["vix_close"] for b in reversed(bars) if b.get("vix_close")),
+                                                       None) or feed.vix
+                    feed = SyntheticFeed(spot=float(bar["open"]), vix=float(vix), move_spot=True, cfg=self.cfg,
+                                         seed=(self.seed if seed is None else seed) + day.toordinal())
                 for slot in capture_grid(day, self.cfg):
                     store.save_frame(feed.fetch_frame(slot))
                 close_dt = session_bounds(day, self.cfg)[1]
@@ -2671,7 +2780,7 @@ class DeskState:
         return self.captures()
 
     def history_housekeeping(self, now: datetime | None = None, http_get=None) -> dict:
-        """Once a day: drop days older than the keep window; after the evening time on a trading day,
+        """Once a day: remove the days that should go (hist.rotate); after the evening time on a trading day,
         fetch the day just ended if nothing was stored for it (or add NSE's closing chain when only
         a live recording exists). Called by the server's background beat."""
         now = localize(now or now_local(self.cfg), self.cfg)
@@ -2685,8 +2794,7 @@ class DeskState:
                 store.close()
             if removed:
                 with self.lock:
-                    self._note("info", f"History: removed {len(removed)} day(s) older than "
-                                       f"{self.cfg.history_keep_days} days: {', '.join(removed)}")
+                    self._note("info", f"History: removed {len(removed)} day(s): {', '.join(removed)}")
             done["removed"] = removed
         if (self._history_autofetch_on != now.date() and now.time() >= self.cfg.history_autofetch_at
                 and is_operating_day(now.date())):
@@ -2697,14 +2805,78 @@ class DeskState:
             finally:
                 store.close()
             try:
-                if not stored:
+                if not stored or self._history_source(now.date()) == "demo":
                     done["fetched"] = self.history_fetch(now.date(), http_get=http_get)
                 elif not any(c["kind"] == "eod" for c in stored):
                     done["eod"] = self._history_add_close(now.date(), http_get=http_get)
             except Exception as err:
                 with self.lock:
                     self._note("error", f"History: evening fetch failed: {type(err).__name__}: {err}")
+        else:
+            backfill = self._history_backfill(now, http_get=http_get)
+            if backfill:
+                done["backfill"] = backfill
         return done
+
+    def _history_source(self, day: date) -> str | None:
+        store = self._store()
+        try:
+            hist.day_list(store, now_local(self.cfg), self.cfg)        # labels days stored before the list existed
+            row = store.conn.execute("SELECT source FROM history_days WHERE day = ?", (day.isoformat(),)).fetchone()
+        finally:
+            store.close()
+        return row["source"] if row else None
+
+    def _history_backfill(self, now: datetime, http_get=None) -> dict | None:
+        """Fill the past week with real days, one day per call (the background beat calls it again and again).
+
+        One of the last `history_recent_days` trading days before today (today itself is the evening fetch's) is
+        fetched when it has nothing stored, only
+        demo data, or was fetched without 5-minute prices and INDstocks is connected now. A recorded day with no
+        closing snapshot gets NSE's closing chain. Each day is tried once a day (once more after INDstocks
+        connects), so a holiday or a file NSE has not published yet is not asked for over and over."""
+        today = now.date()
+        if self._history_backfill_on != today:
+            self._history_backfill_on = today
+            self._history_backfill_tried = set()
+        if self._history_fetching:
+            return None
+        with_feed = self._history_feed() is not None
+        store = self._store()
+        try:
+            recent = hist.recent_days(today, self.cfg, store.holidays())
+            days = [d for d in reversed(recent) if d < today and (d, with_feed) not in self._history_backfill_tried]
+            if not days:
+                return None
+            info = {d["day"]: d for d in hist.day_list(store, now, self.cfg)}
+            stored_eod = {d: any(c["kind"] == "eod" for c in store.captures_between(*day_bounds(d, self.cfg)))
+                          for d in days}
+        finally:
+            store.close()
+        for day in days:                                   # newest first: yesterday comes before last week
+            entry = info.get(day.isoformat())
+            source = entry["source"] if entry else None
+            intraday = (entry or {}).get("available", {}).get("options_intraday", 0)
+            if entry is None or source == "demo":
+                action = "fetch"
+            elif source == "fetched" and not intraday and with_feed:
+                action = "fetch"                           # INDstocks is connected now: get the 5-minute prices
+            elif source == "recorded" and not stored_eod[day]:
+                action = "close"
+            else:
+                continue
+            self._history_backfill_tried.add((day, with_feed))
+            try:
+                if action == "fetch":
+                    out = self.history_fetch(day, http_get=http_get)
+                    return {"day": day.isoformat(), "action": action, "saved": out.get("saved", 0)}
+                return {"day": day.isoformat(), "action": action,
+                        "saved": self._history_add_close(day, http_get=http_get)}
+            except Exception as err:
+                with self.lock:
+                    self._note("error", f"History: could not fetch {day.isoformat()}: {type(err).__name__}: {err}")
+                return {"day": day.isoformat(), "action": action, "error": str(err)}
+        return None
 
     def _history_add_close(self, day: date, http_get=None) -> int:
         """Add NSE's closing chain to a recorded day (keeps the recording)."""
@@ -2816,6 +2988,10 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 q = _first(query, "q", "")
                 limit = max(1, min(int(_first(query, "limit", 25)), 60))
                 return HTTPStatus.OK, state.search(q, limit=limit)
+            if path == "/data/indices":
+                if _first(query, "for", "simlab") != "simlab":
+                    raise ValueError("indices: for must be simlab (the market pages get them with /data/view)")
+                return HTTPStatus.OK, state.simlab_index_strip()
             if path == "/data/quote":
                 code = _first(query, "code", "")
                 if not code:
@@ -2910,6 +3086,11 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
 
         def _json(self, payload, status: int = HTTPStatus.OK, headers: dict | None = None) -> None:
             body = json.dumps(payload, allow_nan=False).encode("utf-8")
+            # The market view is a few hundred KB of numbers every few seconds: gzip it to about a quarter for
+            # browsers that take it (all do), which matters on a phone and on the small cloud server.
+            if len(body) > GZIP_MIN_BYTES and "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
+                body = gzip.compress(body, compresslevel=5)
+                headers = {**(headers or {}), "Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
             self._send(status, body, "application/json; charset=utf-8", headers)
 
         # -- login ---------------------------------------------------------------------------
@@ -3202,6 +3383,7 @@ def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db
     server = make_server(cfg, host, port, db_path, seed, login_sl=login_sl, notifier=notifier,
                          notify_settings_file=notify_settings_file, live_orders=live_orders)
     state = server.desk_state
+    state.history_auto = str(state.db_path) != ":memory:"
     if str(state.db_path) != ":memory:":
         from .trained import seed_daily_bars, seed_events_and_cues
 
