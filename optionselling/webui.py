@@ -381,9 +381,14 @@ class DeskState:
             scored = [r for r in rows if r["actual"] is not None]
             if scored:
                 n = len(scored)
+                total = sum(r["actual"] for r in scored) or 1.0
+                pcts = sorted(abs(r["point"] - r["actual"]) / r["actual"] for r in scored if r["actual"] > 0)
                 run["summary"] = {"scored": n,
                                   "mae": {"model": sum(abs(r["point"] - r["actual"]) for r in scored) / n,
                                           "prev_close": sum(abs(r["prev_close"] - r["actual"]) for r in scored) / n},
+                                  "pct": {"model": sum(abs(r["point"] - r["actual"]) for r in scored) / total,
+                                          "prev_close": sum(abs(r["prev_close"] - r["actual"]) for r in scored) / total,
+                                          "median": pcts[len(pcts) // 2] if pcts else None},
                                   "in_band": sum(r["p10"] <= r["actual"] <= r["p90"] for r in scored)}
             else:
                 run["summary"] = {"scored": 0}
@@ -457,7 +462,19 @@ class DeskState:
                 open_time = datetime.fromisoformat(self._opening_batch(batch_id)["open_time"])
             where = score_timing(open_time, now)     # refuses before the first trades are in
             prints, source = {}, ""
-            if where == "live" and feed is not None:
+            from .opening_auto import CANDLE_SOURCE, has_candles, prints_from_candles, wanted_contracts
+
+            if has_candles(feed):
+
+                with self.lock:
+                    wanted = wanted_contracts(store.conn, batch_id)
+                try:
+                    prints = prints_from_candles(feed, open_time.date(), wanted, self.cfg, now.date())
+                    source = CANDLE_SOURCE
+                except Exception as err:
+                    log.info("opening score: no candles (%s)", err)
+                    prints = {}
+            if not any(prints.values()) and where == "live" and feed is not None:
                 frame = fetch_live(feed, now)
                 prints, source = prints_from_frame(frame), f"live chain at {frame.ts:%H:%M:%S}"
             with self.lock:
@@ -3019,6 +3036,8 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
                 if url.path.startswith(("/data/synthetic", "/data/simlab")):
                     state.dirty = True  # these can move the market or trigger levels
                 self._respond(result)
+            except (BrokenPipeError, ConnectionResetError):
+                log.debug("desk: the page closed the connection before the answer (GET %s)", url.path)
             except Exception as err:  # handle_request answers its own errors; this is the page/static side
                 log.exception("desk request failed")
                 self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(err).__name__}: {err}")
@@ -3038,6 +3057,8 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
                 result = handle_request(state, "POST", self.path, self.rfile.read(length))
                 state.dirty = True
                 self._respond(result)
+            except (BrokenPipeError, ConnectionResetError):
+                log.debug("desk: the page closed the connection before the answer (POST %s)", url.path)
             except (ValueError, BrokerConfigError) as err:
                 self._error(HTTPStatus.BAD_REQUEST, str(err))
             except Exception as err:

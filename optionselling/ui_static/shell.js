@@ -306,6 +306,8 @@
       : "The automatic run happens on the laptop desk server (it is not available in the offline phone app).") + last;
   }
 
+  const pct1 = (x) => (x == null || !isFinite(x) ? "—" : (100 * x).toFixed(1) + "%");
+
   function showBatch(b) {
     op.batch = b;
     const card = byId("op-result-card");
@@ -332,10 +334,12 @@
     sumBox.hidden = !sm.scored;
     if (sm.scored) {
       const better = sm.mae.model < sm.mae.prev_close;
+      const pc = sm.pct || {};
       sumBox.innerHTML = [
         ["Contracts traded", String(sm.scored)],
-        ["Model error (avg ₹)", fmt(sm.mae.model), better ? "tile-pos" : "tile-neg"],
-        ["Previous close error", fmt(sm.mae.prev_close)],
+        ["Model error", pc.model != null ? `${pct1(pc.model)} <small>₹${fmt(sm.mae.model)}</small>` : `₹${fmt(sm.mae.model)}`, better ? "tile-pos" : "tile-neg"],
+        ["Previous close error", pc.prev_close != null ? `${pct1(pc.prev_close)} <small>₹${fmt(sm.mae.prev_close)}</small>` : `₹${fmt(sm.mae.prev_close)}`],
+        ["Typical contract off by", pc.median != null ? pct1(pc.median) : "—"],
         ["Inside the range", `${sm.in_band}/${sm.scored}`],
       ].map(([l, v, c]) => `<div class="tile ${c || ""}"><span class="label">${l}</span><span class="value">${v}</span></div>`).join("");
     }
@@ -354,7 +358,9 @@
       let act = "";
       if (scored) {
         const hit = r.actual !== null && r.p10 <= r.actual && r.actual <= r.p90;
-        act = `<td class="${r.actual === null ? "muted" : hit ? "gd-pos" : "gd-neg"}">${r.actual === null ? "—" : fmt(r.actual)}</td>`;
+        const off = r.actual ? (r.point - r.actual) / r.actual : null;
+        act = `<td class="${r.actual === null ? "muted" : hit ? "gd-pos" : "gd-neg"}">${r.actual === null ? "—" : fmt(r.actual) +
+          `<small class="muted"> ${off >= 0 ? "+" : ""}${pct1(off)}</small>`}</td>`;
       }
       return side === "CE" ? prev + range + pred + act : act + pred + range + prev;
     };
@@ -448,23 +454,30 @@
       return;
     }
     const n = scores.reduce((a, r) => a + r.contracts, 0);
-    const w = (k) => scores.reduce((a, r) => a + r[k] * r.contracts, 0) / n;
+    const w = (k) => scores.reduce((a, r) => a + (r[k] == null ? 0 : r[k]) * r.contracts, 0) / n;
     const days = new Set(scores.map((r) => r.open_date)).size;
     const beat = scores.filter((r) => r.mae_model < r.mae_prev_close).length;
     tiles.innerHTML = [
       ["Opens scored", String(days)], ["Contracts", n.toLocaleString("en-IN")],
-      ["Model error (avg ₹)", fmt(w("mae_model")), w("mae_model") < w("mae_prev_close") ? "tile-pos" : "tile-neg"],
-      ["Previous close error", fmt(w("mae_prev_close"))],
+      ["Model error", `${pct1(w("pct_model"))} <small>₹${fmt(w("mae_model"))}</small>`, w("mae_model") < w("mae_prev_close") ? "tile-pos" : "tile-neg"],
+      ["Previous close error", `${pct1(w("pct_prev_close"))} <small>₹${fmt(w("mae_prev_close"))}</small>`],
       ["Beat the previous close", `${beat}/${scores.length} expiries`],
       ["Inside the range", Math.round(100 * scores.reduce((a, r) => a + r.in_band, 0) / n) + "%"],
     ].map(([l, v, c]) => `<div class="tile ${c || ""}"><span class="label">${l}</span><span class="value">${v}</span></div>`).join("");
     table.innerHTML = "<thead><tr><th class='text'>Open</th><th class='text'>Expiry</th><th>Gap</th><th>Contracts</th>" +
-      "<th>Model error</th><th>Prev close error</th><th>Bias</th><th>Error %</th><th>In range</th></tr></thead><tbody>" +
+      "<th>Model error</th><th>Prev close error</th><th>Typical contract</th><th>Model ₹</th><th>Bias ₹</th><th>In range</th><th class='text'>Scored from</th></tr></thead><tbody>" +
       scores.map((r) => `<tr><td class="text">${esc(dayLabel(r.open_date))}</td><td class="text">${esc(r.expiry ? dayLabel(r.expiry) : "—")}</td>` +
         `<td>${r.gap >= 0 ? "+" : ""}${fmt(r.gap)}</td><td>${r.contracts}</td>` +
-        `<td class="${r.mae_model < r.mae_prev_close ? "gd-pos" : "gd-neg"}">${fmt(r.mae_model)}</td><td>${fmt(r.mae_prev_close)}</td>` +
-        `<td>${r.bias_model >= 0 ? "+" : ""}${fmt(r.bias_model)}</td><td>${fmt(100 * r.mape_model, 1)}%</td>` +
-        `<td>${r.in_band}/${r.contracts}</td></tr>`).join("") + "</tbody>";
+        `<td class="${r.mae_model < r.mae_prev_close ? "gd-pos" : "gd-neg"}">${pct1(r.pct_model)}</td><td>${pct1(r.pct_prev_close)}</td>` +
+        `<td>${pct1(r.pct_median)}</td><td class="muted">${fmt(r.mae_model)}</td><td class="muted">${r.bias_model >= 0 ? "+" : ""}${fmt(r.bias_model)}</td>` +
+        `<td>${r.in_band}/${r.contracts}</td><td class="text muted">${esc(scoreFrom(r.source))}</td></tr>`).join("") + "</tbody>";
+  }
+
+  function scoreFrom(src) {
+    src = String(src || "");
+    if (src.includes("candles")) return "09:15 candles";
+    const m = src.match(/(\d\d:\d\d):\d\d/);
+    return m ? `chain at ${m[1]}${m[1] > "09:17" ? " (late)" : ""}` : src;
   }
 
   byId("op-errors-csv").addEventListener("click", async () => {

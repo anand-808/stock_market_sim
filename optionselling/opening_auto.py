@@ -44,6 +44,10 @@ SCORE_LAST = time(9, 45)           # give up scoring from the live chain after t
 AUTO_EXPIRIES = 6                  # how many expiries to fetch from the broker
 AUTO_MC = 1500                     # Monte-Carlo paths per contract for the band (whole chains)
 RETRY_SECONDS = 60.0
+CANDLE_SOURCE = "first trades: 09:15 one-minute candles (broker)"
+CATCH_UP_DAYS = 7                  # unscored (or chain-scored) batches this recent are scored from candles
+CANDLE_WAIT = time(9, 20)          # until then a missing 09:15 candle means "not in yet", not "no trades"
+GIVE_UP_TRIES = 3
 
 
 @dataclass
@@ -262,6 +266,67 @@ def first_prints_by_expiry(store, open_date: date, cfg: Settings = DEFAULT,
     return prints_from_frame(frame), f"stored snapshot {frame.ts:%H:%M:%S}"
 
 
+def wanted_contracts(conn, batch_id: int) -> dict[date, set[str]]:
+    """The contracts a batch predicted, by expiry."""
+    out: dict[date, set[str]] = {}
+    for expiry, tag in conn.execute("SELECT r.expiry, p.contract FROM opening_runs r JOIN opening_predictions p "
+                                    "USING (run_id) WHERE r.batch_id = ?", (batch_id,)):
+        if expiry:
+            out.setdefault(date.fromisoformat(expiry), set()).add(tag)
+    return out
+
+
+def prints_from_candles(feed, open_date: date, wanted: dict[date, set[str]], cfg: Settings = DEFAULT,
+                        today: date | None = None) -> dict[date, dict[str, float]]:
+    """Each contract's first trade: the open of its 09:15 one-minute candle, from the broker's history (works
+    any time after the open, unlike the live chain, which shows later prices). A contract without a 09:15
+    candle with volume did not trade in the first minute and is left out."""
+    from .history_days import IndstocksHistory
+    from .opening import parse_tag
+
+    hist = IndstocksHistory(feed, cfg)
+    today = today or now_local(cfg).date()
+    first = int(localize(datetime.combine(open_date, cfg.market_open), cfg).timestamp())
+    out: dict[date, dict[str, float]] = {}
+    for expiry, tags in sorted(wanted.items()):
+        codes = hist.contracts(expiry, today)
+        need = {}
+        for tag in tags:
+            strike, kind = parse_tag(tag)
+            code = codes.get((strike, kind))
+            if code:
+                need[code] = tag
+        if not need:
+            continue
+        fetch = hist.expired_candles if expiry < today else hist.candles
+        for code, rows in fetch(sorted(need), open_date, 1).items():
+            bar = next((r for r in rows if int(r.get("ts") or 0) == first), None)
+            if bar and float(bar.get("v") or 0) > 0 and float(bar.get("o") or 0) > 0 and code in need:
+                out.setdefault(expiry, {})[need[code]] = float(bar["o"])
+    return out
+
+
+def has_candles(feed) -> bool:
+    """Whether the broker feed has the INDstocks history endpoints (the 09:15 candles)."""
+    return feed is not None and callable(getattr(feed, "_get", None))
+
+
+def pending_scores(conn, now: datetime, days: int = CATCH_UP_DAYS) -> list[dict]:
+    """Batches to score from candles: opens of the last `days` days (today's from SCORE_AT on) that were never
+    scored or were scored from a chain rather than the 09:15 candles. Automatic runs first, oldest first."""
+    since = datetime.combine(now.date() - timedelta(days=days), time(0)).isoformat()
+    rows = conn.execute("SELECT batch_id, open_time, source, scored_at, score_source FROM opening_batches "
+                        "WHERE open_time >= ? ORDER BY open_time, source != 'auto', batch_id", (since,)).fetchall()
+    out = []
+    for batch_id, open_time, source, scored_at, score_source in rows:
+        ot = datetime.fromisoformat(open_time)
+        if ot.date() == now.date() and now.time() < SCORE_AT or ot.date() > now.date():
+            continue
+        if scored_at is None or score_source != CANDLE_SOURCE:
+            out.append({"batch_id": batch_id, "open_time": ot, "source": source, "scored": scored_at is not None})
+    return out
+
+
 def batch_runs(conn, batch_id: int) -> list[dict]:
     rows = conn.execute("SELECT run_id, expiry FROM opening_runs WHERE batch_id = ? ORDER BY expiry", (batch_id,)).fetchall()
     return [{"run_id": r[0], "expiry": r[1]} for r in rows]
@@ -342,9 +407,10 @@ class OpeningAuto:
         self.status: dict = {"state": "waiting", "message": "next run at 09:10 on a trading day"}
         self._busy = threading.Lock()
         self._last_try: dict[str, datetime] = {}
+        self._tries: dict[int, int] = {}       # failed candle scores per batch (given up after GIVE_UP_TRIES)
 
-    def due(self, conn, store, now: datetime) -> str | None:
-        """'predict', 'score' or None."""
+    def due(self, conn, store, now: datetime, candles: bool = False) -> str | None:
+        """'predict', 'score', 'catch_up' (only with a broker that has candle history) or None."""
         if not self.enabled or not is_operating_day(now.date(), frozenset(store.holidays())):
             return None
         ensure_log_schema(conn)
@@ -356,6 +422,8 @@ class OpeningAuto:
             return "predict"
         if row is not None and row[1] is None and SCORE_AT <= t <= SCORE_LAST:
             return "score"
+        if candles and any(self._tries.get(b["batch_id"], 0) < GIVE_UP_TRIES for b in pending_scores(conn, now)):
+            return "catch_up"
         return None
 
     def tick(self, state) -> None:
@@ -365,7 +433,7 @@ class OpeningAuto:
             return
         now = localize(self.clock(), self.cfg)
         with state.lock:
-            job = self.due(store.conn, store, now)
+            job = self.due(store.conn, store, now, candles=has_candles(state.live_feed))
         if job is None:
             return
         last = self._last_try.get(job)
@@ -377,7 +445,7 @@ class OpeningAuto:
     def _run(self, state, job: str, now: datetime) -> None:
         with self._busy:
             try:
-                (self._predict if job == "predict" else self._score)(state, now)
+                {"predict": self._predict, "score": self._score, "catch_up": self._catch_up}[job](state, now)
             except Exception as err:
                 self.status = {"state": "error", "job": job, "at": now.isoformat(timespec="seconds"),
                                "message": f"{type(err).__name__}: {err}"}
@@ -413,16 +481,57 @@ class OpeningAuto:
                                           "ORDER BY batch_id DESC LIMIT 1", (today,)).fetchone()[0]
         if feed is None:
             raise ValueError("no live broker connected to read the first trades")
-        frame = fetch_live(feed, now)
-        prints = prints_from_frame(frame)
+        prints, source = {}, ""
+        try:
+            with state.lock:
+                wanted = wanted_contracts(store.conn, batch_id)
+            prints, source = prints_from_candles(feed, now.date(), wanted, self.cfg, now.date()), CANDLE_SOURCE
+        except Exception as err:      # a broker without candle history: the live chain below
+            log.info("opening model: no candles (%s); using the live chain", err)
+        if not any(prints.values()):
+            if now.time() < CANDLE_WAIT and has_candles(feed):
+                raise ValueError("no contract has traded yet")      # the 09:15 candles are not in yet
+            frame = fetch_live(feed, now)
+            prints, source = prints_from_frame(frame), f"live chain at {frame.ts:%H:%M:%S}"
         if not any(prints.values()):
             raise ValueError("no contract has traded yet")
         with state.lock:
-            result = score_batch(store.conn, batch_id, prints, f"live chain at {frame.ts:%H:%M:%S}", now)
+            result = score_batch(store.conn, batch_id, prints, source, now)
         self.status = {"state": "scored", "at": now.isoformat(timespec="seconds"), "batch_id": batch_id,
                        "message": _fmt_summary(result["summary"])}
         self._tell(state, "Opening model scored: " + _fmt_summary(result["summary"]) + ".",
                    key=f"opening-score-{now.date()}")
+
+    def _catch_up(self, state, now: datetime) -> None:
+        """Score (or re-score) one recent batch from the 09:15 candles: one that was never scored, or was scored
+        from a chain taken after the open had moved on."""
+        store = state.sim.store
+        feed = state.live_feed
+        if feed is None:
+            raise ValueError("no live broker connected to read the 09:15 candles")
+        with state.lock:
+            todo = [b for b in pending_scores(store.conn, now) if self._tries.get(b["batch_id"], 0) < GIVE_UP_TRIES]
+            if not todo:
+                return
+            b = todo[0]
+            wanted = wanted_contracts(store.conn, b["batch_id"])
+        try:
+            prints = prints_from_candles(feed, b["open_time"].date(), wanted, self.cfg, now.date())
+            if not any(prints.values()):
+                raise ValueError(f"no 09:15 candles for the {b['open_time']:%d %b} open")
+        except Exception:
+            self._tries[b["batch_id"]] = self._tries.get(b["batch_id"], 0) + 1
+            raise
+        with state.lock:
+            result = score_batch(store.conn, b["batch_id"], prints, CANDLE_SOURCE, now)
+        what = "re-scored" if b["scored"] else "scored"
+        self.status = {"state": "scored", "at": now.isoformat(timespec="seconds"), "batch_id": b["batch_id"],
+                       "message": f"{what} the {b['open_time']:%d %b} open from the 09:15 candles: "
+                                  + _fmt_summary(result["summary"])}
+        with state.lock:
+            state._note("opening", f"Opening model {what} the {b['open_time']:%d %b} open "
+                                   f"({'automatic' if b['source'] == 'auto' else 'by hand'}) from the 09:15 candles: "
+                                   + _fmt_summary(result["summary"]) + ".")
 
     @staticmethod
     def _tell(state, text: str, key: str) -> None:
