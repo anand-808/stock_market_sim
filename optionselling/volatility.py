@@ -299,7 +299,7 @@ FORECASTERS = {
 _FIT_CACHE: dict = {}
 
 
-REAL_SOURCES = frozenset({"kite", "nse", "own"})   # daily_bars sources that are real Nifty days
+REAL_SOURCES = frozenset({"kite", "nse", "own", "broker"})   # daily_bars sources that are real Nifty days
 
 
 def is_real_history(bars) -> bool:

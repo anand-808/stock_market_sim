@@ -681,19 +681,28 @@
     return `<span class="mdl-state ${cls}">${esc(text)}</span>`;
   }
 
-  function drawTrackCards(sum) {
+  const signedShare = (v) => (v === null || v === undefined ? "—" : `${fmt(Math.abs(v) * 100, 0)}% ${v >= 0 ? "lower" : "higher"}`);
+
+  function drawTrackCards(sum, applied) {
     const cards = [];
     const g = sum.gap;
+    const ag = (applied || {}).gap;
+    const af = (applied || {}).fall;
     if (g) cards.push(`<div class="mdl-card"><div class="mdl-q">Overnight gap</div>${verdictPill(g.verdict)}` +
       tline(`90% range held (should be about 90%)`, `${pp(g.in90)} of ${g.n} nights`) +
       tline("Middle 50% range held (about 50%)", pp(g.in50)) +
       tline("Gap beyond 0.5%: said / happened", `${pp(g.p_half)} / ${pp(g.half)}`) +
-      tline("Gap beyond 1%: said / happened", `${pp(g.p_one, 1)} / ${pp(g.one, 1)}`) + "</div>");
+      tline("Gap beyond 1%: said / happened", `${pp(g.p_one, 1)} / ${pp(g.one, 1)}`) +
+      (g.calibrated ? `<div class="group-title">With the widening</div>${verdictPill(g.calibrated.verdict)}` +
+        tline("90% range held, widened only from earlier nights", `${pp(g.calibrated.in90)} of ${g.calibrated.n} nights (raw ${pp(g.calibrated.in90_raw_same_nights)})`) +
+        tline("Middle 50% range held", pp(g.calibrated.in50)) : "") +
+      tline("Widening in use now", ag ? `×${fmt(ag.scale, 2)} (last ${ag.nights} nights)` : "none yet") + "</div>");
     const v = sum.volatility;
     if (v) cards.push(`<div class="mdl-card"><div class="mdl-q">Volatility forecast</div>${verdictPill(v.verdict)}` +
       tline(`Nifty inside ±1 sd over ${v.sessions} sessions (about 68%)`, `${pp(v.inside)} of ${v.n} days`) +
-      tline("What happened ÷ forecast (median)", `×${fmt(v.ratio_median, 2)}`) +
-      tline("Closer than the 20-day average", pp(v.model_closer)) +
+      tline("Average forecast / what happened", `${pp(v.forecast_avg, 1)} / ${pp(v.realized_rms, 1)}`) +
+      tline("Error against the 20-day average (QLIKE)", signedShare(v.better_than_20d)) +
+      tline("Error against VIX as the forecast", signedShare(v.better_than_vix)) +
       tline("VIX above what happened", pp(v.vix_above)) +
       tline(`…on the ${v.priced_above_n} days VIX was above the forecast`, pp(v.priced_above_held)) + "</div>");
     const r = sum.regime;
@@ -703,7 +712,10 @@
     const f = sum.fall;
     if (f) cards.push(`<div class="mdl-card"><div class="mdl-q">Fall response</div>${verdictPill(f.verdict)}` +
       tline("Next session inside its 10–90% range (about 80%)", `${pp(f.inside)} of ${f.n} falls`) +
-      tline("Volatility after the fall: said / happened (median)", `×${fmt(f.median_said, 2)} / ×${fmt(f.median_actual, 2)}`) + "</div>");
+      tline("Volatility after the fall: said / happened (median)", `×${fmt(f.median_said, 2)} / ×${fmt(f.median_actual, 2)}`) +
+      (f.calibrated ? `<div class="group-title">With the widening</div>${verdictPill(f.calibrated.verdict)}` +
+        tline("10–90% range held, widened only from earlier falls", `${pp(f.calibrated.inside)} of ${f.calibrated.n} falls (raw ${pp(f.calibrated.inside_raw_same_falls)})`) : "") +
+      tline("Widening in use now", af ? `×${fmt(af.scale, 2)} (last ${af.falls} falls)` : "none yet") + "</div>");
     byId("track-cards").innerHTML = cards.join("") || `<div class="td-empty">Nothing scored yet.</div>`;
   }
 
@@ -738,7 +750,7 @@
       `<button type="button" data-track="${g.key}" aria-pressed="${g.key === trackGroup}">${esc(g.label)} (${g.days})</button>`).join("");
     const cur = groups.find((g) => g.key === trackGroup);
     byId("track-group-note").textContent = cur ? `${cur.first} to ${cur.last}: ${cur.note}.` : "No forecasts saved yet.";
-    drawTrackCards(cur ? cur.summary : {});
+    drawTrackCards(cur ? cur.summary : {}, d.applied);
     drawTrackRecent(d.recent || []);
     const rp = d.replay || {};
     byId("track-status").textContent = rp.state === "running"

@@ -134,6 +134,27 @@ those. v13 ships the real history and trains the models on it, one at a time.
 ## Gap model calibration
 - The desk draws gaps from the last 1,250 nights only (see Model 4).
 
+## Ranges calibrated from the track record; correct day bars
+- The gap model's 90% range and the fall model's 10-90% range are widened around their medians by the factor
+  that would have made them hold as often as they claim over the last 250 nights (gap) and 112 falls (fall),
+  worked out from the scored track record (`optionselling/calibration.py`, kept in the desk's memory, reset at
+  each start from the database). Gap: Models page, overnight risk of each SimLab position, overnight planner,
+  carry decision. Fall: display only (decisions use its median, which was right). Training and the track
+  record's own forecasts use the raw ranges.
+- Walk-forward check over two years (each day widened only from nights before it): gap 90% range held on 88%
+  of 439 nights (86% raw), fall 10-90% range on 80% of 82 falls (71% raw). Now ×1.23 (gap) and ×1.21 (fall).
+- Replay covers 500 days (two years) so the calibration has a year to learn from and a year to be tested on.
+- Volatility card: the QLIKE error (the model's training measure) replaces "closer than the 20-day average",
+  which counted wins and hid that the 20-day average misses badly in wild weeks. Over two years the forecast's
+  error is 32% lower than the 20-day average's and the same as VIX's; its average (13.9%) matches what happened
+  (13.5%, root mean square).
+- Day bars: after the close the desk takes the exchange's open, high, low and close of Nifty and the VIX close
+  from the broker (`fetch_day_bar`, Indstocks /market/quotes/full), retried every 5 minutes. Without a broker
+  it builds the bar from its own ticks only when they cover the whole session: on 11 Dec the ticks (from page
+  visits, 09:21 to 13:46) gave an open 71 points and a close 35 points off. A broker bar replaces the desk's own,
+  never an import. The track record's forecast for the day is saved again when its bar changes.
+- The stored-bars cache now also keys on the last bar's figures, so a replaced day bar reaches the models.
+
 ## Track record of the models
 - After every close (once today's own bar is in) the desk saves what the gap, volatility, regime and fall models
   said, in the SQLite table `model_forecasts`. Scores are worked out from the daily bars when the page asks, so

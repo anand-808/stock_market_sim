@@ -33,7 +33,9 @@ CREATE TABLE IF NOT EXISTS model_forecasts (
     PRIMARY KEY (day, source)
 );
 """
-REPLAY_DAYS = 250          # about a year of trading days
+REPLAY_DAYS = 500          # about two years of trading days: one to calibrate on, one to test
+GAP_WINDOW, GAP_MIN = 250, 60          # nights behind the gap calibration (most recent first), and the least
+FALL_WINDOW, FALL_MIN = 120, 30        # falls behind the fall calibration
 TRACKED = ("volatility", "regime", "fall", "gap")
 YEAR = 252
 RECENT = 15
@@ -96,7 +98,8 @@ def forecast_payload(market: dict) -> dict | None:
 
 
 def forecast_after_close(bars, cfg: Settings = DEFAULT, events=(), holidays=frozenset()) -> tuple[dict | None, str]:
-    """The models' reading after the close of the last bar's day, as the Models page showed it then."""
+    """The models' raw reading after the close of the last bar's day (ranges not calibrated, so the record
+    measures the models themselves and the calibration can be worked out from it)."""
     from .models_view import market_now
 
     last = bars[-1]
@@ -104,7 +107,7 @@ def forecast_after_close(bars, cfg: Settings = DEFAULT, events=(), holidays=froz
     now = session_bounds(day, cfg)[1] + timedelta(minutes=cfg.eod_capture_delay_minutes)
     vix = _num(last.get("vix_close"))
     market = market_now(bars, float(last["close"]), vix if vix else math.nan, now, events, cfg=cfg,
-                        holidays=holidays)
+                        holidays=holidays, calibrated=False)
     return forecast_payload(market), now.isoformat(timespec="minutes")
 
 
@@ -192,18 +195,20 @@ def score_rows(rows: list[dict], bars) -> list[dict]:
         g = p.get("gap")
         if g and g["q"].get("q05") is not None:
             q = g["q"]
-            item = {"lo": q["q05"], "hi": q["q95"], "lo50": q["q25"], "hi50": q["q75"], "p_half": g["beyond_half"],
-                    "p_one": g["beyond_one"], "actual": None}
+            item = {"lo": q["q05"], "hi": q["q95"], "lo50": q["q25"], "hi50": q["q75"], "mid": q["q50"],
+                    "p_half": g["beyond_half"], "p_one": g["beyond_one"], "actual": None}
             if i + 1 < len(bars) and _num(bars[i + 1].get("open")) and closes[i] > 0:
                 gap = math.log(float(bars[i + 1]["open"]) / closes[i]) * 100.0
                 item.update(actual=gap, open_day=str(bars[i + 1]["day"])[:10], in90=q["q05"] <= gap <= q["q95"],
-                            in50=q["q25"] <= gap <= q["q75"], half=abs(gap) >= 0.5, one=abs(gap) >= 1.0)
+                            in50=q["q25"] <= gap <= q["q75"], half=abs(gap) >= 0.5, one=abs(gap) >= 1.0,
+                            r90=_position(gap, q["q50"], q["q05"], q["q95"]),
+                            r50=_position(gap, q["q50"], q["q25"], q["q75"]))
             s["gap"] = item
         v = p.get("volatility")
         if v and v.get("sigma"):
             k = max(int(v["sessions"]), 1)
             item = {"sessions": k, "forecast": v["sigma"], "band_pct": v["sigma"] * math.sqrt(k / YEAR) * 100.0,
-                    "realized": None}
+                    "base": v.get("realized_20"), "realized": None}
             if i + k < len(bars):
                 seg = closes[i:i + k + 1]
                 r = np.diff(np.log(seg))
@@ -231,10 +236,72 @@ def score_rows(rows: list[dict], bars) -> list[dict]:
             got = falls.get(row["day"])
             if got and got[0] is not None and i + 1 < len(bars):
                 item.update(actual=got[0], inside=(lo is not None and hi is not None and lo <= got[0] <= hi),
-                            vix_actual=got[1])
+                            vix_actual=got[1], r80=_log_position(got[0], f.get("vol_median"), lo, hi))
             s["fall"] = item
         out.append(s)
     return out
+
+
+def _position(x: float, mid, lo, hi) -> float | None:
+    """Where x falls against a range around mid: 0 at mid, 1 at the range's edge on its side, >1 outside. Widening
+    the range by s around mid makes it hold exactly when this is at most s."""
+    if None in (mid, lo, hi):
+        return None
+    span = (hi - mid) if x >= mid else (mid - lo)
+    return abs(x - mid) / span if span > 0 else None
+
+
+def _log_position(x, mid, lo, hi) -> float | None:
+    if None in (x, mid, lo, hi) or min(x, mid, lo, hi) <= 0:
+        return None
+    return _position(math.log(x), math.log(mid), math.log(lo), math.log(hi))
+
+
+def _scale_from(positions: list, target: float, window: int, least: int) -> float | None:
+    """The widening that would have made the range hold `target` of the last `window` results."""
+    xs = [x for x in positions if x is not None][-window:]
+    if len(xs) < least:
+        return None
+    return float(min(max(np.quantile(xs, target), 0.8), 2.0))
+
+
+def walk_forward(scored: list[dict]) -> dict:
+    """For each day, the gap and fall scales from the results known before it (one row per day, live first), and
+    the scales to use now. Adds in90_cal / in50_cal / inside_cal to each scored result with a scale."""
+    by_day: dict[str, dict] = {}
+    for s in scored:
+        if s["day"] not in by_day or s["source"] == "live":
+            by_day[s["day"]] = s
+    days = sorted(by_day)
+    gap_pos, fall_pos, scales = [], [], {}
+    for d in days:
+        scales[d] = (_scale_from(gap_pos, 0.9, GAP_WINDOW, GAP_MIN), _scale_from(fall_pos, 0.8, FALL_WINDOW, FALL_MIN))
+        s = by_day[d]
+        g, f = s.get("gap"), s.get("fall")
+        if g and g.get("r90") is not None:
+            gap_pos.append(g["r90"])
+        if f and f.get("r80") is not None:
+            fall_pos.append(f["r80"])
+    for s in scored:
+        gs, fs = scales.get(s["day"], (None, None))
+        g, f = s.get("gap"), s.get("fall")
+        if g and gs is not None and g.get("r90") is not None:
+            g.update(scale=gs, in90_cal=g["r90"] <= gs, in50_cal=(g["r50"] is not None and g["r50"] <= gs))
+        if f and fs is not None and f.get("r80") is not None:
+            f.update(scale=fs, inside_cal=f["r80"] <= fs)
+    gap_now = _scale_from(gap_pos, 0.9, GAP_WINDOW, GAP_MIN)
+    fall_now = _scale_from(fall_pos, 0.8, FALL_WINDOW, FALL_MIN)
+    return {"gap": {"scale": gap_now, "nights": min(len(gap_pos), GAP_WINDOW), "through": days[-1] if days else None},
+            "fall": {"scale": fall_now, "falls": min(len(fall_pos), FALL_WINDOW)}}
+
+
+def _qlike(h, r) -> float | None:
+    h, r = np.asarray(h, dtype=float), np.maximum(np.asarray(r, dtype=float), 1e-3)
+    ok = np.isfinite(h) & (h > 0)
+    if not ok.any():
+        return None
+    x = r[ok] ** 2 / h[ok] ** 2
+    return float(np.mean(x - np.log(x) - 1.0))
 
 
 def _share(xs) -> float | None:
@@ -263,7 +330,14 @@ def summarize(scored: list[dict]) -> dict:
     gaps = [s["gap"] for s in scored if s.get("gap") and s["gap"]["actual"] is not None]
     if gaps:
         in90 = _share(g["in90"] for g in gaps)
+        cal = [g for g in gaps if "in90_cal" in g]
+        in90c = _share(g["in90_cal"] for g in cal)
         out["gap"] = {"n": len(gaps), "in90": in90, "in50": _share(g["in50"] for g in gaps),
+                      "calibrated": {"n": len(cal), "in90": in90c, "in50": _share(g["in50_cal"] for g in cal),
+                                     "scale_avg": _mean(g["scale"] for g in cal),
+                                     "in90_raw_same_nights": _share(g["in90"] for g in cal),
+                                     "verdict": _calibration(in90c, 0.9, len(cal), "range too wide",
+                                                             "range still too narrow")} if cal else None,
                       "p_half": _mean(g["p_half"] for g in gaps), "half": _share(g["half"] for g in gaps),
                       "p_one": _mean(g["p_one"] for g in gaps), "one": _share(g["one"] for g in gaps),
                       "verdict": _calibration(in90, 0.9, len(gaps), "range too wide: gaps were smaller than it said",
@@ -274,10 +348,19 @@ def summarize(scored: list[dict]) -> dict:
         inside = _share(v["inside"] for v in vols)
         ratios = [v["realized"] / v["forecast"] for v in vols if v["forecast"]]
         priced = [v for v in vols if v.get("priced_above")]
+        realized = [v["realized"] for v in vols]
+        q_model = _qlike([v["forecast"] for v in vols], realized)
+        q_base = _qlike([v.get("base") for v in vols], realized)
+        q_vix = _qlike([v.get("vix") for v in vols], realized)
         out["volatility"] = {
             "n": len(vols), "sessions": k, "inside": inside,
             "ratio_median": float(np.median(ratios)) if ratios else None,
             "model_closer": _share(v.get("model_closer") for v in vols),
+            "qlike_model": q_model, "qlike_20d": q_base, "qlike_vix": q_vix,
+            "better_than_20d": (1 - q_model / q_base) if q_model is not None and q_base else None,
+            "better_than_vix": (1 - q_model / q_vix) if q_model is not None and q_vix else None,
+            "forecast_avg": _mean(v["forecast"] for v in vols),
+            "realized_rms": float(math.sqrt(np.mean(np.square(realized)))),
             "vix_above": _share(v.get("vix_above") for v in vols),
             "priced_above_n": len(priced), "priced_above_held": _share(v["vix_above"] for v in priced),
             "verdict": _calibration(inside, 0.6827, len(vols) / k, "too cautious: Nifty moved less than it said",
@@ -303,7 +386,13 @@ def summarize(scored: list[dict]) -> dict:
     falls = [s["fall"] for s in scored if s.get("fall") and s["fall"]["actual"] is not None]
     if falls:
         inside = _share(f["inside"] for f in falls)
+        cal = [f for f in falls if "inside_cal" in f]
+        insc = _share(f["inside_cal"] for f in cal)
         out["fall"] = {"n": len(falls), "inside": inside, "median_said": _mean(f["median"] for f in falls),
+                       "calibrated": {"n": len(cal), "inside": insc, "scale_avg": _mean(f["scale"] for f in cal),
+                                      "inside_raw_same_falls": _share(f["inside"] for f in cal),
+                                      "verdict": _calibration(insc, 0.8, len(cal), "range too wide",
+                                                              "range still too narrow")} if cal else None,
                        "median_actual": float(np.median([f["actual"] for f in falls])),
                        "verdict": _calibration(inside, 0.8, len(falls), "range too wide", "range too narrow")}
     return out
@@ -313,6 +402,7 @@ def scorecard(rows: list[dict], bars, cutoff: str | None = None) -> dict:
     """Summaries for the live record, the replayed days after training (a true test) and the replayed days
     inside the training period, plus the latest days one by one (live preferred)."""
     scored = score_rows(rows, bars)
+    calibration = walk_forward(scored)
     groups = []
     spec = (
         ("live", "Recorded live", "saved by the desk after each close: the real test",
@@ -333,4 +423,4 @@ def scorecard(rows: list[dict], bars, cutoff: str | None = None) -> dict:
         if s["day"] not in by_day or s["source"] == "live":
             by_day[s["day"]] = s
     recent = [by_day[d] for d in sorted(by_day, reverse=True)[:RECENT]]
-    return {"groups": groups, "recent": recent, "cutoff": cutoff, "forecasts": len(rows)}
+    return {"groups": groups, "recent": recent, "cutoff": cutoff, "forecasts": len(rows), "calibration": calibration}

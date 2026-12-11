@@ -87,6 +87,11 @@ class BrokerFeed(ABC):
         """Fetch latest quote for a single stock, index, or option contract."""
         raise NotImplementedError(f"{self.name}: live quote lookup is not implemented")
 
+    def fetch_day_bar(self) -> dict | None:
+        """Today's official Nifty open, high, low and close and the VIX close, as the exchange publishes them
+        (read after the close). None when the feed cannot give them."""
+        return None
+
     def watch(self, instruments: list[dict | str]) -> None:
         """Subscribe to real-time updates for the given instruments."""
 
@@ -842,6 +847,23 @@ class IndstocksFeed(_APIFeed):
             return {k: dict(v) for k, v in self._ticks.items()}
 
     # ---- single quote lookup -------------------------------------------------------------
+
+    def fetch_day_bar(self) -> dict | None:
+        """Nifty's day open, high, low and last price and the India VIX last price from /market/quotes/full
+        (the exchange's own figures; after the close the last price is the close)."""
+        self._require_token()
+        nifty, vix = f"NIDX_{self.NIFTY_INDEX_ID}", f"NIDX_{self._vix_id or '40000107'}"
+        resp = self._get("/market/quotes/full", params={"scrip-codes": f"{nifty},{vix}"}, timeout=15.0)
+        data = (resp.json() or {}).get("data") or {}
+        n, v = data.get(nifty) or {}, data.get(vix) or {}
+        bar = {"open": _first_number(n, "day_open", "open"), "high": _first_number(n, "day_high", "high"),
+               "low": _first_number(n, "day_low", "low"), "close": _first_number(n, "live_price", "ltp", "close"),
+               "prev_close": _first_number(n, "prev_close"), "vix_close": _first_number(v, "live_price", "ltp")}
+        if not all(finite(bar[k]) and bar[k] > 0 for k in ("open", "high", "low", "close")):
+            return None
+        if not bar["low"] <= min(bar["open"], bar["close"]) <= max(bar["open"], bar["close"]) <= bar["high"]:
+            return None
+        return bar
 
     def fetch_quote(self, instrument: dict | str) -> dict:
         self._require_token()
