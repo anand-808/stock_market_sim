@@ -1036,9 +1036,9 @@ html { overflow-anchor: none; }
 .day-actions { display: inline-flex; gap: 0.5rem; margin-left: auto; }
 .fetch-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; margin-top: 0.75rem; }
 #fetch-status { margin: 0.4rem 0 0; }
-.day-more{align-self:center;padding:0 .5em;white-space:nowrap}
-.days-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem}
-.days-bar #days{flex:0 1 auto;min-width:0}
-.days-bar #days button{white-space:nowrap}
+.days-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;flex:1 1 100%;min-width:0;max-width:100%}
+.days-bar #days{flex:0 1 auto;min-width:0;max-width:100%;position:relative;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+@media (min-width:700px){.days-bar{flex-wrap:nowrap}.day-pick{flex:0 0 auto}}
+.days-bar #days button{white-space:nowrap;flex:0 0 auto}
 .day-pick{display:flex;align-items:center;gap:.4rem;margin-left:auto}
 .day-pick input[type=date]{min-width:9.5em}

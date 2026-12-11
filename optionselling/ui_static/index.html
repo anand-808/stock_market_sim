@@ -92,13 +92,12 @@
       <div class="days-bar">
         <div class="seg wrap" id="days" role="tablist" aria-label="Day"></div>
         <div class="day-pick" id="fetch-row">
-          <span id="day-more" class="muted small day-more"></span>
           <input id="fetch-date" type="date" min="2010-01-01" aria-label="Any day: open a stored day or fetch it"
                  title="Any day: a stored day opens at once, any other weekday is fetched">
           <button id="fetch-go" type="button">Open</button>
         </div>
       </div>
-      <p class="muted small" id="fetch-status">Pick any day on the calendar: a stored day opens at once, any other trading day is fetched (NSE's closing chain always, 5-minute prices from INDstocks where they exist). Each day stays a week, unless you press Keep.</p>
+      <p class="muted small" id="fetch-status">Pick any day on the calendar: a stored day opens at once, any other trading day is fetched (NSE's closing chain always, 5-minute prices from INDstocks where they exist). The last 5 trading days stay and roll forward by themselves; a day you fetch stays until tomorrow, unless you press Keep.</p>
       <div class="day-info" id="day-info" hidden>
         <span id="day-tag" class="day-tag"></span>
         <span id="day-avail" class="muted"></span>

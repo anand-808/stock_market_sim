@@ -2206,13 +2206,16 @@
     box.hidden = false;
     byId("day-tag").textContent = info.keep ? `${info.label} · kept` : info.label;
     byId("day-tag").dataset.source = info.source;
+    const tomorrow = new Date(localToday() + "T12:00:00");
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const goes = !info.expires ? ""
+      : info.expires === tomorrow.toLocaleDateString("en-CA") ? "removed tomorrow"
+        : `removed on ${dayName(info.expires)}`;
     const when = info.keep ? "kept until you delete it"
-      : info.expires ? `deleted on ${dayName(info.expires)}` : "";
+      : info.recent ? `one of the last ${ui.recentDays || 5} trading days · ${goes}` : goes;
     byId("day-avail").textContent = [info.describe, when].filter(Boolean).join(" · ");
     byId("day-keep").textContent = info.keep ? "Stop keeping" : "Keep";
   }
-
-  const DAY_TABS = 5;   // History shows this many of the newest days as tabs; the calendar opens any other
 
   async function historyAction(action, day) {
     return getJson("/data/history", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -2227,12 +2230,11 @@
       days.replaceChildren();
       const info = {};
       for (const d of c.day_info || []) info[d.day] = d;
-      // The newest days on the desk as tabs (DAY_TABS of them); any other stored day opens from the calendar, and
-      // gets a tab of its own while it is open.
+      // Every stored day is a tab, oldest first: the last few trading days, plus any day fetched from the calendar
+      // (gone the next day unless kept). The row scrolls sideways when they do not fit.
       ui.storedDays = new Set(c.days);
-      const shown = c.days.slice(-DAY_TABS);
-      if (c.day && !shown.includes(c.day)) shown.unshift(c.day);
-      for (const dd of shown) {
+      let selectedTab = null;
+      for (const dd of c.days) {
         const meta = info[dd];
         const b = button(dayTabName(dd), () => loadCaptures(dd));
         b.title = dayName(dd);                              // replaced below with the label when the day has one
@@ -2247,11 +2249,15 @@
         }
         b.setAttribute("role", "tab");
         b.setAttribute("aria-selected", String(dd === c.day));
+        if (dd === c.day) selectedTab = b;
         days.append(b);
       }
-      const more = c.days.filter((dd) => !shown.includes(dd)).length;
-      byId("day-more").textContent = more ? `+${more} more stored` : "";
+      // Show the open day's tab: scroll the tab row (only the row, never the page) so it is in view.
+      if (selectedTab) {
+        days.scrollLeft = Math.max(0, selectedTab.offsetLeft + selectedTab.offsetWidth - days.clientWidth + 8);
+      }
       ui.canFetch = c.can_fetch !== false;
+      ui.recentDays = c.recent_days;
       showDayInfo(c.day ? info[c.day] : null);
       byId("fill").hidden = !ui.canFetch;
       byId("day-refetch").hidden = !ui.canFetch;

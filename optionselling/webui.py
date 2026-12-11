@@ -269,7 +269,7 @@ class DeskState:
         self._autorun_last_wall = 0.0
         self._simlab_last_wall = 0.0
         self._simlab_last_error = ""
-        self._history_rotated_on: date | None = None    # History keeps a week: rotation runs once a day
+        self._history_rotated_on: date | None = None    # old History days are removed once a day
         self._history_autofetch_on: date | None = None  # the evening fetch of the day just ended, once a day
         self._history_fetching = False
         # History's rotation and automatic fetches run from the server's background beat only when the real desk
@@ -2500,7 +2500,7 @@ class DeskState:
         return jsonable({
             "days": days,
             "day_info": day_info,
-            "keep_days": self.cfg.history_keep_days,
+            "recent_days": self.cfg.history_recent_days,
             "can_fetch": True,
             "fetching": self._history_fetching,
             "day": day,
@@ -2616,7 +2616,7 @@ class DeskState:
         return self.captures()
 
     def history_housekeeping(self, now: datetime | None = None, http_get=None) -> dict:
-        """Once a day: drop days older than the keep window; after the evening time on a trading day,
+        """Once a day: remove the days that should go (hist.rotate); after the evening time on a trading day,
         fetch the day just ended if nothing was stored for it (or add NSE's closing chain when only
         a live recording exists). Called by the server's background beat."""
         now = localize(now or now_local(self.cfg), self.cfg)
@@ -2630,8 +2630,7 @@ class DeskState:
                 store.close()
             if removed:
                 with self.lock:
-                    self._note("info", f"History: removed {len(removed)} day(s) older than "
-                                       f"{self.cfg.history_keep_days} days: {', '.join(removed)}")
+                    self._note("info", f"History: removed {len(removed)} day(s): {', '.join(removed)}")
             done["removed"] = removed
         if (self._history_autofetch_on != now.date() and now.time() >= self.cfg.history_autofetch_at
                 and is_operating_day(now.date())):
@@ -2667,8 +2666,8 @@ class DeskState:
     def _history_backfill(self, now: datetime, http_get=None) -> dict | None:
         """Fill the past week with real days, one day per call (the background beat calls it again and again).
 
-        A trading day of the last week (the days before the keep window ends, so a day the rotation removes is
-        not fetched back; `history_keep_days`, 7 if 0) is fetched when it has nothing stored, only
+        One of the last `history_recent_days` trading days before today (today itself is the evening fetch's) is
+        fetched when it has nothing stored, only
         demo data, or was fetched without 5-minute prices and INDstocks is connected now. A recorded day with no
         closing snapshot gets NSE's closing chain. Each day is tried once a day (once more after INDstocks
         connects), so a holiday or a file NSE has not published yet is not asked for over and over."""
@@ -2679,13 +2678,12 @@ class DeskState:
         if self._history_fetching:
             return None
         with_feed = self._history_feed() is not None
-        window = self.cfg.history_keep_days or 7
-        days = [today - timedelta(days=n) for n in range(1, window)]
-        days = [d for d in days if is_operating_day(d) and (d, with_feed) not in self._history_backfill_tried]
-        if not days:
-            return None
         store = self._store()
         try:
+            recent = hist.recent_days(today, self.cfg, store.holidays())
+            days = [d for d in reversed(recent) if d < today and (d, with_feed) not in self._history_backfill_tried]
+            if not days:
+                return None
             info = {d["day"]: d for d in hist.day_list(store, now, self.cfg)}
             stored_eod = {d: any(c["kind"] == "eod" for c in store.captures_between(*day_bounds(d, self.cfg)))
                           for d in days}

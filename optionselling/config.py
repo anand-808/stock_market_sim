@@ -39,7 +39,7 @@ class Settings:
     # History tab: live days recorded by the desk and real past days fetched on demand.
     record_interval_minutes: int = 5     # how often the live view saves a snapshot for History
     history_interval_minutes: int = 5    # candle size when fetching a past day
-    history_keep_days: int = 7           # a day is deleted this long after it arrives, unless kept (0 = never)
+    history_recent_days: int = 5         # the last N trading days stay on the desk; any other day goes the next day
     history_strikes_each_side: int = 20  # strikes fetched on each side of the opening price
     history_autofetch_at: time = time(18, 45)  # evening fetch of the day just ended (NSE posts its file ~18:00)
 

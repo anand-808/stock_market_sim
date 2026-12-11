@@ -207,7 +207,7 @@ def test_weekend_and_future_days_are_refused():
         hist.fetch_day(date(2026, 12, 11), http_get=fake_nse({}), today=date(2026, 12, 10))
 
 
-# ---- labels, keep and the 7-day rotation -------------------------------------------------------------
+# ---- labels, keep and which days stay -----------------------------------------------------------------
 
 def _store_with_day(store, day: date, source: str):
     frame = hist.fetch_day(day, http_get=fake_nse({day: udiff_file(day)}), today=day + timedelta(days=1)).frames[0][0]
@@ -215,21 +215,28 @@ def _store_with_day(store, day: date, source: str):
     store.save_frame(frame, kind="eod")
 
 
-def test_days_rotate_after_a_week_unless_kept(tmp_path):
+def test_last_five_trading_days_stay_and_fetched_days_go_the_next_day(tmp_path):
     store = TelemetryStore(str(tmp_path / "h.db"), DEFAULT)
-    t0 = localize(datetime(2026, 12, 1, 19, 0), DEFAULT)
-    for d in (date(2026, 11, 27), date(2026, 11, 30), date(2026, 12, 1)):
+    t0 = localize(datetime(2026, 12, 1, 19, 0), DEFAULT)                   # Tuesday evening
+    old, on_demand = date(2026, 11, 20), date(2026, 10, 15)
+    for d in (old, date(2026, 11, 27), date(2026, 11, 30), date(2026, 12, 1), on_demand):
         _store_with_day(store, d, "recorded")
-    hist.register_day(store, date(2026, 11, 27), "fetched", t0)
-    listed = hist.day_list(store, t0)          # the other two predate the list: they arrive now
-    assert [d["label"] for d in listed] == ["Recorded", "Recorded", "Fetched"]
-    assert listed[0]["expires"] == "2026-12-08"
+    hist.register_day(store, old, "recorded", t0 - timedelta(days=11))     # recorded back then
+    hist.register_day(store, on_demand, "fetched", t0)                     # fetched from the calendar tonight
+    assert hist.recent_days(t0.date()) == [date(2026, 11, d) for d in (25, 26, 27, 30)] + [date(2026, 12, 1)]
+    listed = {d["day"]: d for d in hist.day_list(store, t0)}
+    assert listed["2026-12-01"]["recent"] and listed["2026-12-01"]["expires"] == "2026-12-08"
+    assert listed["2026-11-27"]["expires"] == "2026-12-04"                 # drops off after 5 more trading days
+    assert not listed["2026-10-15"]["recent"] and listed["2026-10-15"]["expires"] == "2026-12-02"
+
+    assert hist.rotate(store, t0, DEFAULT) == ["2026-11-20"]               # out of the last 5, arrived earlier
+    assert "2026-10-15" in [d.isoformat() for d in store.capture_days()]   # fetched today: stays until tomorrow
     hist.set_keep(store, date(2026, 11, 30), True)
 
-    assert hist.rotate(store, t0 + timedelta(days=6), DEFAULT) == []
-    removed = hist.rotate(store, t0 + timedelta(days=7), DEFAULT)
+    assert hist.rotate(store, localize(datetime(2026, 12, 2, 8, 0), DEFAULT), DEFAULT) == ["2026-10-15"]
+    removed = hist.rotate(store, localize(datetime(2026, 12, 8, 8, 0), DEFAULT), DEFAULT)
     assert removed == ["2026-12-01", "2026-11-27"]
-    assert store.capture_days() == [date(2026, 11, 30)]               # the kept day stays
+    assert store.capture_days() == [date(2026, 11, 30)]                    # the kept day stays
     assert store.conn.execute("SELECT COUNT(*) FROM chain_rows").fetchone()[0] == len(STRIKES) * 2
     store.close()
 

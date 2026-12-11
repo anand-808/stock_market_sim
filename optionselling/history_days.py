@@ -1,4 +1,4 @@
-"""Real past days for the History tab: fetch on demand, label, and keep for a week.
+"""Real past days for the History tab: fetch on demand, label, and keep the last few trading days.
 
 Where each piece comes from:
 
@@ -13,8 +13,9 @@ Where each piece comes from:
 Whatever is not available for a day is left out and reported, never estimated: a day can be a
 full 5-minute replay, or just the closing chain when no intraday option prices exist.
 
-Days are kept for `Settings.history_keep_days` after they arrive (recorded live, fetched, or demo),
-then deleted, unless the user pins them with Keep.
+Which days stay: the last `Settings.history_recent_days` trading days (5) are always on the desk and roll
+forward by themselves (the desk fetches them; a day drops off once it is older than that). Any other day,
+fetched on demand from the calendar, stays until the next day. Keep pins a day until the user deletes it.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Callable
 
-from .clock import market_zone, now_local, session_bounds
+from .clock import market_zone, next_operating_day, now_local, previous_trading_days, session_bounds
 from .config import DEFAULT, Settings
 from .model import ChainFrame, ChainRow, Kind
 
@@ -516,9 +517,24 @@ def register_day(store, day: date, source: str, now: datetime, available: dict |
                 (day.isoformat(), source, now.isoformat(), json.dumps(available or {})))
 
 
+def recent_days(today: date, cfg: Settings = DEFAULT, holidays=frozenset()) -> list[date]:
+    """The last `history_recent_days` trading days, today included when it is one, oldest first."""
+    return previous_trading_days(today, max(cfg.history_recent_days, 0), holidays) if cfg.history_recent_days else []
+
+
+def _leaves_recent(day: date, cfg: Settings, holidays) -> date:
+    """The first date on which `day` is no longer one of the last `history_recent_days` trading days."""
+    out = day
+    for _ in range(max(cfg.history_recent_days, 1)):
+        out = next_operating_day(out, holidays)
+    return out
+
+
 def day_list(store, now: datetime, cfg: Settings = DEFAULT) -> list[dict]:
-    """Every day History can show, newest first, with its label and when it will be deleted."""
+    """Every day History can show, newest first, with its label and when it will be removed."""
     _ensure(store)
+    holidays = store.holidays()
+    recent = {d.isoformat() for d in recent_days(now.date(), cfg, holidays)}
     known = {r["day"]: r for r in store.conn.execute("SELECT * FROM history_days").fetchall()}
     out = []
     for day in sorted(store.capture_days(), reverse=True):
@@ -526,14 +542,18 @@ def day_list(store, now: datetime, cfg: Settings = DEFAULT) -> list[dict]:
         if row is None:   # a day from before this list existed: it arrives now, so nothing vanishes at once
             register_day(store, day, _guess_source(store, day), now)
             row = store.conn.execute("SELECT * FROM history_days WHERE day = ?", (day.isoformat(),)).fetchone()
-        arrived = datetime.fromisoformat(row["arrived_at"])
+        arrived = datetime.fromisoformat(row["arrived_at"]).date()
         keep = bool(row["keep"])
+        is_recent = day.isoformat() in recent
         expires = None
-        if not keep and cfg.history_keep_days > 0:
-            expires = (arrived + timedelta(days=cfg.history_keep_days)).date().isoformat()
+        if not keep:
+            # A recent day goes once it is older than the last N trading days; any other day the day after it
+            # arrived. Either way never on the day it arrived.
+            gone = _leaves_recent(day, cfg, holidays) if is_recent else now.date() + timedelta(days=1)
+            expires = max(gone, arrived + timedelta(days=1)).isoformat()
         available = json.loads(row["available"] or "{}")
         out.append({"day": day.isoformat(), "source": row["source"], "label": LABELS.get(row["source"], "Recorded"),
-                    "arrived_at": row["arrived_at"], "keep": keep, "expires": expires,
+                    "arrived_at": row["arrived_at"], "keep": keep, "recent": is_recent, "expires": expires,
                     "available": available, "describe": describe(available)})
     return out
 
@@ -565,14 +585,14 @@ def delete_day(store, day: date) -> int:
 
 
 def rotate(store, now: datetime, cfg: Settings = DEFAULT) -> list[str]:
-    """Delete days older than `history_keep_days` since they arrived, unless kept. Returns the days removed."""
-    if cfg.history_keep_days <= 0:
-        return []
+    """Remove the days that should go: not kept, not one of the last `history_recent_days` trading days, and
+    not arrived today (a day fetched on demand stays until the next day). Returns the days removed."""
     removed = []
+    today = now.date()
     for entry in day_list(store, now, cfg):
-        if entry["keep"] or entry["day"] == now.date().isoformat():
+        if entry["keep"] or entry["recent"] or entry["day"] == today.isoformat():
             continue
-        if datetime.fromisoformat(entry["arrived_at"]) + timedelta(days=cfg.history_keep_days) <= now:
+        if datetime.fromisoformat(entry["arrived_at"]).date() < today:
             delete_day(store, date.fromisoformat(entry["day"]))
             removed.append(entry["day"])
     return removed
@@ -590,4 +610,4 @@ def save_fetched(store, fetched: FetchedDay, now: datetime) -> int:
 
 
 __all__ = ["EodRow", "FetchedDay", "IndstocksHistory", "parse_bhavcopy", "nse_bhavcopy", "nse_index_close",
-           "fetch_day", "describe", "register_day", "day_list", "set_keep", "delete_day", "rotate", "save_fetched"]
+           "fetch_day", "describe", "register_day", "recent_days", "day_list", "set_keep", "delete_day", "rotate", "save_fetched"]
