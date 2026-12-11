@@ -2332,11 +2332,13 @@ class DeskState:
 
     def index_strip(self, view: dict | None = None) -> dict:
         """Nifty 50, Bank Nifty and Sensex for the top of the market page: live from the broker (cached a few
-        seconds), else Nifty from the view on screen."""
+        seconds), else Nifty from the view on screen. History shows Nifty's day on screen instead."""
+        view = view or {}
+        if view.get("mode") == "stored" and view.get("ts"):
+            return self._history_index_strip(view)
         with self.lock:
             feed = self.live_feed
             cached = self._index_cache
-        view = view or {}
         if feed is not None and hasattr(feed, "fetch_indices"):
             strip = None
             if cached is not None and _wallclock.monotonic() - cached[0] < INDEX_TTL_SECONDS:
@@ -2351,7 +2353,7 @@ class DeskState:
             if strip is not None:
                 note = "" if view.get("mode") == "live" else "Live index prices; the market below is " + (
                     "the practice market." if view.get("mode", "synthetic") == "synthetic" else "stored history.")
-                return {**strip, "note": note}
+                return {**self._live_session(strip), "note": note}
         items = [{"key": key, "name": name, "ltp": None, "prev_close": None, "change": None, "change_pct": None}
                  for key, name in (("NIFTY", "Nifty 50"), ("BANKNIFTY", "Bank Nifty"), ("SENSEX", "Sensex"))]
         spot, prev = view.get("spot"), view.get("prev_spot")
@@ -2363,6 +2365,86 @@ class DeskState:
         note = "Connect a broker in Settings for live index prices." + (
             " Nifty here is the practice market's." if mode == "synthetic" else "")
         return {"live": False, "items": items, "note": note}
+
+    def _live_session(self, strip: dict, now: datetime | None = None) -> dict:
+        """The live strip's day: no open, high or low before 09:15, and no close until the 15:30 close (the price
+        then is the close). On a weekend or holiday the last price is that session's close."""
+        now = localize(now or now_local(self.cfg), self.cfg)
+        open_dt, close_dt = session_bounds(now.date(), self.cfg)
+        trading = is_operating_day(now.date(), self._holidays())
+        session = "closed" if not trading or now >= close_dt else "open" if now >= open_dt else "pre"
+        items = []
+        for it in strip.get("items") or []:
+            it = dict(it)
+            if session == "pre":
+                it.update(open=None, high=None, low=None, close=None)
+            elif session == "open":
+                it["close"] = None
+                ltp = it.get("ltp")
+                if isinstance(ltp, (int, float)):   # the day's range includes the price right now
+                    if isinstance(it.get("high"), (int, float)):
+                        it["high"] = max(it["high"], ltp)
+                    if isinstance(it.get("low"), (int, float)):
+                        it["low"] = min(it["low"], ltp)
+            else:
+                it["close"] = it.get("ltp")
+            items.append(it)
+        return {**strip, "items": items, "session": session}
+
+    def _holidays(self):
+        if str(self.db_path) == ":memory:":
+            return frozenset()
+        store = self._store()
+        try:
+            return store.holidays()
+        finally:
+            store.close()
+
+    def _history_index_strip(self, view: dict) -> dict:
+        """History: Nifty 50 on the day on screen. Previous close, open, high, low and close from the stored daily
+        bars (NSE's figures; a day the desk recorded itself has its own bar after the close), else from the day's
+        stored snapshots; the price is the snapshot's."""
+        ts = localize(datetime.fromisoformat(str(view["ts"])), self.cfg)
+        day = ts.date()
+        item = {"key": "NIFTY", "name": "Nifty 50", "ltp": None, "prev_close": None, "change": None,
+                "change_pct": None, "open": None, "high": None, "low": None, "close": None}
+        spot = view.get("spot")
+        if isinstance(spot, (int, float)) and math.isfinite(spot):
+            item["ltp"] = spot
+        source = ""
+        store = self._store()
+        try:
+            bars = store.daily_bars(day - timedelta(days=15), day)
+            bar = next((b for b in bars if b["day"] == day.isoformat()), None)
+            prev = next((b for b in reversed(bars) if b["day"] < day.isoformat()), None)
+            if bar:
+                item.update({k: bar.get(k) for k in ("open", "high", "low", "close")})
+                source = {"own": "the desk's own recording", "indstocks": "INDstocks candles"}.get(
+                    bar.get("source"), "NSE")
+            else:
+                open_dt, close_dt = session_bounds(day, self.cfg)
+                rows = store.conn.execute(
+                    "SELECT ts, spot FROM market_ticks WHERE ts >= ? AND ts <= ? AND spot IS NOT NULL ORDER BY ts",
+                    (int(open_dt.timestamp()), int(close_dt.timestamp()) + 3600)).fetchall()
+                spots = [r["spot"] for r in rows]
+                if len(spots) >= 2:                       # one closing snapshot alone says nothing about the day
+                    item.update(open=spots[0], high=max(spots), low=min(spots),
+                                close=spots[-1] if ts >= close_dt else None)
+                    source = "the stored snapshots"
+            if prev and isinstance(prev.get("close"), (int, float)):
+                item["prev_close"] = prev["close"]
+        finally:
+            store.close()
+        for k in ("open", "high", "low", "close", "prev_close"):
+            v = item.get(k)
+            item[k] = v if isinstance(v, (int, float)) and math.isfinite(v) else None
+        if item["ltp"] is not None and item["prev_close"]:
+            item["change"] = item["ltp"] - item["prev_close"]
+            item["change_pct"] = item["change"] / item["prev_close"] * 100.0
+        name = f"{day:%a} {day.day} {day:%b %Y}"
+        note = (f"Nifty 50 on {name}: the price is this snapshot's; open, high, low and close are the day's, from "
+                f"{source}." if source else f"Nifty 50 on {name}: no open, high, low or close stored for this day.")
+        return {"live": False, "history": True, "day": day.isoformat(), "items": [item], "note": note}
 
     def view(self, body: dict) -> dict:
         """POST /data/view: apply the page's inputs to synthetic, live, or stored history."""

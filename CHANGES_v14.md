@@ -33,6 +33,17 @@
   first; weekends are refused on the page. On the phone copy, which cannot fetch, it still opens stored days.
 - **Fetch again** next to Keep refetches the open day, for example to get 5-minute prices after connecting INDstocks.
 
+## The index box: previous close, open, high, low, close
+- **History:** the Nifty 50 box shows the snapshot's price and change, and under it the day's **Prev close, Open,
+  High, Low and Close**, from the stored daily bars (NSE's index file for fetched days, the shipped daily file for
+  older ones). Only Nifty is shown there: Bank Nifty and Sensex have no stored history.
+- **A fetched day now stores its daily bar** when none is stored yet: NSE's open, high, low and close, or, when
+  NSE has no figures, one built from that day's INDstocks 5-minute candles.
+- **Live:** each index (Nifty 50, Bank Nifty, Sensex) shows Prev close, Open, High, Low and Close. Before 09:15
+  open, high and low show "—"; from the open they fill in and high and low follow the price; **Close appears only
+  after 15:30**. They come from the INDstocks quote, else from today's 5-minute candles (fetched at most once a
+  minute).
+
 ## Recording
 - The desk now records the live chain **every 5 minutes** (`record_interval_minutes`, was 3), about
   1.4 MB a day.
@@ -50,4 +61,4 @@
   previous day's OI; the live-expiry path in batches of five; missing candles reported, not invented;
   weekend and future days refused; the last-5-trading-days rule with on-demand days going the next day and Keep; the past-week backfill replacing demo days, trying
   each day once a day and getting 5-minute prices once INDstocks connects; demo days starting at the real open; labels for older days; the desk routes, with the
-  fetch refused offline; the evening fetch running once; recording every 5 minutes.
+  fetch refused offline; the evening fetch running once; recording every 5 minutes; the index box's day figures in History, NSE's index file giving the whole day, and the live box waiting for the open and the close.

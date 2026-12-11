@@ -50,8 +50,10 @@ def old_file() -> bytes:
     return _zip(text)
 
 
-INDEX_FILE = (b"Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value\n"
-              b"Nifty 50,10-12-2026,25891.15,26008,25704,25719.45\nIndia VIX,10-12-2026,14.45,14.6,13.9,14.52\n")
+INDEX_FILE = (b"Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value,"
+              b"Points Change,Change(%),Volume\n"
+              b"Nifty 50,10-12-2026,25891.15,26008,25704,25719.45,-243.9,-.94,1\n"
+              b"India VIX,10-12-2026,14.45,14.6,13.9,14.52,0.07,.48,-\n")
 
 
 def fake_nse(files: dict[date, bytes], index: bytes | None = INDEX_FILE):
@@ -366,3 +368,51 @@ def test_demo_days_start_at_the_real_nifty_of_that_day(tmp_path):
     spot = store.load_frame(first["capture_id"]).spot
     store.close()
     assert abs(spot - 25891.15) < 150
+
+
+# ---- the index strip: the day's previous close, open, high, low and close ----------------------------
+
+def test_nse_index_file_gives_the_whole_day_and_a_fetch_stores_it(tmp_path):
+    day = date(2026, 12, 9)
+    idx = hist.nse_index_close(day, fake_nse({}))
+    assert idx["nifty"]["high"] == 26008 and idx["nifty"]["low"] == 25704
+    assert abs(idx["nifty"]["prev_close"] - 25963.35) < 1e-6              # the close less NSE's points change
+    state = DeskState(db_path=str(tmp_path / "desk.db"))
+    state.history_fetch(day, http_get=fake_nse({day: udiff_file(day)}))
+    store = state._store()
+    bar = store.daily_bars(day, day)[0]
+    store.close()
+    assert (bar["open"], bar["high"], bar["low"], bar["close"], bar["source"]) == (
+        25891.15, 26008.0, 25704.0, 25719.45, "nse")
+
+
+def test_history_strip_shows_the_days_figures_and_the_snapshots_price(tmp_path):
+    state = DeskState(db_path=str(tmp_path / "desk.db"))
+    store = state._store()
+    store.save_daily_bar(date(2026, 12, 9), 25937.9, 26041.85, 25840.2, 25963.35, 14.45)
+    store.save_daily_bar(date(2026, 12, 10), 25891.15, 26008.0, 25704.0, 25719.45, 14.52)
+    store.close()
+    strip = state.index_strip({"mode": "stored", "ts": "2026-12-10T10:00:00+05:30", "spot": 25800.0})
+    nifty = strip["items"][0]
+    assert strip["history"] and len(strip["items"]) == 1
+    assert (nifty["prev_close"], nifty["open"], nifty["high"], nifty["low"], nifty["close"]) == (
+        25963.35, 25891.15, 26008.0, 25704.0, 25719.45)
+    assert nifty["ltp"] == 25800.0 and abs(nifty["change"] - (25800.0 - 25963.35)) < 1e-6
+    assert "Thu 10 Dec 2026" in strip["note"] and "NSE" in strip["note"]
+    empty = state.index_strip({"mode": "stored", "ts": "2017-12-15T15:35:00+05:30", "spot": 10333.25})
+    assert empty["items"][0]["open"] is None and "no open" in empty["note"]
+
+
+def test_live_strip_waits_for_the_open_and_the_close(tmp_path):
+    state = DeskState(db_path=str(tmp_path / "desk.db"))
+    strip = {"live": True, "items": [{"key": "NIFTY", "name": "Nifty 50", "ltp": 25900.0, "prev_close": 25719.45,
+                                      "open": 25800.0, "high": 25880.0, "low": 25750.0}]}
+    at = lambda h, m, d=11: localize(datetime(2026, 12, d, h, m), DEFAULT)   # noqa: E731
+    pre = state._live_session(strip, at(8, 50))
+    assert pre["session"] == "pre" and pre["items"][0]["open"] is None and pre["items"][0]["close"] is None
+    live = state._live_session(strip, at(11, 0))["items"][0]
+    assert live["open"] == 25800.0 and live["close"] is None and live["high"] == 25900.0   # the price now counts
+    closed = state._live_session(strip, at(15, 31))["items"][0]
+    assert closed["close"] == 25900.0
+    weekend = state._live_session(strip, at(11, 0, d=12))
+    assert weekend["session"] == "closed" and weekend["items"][0]["close"] == 25900.0

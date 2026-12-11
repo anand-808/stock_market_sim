@@ -157,7 +157,8 @@ def nse_bhavcopy(day: date, http_get: HttpGet = nse_get) -> list[EodRow] | None:
 
 
 def nse_index_close(day: date, http_get: HttpGet = nse_get) -> dict:
-    """Nifty 50 and India VIX open/close for a day from NSE's daily index file ({} when absent)."""
+    """Nifty 50 and India VIX open, high, low, close and previous close for a day from NSE's daily index file
+    ({} when absent). The previous close is the close less NSE's points change."""
     raw = http_get(NSE_INDEX_URL.format(dmy=day.strftime("%d%m%Y")))
     if not raw:
         return {}
@@ -166,7 +167,10 @@ def nse_index_close(day: date, http_get: HttpGet = nse_get) -> dict:
         name = (r.get("Index Name") or "").strip().upper()
         key = "nifty" if name == "NIFTY 50" else "vix" if name == "INDIA VIX" else None
         if key:
-            out[key] = {"open": _num(r.get("Open Index Value")), "close": _num(r.get("Closing Index Value"))}
+            close, change = _num(r.get("Closing Index Value")), _num(r.get("Points Change"))
+            out[key] = {"open": _num(r.get("Open Index Value")), "high": _num(r.get("High Index Value")),
+                        "low": _num(r.get("Low Index Value")), "close": close,
+                        "prev_close": close - change if math.isfinite(close) and math.isfinite(change) else math.nan}
     return out
 
 
@@ -257,6 +261,7 @@ class FetchedDay:
     frames: list[tuple[ChainFrame, str]] = field(default_factory=list)   # (frame, capture kind)
     available: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    index_bar: dict | None = None    # the day's Nifty open/high/low/close, for the stored daily bars
 
     def summary(self) -> dict:
         return {"day": self.day.isoformat(), "snapshots": len(self.frames), "available": self.available,
@@ -272,6 +277,23 @@ def _by_bucket(candles: list[dict], cfg: Settings) -> dict[datetime, dict]:
         except (KeyError, TypeError, ValueError):
             continue
     return out
+
+
+def _index_bar(index: dict, nifty_candles: dict, complete: bool) -> dict | None:
+    """The day's Nifty bar: from NSE's index file, else from INDstocks' candles (only for a day that is over, so a
+    half day is never stored as the day's bar)."""
+    n, v = index.get("nifty") or {}, index.get("vix") or {}
+    vix_close = v.get("close", math.nan)
+    if all(math.isfinite(n.get(k, math.nan)) for k in ("open", "high", "low", "close")):
+        return {"open": n["open"], "high": n["high"], "low": n["low"], "close": n["close"],
+                "vix_close": vix_close, "source": "nse"}
+    if nifty_candles and complete:
+        cs = [nifty_candles[k] for k in sorted(nifty_candles)]
+        vals = {k: [_num(c.get(k)) for c in cs] for k in ("o", "h", "l", "c")}
+        if all(math.isfinite(x) for k in vals for x in vals[k]):
+            return {"open": vals["o"][0], "high": max(vals["h"]), "low": min(vals["l"]), "close": vals["c"][-1],
+                    "vix_close": vix_close, "source": "indstocks"}
+    return None
 
 
 def _previous_close_oi(day: date, expiry: date, http_get: HttpGet) -> tuple[dict, date | None]:
@@ -346,6 +368,7 @@ def fetch_day(day: date, *, feed=None, cfg: Settings = DEFAULT, http_get: HttpGe
         except Exception as err:
             out.notes.append(f"INDstocks index candles failed: {err}")
     avail["nifty_intraday"], avail["vix_intraday"] = bool(nifty), bool(vix)
+    out.index_bar = _index_bar(index, nifty, complete=day < today)
 
     # Strikes around the opening price.
     center = math.nan
@@ -606,6 +629,10 @@ def save_fetched(store, fetched: FetchedDay, now: datetime) -> int:
     for frame, kind in fetched.frames:
         store.save_frame(frame, kind=kind)
     register_day(store, fetched.day, "fetched", now, fetched.available, replace=True)
+    bar = fetched.index_bar
+    if bar and not store.daily_bars(fetched.day, fetched.day):   # never replaces a bar already stored
+        store.save_daily_bar(fetched.day, bar["open"], bar["high"], bar["low"], bar["close"],
+                             bar.get("vix_close", math.nan), source=bar["source"])
     return len(fetched.frames)
 
 

@@ -1042,3 +1042,15 @@ html { overflow-anchor: none; }
 .days-bar #days button{white-space:nowrap;flex:0 0 auto}
 .day-pick{display:flex;align-items:center;gap:.4rem;margin-left:auto}
 .day-pick input[type=date]{min-width:9.5em}
+/* The day's figures under each index (previous close, open, high, low, close). */
+.idx-ohlc { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; }
+.idx-cell { display: flex; flex-direction: column; min-width: 4.2em; }
+.idx-k { font-size: 11px; color: var(--text-muted); }
+.idx-v { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+@media (max-width: 700px) {
+  .index-strip.with-day { grid-template-columns: 1fr; }
+  .index-strip.with-day .idx { grid-template-columns: auto auto; }
+  .idx-ohlc { gap: 2px 10px; }
+  .idx-cell { min-width: 3.6em; }
+  .idx-v { font-size: 12px; }
+}

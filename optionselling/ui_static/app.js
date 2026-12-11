@@ -1917,18 +1917,35 @@
     refresh("none");
   });
 
+  // The day's figures under each index: previous close, open, high, low, close. Live, open/high/low wait for 09:15
+  // and close for the 15:30 close; History shows the day's own.
+  function indexDay(i, strip) {
+    if (!("open" in i)) return "";
+    const wait = { open: "Shown from the 09:15 open", high: "Shown from the 09:15 open",
+      low: "Shown from the 09:15 open", close: "Shown after the 15:30 close" };
+    const cell = (label, key) => {
+      const v = i[key];
+      const tip = !isNum(v) && strip.live && wait[key] ? ` title="${wait[key]}"` : "";
+      return `<span class="idx-cell"${tip}><span class="idx-k">${label}</span>` +
+        `<span class="idx-v">${isNum(v) ? num(v, 2) : "—"}</span></span>`;
+    };
+    return `<span class="idx-ohlc">${cell("Prev close", "prev_close")}${cell("Open", "open")}` +
+      `${cell("High", "high")}${cell("Low", "low")}${cell("Close", "close")}</span>`;
+  }
+
   function drawIndexStrip(d) {
     const strip = d.indices;
     const box = byId("index-strip");
     if (!strip || !strip.items) { box.hidden = true; return; }
     box.hidden = false;
+    box.classList.toggle("with-day", strip.items.some((i) => "open" in i));
     box.innerHTML = strip.items.map((i) => {
       const has = isNum(i.change);
       const cls = !has ? "" : i.change >= 0 ? "idx-up" : "idx-down";
       const chg = has ? `${signed(i.change, 2)} (${signed(i.change_pct, 2)}%)` : "";
       return `<div class="idx ${cls}"><span class="idx-name">${i.name}</span>` +
         `<span class="idx-price">${isNum(i.ltp) ? num(i.ltp, 2) : "—"}</span>` +
-        `<span class="idx-chg">${chg}</span></div>`;
+        `<span class="idx-chg">${chg}</span>${indexDay(i, strip)}</div>`;
     }).join("") + (strip.note ? `<div class="idx-note">${strip.note}</div>` : "") +
       (strip.live ? '<span class="idx-live" title="Live from the broker">LIVE</span>' : "");
   }
