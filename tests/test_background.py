@@ -31,7 +31,8 @@ def test_background_steps_log_trades_and_survive_a_restart(tmp_path):
         t0 = state._autorun_last_wall
         gap = AUTORUN_PACES["fast"]
         assert state.background_tick(now_wall=t0 + gap / 2) == 0  # not due yet
-        steps = sum(state.background_tick(now_wall=t0 + gap * (i + 1)) for i in range(150))
+        # a millisecond over each gap: exactly gap apart can round to a hair under it on a large clock
+        steps = sum(state.background_tick(now_wall=t0 + (gap + 0.001) * (i + 1)) for i in range(150))
         assert steps == 150 and state.clock > start_clock
     finally:
         runner.stop()  # saves the session

@@ -1202,7 +1202,7 @@
           t.addEventListener("click", () => selectStrategy(s.key));
           grid.append(t);
         }
-        sec.append(div("strat-group-title", OUTLOOK_TITLES[o]), grid);
+        sec.append(div("strat-group-title", o === "custom" ? OUTLOOK_TITLES[o] : OUTLOOK_TITLES[o] + " · " + g.length), grid);
         frag.append(sec);
       }
       box.replaceChildren(frag);

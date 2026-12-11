@@ -176,11 +176,11 @@ def strategy_view(b: StrategyBuild, priced: PricedChain, cfg: Settings, span_pct
     desc = describe(b, priced, cfg)
     grid = spot * (1.0 + np.linspace(-span_pct, span_pct, points))
     table_grid = [spot * (1 + m / 100) for m in TABLE_MOVES_PCT]
-    desc["curve"] = {
-        "prices": grid,
-        "at_expiry": payoff_at_expiry(b, grid),
-        "today": payoff_today(b, grid, tau, priced.rate, iv_for, futures_ratio=ratio),
-        "after": payoff_after(b, grid, after_days, tau, priced.rate, iv_for, futures_ratio=ratio),
+    desc["curve"] = {  # rounded to the paisa: 61 strategies' curves go out with every view
+        "prices": _rounded(grid),
+        "at_expiry": _rounded(payoff_at_expiry(b, grid)),
+        "today": _rounded(payoff_today(b, grid, tau, priced.rate, iv_for, futures_ratio=ratio)),
+        "after": _rounded(payoff_after(b, grid, after_days, tau, priced.rate, iv_for, futures_ratio=ratio)),
         "after_days": after_days,
     }
     desc["table"] = [
@@ -219,7 +219,12 @@ def payoff_icon(b: StrategyBuild, spot: float, points: int = 41) -> dict:
     strikes = [c.strike for c in b.legs]
     reach = max(max(abs(k - spot) for k in strikes), spot * 0.004) * 1.8 + spot * 0.003
     grid = np.linspace(spot - reach, spot + reach, points)
-    return {"prices": grid, "pnl": payoff_at_expiry(b, grid), "spot": spot}
+    return {"prices": _rounded(grid, 1), "pnl": _rounded(payoff_at_expiry(b, grid), 1), "spot": spot}
+
+
+def _rounded(values, places: int = 2) -> list[float]:
+    """Numbers for the page, cut to what a chart can show (keeps the JSON small)."""
+    return [round(float(v), places) for v in values]
 
 
 def custom_build(spec: dict, priced: PricedChain, expiry: date, cfg: Settings) -> StrategyBuild:

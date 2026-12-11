@@ -184,7 +184,7 @@ Start it on the laptop alone with `ui --port 8765 --db data/desk.db`, or for the
 - [ ] F4b. History: fetch a recent day with INDstocks connected → full 5-minute replay (needs broker)
 - [ ] F4c. History: the last 5 trading days stay and roll forward; a fetched older day is gone the next day unless kept; Keep, Stop keeping, Delete day
 - [ ] F4d. Index box: Prev close / Open / High / Low / Close in History (Nifty, the day's figures) and Live (open from 09:15, close after 15:30; needs broker)
-- [ ] F4f. Strategies: 30 strategies in the gallery with payoff pictures, light and dark; picking a tile builds it
+- [ ] F4f. Strategies: 61 strategies in the gallery with payoff pictures, light and dark; picking a tile builds it
 - [ ] F4e. Simulation tab: the same Nifty 50 / Bank Nifty / Sensex box above the what-if panel, live with a broker
 - [ ] F5. Simulation tab
 - [ ] F6. Groww Orders tab: margins, positions, the margin check; orders stay off unless the desk was started with `--allow-live-orders` (needs broker)

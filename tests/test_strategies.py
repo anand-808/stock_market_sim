@@ -188,6 +188,7 @@ def test_exit_levels(priced, cfg):
 
 from optionselling.strategies import (
     CORE_KEYS,
+    EXTRA_LIBRARY,
     FULL_LIBRARY,
     MORE_LIBRARY,
     OUTLOOKS,
@@ -268,7 +269,8 @@ def test_cost_estimate_and_full_library_round_trip(priced, cfg):
     assert est["total"] == pytest.approx(est["premium_paid"] + est["round_trip_costs"]) and est["round_trip_costs"] > 0
     for t in FULL_LIBRARY.values():
         assert template_from_dict(template_to_dict(t)) == t
-    assert set(FULL_LIBRARY) == set(LIBRARY) | set(BUYING_LIBRARY) | set(MORE_LIBRARY)
+    assert set(FULL_LIBRARY) == set(LIBRARY) | set(BUYING_LIBRARY) | set(MORE_LIBRARY) | set(EXTRA_LIBRARY)
+    assert len(FULL_LIBRARY) == 61
     assert set(CORE_KEYS) == set(LIBRARY) | set(BUYING_LIBRARY)
     assert set(STRATEGY_INFO) == set(FULL_LIBRARY) and {o for o, _ in STRATEGY_INFO.values()} <= set(OUTLOOKS)
 
@@ -286,12 +288,25 @@ SHAPES = [
     ("synthetic_long", False, False, 0), ("long_call_butterfly", True, True, -1), ("long_put_butterfly", True, True, -1),
     ("long_call_condor", True, True, -1), ("long_put_condor", True, True, -1), ("long_iron_butterfly", True, True, -1),
     ("long_iron_condor", True, True, -1),
+    # more from Macroption's and Sensibull's lists
+    ("bull_call_ladder", True, False, -1), ("bear_call_ladder", False, True, 1), ("bear_put_ladder", True, False, -1),
+    ("bull_put_ladder", False, True, 1), ("long_box", True, True, -1), ("short_box", True, True, 1),
+    ("short_call_condor", True, True, 1), ("short_put_condor", True, True, 1), ("long_guts", False, True, -1),
+    ("short_guts", True, False, 1), ("range_forward", False, False, 0), ("risk_reversal", False, False, 0),
+    ("strap", False, True, -1), ("strip", False, True, -1), ("bull_condor", True, True, -1),
+    ("bear_condor", True, True, -1), ("bull_butterfly", True, True, -1), ("bear_butterfly", True, True, -1),
+    ("double_plateau", True, True, -1), ("batman", True, False, 1), ("jade_lizard", True, False, 1),
+    ("reverse_jade_lizard", True, False, 1), ("big_lizard", True, False, 1),
+    ("call_broken_wing_butterfly", True, True, 0), ("put_broken_wing_butterfly", True, True, 0),
+    ("call_christmas_tree", True, True, -1), ("put_christmas_tree", True, True, -1),
+    ("bull_seagull", True, False, 0), ("bear_seagull", True, False, 0), ("call_zebra", False, True, -1),
+    ("put_zebra", False, True, -1),
 ]
 
 
 @pytest.mark.parametrize("key,capped_profit,capped_loss,sign", SHAPES)
 def test_more_strategies_build_with_their_textbook_shape(key, capped_profit, capped_loss, sign, priced, cfg):
-    t = MORE_LIBRARY[key]
+    t = FULL_LIBRARY[key]
     b = build(t, priced, cfg=cfg)
     strikes = sorted({c.strike for c in b.legs})
     lo, hi = strikes[0], strikes[-1]
@@ -308,6 +323,8 @@ def test_more_strategies_build_with_their_textbook_shape(key, capped_profit, cap
         assert not t.defined_risk
     if sign:
         assert (b.net_premium() > 0) == (sign > 0)
+        if key in EXTRA_LIBRARY:                            # a credit sits with selling, a debit with buying
+            assert t.family == ("selling" if sign > 0 else "buying")
     assert len(b.legs) == len(t.specs) and all(c.units >= 1 for c in b.legs)
 
 
@@ -322,3 +339,13 @@ def test_butterflies_and_condors_peak_in_the_middle_and_wings_mirror(priced, cfg
     assert [round(x, 6) for x in lp] == [round(-x, 6) for x in sp]
     ratio = build(MORE_LIBRARY["call_ratio_backspread"], priced, cfg=cfg)
     assert sorted(c.units for c in ratio.legs) == [1, 2]
+
+
+def test_every_listed_strategy_has_a_shape_test_and_box_is_worth_the_gap(priced, cfg):
+    assert {k for k, *_ in SHAPES} == set(MORE_LIBRARY) | set(EXTRA_LIBRARY)
+    box = build(EXTRA_LIBRARY["long_box"], priced, cfg=cfg)
+    k = sorted({c.strike for c in box.legs})
+    pay = payoff_at_expiry(box, [k[0] - 500, (k[0] + k[1]) / 2, k[1] + 500])
+    assert max(pay) - min(pay) < 1e-6                      # the same at every price
+    tree = build(EXTRA_LIBRARY["call_christmas_tree"], priced, cfg=cfg)
+    assert sorted(c.units for c in tree.legs) == [1, 2, 3]

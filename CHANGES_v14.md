@@ -89,6 +89,22 @@
   under it says what the chosen strategy is for. On the phone each group is one row that scrolls sideways. The tiles
   are updated in place on each refresh, so nothing jumps.
 - **The market view is sent gzipped** (about 420 KB to 120 KB per refresh with 30 strategies).
+- **31 more strategies** (61 in all), from Macroption's index of option strategies and Sensibull's ready-made
+  strategies, again only Nifty options on one expiry:
+  - bull and bear call ladders, bull and bear put ladders; long and short box; short call and put condors; long and
+    short guts; range forward and risk reversal; strap and strip; bull and bear condors, bull and bear butterflies,
+    double plateau, batman; jade lizard, reverse jade lizard, big lizard; broken-wing call and put butterflies; call
+    and put Christmas trees; bullish and bearish seagulls; call and put ZEBRA.
+  - Each sits under Selling when it takes in a credit and under Buying when it pays a debit (the ladders went the
+    other way at first).
+  - Still not added: calendars, diagonals and double calendars (two expiries) and anything that needs shares or
+    futures.
+  - Near-zero-cost buying structures (seagulls, range forward, double spreads) get the buying side's premium-based
+    stop and target, which are small numbers for them: set the stop and target yourself.
+- Group headings show how many strategies each has (the phone rows scroll sideways).
+- The payoff curves are rounded to the paisa before they are sent, so the view with 61 strategies is about 120 KB
+  gzipped, the same as with 30.
+- `test_background`: no longer fails now and then (ticks exactly one gap apart could round to just under it).
 
 ## Recording
 - The desk now records the live chain **every 5 minutes** (`record_interval_minutes`, was 3), about
