@@ -50,7 +50,7 @@ def bars_df(days=4, seed=5):
     return m * (24000.0 / m["close"].iloc[0])
 
 
-def run_engine(m: pd.DataFrame, src: Source, limits=None, events=None):
+def run_engine(m: pd.DataFrame, src: Source, limits=None, events=None, off_after=None):
     conn = sqlite3.connect(":memory:")
     eng = AlgoEngine(conn, sources=[src], limits=limits or RiskLimits(), est=StubEstimator(), clock=StubClock(),
                      charges=Charges(), slippage=NO_SLIP)
@@ -73,7 +73,7 @@ def run_engine(m: pd.DataFrame, src: Source, limits=None, events=None):
             vl = value(l[:j], True) if is_call else value(h[:j], False)
             return npcore.Bars(ts[:j], vo, vh, vl, vc)
         eng.step(now, b, None, None, lambda e, k, is_call: Quote(value(spot, is_call)), [EXPIRY], option_bars,
-                 events)
+                 events, entries=off_after is None or start < off_after)
     return eng
 
 
@@ -210,3 +210,16 @@ def test_stale_bars_alert_once_a_day(tmp_path):
     assert len(desk.told) == 1                                          # once a day
     auto._watch_stale(desk, at(15, 45), None)                           # after the close: nothing
     assert len(desk.told) == 1
+
+
+def test_switched_off_opens_nothing_but_still_exits():
+    m = bars_df(days=3, seed=5)
+    rule = next(r for r in starter_rules() if r.name == "ema_cross_5m")
+    src = source_for(rule)
+    plain = run_engine(m, src)
+    first = plain.rows("1 = 1")[0]
+    off_at = pd.Timestamp(first["entry_ts"] + 19800 + 60, unit="s").to_pydatetime()   # just after the first entry
+    eng = run_engine(m, src, off_after=off_at)
+    rows = eng.rows("1 = 1")
+    assert len(rows) == 1 and rows[0]["status"] == "closed"            # nothing new, and the open one exited
+    assert rows[0]["reason"] == first["reason"] and rows[0]["exit_ts"] == first["exit_ts"]

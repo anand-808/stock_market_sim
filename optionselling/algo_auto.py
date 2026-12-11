@@ -213,9 +213,10 @@ class AlgoEngine:
 
     def step(self, now: datetime, m1: Bars, vix: Bars | None, daily: Resampled | None, quote: QuoteFn,
              expiries: list[date] | None = None, option_bars: OptionBarsFn | None = None,
-             events: list[EventTime] | None = None) -> dict:
+             events: list[EventTime] | None = None, entries: bool = True) -> dict:
         """Manage open trades, then look for entries on the 1-minute bar that just closed. Returns what happened.
-        events: the calendar's events at their market times; the book opens nothing around or through one."""
+        events: the calendar's events at their market times; the book opens nothing around or through one.
+        entries=False (switched off): open trades still run to their exits, nothing new opens."""
         now = localize(now, self.cfg)
         minute_now = np.datetime64(_naive(now).replace(second=0, microsecond=0), "m")
         done = np.flatnonzero(m1.ts < minute_now)
@@ -242,8 +243,8 @@ class AlgoEngine:
         if self.last_decision is not None and m1.ts[i] <= self.last_decision:
             return out
         self.last_decision = m1.ts[i]
-        if m1.day[i] != np.datetime64(_naive(now).date(), "D"):
-            return out                                          # the last bar is from an earlier session
+        if m1.day[i] != np.datetime64(_naive(now).date(), "D") or not entries:
+            return out                                          # an earlier session's bar, or switched off
         out["opened"] = self._entries(now, m1, p, i, quote, expiries, spot_now, events or ())
         return out
 
@@ -784,10 +785,10 @@ class AlgoAuto:
         with self._busy:
             try:
                 conf = self.settings(state.sim.store.conn, state.lock)
-                if not conf["enabled"]:
+                eng = self._engine(state)
+                if not conf["enabled"] and not eng.rows("status = 'open'"):
                     self.status = {"state": "off", "message": "switched off on the Algo page"}
                     return
-                eng = self._engine(state)
                 m1, vx, daily, sources = self._bars(state, now)
                 if m1 is None or not len(m1):
                     self.status = {"state": "no data", "at": now.isoformat(timespec="seconds"),
@@ -796,10 +797,12 @@ class AlgoAuto:
                     return
                 quote, expiries = self._quote_fn(state)
                 out = eng.step(now, m1, vx, daily, quote, expiries, self._option_bars_fn(state, now),
-                               self._events(state, now))
-                self.status = {"state": "running", "at": now.isoformat(timespec="seconds"),
+                               self._events(state, now), entries=conf["enabled"])
+                self.status = {"state": "running" if conf["enabled"] else "off",
+                               "at": now.isoformat(timespec="seconds"),
                                "bars": ", ".join(sorted(sources)) or "stored", "last_bar": out["decision_bar"],
-                               "message": out.get("skipped") or ""}
+                               "message": out.get("skipped") or ("" if conf["enabled"] else
+                                                                 "switched off: open trades run to their exits")}
                 self._watch_stale(state, now, out["decision_bar"])
                 for row in out["opened"]:
                     if not row["shadow"]:
