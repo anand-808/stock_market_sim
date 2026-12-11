@@ -186,6 +186,7 @@ Start it on the laptop alone with `ui --port 8765 --db data/desk.db`, or for the
 - [ ] F4d. Index box: Prev close / Open / High / Low / Close in History (Nifty, the day's figures) and Live (open from 09:15, close after 15:30; needs broker)
 - [ ] F4f. Strategies: 61 strategies in the gallery with payoff pictures, light and dark; picking a tile builds it
 - [ ] F4g. Strategies: Suggest the best 3 shows three ranked cards with reasons; Use this selects one; the ranking follows refreshes
+- [ ] F4h. Strategies: Suggest the best 3 says "Ranked by a model trained on Nifty history" and shows "History model +x%" on the core credit trades (live Nifty history only)
 - [ ] F4e. Simulation tab: the same Nifty 50 / Bank Nifty / Sensex box above the what-if panel, live with a broker
 - [ ] F5. Simulation tab
 - [ ] F6. Groww Orders tab: margins, positions, the margin check; orders stay off unless the desk was started with `--allow-live-orders` (needs broker)

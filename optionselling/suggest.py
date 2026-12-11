@@ -20,7 +20,10 @@ library the same way, from what each one is exposed to rather than from its name
    expected value after costs says that standing aside is best; the three are still shown.
 
 Strategies with the same payoff at expiry (a short call condor and a short put condor, say) are shown once.
-Nothing here trains on outcomes; see the Strategies notes for how a trained ranker would have to prove itself.
+
+5. Trained ranker (step 25, optionselling.ranker). When trained/ranker.json passed its walk-forward check, the
+   six core credit trades it expects to make money lead in its order, with its expected result, and it decides
+   standing aside; the rules rank everything else.
 """
 from __future__ import annotations
 
@@ -229,6 +232,7 @@ class Suggestion:
     same_as: list = field(default_factory=list)
     blocked: list = field(default_factory=list)
     evaluated: bool = False
+    expected_pct: float | None = None   # the history-trained ranker's expected result, % of capital
 
 
 def _same_payoff(b1: StrategyBuild, b2: StrategyBuild, spot: float) -> bool:
@@ -241,12 +245,16 @@ def _same_payoff(b1: StrategyBuild, b2: StrategyBuild, spot: float) -> bool:
 def suggest(priced: PricedChain, bars, now: datetime | None = None, events=(), news=(), cfg: Settings = DEFAULT,
             templates: dict | None = None, book: dict | None = None, top: int = TOP, evaluate: int = EVALUATE,
             paths: int = 400, forecast: float | None = None, regime=None, rules: PickerRules | None = None,
-            fall_table=None, premium_model=None) -> dict:
+            fall_table=None, premium_model=None, ranker=None, today: dict | None = None) -> dict:
     """The best `top` strategies now across the whole library, both sides, with the no-trade verdict.
 
     Rank: fit plus tanh of the evaluator's edge (expected value after costs per unit of tail loss), as the trade
     generator weighs them. A hard-rule breach (loss limits, margin, the event blackout) puts a strategy behind
-    every other; the evaluator's own take or skip is kept but does not gate (see the module notes)."""
+    every other; the evaluator's own take or skip is kept but does not gate (see the module notes).
+
+    With the history-trained ranker (`ranker`: None loads optionselling/trained/ranker.json for the stored Nifty
+    history when its validation allows, False turns it off) the six core credit trades it expects to make money
+    lead, in its order, and it decides standing aside; `today` is the session's open, high and low so far."""
     from .evaluator import EvaluatorSettings, evaluate_entry
 
     now = localize(now or priced.now, cfg)
@@ -276,6 +284,12 @@ def suggest(priced: PricedChain, bars, now: datetime | None = None, events=(), n
             same[r[0]] = []
         else:
             same[twin[0]].append(r[1].title)
+
+    expected = _model_expectations(rows, priced, bars, now, events, sessions_left, cfg, ranker, today)
+    if expected:
+        order = [k for k in expected if not k.startswith("_")]   # the model's own order breaks ties
+        kept.sort(key=lambda r: (r[0] not in expected or expected[r[0]] <= expected["_min_edge"],
+                                 -round(expected.get(r[0], 0.0), 6), order.index(r[0]) if r[0] in order else 99))
 
     if bars and evaluate:
         from .fall_response import fall_table_cached
@@ -308,6 +322,7 @@ def suggest(priced: PricedChain, bars, now: datetime | None = None, events=(), n
                                       f"{'+' if ev >= 0 else '−'}\u2060₹{abs(ev):,.0f} after costs"})
         outlook, about = STRATEGY_INFO.get(key, ("neutral", ""))
         reasons = [{"points": pts, "text": text} for pts, text in f.reasons[:5]] + notes
+        model_pct = expected[key] * 100 if expected and key in expected else None
         reasons += [{"points": None, "text": f"blocked: {x}"} for x in blocked]
         out.append(Suggestion(
             key=key, title=template.title, family=template.family, outlook=outlook, about=about,
@@ -315,9 +330,16 @@ def suggest(priced: PricedChain, bars, now: datetime | None = None, events=(), n
             exposure={"direction": round(p.direction, 2), "volatility": round(p.volatility, 2),
                       "big_move": round(p.big_move, 2), "theta": round(p.theta, 0),
                       "defined_risk": p.defined_risk, "net_premium": round(p.net_premium, 0)},
-            same_as=same.get(key, []), blocked=blocked, evaluated=bool(numbers)))
+            same_as=same.get(key, []), blocked=blocked, evaluated=bool(numbers),
+            expected_pct=None if model_pct is None else round(model_pct, 2)))
 
-    out.sort(key=lambda x: (bool(x.blocked), not x.evaluated, -x.score))
+    if expected:
+        edge = expected["_min_edge"] * 100
+        out.sort(key=lambda x: (bool(x.blocked), not (x.expected_pct is not None and x.expected_pct > edge),
+                                -round(expected.get(x.key, 0.0), 6), order.index(x.key) if x.key in order else 99,
+                                not x.evaluated, -x.score))
+    else:
+        out.sort(key=lambda x: (bool(x.blocked), not x.evaluated, -x.score))
 
     # Standing aside: the picker's no-trade case on both sides, a headline, or no front-runner worth it.
     aside = []
@@ -333,7 +355,16 @@ def suggest(priced: PricedChain, bars, now: datetime | None = None, events=(), n
         aside.insert(0, f"major headline: {s.headline[:80]}")
     usable = [x for x in out if x.evaluated and not x.blocked]
     nothing_pays = False
-    if out and not usable:
+    if expected:
+        edge = expected["_min_edge"] * 100
+        liked = [x for x in out if x.expected_pct is not None and x.expected_pct > edge]
+        if not liked:
+            nothing_pays = True
+            aside.append("the history-trained model expects none of the six core credit trades to make money now")
+        elif all(x.blocked for x in liked):
+            nothing_pays = True
+            aside.append("every trade the history-trained model likes breaks a hard rule")
+    elif out and not usable:
         nothing_pays = True
         aside.append("every front-runner breaks a hard rule")
     elif usable and all((x.numbers.get("expected_value") or 0) <= 0 for x in usable):
@@ -342,7 +373,10 @@ def suggest(priced: PricedChain, bars, now: datetime | None = None, events=(), n
     if nothing_pays:
         no_trade_score = max(no_trade_score, 0.9)
     best = out[0] if out else None
-    stand_aside = bool(best is None or nothing_pays or s.headline or no_trade_score >= best.score)
+    if expected:   # the model's gate is what was validated; the picker's own no-trade case is shown, not used
+        stand_aside = bool(best is None or nothing_pays or s.headline)
+    else:
+        stand_aside = bool(best is None or nothing_pays or s.headline or no_trade_score >= best.score)
 
     return {
         "at": now.isoformat(timespec="minutes"),
@@ -354,4 +388,60 @@ def suggest(priced: PricedChain, bars, now: datetime | None = None, events=(), n
         "considered": len(rows),
         "shown_once": sum(len(v) for v in same.values()),
         "evaluated": sum(1 for x in out if x.evaluated),
+        "ranked_by": "model" if expected else "rules",
+        "model": _model_info() if expected else None,
     }
+
+
+def _model_expectations(rows, priced, bars, now, events, sessions_left, cfg, ranker, today) -> dict:
+    """{key: expected result as a share of capital} for the core credit trades among `rows` in the model's order
+    (which breaks ties, as in its validation), plus "_min_edge";
+    empty when there is no usable model, the history is not the stored Nifty history, the features cannot be
+    formed, or the nearest expiry is today (the model learnt from trades opened at a close and held to the next
+    weekly expiry)."""
+    from .ranker import capital_of, live_features, strategy_features, trained_ranker
+    from .volatility import is_real_history
+
+    if ranker is False or not bars:
+        return {}
+    if ranker is None:
+        if not is_real_history(bars):
+            return {}
+        ranker = trained_ranker()
+    expiry = priced.nearest_expiry()
+    if ranker is None or expiry is None or expiry <= now.date():
+        return {}
+    feats = live_features(bars, priced.frame.spot, priced.frame.vix, now, expiry, sessions_left, events, today)
+    if feats is None:
+        return {}
+    model_rows = []
+    for key, template, b, _, _ in sorted(rows, key=lambda r: ranker.keys.index(r[0]) if r[0] in ranker.keys else 99):
+        if key not in ranker.keys or b.expiry != expiry:
+            continue
+        p = profile(b, priced, *holding_view(template.family, sessions_left, feats["rv20"]))
+        capital = capital_of(b, priced.frame.spot, priced.taus[expiry], priced.rate, cfg)
+        row = {"key": key, **{k: feats[k] for k in feats if not k.startswith("_")}}
+        row.update(strategy_features(b, p, capital, template.family, priced.frame.spot))
+        model_rows.append(row)
+    if not model_rows:
+        return {}
+    pred = ranker.predict(model_rows)
+    out = {r["key"]: float(v) for r, v in zip(model_rows, pred) if finite(float(v))}
+    return dict(out, _min_edge=ranker.min_edge) if out else {}
+
+
+def _model_info() -> dict:
+    from .ranker import _TRAINED
+
+    raw = _TRAINED.get("info") or {}
+    sm = raw.get("samples") or {}
+    val = raw.get("validation") or {}
+    syn = val.get("synthetic") or {}
+    real = val.get("real") or {}
+    return {"trained_at": raw.get("trained_at"), "first_day": sm.get("first_day"), "last_day": sm.get("last_day"),
+            "keys": list(sm.get("ranked") or ()), "years": syn.get("years"),
+            "beats_rules_years": (syn.get("gate_beats_years") or {}).get("rules"),
+            "beats_straddle_years": (syn.get("gate_beats_years") or {}).get("short_straddle"),
+            "mean_per_sd": {k: (v or {}).get("mean_per_sd") for k, v in (syn.get("overall") or {}).items()},
+            "real_mean_per_sd": {k: (v or {}).get("mean_per_sd") for k, v in (real.get("overall") or {}).items()},
+            "real_days": ((real.get("overall") or {}).get("model_gate") or {}).get("days")}

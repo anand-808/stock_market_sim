@@ -619,6 +619,71 @@ def train_move(bars, say=print, chain_csv=None, folds: int = 4) -> dict:
                     "stays on the rules (move.BaselineSignal)")}
 
 
+# --------------------------------------------------------------------------------------------
+# Strategy ranker (step 25)
+# --------------------------------------------------------------------------------------------
+
+
+def train_ranker(bars, say=print, chain_csv=None, workers: int | None = None) -> dict:
+    import os
+
+    from .ranker import CORE, FEATURES, FIRST_TEST_YEAR, Ranker, compare, day_picks, real_dataset, usable_for_desk
+    from .ranker import build_dataset, walk_forward
+    from .strategies import FULL_LIBRARY
+    from .trained import history_events
+
+    events = history_events()
+    workers = workers or min(os.cpu_count() or 1, 8)
+    say(f"Replaying every session at the close: {len(FULL_LIBRARY)} strategies on a chain priced from the close and "
+        f"the VIX, managed to expiry (sales) or the next close (buys), {workers} processes ...")
+    rows = build_dataset(bars, events, workers=workers, say=say)
+    days = sorted({r["day"] for r in rows})
+    say(f"  {len(rows)} rows, {len(days)} sessions ({days[0]} to {days[-1]}); label = result after costs as a share "
+        f"of the capital tied up")
+    say(f"Walk-forward by year from {FIRST_TEST_YEAR} (fit on the years before, score the year) over the {len(CORE)} "
+        f"core credit trades, against the rule-based pick of all {len(FULL_LIBRARY)} and always the short straddle ...")
+    _, syn = walk_forward(rows, say=say)
+    validation = {"synthetic": syn}
+    real_info = None
+    if chain_csv:
+        say(f"Real prices: every session in {chain_csv}, built on that day's NSE chain and valued at NSE closes ...")
+        real_rows = real_dataset(bars, chain_csv, events, say=say)
+        if real_rows:
+            last_cut = {}
+
+            def model_for(day):
+                y = int(day[:4])
+                if y not in last_cut:
+                    last_cut[y] = Ranker().fit([r for r in rows if r["day"] < f"{y - 1}-12-24"])
+                return last_cut[y]
+
+            validation["real"] = compare(day_picks(real_rows, model_for))
+            rd = sorted({r["day"] for r in real_rows})
+            real_info = {"sessions": len(rd), "first_day": rd[0], "last_day": rd[-1], "source": "NSE F&O bhavcopy"}
+    for name, rep in validation.items():
+        o = rep["overall"]
+        say(f"  {name}: " + "; ".join(f"{k} {v['mean_pct']:+.2f}% (sd {v['sd_pct']:.1f}%, {v['mean_per_sd']:.3f} per sd, "
+                                      f"worst 5% {v['worst_5pct_pct']:+.1f}%)" for k, v in o.items()))
+        say(f"    stand-aside model ahead of the rules in {rep['gate_beats_years']['rules']} of {rep['years']} years, "
+            f"of always the straddle in {rep['gate_beats_years']['short_straddle']}")
+    use = usable_for_desk(validation)
+    say("Fitting the final model on every session ...")
+    model = Ranker().fit(rows)
+    say("Verdict: " + ("the model ranks the core credit trades in Best for now" if use else
+                       "not used: the rule-based suggestions stay"))
+    return {"kind": "strategy_ranker", "version": 1, "trained_at": _stamp(), "history": history_info(bars),
+            "samples": {"rows": len(rows), "sessions": len(days), "first_day": days[0], "last_day": days[-1],
+                        "strategies": len(FULL_LIBRARY), "ranked": list(CORE),
+                        "label": "result after costs / capital tied up; sales to expiry with stop and target at "
+                                 "closes, buys to the next close; synthetic chain from the close and the VIX",
+                        "real": real_info},
+            "features": list(FEATURES), "validation": _jsonable(validation), "used_by_desk": use,
+            "use": ("Best for now: ranks the six core credit trades by expected result and stands aside when none "
+                    "is expected to make money (ranker.trained_ranker)" if use else
+                    "not used: it did not beat the rule-based pick walk-forward"),
+            "model": model.to_dict()}
+
+
 def _jsonable(value):
     if isinstance(value, dict):
         return {str(k): _jsonable(v) for k, v in value.items()}
@@ -638,8 +703,10 @@ TRAINERS = {
     "gap": train_gap,
     "premium": train_premium,
     "move": train_move,
+    "ranker": train_ranker,
 }
 CHAIN_MODELS = ("premium", "move")   # trained on daily option chains, given with --chain-csv
+CHAIN_CHECKED = ("ranker",)          # trained on the daily history, checked on real chains when given
 
 
 # --------------------------------------------------------------------------------------------

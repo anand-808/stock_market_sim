@@ -1725,7 +1725,8 @@ class DeskState:
             news_items = list(self.news.items)
             if eval_ctx is not None:
                 eval_ctx["news"] = news_items
-            pick_ctx = {"bars": bars, "rank": bool((picker or {}).get("rank")), "suggest": bool((picker or {}).get("suggest")),
+            pick_ctx = {"bars": bars, "today": self.today(), "rank": bool((picker or {}).get("rank")),
+                        "suggest": bool((picker or {}).get("suggest")),
                         "book": self.book() if self.sim is not None else None, "news": news_items}
             plans = self.overnight_plans(cfg)
             news_panel = news_view(news_items, events, clock, cfg or self.cfg, self.news)

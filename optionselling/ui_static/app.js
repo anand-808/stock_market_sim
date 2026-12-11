@@ -758,6 +758,7 @@
     meta.innerHTML = view ? tileMeta(view) : "";
     const n = x.numbers || {};
     const nums = div("suggest-nums");
+    if (isNum(x.expected_pct)) nums.insertAdjacentHTML("beforeend", `<span title="The history-trained ranker's expected result to expiry, as a share of the capital the trade ties up">History model <b>${x.expected_pct >= 0 ? "+" : "−"}${Math.abs(x.expected_pct).toFixed(1)}%</b></span>`);
     if (isNum(n.prob_profit)) nums.insertAdjacentHTML("beforeend", `<span>Chance of profit <b>${num(n.prob_profit * 100)}%</b></span>`);
     if (isNum(n.expected_value)) nums.insertAdjacentHTML("beforeend", `<span>Expected <b>${n.expected_value >= 0 ? "+" : "−"}₹${num(Math.abs(n.expected_value))}</b></span>`);
     if (isNum(n.tail_loss)) nums.insertAdjacentHTML("beforeend", `<span>Bad day (worst 5%) <b>−₹${num(Math.abs(n.tail_loss))}</b></span>`);
@@ -780,6 +781,20 @@
     return card;
   }
 
+  function suggestBasis(sg) {
+    const m = sg.model;
+    if (sg.ranked_by !== "model" || !m) {
+      return "Ranked by rules: how each strategy's exposures fit the market now, and the entry evaluator's simulation.";
+    }
+    const yr = (s) => (s || "").slice(0, 4);
+    let text = `Ranked by a model trained on Nifty history ${yr(m.first_day)}–${yr(m.last_day)}: it ranks the six core ` +
+      "credit trades by their expected result and says when to stand aside. Tested year by year on unseen years, it beat " +
+      `the rule-based pick in ${m.beats_rules_years} of ${m.years} years and always selling a straddle in ` +
+      `${m.beats_straddle_years}`;
+    if (m.real_days) text += `; checked on ${m.real_days} days of real NSE prices too`;
+    return text + ". Ties keep its order. Other ideas below are ranked by rules.";
+  }
+
   function drawSuggest(d) {
     const btn = byId("suggest-btn");
     const body = byId("suggest-body");
@@ -794,6 +809,7 @@
     const sit = div("suggest-situation");
     sit.innerHTML = suggestSituation(sg);
     parts.push(sit);
+    parts.push(div("suggest-basis", suggestBasis(sg)));
     if (sg.no_trade && sg.no_trade.best) {
       const aside = div("suggest-aside");
       aside.innerHTML = "<b>Standing aside looks best right now.</b> " +

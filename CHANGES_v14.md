@@ -132,9 +132,53 @@
      in, or no front-runner has a positive expected value after costs. The three are still shown.
   5. Strategies with the same payoff at expiry (a short call condor and a short put condor, say) are shown once,
      with the others named.
-- Nothing in it is trained on outcomes yet. A ranker trained on past days would have to beat these rules
-  walk-forward before the desk used it, as the volatility and regime models did (the premium and move models
-  did not, and stay off).
+- Without the trained ranker (below) nothing in it is trained on outcomes.
+
+## Strategies: a ranker trained on history (step 25)
+- **Data** (`optionselling/ranker.py`): every session from 2009 to 2026 in the shipped Nifty and India VIX closes
+  is replayed. At each close all 61 strategies are built on a chain priced from that close and the VIX (the
+  synthetic feed's smile around the VIX, the next weekly expiry: Thursday, Tuesday from September 2025) and run
+  the way the desk runs them: a sale is held to expiry with its stop and target checked at each later close; a buy
+  is held to the next close (the daily history has no intraday prices). Label: the result after costs as a share
+  of the capital it ties up (the broker margin estimate; the premium for a plain buy). About 265,000 rows over
+  4,350 sessions, built in about a minute on four processes.
+- **Features**, all known at the close: VIX level, change and rank over the year; realised volatility over 5, 20
+  and 60 sessions and the VIX against it; the 1, 5 and 20-session moves in standard moves; distance from the
+  20-session average; the day's range and gap; the rule regime; sessions to expiry; weekday; a major event before
+  expiry. Each strategy enters by its exposures (direction, volatility, big move, time decay, capped risk, credit
+  or debit, premium and worst loss per unit of capital), not its name.
+- **Model**: gradient-boosted trees (the premium model's numpy `StagedTrees`) over the six core credit trades
+  (short straddle, short strangle, iron condor, iron butterfly, bull put spread, bear call spread), with a
+  stand-aside gate when none of them is expected to make money. Fitted on all 61 the model chased the wildest
+  payoffs: its pick averaged more but swung three times as much as a short straddle, so it was dropped.
+- **Validation**, walk-forward by year (fit on every earlier year, score the next, 2014 to 2026, 3,195 days),
+  per trade as a share of capital:
+
+  | Way of choosing | Average | Swing (sd) | Average per unit of swing | Worst 5% | Days traded |
+  |---|---|---|---|---|---|
+  | Model, standing aside when it expects a loss | +1.61% | 11.5% | 0.140 | −27.5% | 86% |
+  | Model, always trading its best | +1.49% | 12.1% | 0.123 | −29.0% | 100% |
+  | Always the short straddle | +1.50% | 11.5% | 0.130 | −27.7% | 100% |
+  | Rule-based Best for now pick (fit only) | −0.13% | 11.4% | −0.011 | −28.6% | 100% |
+  | Rules, best of the six core trades | +0.81% | 10.3% | 0.078 | −24.3% | 100% |
+  | Average of all 61 | −1.05% | 4.9% | −0.215 | −9.0% | 100% |
+
+  The gated model beat the rule-based pick in 11 of 13 years and always selling a straddle in 8. Its edge over
+  the straddle is small and comes mostly from standing aside in rough years (2015–2020); from 2024 it picks the
+  short straddle on nearly every day. The shipped suggester with the evaluator, replayed on every fifth day from
+  2014, did no better than the rules alone (+0.19%, 0.014 per unit of swing).
+- **Real prices**: with `--chain-csv` (NSE's daily F&O files, from July 2024) the same comparison runs on
+  trades built on that day's real chain and valued at real closes; the desk uses the model only if it beats the
+  rules there too (`ranker.usable_for_desk`).
+- **In Best for now**: when `trained/ranker.json` passes, the core credit trades the model expects to make money
+  lead the three cards in its order (ties keep its order: short straddle first, as in the validation), each card
+  shows "History model +x%", and the model decides standing aside (with a major headline or every liked trade
+  breaking a hard rule). The other strategies follow, ranked by the rules. It is off for synthetic or test
+  history, with under a year of bars, and on expiry day (it learnt from trades held to the next weekly expiry).
+  A line under the situation says which ranking is in use.
+- **Caveats**: the chains in the 2009–2026 replay are priced from the VIX, not traded prices; exits are checked
+  at closes only, so intraday stops are not seen; buys are one-night holds. Retrain with
+  `python -m optionselling.cli train ranker [--chain-csv nifty_fo_eod.csv]`.
 
 ## Recording
 - The desk now records the live chain **every 5 minutes** (`record_interval_minutes`, was 3), about

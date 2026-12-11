@@ -405,12 +405,13 @@ def _picks_view(priced: PricedChain, ctx: dict | None, cfg: Settings, events, te
         out[side] = pick_view(priced, ctx["bars"], side, priced.now, events, evaluate=bool(ctx.get("rank")), cfg=cfg,
                               book=ctx.get("book"), news=ctx.get("news") or ())
     if ctx.get("suggest"):
-        out["suggest"] = suggest_view(priced, ctx["bars"], events, cfg, templates, ctx.get("book"), ctx.get("news") or ())
+        out["suggest"] = suggest_view(priced, ctx["bars"], events, cfg, templates, ctx.get("book"), ctx.get("news") or (),
+                                      ctx.get("today"))
     return out if out["selling"] or out["buying"] or out.get("suggest") else None
 
 
 def suggest_view(priced: PricedChain, bars, events, cfg: Settings, templates: dict | None = None,
-                 book: dict | None = None, news=()) -> dict:
+                 book: dict | None = None, news=(), today: dict | None = None) -> dict:
     """The best three strategies of the whole library now (optionselling.suggest)."""
     if not bars or len(bars) < 10:
         return {"error": "needs at least 10 days of history"}
@@ -424,7 +425,7 @@ def suggest_view(priced: PricedChain, bars, events, cfg: Settings, templates: di
         forecast = None
     try:
         return _picker_clean(suggest(priced, bars, priced.now, events, news, cfg, templates, book, forecast=forecast,
-                                     rules=rules))
+                                     rules=rules, today=today))
     except (ValueError, KeyError, ArithmeticError) as err:
         return {"error": f"{type(err).__name__}: {err}"}
 
