@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from optionselling.algo_risk import AlgoRiskBook, RiskLimits, TradePlan, choose
+from optionselling.algo_risk import AlgoRiskBook, EventTime, RiskLimits, TradePlan, choose, event_block
 
 
 def plan(**kw) -> TradePlan:
@@ -46,3 +46,23 @@ def test_no_edge_or_poor_reward_means_no_trade():
     assert best is not None and best.source == "good" and why[0][0] == "r"
     none, reasons = choose([plan(expected_r=-0.1)], book, NOW)
     assert none is None and reasons
+
+
+def test_event_blackout_and_holding_through_an_event():
+    lim = RiskLimits()
+    rbi = [EventTime(datetime(2026, 12, 14, 10, 0), "RBI policy", 3)]
+    assert "blackout" in event_block(rbi, datetime(2026, 12, 14, 9, 5), None, lim)       # 55 min before
+    assert "blackout" in event_block(rbi, datetime(2026, 12, 14, 10, 25), None, lim)     # 25 min after
+    assert event_block(rbi, datetime(2026, 12, 14, 10, 35), datetime(2026, 12, 14, 15, 15), lim) is None
+    # a Fed decision at 00:30: an intraday trade is out by then, a BTST would be held through it
+    fed = [EventTime(datetime(2026, 12, 15, 0, 30), "FOMC decision", 3)]
+    assert event_block(fed, datetime(2026, 12, 14, 9, 20), datetime(2026, 12, 14, 15, 15), lim) is None
+    assert "held through" in event_block(fed, datetime(2026, 12, 14, 9, 20), datetime(2026, 12, 15, 15, 15), lim)
+    low = [EventTime(datetime(2026, 12, 14, 10, 0), "data release", 2)]
+    assert event_block(low, datetime(2026, 12, 14, 9, 30), None, lim) is None              # high only by default
+    assert event_block(low, datetime(2026, 12, 14, 9, 30), None, RiskLimits(event_min_importance=2))
+    book = AlgoRiskBook()
+    best, why = choose([plan(until=datetime(2026, 12, 14, 15, 15))], book, datetime(2026, 12, 14, 9, 30), rbi)
+    assert best is None and "blackout" in why[0][1]
+    best, _ = choose([plan(until=datetime(2026, 12, 14, 15, 15))], book, datetime(2026, 12, 14, 11, 0), rbi)
+    assert best is not None

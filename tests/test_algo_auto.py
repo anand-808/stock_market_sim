@@ -7,7 +7,7 @@ import pandas as pd
 
 from optionselling import npcore
 from optionselling.algo_auto import AlgoEngine, Quote, Source
-from optionselling.algo_risk import RiskLimits
+from optionselling.algo_risk import EventTime, RiskLimits
 from optionselling.backtest import Market, OptionPath, Setup, simulate
 from optionselling.charges import Charges, Slippage
 from optionselling.clock import market_zone
@@ -50,7 +50,7 @@ def bars_df(days=4, seed=5):
     return m * (24000.0 / m["close"].iloc[0])
 
 
-def run_engine(m: pd.DataFrame, src: Source, limits=None):
+def run_engine(m: pd.DataFrame, src: Source, limits=None, events=None):
     conn = sqlite3.connect(":memory:")
     eng = AlgoEngine(conn, sources=[src], limits=limits or RiskLimits(), est=StubEstimator(), clock=StubClock(),
                      charges=Charges(), slippage=NO_SLIP)
@@ -72,7 +72,8 @@ def run_engine(m: pd.DataFrame, src: Source, limits=None):
             vh = value(h[:j], True) if is_call else value(l[:j], False)
             vl = value(l[:j], True) if is_call else value(h[:j], False)
             return npcore.Bars(ts[:j], vo, vh, vl, vc)
-        eng.step(now, b, None, None, lambda e, k, is_call: Quote(value(spot, is_call)), [EXPIRY], option_bars)
+        eng.step(now, b, None, None, lambda e, k, is_call: Quote(value(spot, is_call)), [EXPIRY], option_bars,
+                 events)
     return eng
 
 
@@ -137,3 +138,22 @@ def test_book_takes_only_passed_sources_and_respects_the_limits():
         losses = [k for k, t in enumerate(trades) if (t["net"] or 0) < 0]
         if losses:
             assert losses[0] == len(trades) - 1                # nothing opened after the first loss
+
+
+def test_events_keep_the_book_out_but_not_the_shadows():
+    m = bars_df(days=3, seed=5)
+    rule = next(r for r in starter_rules() if r.name == "ema_cross_5m")
+    src = source_for(rule, passed=True, expected_r=0.3)
+    plain = run_engine(m, src)
+    first = plain.rows("shadow = 0")[0]
+    ist = lambda ts: pd.Timestamp(ts + 19800, unit="s").to_pydatetime()      # noqa: E731
+    at = ist(first["entry_ts"]) + timedelta(minutes=30)       # the first book trade falls in the hour before it
+    blocked = run_engine(m, src, events=[EventTime(at, "RBI policy", 3)])
+    assert len(blocked.rows("shadow = 1")) == len(plain.rows("shadow = 1"))     # shadows run as in the backtest
+    for r in blocked.rows("shadow = 0"):
+        t, until = ist(r["entry_ts"]), ist(r["last_ts"])
+        assert not (at - timedelta(minutes=60) <= t <= at + timedelta(minutes=30))
+        assert not (t < at <= until)
+    assert first["entry_ts"] not in {r["entry_ts"] for r in blocked.rows("shadow = 0")}
+    logged = [t for (t,) in blocked.conn.execute("SELECT text FROM algo_events WHERE kind = 'decision'")]
+    assert any("event blackout: RBI policy" in t for t in logged)

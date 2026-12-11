@@ -119,6 +119,9 @@
     max_btst_trades: ["BTST / swing trades a day", 1], min_reward_risk: ["Minimum reward : risk (bought options)", 1],
     max_premium_share: ["Premium of one trade, at most (% of capital)", 100],
     max_margin_share: ["Margin of one sold option, at most (% of capital)", 100], max_lots: ["Lots, at most", 1],
+    event_before_minutes: ["No new trade before an event (minutes)", 1],
+    event_after_minutes: ["... and after it (minutes)", 1],
+    event_min_importance: ["Events counted: 3 = high only, 2 = medium too", 1],
   };
 
   function drawLimits(d) {

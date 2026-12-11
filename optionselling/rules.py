@@ -105,12 +105,12 @@ def vwap_pullback(tf: str = "5m") -> tuple[Signal, Signal]:
     def long_(f):
         above = (f["close"] > f["vwap"]).astype(float).rolling(30, min_periods=30).mean() > 0.8
         touch = (f["low"] <= f["vwap"]) & (f["close"] > f["vwap"])
-        return touch & above.shift(1).fillna(False).astype(bool) & (f[f"ema9_{tf}"] > f[f"ema21_{tf}"])
+        return touch & above.shift(1, fill_value=False).astype(bool) & (f[f"ema9_{tf}"] > f[f"ema21_{tf}"])
 
     def short_(f):
         below = (f["close"] < f["vwap"]).astype(float).rolling(30, min_periods=30).mean() > 0.8
         touch = (f["high"] >= f["vwap"]) & (f["close"] < f["vwap"])
-        return touch & below.shift(1).fillna(False).astype(bool) & (f[f"ema9_{tf}"] < f[f"ema21_{tf}"])
+        return touch & below.shift(1, fill_value=False).astype(bool) & (f[f"ema9_{tf}"] < f[f"ema21_{tf}"])
     return long_, short_
 
 
@@ -143,10 +143,10 @@ def bollinger_squeeze(tf: str = "15m", lookback: int = 100, quantile: float = 0.
         return (w <= q.reindex(f.index).ffill() * 1.15)
 
     def long_(f):
-        return cross_up(f[f"close_{tf}"], f[f"bb_up_{tf}"]) & squeeze(f).shift(1).fillna(False).astype(bool)
+        return cross_up(f[f"close_{tf}"], f[f"bb_up_{tf}"]) & squeeze(f).shift(1, fill_value=False).astype(bool)
 
     def short_(f):
-        return cross_down(f[f"close_{tf}"], f[f"bb_lo_{tf}"]) & squeeze(f).shift(1).fillna(False).astype(bool)
+        return cross_down(f[f"close_{tf}"], f[f"bb_lo_{tf}"]) & squeeze(f).shift(1, fill_value=False).astype(bool)
     return long_, short_
 
 

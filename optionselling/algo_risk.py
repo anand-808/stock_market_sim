@@ -33,6 +33,9 @@ class RiskLimits:
     max_premium_share: float = 0.25
     max_margin_share: float = 0.60
     max_lots: int = 10
+    event_before_minutes: int = 60   # no new trade from this long before a high-importance event (RBI, Fed, Budget)
+    event_after_minutes: int = 30    # ... until this long after it; nor one that would be held through it
+    event_min_importance: int = 3    # 3 = high only; 2 adds medium events
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -51,10 +54,34 @@ class TradePlan:
     lot_size: int = 65
     margin_per_lot: float = 0.0      # for sold options
     expected_r: float = 0.0          # out-of-sample mean R of this source (the edge it has shown)
+    until: datetime | None = None    # planned exit (time exit or last day of a swing), naive market time
 
     @property
     def reward_risk(self) -> float:
         return self.gain_per_unit / self.loss_per_unit if self.loss_per_unit > 0 else 0.0
+
+
+@dataclass(frozen=True)
+class EventTime:
+    """A calendar event at its market time (naive, like the engine's clock)."""
+    at: datetime
+    title: str
+    importance: int = 3
+
+
+def event_block(events, now: datetime, until: datetime | None, lim: RiskLimits) -> str | None:
+    """Why an event stops a new trade now, or None: inside the window around a high-importance event, or the
+    event falls before the trade's planned exit (it would be held through it)."""
+    for ev in events or ():
+        if ev.importance < lim.event_min_importance:
+            continue
+        lo = ev.at - timedelta(minutes=lim.event_before_minutes)
+        hi = ev.at + timedelta(minutes=lim.event_after_minutes)
+        if lo <= now <= hi:
+            return f"event blackout: {ev.title} at {ev.at:%d %b %H:%M}"
+        if until is not None and now < ev.at <= until:
+            return f"would be held through {ev.title} ({ev.at:%d %b %H:%M})"
+    return None
 
 
 @dataclass
@@ -98,7 +125,7 @@ class AlgoRiskBook:
             n = min(n, math.floor(lim.max_margin_share * lim.capital / plan.margin_per_lot))
         return max(0, min(n, lim.max_lots))
 
-    def check(self, plan: TradePlan, now: datetime) -> tuple[bool, str]:
+    def check(self, plan: TradePlan, now: datetime, events=()) -> tuple[bool, str]:
         """May this trade be opened now? (True, "") or (False, the reason)."""
         self._roll(now)
         lim = self.limits
@@ -112,6 +139,9 @@ class AlgoRiskBook:
         self.peak = max(self.peak, eq, cap)
         if eq <= self.peak * (1 - lim.pause_drawdown):
             return False, f"down {100 * lim.pause_drawdown:g}% from the peak: paused for review"
+        blocked = event_block(events, now, plan.until, lim)
+        if blocked:
+            return False, blocked
         if plan.style == "btst" or plan.style == "swing":
             if self.opened_today.get("overnight", 0) >= lim.max_btst_trades:
                 return False, "today's BTST trade is already used"
@@ -140,13 +170,14 @@ class AlgoRiskBook:
         self.peak = max(self.peak, self.equity())
 
 
-def choose(plans: list[TradePlan], book: AlgoRiskBook, now: datetime) -> tuple[TradePlan | None, list[tuple[str, str]]]:
+def choose(plans: list[TradePlan], book: AlgoRiskBook, now: datetime,
+           events=()) -> tuple[TradePlan | None, list[tuple[str, str]]]:
     """The best plan the risk book allows (highest proven edge, then reward to risk), or None with the reasons
     each candidate was turned down. None is a normal answer: no trade today."""
     reasons = []
     allowed = []
     for p in plans:
-        ok, why = book.check(p, now)
+        ok, why = book.check(p, now, events)
         if ok:
             allowed.append(p)
         else:

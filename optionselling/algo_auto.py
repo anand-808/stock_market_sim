@@ -26,13 +26,13 @@ import logging
 import math
 import threading
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
 import numpy as np
 
-from .algo_risk import AlgoRiskBook, ClosedTrade, RiskLimits, TradePlan, choose
+from .algo_risk import AlgoRiskBook, ClosedTrade, EventTime, RiskLimits, TradePlan, choose
 from .charges import DEFAULT_CHARGES, DEFAULT_SLIPPAGE, Charges, Slippage
 from .clock import is_operating_day, localize, now_local
 from .config import DEFAULT, Settings
@@ -208,8 +208,10 @@ class AlgoEngine:
     # ---- one step -------------------------------------------------------------------------------------
 
     def step(self, now: datetime, m1: Bars, vix: Bars | None, daily: Resampled | None, quote: QuoteFn,
-             expiries: list[date] | None = None, option_bars: OptionBarsFn | None = None) -> dict:
-        """Manage open trades, then look for entries on the 1-minute bar that just closed. Returns what happened."""
+             expiries: list[date] | None = None, option_bars: OptionBarsFn | None = None,
+             events: list[EventTime] | None = None) -> dict:
+        """Manage open trades, then look for entries on the 1-minute bar that just closed. Returns what happened.
+        events: the calendar's events at their market times; the book opens nothing around or through one."""
         now = localize(now, self.cfg)
         minute_now = np.datetime64(_naive(now).replace(second=0, microsecond=0), "m")
         done = np.flatnonzero(m1.ts < minute_now)
@@ -238,7 +240,7 @@ class AlgoEngine:
         self.last_decision = m1.ts[i]
         if m1.day[i] != np.datetime64(_naive(now).date(), "D"):
             return out                                          # the last bar is from an earlier session
-        out["opened"] = self._entries(now, m1, p, i, quote, expiries, spot_now)
+        out["opened"] = self._entries(now, m1, p, i, quote, expiries, spot_now, events or ())
         return out
 
     # ---- exits ----------------------------------------------------------------------------------------
@@ -354,7 +356,7 @@ class AlgoEngine:
         return int(localize(datetime.combine(day, t), self.cfg).timestamp())
 
     def _entries(self, now: datetime, m1: Bars, p: dict, i: int, quote: QuoteFn,
-                 expiries: list[date] | None, spot_now: float | None = None) -> list[dict]:
+                 expiries: list[date] | None, spot_now: float | None = None, events=()) -> list[dict]:
         opened, plans = [], []
         minute = int(m1.minute[i])
         open_rows = self.rows("status = 'open'")
@@ -393,7 +395,7 @@ class AlgoEngine:
                                         ("; ".join(src.reasons[:2]) or "has not passed the gate")))
         if plans:
             book = self.book(now)
-            best, refused = choose([pl for pl, _, _ in plans], book, _naive(now))
+            best, refused = choose([pl for pl, _, _ in plans], book, _naive(now), events)
             for name, why in refused:
                 self._decided(now, {"time": str(m1.ts[i])[11:16], "source": name, "outcome": f"book: {why}"})
             if best is not None:
@@ -435,7 +437,8 @@ class AlgoEngine:
                                                                                       else "swing"),
                          side=side, buying=buying, premium=q.mid, loss_per_unit=loss, gain_per_unit=gain,
                          lot_size=self.lot_size, margin_per_lot=0.0 if buying else SELL_MARGIN_SHARE * spot * self.lot_size,
-                         expected_r=src.expected_r)
+                         expected_r=src.expected_r,
+                         until=datetime.fromtimestamp(self._last_ts(now, src) + IST, timezone.utc).replace(tzinfo=None))
         info = {"expiry": expiry, "strike": strike, "is_call": is_call, "delta": delta, "atr": atr_v, "spot": spot,
                 "stop_dist": stop_dist, "quote": q, "signal_ts": _utc(m1.ts[i])}
         return plan, info
@@ -566,6 +569,8 @@ class AlgoAuto:
                     raise ValueError(f"{k} must be zero or more")
                 if isinstance(v, float) and k not in ("capital", "min_reward_risk") and v > 1:
                     raise ValueError(f"{k} is a share of capital: at most 100%")
+                if k == "event_min_importance" and v not in (1, 2, 3):
+                    raise ValueError("event_min_importance is 1, 2 or 3")
                 cap = USER_MAXIMA.get(k)
                 if cap is not None and v > cap:
                     raise ValueError(f"{k} above your stated maximum ({cap:g})")
@@ -658,6 +663,19 @@ class AlgoAuto:
             return _bars_from(rows)
         return fetch
 
+    def _events(self, state, now: datetime) -> list[EventTime]:
+        """High- and medium-importance calendar events from yesterday to ten days ahead, at market time."""
+        store = state.sim.store
+        day = _naive(now).date()
+        try:
+            with state.lock:
+                evs = store.events_between(day - timedelta(days=1), day + timedelta(days=10))
+        except Exception as err:
+            log.info("algo: events not read (%s)", err)
+            return []
+        return [EventTime(datetime.combine(e.day, e.at or self.cfg.market_open), e.title, int(e.importance))
+                for e in evs if int(e.importance) >= 2]
+
     def _bars(self, state, now: datetime):
         from .chart_data import VIX_CODE, ChartBars
         store = state.sim.store
@@ -694,7 +712,8 @@ class AlgoAuto:
                                    "message": "no Nifty minute bars: the INDstocks token is needed (Settings)"}
                     return
                 quote, expiries = self._quote_fn(state)
-                out = eng.step(now, m1, vx, daily, quote, expiries, self._option_bars_fn(state, now))
+                out = eng.step(now, m1, vx, daily, quote, expiries, self._option_bars_fn(state, now),
+                               self._events(state, now))
                 self.status = {"state": "running", "at": now.isoformat(timespec="seconds"),
                                "bars": ", ".join(sorted(sources)) or "stored", "last_bar": out["decision_bar"],
                                "message": out.get("skipped") or ""}
@@ -772,7 +791,9 @@ class AlgoAuto:
 USER_MAXIMA = {"capital": 250_000.0, "max_intraday_trades": 3, "max_btst_trades": 1}   # your numbers, 12 Dec 2026
 LIMITS_NOTE = ("Defaults from published retail guidance, to be approved or changed by you (not advice): risk 1% of "
                "capital per trade at the stop, stop for the day at a 3% loss, 6% for the week, pause for review "
-               "after a 10% fall from the peak, bought options need a reward at least 1.5x the risk.")
+               "after a 10% fall from the peak, bought options need a reward at least 1.5x the risk. No new trade "
+               "from 60 minutes before a high-importance event (RBI policy, Fed decision, Budget) to 30 minutes "
+               "after it, nor one that would be held through it.")
 
 
 def _row_view(r: dict) -> dict:
