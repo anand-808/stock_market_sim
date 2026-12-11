@@ -295,3 +295,67 @@ def test_live_recording_every_five_minutes_and_labelled(tmp_path):
     assert saved == [True, False, True, False, True]
     assert hist.day_list(store, localize(datetime(2026, 12, 9, 12), DEFAULT))[0]["label"] == "Recorded"
     store.close()
+
+
+def test_backfill_replaces_demo_days_and_fills_missing_ones_newest_first(tmp_path):
+    state = DeskState(db_path=str(tmp_path / "desk.db"))
+    store = state._store()
+    t0 = localize(datetime(2026, 12, 11, 9, 0), DEFAULT)
+    for d in (date(2026, 12, 9), date(2026, 12, 10)):                  # what --fill-days used to leave behind
+        _store_with_day(store, d, "demo")
+        hist.register_day(store, d, "demo", t0, replace=True)
+    store.close()
+    days = [date(2026, 12, d) for d in (4, 7, 8, 9, 10)]
+    nse = fake_nse({d: udiff_file(d) for d in days if d != date(2026, 12, 7)})   # 7 Dec: no NSE file
+    now = localize(datetime(2026, 12, 11, 10, 0), DEFAULT)
+    done = [state.history_housekeeping(now + timedelta(minutes=i), http_get=nse).get("backfill") for i in range(6)]
+    assert [(b["day"], b["saved"]) for b in done if b] == [
+        ("2026-12-10", 1), ("2026-12-09", 1), ("2026-12-08", 1), ("2026-12-07", 0)]
+    assert done[4] is None and done[5] is None          # 7 Dec is not asked for again today; 4 Dec is past the window
+    store = state._store()
+    labels = {d["day"]: d["label"] for d in hist.day_list(store, now, DEFAULT)}
+    store.close()
+    assert labels == {"2026-12-10": "Fetched", "2026-12-09": "Fetched", "2026-12-08": "Fetched"}
+    next_day = localize(datetime(2026, 12, 12, 10, 0), DEFAULT)    # a new day: 7 Dec is tried once more
+    assert "2026-12-07" in _backfill_all(state, next_day, nse)
+
+
+def _backfill_all(state, now, nse) -> dict:
+    """Run the background housekeeping until the backfill has nothing left; the days it touched, with what it saved."""
+    seen = {}
+    for i in range(20):
+        out = state.history_housekeeping(now + timedelta(minutes=i), http_get=nse).get("backfill")
+        if out is None:
+            return seen
+        seen[out["day"]] = out["saved"]
+    raise AssertionError("the backfill did not finish")
+
+
+def test_backfill_gets_5_minute_prices_once_indstocks_connects(tmp_path):
+    state = DeskState(db_path=str(tmp_path / "desk.db"))
+    day = date(2026, 12, 9)
+    nse = fake_nse({day: udiff_file(day)})
+    now = localize(datetime(2026, 12, 10, 10, 0), DEFAULT)
+    assert _backfill_all(state, now, nse)["2026-12-09"] == 1                  # closing chain only
+    assert _backfill_all(state, now, nse) == {}                                # each day is tried once a day
+    feed = FakeIndstocks(day)
+    state._history_feed = lambda: feed                                         # INDstocks connects
+    again = _backfill_all(state, now + timedelta(minutes=30), nse)
+    assert again["2026-12-09"] > 70                                            # the full 5-minute day
+    assert _backfill_all(state, now + timedelta(hours=1), nse) == {}
+
+
+def test_demo_days_start_at_the_real_nifty_of_that_day(tmp_path):
+    from optionselling.clock import day_bounds, now_local, previous_trading_days
+
+    state = DeskState(db_path=str(tmp_path / "desk.db"))
+    store = state._store()
+    day = previous_trading_days(now_local(DEFAULT).date() - timedelta(days=1), 1, store.holidays())[0]
+    store.save_daily_bar(day, 25891.15, 26008.0, 25704.0, 25719.45, 14.52, source="test")
+    store.close()
+    assert state.fill_demo(1)["written_days"] == [day.isoformat()]
+    store = state._store()
+    first = store.captures_between(*day_bounds(day, DEFAULT))[0]
+    spot = store.load_frame(first["capture_id"]).spot
+    store.close()
+    assert abs(spot - 25891.15) < 150

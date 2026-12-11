@@ -272,6 +272,11 @@ class DeskState:
         self._history_rotated_on: date | None = None    # History keeps a week: rotation runs once a day
         self._history_autofetch_on: date | None = None  # the evening fetch of the day just ended, once a day
         self._history_fetching = False
+        # History's rotation and automatic fetches run from the server's background beat only when the real desk
+        # server turns this on (serve()), so tests and the phone copy never download anything by themselves.
+        self.history_auto = False
+        self._history_backfill_on: date | None = None    # the day the tried list below belongs to
+        self._history_backfill_tried: set[tuple[date, bool]] = set()  # (day, INDstocks connected) tried today
         self._guard_conn = None          # the desk's side of the exit guard process (optionselling/exit_guard.py)
         self._guard_beat_wall = 0.0
         self._guard_holder: str | None = None   # who exits live SimLab positions: "guard" or "desk"
@@ -1433,10 +1438,11 @@ class DeskState:
             self.opening_auto.tick(self)
         except Exception:
             log.exception("opening model timer failed")
-        try:
-            self.history_housekeeping()
-        except Exception:
-            log.exception("history housekeeping failed")
+        if self.history_auto:
+            try:
+                self.history_housekeeping()
+            except Exception:
+                log.exception("history housekeeping failed")
         try:
             self._own_daily_bar()
         except Exception:
@@ -2532,6 +2538,15 @@ class DeskState:
             for day in previous_trading_days(today - timedelta(days=1), days, store.holidays()):
                 if store.captures_between(*day_bounds(day, self.cfg)):
                     continue
+                # Start each practice day where the real Nifty opened that day (and at its VIX), when the stored
+                # daily history has the day, so a demo day is not thousands of points away from the real market.
+                bars = store.daily_bars(day - timedelta(days=10), day)
+                bar = next((b for b in reversed(bars) if b["day"] == day.isoformat()), None)
+                if bar and bar.get("open"):
+                    vix = bar.get("vix_close") or next((b["vix_close"] for b in reversed(bars) if b.get("vix_close")),
+                                                       None) or feed.vix
+                    feed = SyntheticFeed(spot=float(bar["open"]), vix=float(vix), move_spot=True, cfg=self.cfg,
+                                         seed=(self.seed if seed is None else seed) + day.toordinal())
                 for slot in capture_grid(day, self.cfg):
                     store.save_frame(feed.fetch_frame(slot))
                 close_dt = session_bounds(day, self.cfg)[1]
@@ -2627,14 +2642,79 @@ class DeskState:
             finally:
                 store.close()
             try:
-                if not stored:
+                if not stored or self._history_source(now.date()) == "demo":
                     done["fetched"] = self.history_fetch(now.date(), http_get=http_get)
                 elif not any(c["kind"] == "eod" for c in stored):
                     done["eod"] = self._history_add_close(now.date(), http_get=http_get)
             except Exception as err:
                 with self.lock:
                     self._note("error", f"History: evening fetch failed: {type(err).__name__}: {err}")
+        else:
+            backfill = self._history_backfill(now, http_get=http_get)
+            if backfill:
+                done["backfill"] = backfill
         return done
+
+    def _history_source(self, day: date) -> str | None:
+        store = self._store()
+        try:
+            hist.day_list(store, now_local(self.cfg), self.cfg)        # labels days stored before the list existed
+            row = store.conn.execute("SELECT source FROM history_days WHERE day = ?", (day.isoformat(),)).fetchone()
+        finally:
+            store.close()
+        return row["source"] if row else None
+
+    def _history_backfill(self, now: datetime, http_get=None) -> dict | None:
+        """Fill the past week with real days, one day per call (the background beat calls it again and again).
+
+        A trading day of the last week (the days before the keep window ends, so a day the rotation removes is
+        not fetched back; `history_keep_days`, 7 if 0) is fetched when it has nothing stored, only
+        demo data, or was fetched without 5-minute prices and INDstocks is connected now. A recorded day with no
+        closing snapshot gets NSE's closing chain. Each day is tried once a day (once more after INDstocks
+        connects), so a holiday or a file NSE has not published yet is not asked for over and over."""
+        today = now.date()
+        if self._history_backfill_on != today:
+            self._history_backfill_on = today
+            self._history_backfill_tried = set()
+        if self._history_fetching:
+            return None
+        with_feed = self._history_feed() is not None
+        window = self.cfg.history_keep_days or 7
+        days = [today - timedelta(days=n) for n in range(1, window)]
+        days = [d for d in days if is_operating_day(d) and (d, with_feed) not in self._history_backfill_tried]
+        if not days:
+            return None
+        store = self._store()
+        try:
+            info = {d["day"]: d for d in hist.day_list(store, now, self.cfg)}
+            stored_eod = {d: any(c["kind"] == "eod" for c in store.captures_between(*day_bounds(d, self.cfg)))
+                          for d in days}
+        finally:
+            store.close()
+        for day in days:                                   # newest first: yesterday comes before last week
+            entry = info.get(day.isoformat())
+            source = entry["source"] if entry else None
+            intraday = (entry or {}).get("available", {}).get("options_intraday", 0)
+            if entry is None or source == "demo":
+                action = "fetch"
+            elif source == "fetched" and not intraday and with_feed:
+                action = "fetch"                           # INDstocks is connected now: get the 5-minute prices
+            elif source == "recorded" and not stored_eod[day]:
+                action = "close"
+            else:
+                continue
+            self._history_backfill_tried.add((day, with_feed))
+            try:
+                if action == "fetch":
+                    out = self.history_fetch(day, http_get=http_get)
+                    return {"day": day.isoformat(), "action": action, "saved": out.get("saved", 0)}
+                return {"day": day.isoformat(), "action": action,
+                        "saved": self._history_add_close(day, http_get=http_get)}
+            except Exception as err:
+                with self.lock:
+                    self._note("error", f"History: could not fetch {day.isoformat()}: {type(err).__name__}: {err}")
+                return {"day": day.isoformat(), "action": action, "error": str(err)}
+        return None
 
     def _history_add_close(self, day: date, http_get=None) -> int:
         """Add NSE's closing chain to a recorded day (keeps the recording)."""
@@ -3128,6 +3208,7 @@ def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db
     server = make_server(cfg, host, port, db_path, seed, login_sl=login_sl, notifier=notifier,
                          notify_settings_file=notify_settings_file, live_orders=live_orders)
     state = server.desk_state
+    state.history_auto = str(state.db_path) != ":memory:"
     if str(state.db_path) != ":memory:":
         from .trained import seed_daily_bars, seed_events_and_cues
 

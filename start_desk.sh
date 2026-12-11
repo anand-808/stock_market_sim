@@ -48,6 +48,6 @@ echo "Desk is starting. On your iPhone (Tailscale on) open:  http://$PHONE_IP:$P
 if command -v systemd-inhibit >/dev/null 2>&1; then
   echo "The laptop stays awake while the desk runs, also with the lid closed. Keep it on the charger."
   exec systemd-inhibit --what=idle:sleep:handle-lid-switch --who=optionselling --why="desk server running" \
-    .venv/bin/python -m optionselling.cli ui --host "$HOST" --port "$PORT" --db data/desk.db --fill-days 3
+    .venv/bin/python -m optionselling.cli ui --host "$HOST" --port "$PORT" --db data/desk.db
 fi
-exec .venv/bin/python -m optionselling.cli ui --host "$HOST" --port "$PORT" --db data/desk.db --fill-days 3
+exec .venv/bin/python -m optionselling.cli ui --host "$HOST" --port "$PORT" --db data/desk.db

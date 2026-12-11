@@ -25,6 +25,18 @@
 - After 18:45 on trading days the desk fetches the day by itself: the full day if nothing was recorded,
   otherwise just NSE's closing chain on top of its own recording.
 
+## The past week fills itself with real days
+- Before, the desk fetched only the day just ended, at 18:45, and only if nothing was stored for it. A day the desk
+  was not running for, or a demo day (for example from `--fill-days`), stayed as it was, so History could replay
+  made-up prices as if they were that day.
+- Now the desk's background beat fills the last 6 days by itself, one day per beat, yesterday first: a trading day
+  with nothing stored or only demo data is fetched for real; a day fetched without 5-minute prices is fetched
+  again once INDstocks is connected; a recorded day with no closing snapshot gets NSE's closing chain. Each day is
+  tried once a day, so a holiday or a file NSE has not published yet is not asked for over and over.
+- `start_desk.sh` and `start_desk.ps1` no longer pass `--fill-days 3`.
+- **Demo days start at the real Nifty open and VIX of that day** when the stored daily history has the day,
+  instead of at 24,000. They are still made-up prices, and are labelled Demo.
+
 ## Recording
 - The desk now records the live chain **every 5 minutes** (`record_interval_minutes`, was 3), about
   1.4 MB a day.
@@ -40,5 +52,6 @@
 ## Tests
 - New `tests/test_history_fetch.py`: both NSE formats; closing-chain-only days; a full expired day with the
   previous day's OI; the live-expiry path in batches of five; missing candles reported, not invented;
-  weekend and future days refused; rotation with Keep; labels for older days; the desk routes, with the
+  weekend and future days refused; rotation with Keep; the past-week backfill replacing demo days, trying
+  each day once a day and getting 5-minute prices once INDstocks connects; demo days starting at the real open; labels for older days; the desk routes, with the
   fetch refused offline; the evening fetch running once; recording every 5 minutes.
