@@ -126,7 +126,7 @@ def _regime_from(bars, regime, model=None) -> tuple[str, float, str]:
 
         _, X = regime_observations(bars)
         if len(X):
-            probs = model.regime_probabilities(model.filter(X))[-1]
+            probs = model.calls(X)[-1]
             name = max(probs, key=probs.get)
             return name, float(probs[name]), "model"
     if len(bars) >= 75:
@@ -134,7 +134,7 @@ def _regime_from(bars, regime, model=None) -> tuple[str, float, str]:
 
         try:
             fitted, _, X = regime_model_cached(bars)
-            probs = fitted.regime_probabilities(fitted.filter(X))[-1]
+            probs = fitted.calls(X)[-1]
             name = max(probs, key=probs.get)
             return name, float(probs[name]), "model"
         except (ValueError, np.linalg.LinAlgError):
@@ -450,12 +450,12 @@ def picker_builder(side: str = "selling", cfg: Settings = DEFAULT, rules: Picker
             return "warming up"
         model = None
         if regime_source == "model" and len(bars) >= model_bars:
-            from .regime import HiddenMarkovModel, regime_observations
+            from .regime import regime_model_for, regime_observations
 
             if ctx.get("_picker_fit_at", -10 ** 6) + regime_refit_every <= len(bars):
                 _, X = regime_observations(bars)
                 try:
-                    ctx["_picker_model"] = HiddenMarkovModel(seed=0).fit(X)
+                    ctx["_picker_model"] = regime_model_for(bars, X)
                 except (ValueError, np.linalg.LinAlgError):
                     ctx["_picker_model"] = None
                 ctx["_picker_fit_at"] = len(bars)

@@ -286,6 +286,30 @@ def score_batch(conn, batch_id: int, prints: dict[date, dict[str, float]], sourc
     return {"batch_id": batch_id, "source": source, "expiries": per, "summary": summarize(allp)}
 
 
+def score_timing(open_time: datetime, now: datetime) -> str:
+    """Where a batch's first trades can come from at `now`: 'live' (the broker's chain, on the open day
+    between SCORE_AT and SCORE_LAST) or 'stored' (the logger's snapshot of the open, any time later).
+    Before SCORE_AT the chain still shows yesterday's closes, so scoring then is refused."""
+    open_day, t = open_time.date(), now.time()
+    if now.date() < open_day or (now.date() == open_day and t < SCORE_AT):
+        raise ValueError(f"too early to score: the market opens at {open_time:%H:%M} on {open_day:%d %b} and the "
+                         f"first trades are in from {SCORE_AT:%H:%M:%S}; before that the chain shows yesterday's closes")
+    return "live" if now.date() == open_day and t <= SCORE_LAST else "stored"
+
+
+def clear_score(conn, batch_id: int) -> int:
+    """Forget a batch's first prints and daily errors (a score made from bad data). Returns rows removed."""
+    ensure_log_schema(conn)
+    runs = [r["run_id"] for r in batch_runs(conn, batch_id)]
+    with conn:
+        removed = 0
+        for run_id in runs:
+            conn.execute("UPDATE opening_predictions SET actual = NULL, actual_source = NULL WHERE run_id = ?", (run_id,))
+            removed += conn.execute("DELETE FROM opening_scores WHERE run_id = ?", (run_id,)).rowcount
+        conn.execute("UPDATE opening_batches SET scored_at = NULL, score_source = NULL WHERE batch_id = ?", (batch_id,))
+    return removed
+
+
 def batches(conn, limit: int = 30) -> list[dict]:
     ensure_log_schema(conn)
     rows = conn.execute("SELECT batch_id, made_at, open_time, source, inputs, scored_at, score_source FROM opening_batches "

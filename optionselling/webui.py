@@ -242,6 +242,12 @@ class DeskState:
         self.live_day_spots: dict[date, list[float]] = {}
         self.live_daily_bars: list[dict] = []
         self._live_fallback_bars: tuple[date, list[dict]] | None = None
+        self._stored_bars_cache: tuple[tuple, list[dict]] | None = None   # one list per history, so model caches hit
+        self._own_bar_day: date | None = None    # last day the server built its own daily bar after the close
+        self._track_day: date | None = None      # last day the models' forecasts were saved for the track record
+        self.track_replay = {"state": "idle", "done": 0, "total": 0, "written": 0}
+        self._track_cache: tuple | None = None
+        self._track_stop = threading.Event()
         self.simlab = SimulationSession(cfg)
         self.watched: dict[str, dict] = {}
         self._tick_seq = 0
@@ -266,6 +272,10 @@ class DeskState:
         self._history_rotated_on: date | None = None    # History keeps a week: rotation runs once a day
         self._history_autofetch_on: date | None = None  # the evening fetch of the day just ended, once a day
         self._history_fetching = False
+        self._guard_conn = None          # the desk's side of the exit guard process (optionselling/exit_guard.py)
+        self._guard_beat_wall = 0.0
+        self._guard_holder: str | None = None   # who exits live SimLab positions: "guard" or "desk"
+        self.guard_info: dict = {}
 
         self.reset(seed)
         self.sim = Simulator(
@@ -382,7 +392,7 @@ class DeskState:
         one), score (first trades), case (the guide's worked example)."""
         from .opening import OpeningParams, muhurat_case, predict_open, summarize
         from .opening_auto import fetch_live, first_prints_by_expiry, gather_inputs, predict_batch, \
-            prints_from_frame, score_batch
+            prints_from_frame, score_batch, score_timing
 
         action = str(body.get("action") or "")
         if action == "case":
@@ -441,17 +451,19 @@ class DeskState:
                 return jsonable(self._opening_batch(int(body.get("batch_id") or 0)))
         if action == "score":
             batch_id = int(body.get("batch_id") or 0)
+            with self.lock:
+                open_time = datetime.fromisoformat(self._opening_batch(batch_id)["open_time"])
+            where = score_timing(open_time, now)     # refuses before the first trades are in
             prints, source = {}, ""
-            if feed is not None:
+            if where == "live" and feed is not None:
                 frame = fetch_live(feed, now)
                 prints, source = prints_from_frame(frame), f"live chain at {frame.ts:%H:%M:%S}"
             with self.lock:
                 if not any(prints.values()):
-                    item = self._opening_batch(batch_id)
-                    prints, source = first_prints_by_expiry(store, date.fromisoformat(item["open_time"][:10]), self.cfg)
+                    prints, source = first_prints_by_expiry(store, open_time.date(), self.cfg)
                 if not any(prints.values()):
-                    raise ValueError("no first trades found: connect the live broker after 9:15, or let the "
-                                     "logger store a snapshot within 3 minutes of the open")
+                    raise ValueError("no first trades found: connect the live broker between 9:15 and 9:45 on the "
+                                     "open day, or let the logger store a snapshot within 3 minutes of the open")
                 score_batch(store.conn, batch_id, prints, source, now)
                 return jsonable(self._opening_batch(batch_id))
         raise ValueError("action must be inputs, predict, batch, score, errors or case")
@@ -493,12 +505,19 @@ class DeskState:
                          "net": sum(t["gd"] for t in closed), "wins": sum(t["gd"] > 0 for t in closed)})
 
     def close(self) -> None:
+        self._track_stop.set()
         if self.notifier is not None:
             self.notifier.close(timeout=3.0)
         with self._tick_cond:
             self._closed = True
             self._tick_cond.notify_all()
         with self.lock:
+            if self._guard_conn is not None:
+                try:
+                    self._guard_conn.close()
+                except Exception:
+                    pass
+                self._guard_conn = None
             if self.live_feed is not None:
                 try:
                     self.live_feed.close()
@@ -1181,12 +1200,30 @@ class DeskState:
                 priced = price_chain(self.frame, self.cfg, nxt)
                 self.news.on_capture(self.sim, priced, nxt)       # headlines first, then the trades are marked
                 if self.sim.open_positions():
+                    self._feed_exit_manager_models()
                     self.sim.mark(priced, nxt, self.events())
                 if self.generator is not None:                    # step 16: loss check, then stage B entries
                     made = self.generator.on_capture(priced, nxt, self.daily_bars, self.today(), self.events(),
                                                      list(self.news.items), self._news_pause(nxt))
                     if made is not None:
                         self.sim_message = self._generator_text(made)
+
+    def _feed_exit_manager_models(self) -> None:
+        """The exit manager's fall rule needs the fall-response model and today's regime (both trained on the
+        real history when the desk has it)."""
+        em = self.sim.exit_manager if self.sim is not None else None
+        if em is None or not hasattr(em, "fall_table"):
+            return
+        from .fall_response import fall_table_cached
+        from .regime import regime_view
+
+        if em.fall_table is None:
+            em.fall_table = fall_table_cached(self.daily_bars)
+        try:
+            view = regime_view(self.daily_bars)
+        except Exception:
+            view = None
+        em.regime = view["regime"] if view else None
 
     def _news_pause(self, now: datetime) -> str | None:
         return f"news pause until {self.news.paused_until:%H:%M}" if self.news.paused(now) else None
@@ -1324,6 +1361,7 @@ class DeskState:
                 "clock": self.clock.isoformat(),
                 "seq": self.away_seq,
                 "simlab_watching": bool(self.simlab.live_mode and self.live_feed is not None),
+                "exit_guard": dict(self.guard_info),
                 "open_trades": len(sim.open_positions()) if sim is not None else 0,
                 "realized_total": sum(p.final_gd or 0.0 for p in sim.closed_positions()) if sim is not None else 0.0,
                 "open_gd": sum(p.last_mark.gd for p in sim.open_positions() if p.last_mark is not None)
@@ -1388,6 +1426,10 @@ class DeskState:
                 self._tick_cond.notify_all()
         self._simlab_background_check(now_wall)
         try:
+            self._exit_guard_beat(now_wall)
+        except Exception:
+            log.exception("exit guard hand-off failed")
+        try:
             self.opening_auto.tick(self)
         except Exception:
             log.exception("opening model timer failed")
@@ -1395,7 +1437,227 @@ class DeskState:
             self.history_housekeeping()
         except Exception:
             log.exception("history housekeeping failed")
+        try:
+            self._own_daily_bar()
+        except Exception:
+            log.exception("daily bar after the close failed")
+        try:
+            self._record_track_forecast()
+        except Exception:
+            log.exception("track record: saving today's forecasts failed")
         return stepped
+
+    def _own_daily_bar(self) -> None:
+        """After the close, add today's Nifty bar to the stored history from the desk's own live snapshots,
+        so the models keep learning from new days. Never replaces an imported bar; a later refresh of the shipped
+        history (optionselling/trained) replaces it with the broker's bar."""
+        if str(self.db_path) == ":memory:":
+            return
+        now = now_local(self.cfg)
+        today = now.date()
+        if self._own_bar_day == today or not is_operating_day(today):
+            return
+        _, close_dt = session_bounds(today, self.cfg)
+        if now < close_dt + timedelta(minutes=self.cfg.eod_capture_delay_minutes):
+            return
+        self._own_bar_day = today
+        store = TelemetryStore(self.db_path, self.cfg)
+        try:
+            store.build_daily_bar(today)
+        finally:
+            store.close()
+
+    def _record_track_forecast(self) -> None:
+        """After the close (and after today's own bar), save what the models say for the track record, once a
+        day. Needs today's bar in the stored history; without it (no live data today) nothing is saved."""
+        if str(self.db_path) == ":memory:":
+            return
+        from . import track_record as tr
+
+        now = now_local(self.cfg)
+        today = now.date()
+        if self._track_day == today or not is_operating_day(today):
+            return
+        _, close_dt = session_bounds(today, self.cfg)
+        if now < close_dt + timedelta(minutes=self.cfg.eod_capture_delay_minutes + 1):
+            return
+        self._track_day = today
+        store = TelemetryStore(self.db_path, self.cfg)
+        try:
+            tr.ensure_schema(store.conn)
+            if tr.has_forecast(store.conn, today.isoformat(), "live"):
+                return
+            bars = self.stored_bars_before(store, today + timedelta(days=1))
+            if len(bars) < 300 or str(bars[-1]["day"])[:10] != today.isoformat():
+                log.info("track record: no bar for %s, nothing saved", today)
+                return
+            events = store.events_between(today - timedelta(days=1), today + timedelta(days=30))
+            payload, made_at = tr.forecast_after_close(bars, self.cfg, events, frozenset(store.holidays()))
+            if payload:
+                tr.record(store.conn, today.isoformat(), "live", made_at, payload, tr.models_signature())
+                self._note("models", f"Track record: saved the models' forecasts for {today:%d %b}.")
+        finally:
+            store.close()
+
+    def start_track_replay(self) -> threading.Thread | None:
+        """Replay the past year for the track record in a background thread (once per set of trained models;
+        later starts only add missing days). Runs at low priority with short pauses so the desk stays quick."""
+        if str(self.db_path) == ":memory:":
+            return None
+
+        def run() -> None:
+            from . import track_record as tr
+
+            try:
+                import os
+                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)   # Linux: this thread only
+            except (AttributeError, OSError):
+                pass
+            self.track_replay.update(state="running", done=0, total=0)
+
+            def progress(done: int, total: int) -> None:
+                self.track_replay.update(done=done, total=total)
+
+            store = TelemetryStore(self.db_path, self.cfg)
+            try:
+                written = tr.replay(store, self.cfg, pause=0.05, stop=self._track_stop.is_set, progress=progress)
+                self.track_replay.update(state="done", written=written)
+                if written:
+                    log.info("track record: replayed %d past days", written)
+            except Exception:
+                log.exception("track record: replay failed")
+                self.track_replay.update(state="failed")
+            finally:
+                store.close()
+
+        thread = threading.Thread(target=run, name="track-replay", daemon=True)
+        thread.start()
+        return thread
+
+    def track_record_page(self) -> dict:
+        """GET /data/track_record: the saved forecasts scored against what happened."""
+        from . import track_record as tr
+
+        if str(self.db_path) == ":memory:":
+            return {"groups": [], "recent": [], "replay": dict(self.track_replay), "note": "no database"}
+        store = TelemetryStore(self.db_path, self.cfg)
+        try:
+            tr.ensure_schema(store.conn)
+            n, last = store.conn.execute("SELECT COUNT(*), MAX(made_at) FROM model_forecasts").fetchone()
+            bars_n, bars_last = store.conn.execute("SELECT COUNT(*), MAX(day) FROM daily_bars").fetchone()
+            key = (n, last, bars_n, bars_last)
+            cached = self._track_cache
+            if cached and cached[0] == key:
+                card = cached[1]
+            else:
+                card = tr.scorecard(tr.load(store.conn), store.daily_bars(), tr.training_cutoff())
+                self._track_cache = (key, card)
+        finally:
+            store.close()
+        return jsonable({**card, "replay": dict(self.track_replay)})
+
+    def _exit_guard_beat(self, now_wall: float) -> None:
+        """The desk's side of the exit guard: publish the open live positions, say the desk is alive, take the
+        list of positions the guard is watching (their SL and target exits are left to it), and apply the exits
+        it recorded, including any recorded while the desk was down."""
+        if str(self.db_path) == ":memory:":
+            return
+        from . import exit_guard as eg
+
+        if self._guard_conn is None:
+            self._guard_conn = eg.connect(self.db_path)
+        conn = self._guard_conn
+        with self.lock:
+            book = self.simlab.guard_book()
+        eg.publish_book(conn, book)
+        if now_wall - self._guard_beat_wall >= 5.0 or self._guard_beat_wall == 0.0:
+            eg.beat(conn, eg.DESK, "running")
+            self._guard_beat_wall = now_wall
+        watching = eg.guard_watching(conn)
+        events = eg.pending_exits(conn)
+        hb = eg.heartbeat(conn, eg.GUARD)
+        with self.lock:
+            lab = self.simlab
+            lab.guarded = watching
+            self.guard_info = {"running": bool(hb and hb["age"] <= eg.GUARD_FRESH_SECONDS),
+                               "status": (hb or {}).get("status") or "not running", "watching": sorted(watching)}
+            holder = None
+            if book:
+                holder = "guard" if all(watching.get(p["trade_id"]) == p["version"] for p in book) else "desk"
+            if holder != self._guard_holder and holder is not None:
+                if holder == "guard":
+                    self._note("simlab", f"Exit guard is watching SL and target for {len(book)} live SimLab "
+                                         f"position(s), in its own process.")
+                else:
+                    self._note("simlab", f"Exit guard not watching every live position "
+                                         f"({self.guard_info['status']}): the desk checks SL and target itself.")
+                self.dirty = True
+            self._guard_holder = holder
+            for e in events:
+                outcome = lab.apply_guard_exit(e)
+                eg.mark_applied(conn, e["event_id"], outcome)
+                pos = next((p for p in lab.positions if p.trade_id == e["trade_id"]), None)
+                if outcome == "applied" and pos is not None:
+                    text = (f"SimLab {pos.trade_id} ({pos.title}) closed by the exit guard: {e.get('note')} at "
+                            f"{e.get('at', '')[11:16]}.")
+                    self._note("simlab", text, gd=lab._position_pnl(pos))
+                    self._notify("trades", text)
+                else:
+                    self._note("simlab", f"Exit guard's exit of {e['trade_id']} not applied: {outcome}.")
+                self.dirty = True
+
+    def models_page(self) -> dict:
+        """GET /data/models: every trained model (status, validation, where the desk uses it), what they say about
+        the market now and about each open SimLab position, and where each part of the desk runs."""
+        from .models_view import market_now, model_cards, position_insights, runtime_map
+        from .pricing import atm_iv
+
+        now = now_local(self.cfg)
+        with self.lock:
+            lab = self.simlab
+            frame = lab.last_live_frame if lab.live_mode and lab.last_live_frame is not None else self.live_frame
+            practice_bars = list(self.daily_bars or ())
+            guard = dict(self.guard_info)
+            spot = lab.sim_spot if lab.live_mode else (frame.spot if frame is not None else math.nan)
+            vix = lab.sim_vix if lab.live_mode else (frame.vix if frame is not None else math.nan)
+        iv = expiry = None
+        if frame is not None:
+            try:
+                priced = price_chain(frame, self.cfg, now)
+                live = [e for e in priced.expiries() if priced.taus[e] > 0]
+                if live:
+                    expiry = live[0]
+                    iv = atm_iv(priced, expiry)
+            except Exception:
+                log.exception("models page: pricing the live chain failed")
+        # The real market: the stored daily history (the trained models' own data), as the live views use.
+        # The practice market's made-up history only when nothing is stored.
+        events, holidays, bars, source = [], frozenset(), [], "practice"
+        if str(self.db_path) != ":memory:":
+            store = TelemetryStore(self.db_path, self.cfg)
+            try:
+                events = store.events_between(now.date() - timedelta(days=1), now.date() + timedelta(days=30))
+                holidays = frozenset(store.holidays())
+                # After the close today's own bar counts (its close strength sets the gap model's bucket).
+                after_close = now >= session_bounds(now.date(), self.cfg)[1]
+                bars = self.stored_bars_before(store, now.date() + timedelta(days=1 if after_close else 0))
+            finally:
+                store.close()
+        if len(bars) >= 60:
+            source = "stored"
+        else:
+            bars = practice_bars
+        if not finite(spot) and bars:
+            spot, vix = float(bars[-1]["close"]), float(bars[-1].get("vix_close") or math.nan)
+        market = market_now(bars, spot, vix, now, events, iv=iv, expiry=expiry, cfg=self.cfg, holidays=holidays)
+        with self.lock:
+            positions = position_insights(self.simlab, market, now, self.cfg)
+        market = {k: v for k, v in market.items() if not k.startswith("_")}
+        return jsonable({"models": model_cards(), "market": market, "positions": positions,
+                         "simlab_live": bool(self.simlab.live_mode), "runtime": runtime_map(guard),
+                         "exit_guard": guard, "history": {"days": len(bars), "source": source,
+                                                          "first": bars[0]["day"] if bars else None,
+                                                          "last": bars[-1]["day"] if bars else None}})
 
     def _simlab_background_check(self, now_wall: float) -> None:
         """SimLab in live paper mode: keep checking GTT triggers and SL/target against live prices
@@ -1526,8 +1788,24 @@ class DeskState:
             source=frame.source,
         )
 
+    def stored_bars_before(self, store: TelemetryStore, day: date) -> list[dict]:
+        """Stored daily bars before `day`, as the same list object while the history is unchanged: the fitted
+        models (volatility, regime, fall table, gap model) are cached on the list, so they are refitted only
+        when a day is added, not on every refresh."""
+        n, last = store.conn.execute("SELECT COUNT(*), MAX(day) FROM daily_bars WHERE day < ?",
+                                     (day.isoformat(),)).fetchone()
+        key = (str(store.path) if hasattr(store, "path") else id(store), day.isoformat(), n, last)
+        with self.lock:
+            cached = self._stored_bars_cache
+        if cached and cached[0] == key:
+            return cached[1]
+        bars = [b for b in store.daily_bars() if b["day"] < day.isoformat()]
+        with self.lock:
+            self._stored_bars_cache = (key, bars)
+        return bars
+
     def _live_bars_for(self, frame: ChainFrame, store: TelemetryStore) -> tuple[list[dict], str]:
-        bars = [b for b in store.daily_bars() if b["day"] < frame.ts.date().isoformat()]
+        bars = self.stored_bars_before(store, frame.ts.date())
         if len(bars) >= 60:
             return bars, "stored"
         day = frame.ts.date()
@@ -1876,6 +2154,10 @@ class DeskState:
                 self.simlab.exit_position(str(body.get("trade_id", "")))
             elif action == "exit_all":
                 self.simlab.exit_all()
+            elif action == "remove_position":
+                removed = self.simlab.remove_position(str(body.get("trade_id", "")))
+                self._note("simlab", f"SimLab {removed.trade_id} ({removed.title}) removed"
+                                     f"{' while open' if removed.status == 'open' else ''}.")
             elif action == "reopen_leg":
                 self.simlab.reopen_leg(str(body.get("trade_id", "")), str(body.get("leg_id", "")))
                 if self.simlab.live_mode:
@@ -1917,6 +2199,7 @@ class DeskState:
             current = self.sim.exit_manager
             if current is None or current.rules != rules:
                 self.sim.exit_manager = ExitManager(rules, cfg)
+            self._feed_exit_manager_models()
 
     def sim_action(self, spec: dict, cfg: Settings, templates: dict, custom: dict | None) -> None:
         """Place or exit a paper position on the synthetic market (manual price entry)."""
@@ -2177,7 +2460,7 @@ class DeskState:
                 return {"mode": "stored", "empty": True, "at": jsonable(localize(at, self.cfg))}
             before = store.replay_chain(hit.frame.ts - timedelta(seconds=1), kinds=("intraday",))
             prev = before.frame if before and before.frame.ts.date() == hit.frame.ts.date() else None
-            bars = [b for b in store.daily_bars() if b["day"] < hit.frame.ts.date().isoformat()]
+            bars = self.stored_bars_before(store, hit.frame.ts.date())
             events = store.events_between(hit.frame.ts.date(), hit.frame.ts.date() + timedelta(days=10))
             news_items = news_between(store, hit.frame.ts - timedelta(days=1), hit.frame.ts)
         finally:
@@ -2474,6 +2757,10 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 elif _first(query, "advance") == "1":
                     state.advance()
                 return HTTPStatus.OK, state.synthetic_view()
+            if path == "/data/models":
+                return HTTPStatus.OK, state.models_page()
+            if path == "/data/track_record":
+                return HTTPStatus.OK, state.track_record_page()
             if path == "/data/stored":
                 at = _first(query, "at")
                 return HTTPStatus.OK, state.stored_view(localize(datetime.fromisoformat(at), state.cfg) if at else None)
@@ -2606,6 +2893,7 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
                               HTTPStatus.UNAUTHORIZED)
 
         def _auth_logout(self) -> None:
+            self._read_json_body()   # read what was sent: closing with unread bytes resets the connection (Windows)
             if sl is not None:
                 sl.logout(self._token())
             self._json({"ok": True}, HTTPStatus.OK, {"Set-Cookie": cleared_cookie()})
@@ -2709,6 +2997,15 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
 # What the server saves across restarts. Watched live quotes are left out: their broker
 # subscriptions do not survive a restart, so the page adds them again.
 SERVER_SESSION_ATTRS = tuple(a for a in SESSION_ATTRS if a != "watched")
+
+
+def session_works(state: "DeskState") -> None:
+    """Raises when a restored session cannot drive the desk (the page's main reads)."""
+    state.simlab.state()
+    for path in ("/data/trades", "/data/simlab"):
+        status, payload = handle_request(state, "GET", path)[:2]
+        if int(status) >= 500:
+            raise RuntimeError(f"GET {path} failed after restore: {payload}")
 
 
 class BackgroundRunner:
@@ -2831,13 +3128,29 @@ def serve(cfg: Settings = DEFAULT, host: str = "127.0.0.1", port: int = 8765, db
     server = make_server(cfg, host, port, db_path, seed, login_sl=login_sl, notifier=notifier,
                          notify_settings_file=notify_settings_file, live_orders=live_orders)
     state = server.desk_state
+    if str(state.db_path) != ":memory:":
+        from .trained import seed_daily_bars, seed_events_and_cues
+
+        store = TelemetryStore(state.db_path, cfg)
+        try:
+            added = seed_daily_bars(store)
+            events, cues = seed_events_and_cues(store)
+        finally:
+            store.close()
+        if added:
+            print(f"added {added} days of Nifty and VIX history to the stored daily bars", flush=True)
+        if events or cues:
+            print(f"added {events} scheduled events (FOMC, RBI, Budget, elections) and the US close for {cues} days",
+                  flush=True)
     if fill_days > 0:
         written = state.fill_demo(fill_days)["written_days"]
         if written:
             print(f"filled demo history for {', '.join(written)}")
+    state.start_track_replay()
     session_path = None if str(state.db_path) == ":memory:" else Path(state.db_path).with_suffix(".session.pickle")
     state.session_path = session_path
-    if session_path is not None and restore_session(state, session_path, SERVER_SESSION_ATTRS):
+    if session_path is not None and restore_session(state, session_path, SERVER_SESSION_ATTRS,
+                                                    check=session_works):
         print(f"carried on from the saved session: market clock {state.clock:%Y-%m-%d %H:%M}, "
               f"server auto step {'on' if state.autorun.get('on') else 'off'}", flush=True)
     server.start_background(session_path)

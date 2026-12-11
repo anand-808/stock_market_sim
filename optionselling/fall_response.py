@@ -416,6 +416,21 @@ def _json_default(value):
 
 
 _CACHE: dict = {}
+_TRAINED: dict = {}
+
+
+def trained_fall_table(bars) -> FallResponseTable | None:
+    """The table trained on the real Nifty history (optionselling/trained/fall.json), for real stored bars only."""
+    from .volatility import is_real_history
+
+    if not is_real_history(bars):
+        return None
+    if "table" not in _TRAINED:
+        from .trained import load_model_json
+
+        raw = load_model_json("fall")
+        _TRAINED["table"] = FallResponseTable.from_dict(raw["table"]) if raw else None
+    return _TRAINED["table"]
 
 
 def fall_table_cached(bars, min_bars: int = 250) -> FallResponseTable | None:
@@ -425,6 +440,10 @@ def fall_table_cached(bars, min_bars: int = 250) -> FallResponseTable | None:
     key = (len(bars), str(bars[0]["day"]), str(bars[-1]["day"]), round(float(bars[-1]["close"]), 4))
     hit = _CACHE.get(key)
     if hit is None:
+        trained = trained_fall_table(bars)
+        if trained is not None:
+            _CACHE[key] = trained
+            return trained
         try:
             hit = FallResponseTable.from_bars(bars)
         except ValueError:

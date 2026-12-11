@@ -82,18 +82,27 @@ def _event_flags(events, day: date, window_end: date) -> tuple[float, float]:
 
 def build_samples(history, decision_time: time = time(15, 10), window_sessions: int = 1,
                   window_minutes: int | None = None, cfg: Settings = DEFAULT, cues: dict | None = None,
-                  events=(), lookback_days: int = 20, window_end: str = "same_time") -> list[Sample]:
+                  events=(), lookback_days: int = 20, window_end: str = "same_time",
+                  daily_bars: list[dict] | None = None, regimes: dict | None = None) -> list[Sample]:
     """Decision samples from snapshots (raw or priced), one per day once `lookback_days` exist.
 
     window_end: "same_time" ends the window `window_sessions` later at the decision time; "open"
-    ends it at that session's first snapshot (the BTST window: close to next open)."""
+    ends it at that session's first snapshot (the BTST window: close to next open).
+    daily_bars: real daily bars (for end-of-day histories, one snapshot a day): the past bars and, on a day with a
+    single snapshot, that day's open, high and low come from them; the previous snapshot is then the previous
+    day's close. regimes: {day: regime}, rule-based when None."""
     days = _group_by_day(history)
+    real = {str(b["day"])[:10]: b for b in daily_bars or ()}
     bars = []
     for day, rows in days:
         spots = [_frame_of(item).spot for _, item in rows]
-        bars.append({"day": day.isoformat(), "open": spots[0], "high": max(spots), "low": min(spots),
+        bar = real.get(day.isoformat())
+        bars.append({"day": day.isoformat(), "open": bar["open"], "high": bar["high"], "low": bar["low"],
+                     "close": spots[-1]} if bar and len(rows) == 1 else
+                    {"day": day.isoformat(), "open": spots[0], "high": max(spots), "low": min(spots),
                      "close": spots[-1]})
-    regimes = rule_regime(bars)
+    if regimes is None:
+        regimes = rule_regime(bars)
     samples: list[Sample] = []
     prev_iv = prev_vix = None
     for i, (day, rows) in enumerate(days):
@@ -134,8 +143,13 @@ def build_samples(history, decision_time: time = time(15, 10), window_sessions: 
         spot = frame.spot
         so_far = [_frame_of(r[1]).spot for r in rows[: at + 1]]
         hi, lo = max(so_far), min(so_far)
+        if len(rows) == 1 and day.isoformat() in real:     # end-of-day history: the day's real range
+            hi, lo = max(bars[i]["high"], spot), min(bars[i]["low"], spot)
+            so_far = [bars[i]["open"]] + so_far
         trs = [max(b["high"], c_prev) - min(b["low"], c_prev) for b, c_prev in zip(past[-14:], closes[-15:-1])]
         prev_frame = _frame_of(rows[at - 1][1]) if at > 0 else None
+        if prev_frame is None and len(rows) == 1 and i > 0:   # end-of-day history: the previous close
+            prev_frame = _frame_of(days[i - 1][1][-1][1])
         feats_m = analyze(frame, expiry=expiry, prev=prev_frame, priced=priced, cfg=cfg)
         counts = feats_m.buildup_counts
         pcr_prev = math.nan

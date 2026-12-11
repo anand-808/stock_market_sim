@@ -844,6 +844,41 @@ def _cmd_premium_model(args) -> None:
               + ", ".join(f"{k} {v:.0%}" for k, v in model.importance(5)))
 
 
+def _cmd_train(args) -> None:
+    """Train one model (or all) on the real daily history and save it in optionselling/trained/."""
+    from .trained import history_bars
+    from .training import CHAIN_MODELS, TRAINERS, train
+
+    cfg = _settings(args)
+    if args.db:
+        with closing(TelemetryStore(args.db, cfg)) as store:
+            bars = store.daily_bars()
+    else:
+        bars = history_bars()
+    names = [n for n in TRAINERS if args.chain_csv or n not in CHAIN_MODELS] if args.model == "all" else [args.model]
+    unknown = [n for n in names if n not in TRAINERS]
+    if unknown:
+        raise SystemExit(f"unknown model {unknown[0]!r}: choose from {', '.join(TRAINERS)} or all")
+    for name in names:
+        print(f"== {name}")
+        train(name, bars, **({"chain_csv": args.chain_csv} if name in CHAIN_MODELS else {}))
+
+
+def _cmd_training_data(args) -> None:
+    """Each model's training dataset, a copy of the raw history and the trained model file, one folder per model."""
+    from .trained import history_bars
+    from .training import export_datasets
+
+    cfg = _settings(args)
+    if args.db:
+        with closing(TelemetryStore(args.db, cfg)) as store:
+            bars = store.daily_bars()
+    else:
+        bars = history_bars()
+    print(f"Writing training datasets to {args.out}")
+    export_datasets(bars, args.out, chain_csv=args.chain_csv)
+
+
 def _cmd_add_news(args) -> None:
     """Step 15: score a headline and keep it in the SQLite."""
     from .news import make_item, save_news
@@ -1159,6 +1194,12 @@ def _cmd_session_gap(args) -> None:
     cfg = _settings(args)
     with closing(TelemetryStore(args.db or cfg.sqlite_path, cfg)) as store:
         print(json.dumps(store.session_gap(date.fromisoformat(args.day)), indent=2, default=str))
+
+
+def _cmd_exit_guard(args) -> None:
+    from .exit_guard import main as guard_main
+
+    raise SystemExit(guard_main(args.db, beat_seconds=args.every, once=args.once))
 
 
 def _cmd_ui(args) -> None:
@@ -1795,6 +1836,24 @@ def parser() -> argparse.ArgumentParser:
     op.add_argument("--within", type=float, default=3.0, help="minutes after 9:15 a snapshot may be to count as the first print")
     op.set_defaults(fn=_cmd_opening)
 
+    tr = sub.add_parser("train", help="train models on the real Nifty history and save them in optionselling/trained/")
+    tr.add_argument("model", help="a model name, or all")
+    tr.add_argument("--db", help="use this store's daily bars instead of the shipped history")
+    tr.add_argument("--chain-csv", help="premium and move: the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py")
+    tr.set_defaults(fn=_cmd_train)
+
+    td = sub.add_parser("training-data", help="write each model's training dataset to its own folder")
+    td.add_argument("--out", required=True, help="folder to write into (one subfolder per model)")
+    td.add_argument("--db", help="use this store's daily bars instead of the shipped history")
+    td.add_argument("--chain-csv", help="the Nifty F&O file from tools/fetch_nse_fo_bhavcopy.py (premium and move)")
+    td.set_defaults(fn=_cmd_training_data)
+
+    eg = sub.add_parser("exit-guard", help="SL and target exits for live SimLab positions, in a process of its own "
+                                           "beside the desk (paper only)")
+    eg.add_argument("--db", required=True, help="the desk's SQLite file (the desk publishes its positions there)")
+    eg.add_argument("--every", type=float, default=15.0, help="seconds between checks in market hours")
+    eg.add_argument("--once", action="store_true", help="check once, print the result and exit")
+    eg.set_defaults(fn=_cmd_exit_guard)
     wd = sub.add_parser("watchdog", help="alert when the data logger writes nothing for too long in market hours")
     wd.add_argument("--db", help="the data logger's SQLite file")
     wd.add_argument("--max-silence", type=float, default=10.0, help="minutes without a snapshot before alerting")

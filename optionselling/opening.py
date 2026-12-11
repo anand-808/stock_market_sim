@@ -635,19 +635,30 @@ def first_prints_from_store(store, open_date: date, within_minutes: float = 3.0,
     return prints, f"snapshot {frame.ts:%H:%M:%S}"
 
 
+def is_stale_print(price: float, prev_close: float | None) -> bool:
+    """A last price exactly equal to the previous close is the broker repeating yesterday's close for a
+    contract that has not traded yet today, not a first print. (A real trade at exactly the old close is
+    rare, and losing it costs one row; counting untraded contracts would make the close look perfect.)"""
+    return prev_close is not None and math.isfinite(prev_close) and abs(price - prev_close) < 1e-9
+
+
 def score_run(conn, run_id: int, prints: dict[str, float], source: str, n_mc: int = 4000) -> list[OpeningPrediction]:
     """Store the first prints for a run and return its predictions, scored."""
     spec, p, _ = load_run(conn, run_id)
-    tags = {r[0] for r in conn.execute("SELECT contract FROM opening_predictions WHERE run_id = ?", (run_id,))}
+    closes = dict(conn.execute("SELECT contract, prev_close FROM opening_predictions WHERE run_id = ?", (run_id,)))
     wanted = {}
     for tag, px in prints.items():
         strike, kind = parse_tag(tag)
         t = contract_tag(strike, kind)
-        if t in tags and px is not None:
+        if t in closes and px is not None and not is_stale_print(float(px), closes[t]):
             wanted[t] = float(px)
+    # A new score replaces the old one: earlier first prints (and the day's summary) go.
     with conn:
+        conn.execute("UPDATE opening_predictions SET actual = NULL, actual_source = NULL WHERE run_id = ?", (run_id,))
+        conn.execute("DELETE FROM opening_scores WHERE run_id = ?", (run_id,))
         conn.executemany("UPDATE opening_predictions SET actual = ?, actual_source = ? WHERE run_id = ? AND contract = ?",
                          [(px, source, run_id, t) for t, px in wanted.items()])
+    spec.truth.clear()
     spec.truth.update(wanted)
     preds = predict_open(spec, p, n_mc)
     save_score(conn, run_id, spec, preds, source)

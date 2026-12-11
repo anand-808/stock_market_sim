@@ -194,3 +194,48 @@ def test_errors_are_saved_every_day_with_their_features(tmp_path):
         assert len(daily_scores(store.conn)) == 4
     finally:
         store.close()
+
+
+def test_scoring_waits_for_the_open_and_skips_untraded_contracts(tmp_path):
+    import pytest
+
+    from optionselling.opening import daily_scores
+    from optionselling.opening_auto import clear_score, score_timing
+
+    open_time = datetime.combine(OPEN, time(9, 15))
+    for early in (_at(OPEN, 9, 11, 4), _at(OPEN, 9, 15, 17), _at(date(2026, 12, 8), 16, 0)):
+        with pytest.raises(ValueError, match="too early"):
+            score_timing(open_time, early)
+    assert score_timing(open_time, _at(OPEN, 9, 15, 20)) == "live"
+    assert score_timing(open_time, _at(OPEN, 9, 50)) == "stored"
+    assert score_timing(open_time, _at(date(2026, 12, 10), 9, 20)) == "stored"   # never the next day's chain
+
+    store = _store_with_close(tmp_path)
+    try:
+        live = _feed(24080.0, LATER).fetch_frame(_at(OPEN, 9, 10))
+        inputs = gather_inputs(store, None, _at(OPEN, 9, 10), live=live)
+        result = predict_batch(store.conn, store, inputs, _at(OPEN, 9, 10), "manual", n_mc=100)
+        run = result["runs"][0]
+        closes = dict(store.conn.execute("SELECT contract, prev_close FROM opening_predictions WHERE run_id = ?",
+                                         (run["run_id"],)))
+        expiry = date.fromisoformat(run["expiry"])
+
+        # Before the open the broker shows yesterday's closes: nothing may count as a first print.
+        stale = {expiry: dict(closes)}
+        assert score_batch(store.conn, result["batch_id"], stale, "pre-open", n_mc=100)["summary"].get("scored", 0) == 0
+        assert not daily_scores(store.conn)
+
+        # Half the contracts traded: only those are scored, the rest stay at the close and are skipped.
+        tags = sorted(closes)
+        mixed = {t: (closes[t] * 1.1 if i % 2 else closes[t]) for i, t in enumerate(tags)}
+        score_batch(store.conn, result["batch_id"], {expiry: mixed}, "live", n_mc=100)
+        (s,) = daily_scores(store.conn)
+        assert s["contracts"] == len(tags) // 2 and s["mae_prev_close"] > 0
+
+        # A bad score can be removed: first prints, daily errors and the batch's scored time.
+        assert clear_score(store.conn, result["batch_id"]) == 1
+        assert not daily_scores(store.conn)
+        assert store.conn.execute("SELECT COUNT(*) FROM opening_predictions WHERE actual IS NOT NULL").fetchone()[0] == 0
+        assert batches(store.conn)[0]["scored_at"] is None
+    finally:
+        store.close()

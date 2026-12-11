@@ -63,6 +63,12 @@ def regime_observations(bars, trend_days: int = 5, vol_days: int = 5, sd_days: i
 class HiddenMarkovModel:
     """Three latent states, each with diagonal Gaussian emissions, and day-to-day stay and switch probabilities."""
 
+    # When the two non-stressed states differ in trend by less than this (in standard units of the trend
+    # observation), the model found volatility levels, not a trend state: both are named "calm" and a
+    # non-stressed day is called "trending" when its own trend observation is at least TREND_SPLIT.
+    MIN_TREND_GAP = 0.2   # real Nifty 2008-2026: 0.02; a synthetic market with a true trend regime: 0.43
+    TREND_SPLIT = 1.0     # |5-day move| of at least 1 standard deviation of 5-day moves
+
     def __init__(self, n_states: int = 3, n_init: int = 6, max_iter: int = 200, tol: float = 1e-5, seed: int = 0,
                  vol_floor: float = 1e-3):
         self.k = n_states
@@ -75,6 +81,7 @@ class HiddenMarkovModel:
         self.means = self.vols = self.trans = self.start = None
         self.loglik = -math.inf
         self.names: dict[int, str] = {}
+        self.trend_split: float | None = None   # set when trending comes from the trend observation (see MIN_TREND_GAP)
 
     # ---- internals ---------------------------------------------------------------------------
 
@@ -144,14 +151,23 @@ class HiddenMarkovModel:
             if best is None or result[0] > best[0]:
                 best = result
         self.loglik, self.means, self.vols, self.trans, self.start = best
+        self._name_states()
+        return self
+
+    def _name_states(self) -> None:
+        """Name the states by what they hold: the highest volatility and VIX is stressed, the clearly stronger
+        trend among the rest is trending, the remaining one is calm (see MIN_TREND_GAP for the other case)."""
         stress = self.means[:, 1] + self.means[:, 2]
         stressed = int(np.argmax(stress))
-        rest = [s for s in range(self.k) if s != stressed]
-        trending = max(rest, key=lambda s: self.means[s, 0])
-        self.names = {stressed: "stressed", trending: "trending"}
+        rest = sorted((s for s in range(self.k) if s != stressed), key=lambda s: self.means[s, 0])
+        self.names = {stressed: "stressed"}
+        self.trend_split = None
+        if len(rest) >= 2 and self.means[rest[-1], 0] - self.means[rest[0], 0] < self.MIN_TREND_GAP:
+            self.trend_split = self.TREND_SPLIT
+        elif rest:
+            self.names[rest[-1]] = "trending"
         for s in range(self.k):
             self.names.setdefault(s, "calm")
-        return self
 
     def filter(self, X) -> np.ndarray:
         """Probability of each state given data up to each day (no look-ahead)."""
@@ -166,18 +182,52 @@ class HiddenMarkovModel:
         beta = self._backward(log_b, _log(self.trans))
         return np.exp(alpha + beta - ll)
 
-    def regime_probabilities(self, probs: np.ndarray) -> list[dict]:
+    def regime_probabilities(self, probs: np.ndarray, X=None) -> list[dict]:
+        """Probability of each regime name per day. With `trend_split` set, pass the observations: a non-stressed
+        day's probability goes to trending when its trend observation reaches the split, otherwise to calm."""
+        trend = None
+        if self.trend_split is not None and X is not None:
+            trend = np.asarray(X, dtype=float)[-len(probs):, 0]
         out = []
-        for row in probs:
+        for i, row in enumerate(probs):
             by_name = {name: 0.0 for name in REGIMES}
             for state, p in enumerate(row):
-                by_name[self.names[state]] += float(p)
+                name = self.names[state]
+                if name == "calm" and trend is not None and trend[i] >= self.trend_split:
+                    name = "trending"
+                by_name[name] += float(p)
             out.append(by_name)
         return out
 
+    def calls(self, X) -> list[dict]:
+        """Regime probabilities for each day from data up to that day (filter, then name)."""
+        return self.regime_probabilities(self.filter(X), X)
+
+    def to_dict(self) -> dict:
+        return {"n_states": self.k, "center": self.center.tolist(), "scale": self.scale.tolist(),
+                "means": self.means.tolist(), "vols": self.vols.tolist(), "trans": self.trans.tolist(),
+                "start": self.start.tolist(), "names": {str(k): v for k, v in self.names.items()},
+                "trend_split": self.trend_split, "loglik": self.loglik, "features": list(FEATURE_NAMES)}
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "HiddenMarkovModel":
+        out = cls(n_states=int(raw["n_states"]))
+        for name in ("center", "scale", "means", "vols", "trans", "start"):
+            setattr(out, name, np.asarray(raw[name], dtype=float))
+        out.names = {int(k): v for k, v in raw["names"].items()}
+        out.trend_split = raw.get("trend_split")
+        out.loglik = float(raw.get("loglik", -math.inf))
+        return out
+
     def describe(self) -> dict:
+        names = {s: self.names[s] for s in range(self.k)}
+        if self.trend_split is not None:    # two volatility levels both named calm: tell them apart
+            calm = sorted((s for s in names if names[s] == "calm"), key=lambda s: self.means[s, 1])
+            for label, s in zip(("calm (quiet)", "calm (normal)"), calm):
+                names[s] = label
         return {
-            "states": {self.names[s]: {"means": dict(zip(FEATURE_NAMES, (self.means[s] * self.scale + self.center).tolist())),
+            "trend_split": self.trend_split,
+            "states": {names[s]: {"means": dict(zip(FEATURE_NAMES, (self.means[s] * self.scale + self.center).tolist())),
                                        "stay_probability": float(self.trans[s, s])} for s in range(self.k)},
             "loglik": self.loglik,
         }
@@ -195,7 +245,7 @@ def current_regime(bars, model: HiddenMarkovModel | None = None) -> RegimeCall:
     """Today's regime and its probability from the filtered state probabilities."""
     days, X = regime_observations(bars)
     model = model or HiddenMarkovModel().fit(X)
-    probs = model.regime_probabilities(model.filter(X))[-1]
+    probs = model.calls(X)[-1]
     regime = max(probs, key=probs.get)
     return RegimeCall(days[-1], regime, probs[regime], probs)
 
@@ -208,7 +258,7 @@ def regimes_without_look_ahead(bars, warmup: int = 120, refit_every: int = 40, s
     for i in range(warmup, len(days)):
         if model is None or (i - warmup) % refit_every == 0:
             model = HiddenMarkovModel(seed=seed).fit(X[: i + 1])
-        probs = model.regime_probabilities(model.filter(X[: i + 1]))[-1]
+        probs = model.calls(X[: i + 1])[-1]
         regime = max(probs, key=probs.get)
         out[days[i]] = RegimeCall(days[i], regime, probs[regime], probs)
     return out
@@ -253,13 +303,31 @@ def regime_separation(trades, a: str = "calm", b: str = "stressed") -> dict:
 _MODEL_CACHE: dict = {}
 
 
+def trained_regime_model(bars) -> HiddenMarkovModel | None:
+    """The regime model trained on the real Nifty history (optionselling/trained/regime.json), for real stored
+    bars only; None otherwise."""
+    from .volatility import is_real_history
+
+    if not is_real_history(bars):
+        return None
+    from .trained import load_model_json
+
+    raw = load_model_json("regime")
+    return HiddenMarkovModel.from_dict(raw["model"]) if raw else None
+
+
+def regime_model_for(bars, X, seed: int = 0) -> HiddenMarkovModel:
+    """The trained model on the real history, otherwise a fresh fit on `X` (the observations of `bars`)."""
+    return trained_regime_model(bars) or HiddenMarkovModel(seed=seed).fit(X)
+
+
 def regime_model_cached(bars, seed: int = 0) -> tuple[HiddenMarkovModel, list[str], np.ndarray]:
     """Fitted regime model (with its days and observations) reused while the same bars list is passed."""
     key = (id(bars), len(bars), bars[-1]["day"] if bars else None, seed)
     hit = _MODEL_CACHE.get(key)
     if hit is None:
         days, X = regime_observations(bars)
-        hit = (HiddenMarkovModel(seed=seed).fit(X), days, X)
+        hit = (regime_model_for(bars, X, seed), days, X)
         if len(_MODEL_CACHE) > 16:
             _MODEL_CACHE.clear()
         _MODEL_CACHE[key] = hit
@@ -271,7 +339,7 @@ def regime_view(bars) -> dict | None:
     if not bars or len(bars) < 60:
         return None
     model, days, X = regime_model_cached(bars)
-    probs = model.regime_probabilities(model.filter(X))[-1]
+    probs = model.calls(X)[-1]
     regime = max(probs, key=probs.get)
     return {"day": days[-1], "regime": regime, "probability": probs[regime], "probabilities": probs,
             "rules": rule_regime(bars).get(bars[-1]["day"]), "model": model.describe()}
