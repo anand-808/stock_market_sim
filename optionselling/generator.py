@@ -44,7 +44,7 @@ from .config import DEFAULT, Settings
 from .evaluator import EvaluatorSettings, HardRules, evaluate_entry
 from .picker import NO_TRADE, PickerRules, _regime_from, pick, sessions_to_expiry
 from .buyer import LimitBreach, BuyerExitRules, RiskBook, RiskLimits, trade_metrics
-from .strategies import FULL_LIBRARY, STRIKE_STYLES, build, pick_expiry, with_holding, with_strike_style
+from .strategies import CORE_KEYS, FULL_LIBRARY, STRIKE_STYLES, build, pick_expiry, with_holding, with_strike_style
 from .volatility import GJRGARCHForecaster, BaselineForecaster, rule_regime
 
 SIDES = ("selling", "buying")
@@ -194,7 +194,8 @@ class TradeGenerator:
         r = self.rules
         out = []
         for key, template in FULL_LIBRARY.items():
-            if template.family not in r.sides or (r.keys is not None and key not in r.keys):
+            # by default the desk's original set (CORE_KEYS); the others only when named in keys
+            if template.family not in r.sides or (key not in r.keys if r.keys is not None else key not in CORE_KEYS):
                 continue
             styled = any(s.rule.mode == "delta" for s in template.specs)
             for style in (r.strike_styles if styled else (AS_BUILT,)):

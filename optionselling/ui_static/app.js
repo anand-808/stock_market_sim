@@ -29,6 +29,7 @@
     riskLimits: {},
     edgeWindow: 1,
     pickRank: false,
+    suggest: false,
     generator: { show: false },
     newsImportance: "auto",
     exitManager: { on: false, wall_break: "exit", event_action: "tighten" },
@@ -47,6 +48,7 @@
     gttLoadedLegs: null,
     gttLoadedTitle: "",
     simlab: null,
+    simIndices: null,  // the Simulation tab's index box (from /data/indices)
     simlabPrevMode: "synthetic",
     groww: null,
     autoStep: false,
@@ -57,7 +59,7 @@
   // browser's localStorage, so a refresh continues where you were. Nothing leaves the device.
   const UI_STORE = "desk.ui.v1";
   const UI_KEEP = ["mode", "strategy", "chainView", "settings", "edits", "custom", "family", "afterDays",
-    "holding", "riskLimits", "edgeWindow", "pickRank", "basket", "basketTitle", "basketExitRules",
+    "holding", "riskLimits", "edgeWindow", "pickRank", "suggest", "basket", "basketTitle", "basketExitRules",
     "basketSLOverride", "basketTargetOverride", "basketTrailingSL", "gttLoadedLegs", "gttLoadedTitle",
     "simlabPrevMode", "autoStep"];
   const UI_MODES = ["synthetic", "live", "stored", "simlab", "groww"];
@@ -206,10 +208,12 @@
   }
 
   function newChart(box, label, aspect, minH, maxH) {
-    box.replaceChildren();
+    // Measure first, then swap the old chart for the new in one step: measuring an empty box made the page
+    // shorter for a moment, and the browser pulled the scroll up with it.
     const w = Math.max(260, Math.floor(box.clientWidth));
     const h = Math.round(Math.min(maxH, Math.max(minH, w * aspect)));
-    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: "img", "aria-label": label }, box);
+    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: "img", "aria-label": label });
+    box.replaceChildren(svg);
     return { svg, w, h };
   }
 
@@ -535,7 +539,7 @@
     }
     const body = { settings: ui.settings, templates, custom: ui.custom, after_days: ui.afterDays,
       risk_limits: ui.riskLimits, edge_window_days: ui.edgeWindow, carry_sessions: carrySessions(),
-      evaluate: { key: ui.strategy, holding: ui.holding }, picker: { rank: ui.pickRank },
+      evaluate: { key: ui.strategy, holding: ui.holding }, picker: { rank: ui.pickRank, suggest: ui.suggest },
       generator: Object.assign({}, ui.generator), chain_expiry: ui.chainExpiry || null };
     if (ui.mode === "synthetic") {
       body.source = { mode: "synthetic", action };
@@ -706,6 +710,131 @@
   }
 
   byId("pick-rank").addEventListener("change", () => { ui.pickRank = byId("pick-rank").checked; schedule("none"); });
+
+  // Best for now: the three strategies of the whole library that suit this minute's market (optionselling/suggest.py).
+  // On while the button is pressed; every refresh brings a new ranking as the market and the clock move.
+  const SIDE_WORD = { selling: "Selling", buying: "Buying" };
+  const escapeHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+  function useSuggestion(key, family) {
+    if (family && ui.family !== family) {
+      const tab = document.querySelector(`[data-family="${family}"]`);
+      if (tab) tab.click();
+    }
+    selectStrategy(key);
+    const build = byId("payoff-legend");
+    const card = build && build.closest("section.card");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function suggestSituation(sg) {
+    const s = sg.situation || {};
+    const t = sg.time || {};
+    const parts = [];
+    const trend = s.trend > 0 ? "up" : s.trend < 0 ? "down" : "no clear trend";
+    parts.push(`<b>${escapeHtml(s.regime || "–")}</b> market, ${s.trend ? "trend <b>" + trend + "</b>" : trend}${isNum(s.trend_z) ? " (z " + signed(s.trend_z, 2) + ")" : ""}`);
+    if (isNum(s.iv)) parts.push(`IV ${ivPct(s.iv, 1)} vs forecast ${ivPct(s.forecast, 1)}: <b>${escapeHtml(s.iv_verdict)}</b>`);
+    if (isNum(s.put_wall) && isNum(s.call_wall)) parts.push(`${s.inside_range ? "inside" : "outside"} the walls ${num(s.put_wall)}–${num(s.call_wall)}`);
+    parts.push(s.event ? `event ahead: <b>${escapeHtml(s.event)}</b>` : "no major event in the next day");
+    if (s.sharp_fall) parts.push("<b>sharp fall</b>" + (s.iv_spiked ? ", IV already spiked" : ""));
+    if (isNum(t.sessions_to_expiry)) parts.push(`${t.sessions_to_expiry} session${t.sessions_to_expiry === 1 ? "" : "s"} to expiry`);
+    if (isNum(t.minutes_left)) parts.push(t.minutes_left > 0 ? `${Math.floor(t.minutes_left / 60)}h ${t.minutes_left % 60}m of the session left` : "market closed");
+    const at = sg.at ? sg.at.slice(11, 16) : "";
+    return parts.join(" · ") + `. <span class="muted">As of ${escapeHtml(at)}: ${sg.considered} strategies scored, ` +
+      `${sg.evaluated} simulated${sg.shown_once ? ", " + sg.shown_once + " with the same payoff as another shown once" : ""}.</span>`;
+  }
+
+  function suggestCard(d, x, i) {
+    const card = div("suggest-card" + (x.key === ui.strategy ? " current" : "") + (x.blocked && x.blocked.length ? " blocked" : ""));
+    const view = findStrategy(d, x.key);
+    const icon = document.createElement("div");
+    icon.innerHTML = payoffIconSvg(view && view.icon, "sg-" + x.key);
+    const title = div("suggest-title", x.title);
+    const side = document.createElement("span");
+    side.className = "side";
+    side.textContent = SIDE_WORD[x.family] || x.family;
+    title.append(side);
+    const meta = div("strat-meta");
+    meta.innerHTML = view ? tileMeta(view) : "";
+    const n = x.numbers || {};
+    const nums = div("suggest-nums");
+    if (isNum(x.expected_pct)) nums.insertAdjacentHTML("beforeend", `<span title="The history-trained ranker's expected result to expiry, as a share of the capital the trade ties up">History model <b>${x.expected_pct >= 0 ? "+" : "−"}${Math.abs(x.expected_pct).toFixed(1)}%</b></span>`);
+    if (isNum(n.prob_profit)) nums.insertAdjacentHTML("beforeend", `<span>Chance of profit <b>${num(n.prob_profit * 100)}%</b></span>`);
+    if (isNum(n.expected_value)) nums.insertAdjacentHTML("beforeend", `<span>Expected <b>${n.expected_value >= 0 ? "+" : "−"}₹${num(Math.abs(n.expected_value))}</b></span>`);
+    if (isNum(n.tail_loss)) nums.insertAdjacentHTML("beforeend", `<span>Bad day (worst 5%) <b>−₹${num(Math.abs(n.tail_loss))}</b></span>`);
+    const why = document.createElement("ul");
+    why.className = "suggest-why";
+    for (const r of (x.reasons || []).slice(0, 6)) {
+      const li = document.createElement("li");
+      if (isNum(r.points)) li.className = r.points > 0 ? "plus" : "minus";
+      li.textContent = r.text;
+      why.append(li);
+    }
+    card.append(div("suggest-rank", String(i + 1)), icon.firstChild, title, meta);
+    if (nums.childNodes.length) card.append(nums);
+    card.append(why);
+    if (x.same_as && x.same_as.length) card.append(div("suggest-same", "Same payoff at expiry: " + x.same_as.join(", ")));
+    const chosen = x.key === ui.strategy;
+    const use = button(chosen ? "Selected" : "Use this", () => useSuggestion(x.key, x.family), "use-btn" + (chosen ? " quiet" : ""),
+      `Use suggestion ${i + 1}: ${x.title}`);
+    card.append(use);
+    return card;
+  }
+
+  function suggestBasis(sg) {
+    const m = sg.model;
+    if (sg.ranked_by !== "model" || !m) {
+      return "Ranked by rules: how each strategy's exposures fit the market now, and the entry evaluator's simulation.";
+    }
+    const yr = (s) => (s || "").slice(0, 4);
+    let text = `Ranked by a model trained on Nifty history ${yr(m.first_day)}–${yr(m.last_day)}: it ranks the six core ` +
+      "credit trades by their expected result and says when to stand aside. Tested year by year on unseen years, it beat " +
+      `the rule-based pick in ${m.beats_rules_years} of ${m.years} years and always selling a straddle in ` +
+      `${m.beats_straddle_years}`;
+    if (m.real_days) text += `; checked on ${m.real_days} days of real NSE prices too`;
+    return text + ". Ties keep its order. Other ideas below are ranked by rules.";
+  }
+
+  function drawSuggest(d) {
+    const btn = byId("suggest-btn");
+    const body = byId("suggest-body");
+    btn.setAttribute("aria-pressed", String(!!ui.suggest));
+    btn.textContent = ui.suggest ? "Hide suggestions" : "Suggest the best 3";
+    body.hidden = !ui.suggest;
+    if (!ui.suggest) { body.replaceChildren(); return; }
+    const sg = d && d.picks && d.picks.suggest;
+    if (!sg) { body.replaceChildren(div("note", "Working out the best three… (needs at least 10 days of history)")); return; }
+    if (sg.error) { body.replaceChildren(div("note", "No suggestions: " + sg.error)); return; }
+    const parts = [];
+    const sit = div("suggest-situation");
+    sit.innerHTML = suggestSituation(sg);
+    parts.push(sit);
+    parts.push(div("suggest-basis", suggestBasis(sg)));
+    if (sg.no_trade && sg.no_trade.best) {
+      const aside = div("suggest-aside");
+      aside.innerHTML = "<b>Standing aside looks best right now.</b> " +
+        escapeHtml((sg.no_trade.reasons || []).join("; ") || "nothing scores above no trade") +
+        ". The three below are the best if you do trade.";
+      parts.push(aside);
+    }
+    const grid = div("suggest-grid");
+    sg.top.forEach((x, i) => grid.append(suggestCard(d, x, i)));
+    parts.push(grid);
+    if (sg.next && sg.next.length) {
+      const next = div("suggest-next", "Next closest: ");
+      for (const x of sg.next) next.append(button(x.title, () => useSuggestion(x.key, x.family), "quiet", `Use ${x.title}`));
+      next.append("· or browse all of them below.");
+      parts.push(next);
+    }
+    body.replaceChildren(...parts);
+  }
+
+  byId("suggest-btn").addEventListener("click", () => {
+    ui.suggest = !ui.suggest;
+    saveUi();
+    drawSuggest(ui.data);
+    if (ui.suggest) schedule("none");
+  });
 
   function drawEvaluation(d) {
     const box = byId("eval-box");
@@ -1126,19 +1255,108 @@
     return item;
   }
 
+  const OUTLOOK_ORDER = ["neutral", "bullish", "bearish", "volatile"];
+  const OUTLOOK_TITLES = { neutral: "Range-bound", bullish: "Bullish", bearish: "Bearish",
+    volatile: "Big move either way", custom: "Your own" };
+  const CUSTOM_ABOUT = "Your own legs: any strikes, sides and units, priced from the chain.";
+
+  // A strategy's own payoff at expiry as a small picture: green where it ends in profit, red where in loss, the
+  // zero line and today's spot. Colours come from the theme (style.css), so light and dark each get their own.
+  function payoffIconSvg(icon, key) {
+    const W = 100, H = 40, pad = 3;
+    if (!icon || !icon.pnl || icon.pnl.length < 2) {
+      return `<svg class="payoff-icon" viewBox="0 0 ${W} ${H}" aria-hidden="true">` +
+        `<line class="pi-axis" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/>` +
+        `<path class="pi-plus" d="M${W / 2 - 7} ${H / 2}h14M${W / 2} ${H / 2 - 7}v14"/></svg>`;
+    }
+    const xs = icon.prices, ys = icon.pnl.map((v) => (isNum(v) ? v : 0));
+    const lo = Math.min(0, ...ys), hi = Math.max(0, ...ys), span = hi - lo || 1;
+    const x = (i) => (i / (ys.length - 1)) * W;
+    const y = (v) => pad + (1 - (v - lo) / span) * (H - 2 * pad);
+    const y0 = y(0).toFixed(2);
+    const pts = ys.map((v, i) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(" ");
+    const area = `0,${y0} ${pts} ${W},${y0}`;
+    const sx = isNum(icon.spot) ? ((icon.spot - xs[0]) / (xs[xs.length - 1] - xs[0])) * W : null;
+    const id = "pi-" + String(key).replace(/[^a-z0-9_-]/gi, "");
+    return `<svg class="payoff-icon" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">` +
+      `<defs><clipPath id="${id}-up"><rect x="0" y="0" width="${W}" height="${y0}"/></clipPath>` +
+      `<clipPath id="${id}-dn"><rect x="0" y="${y0}" width="${W}" height="${(H - y(0)).toFixed(2)}"/></clipPath></defs>` +
+      `<polygon class="pi-gain" points="${area}" clip-path="url(#${id}-up)"/>` +
+      `<polygon class="pi-loss" points="${area}" clip-path="url(#${id}-dn)"/>` +
+      `<line class="pi-axis" x1="0" x2="${W}" y1="${y0}" y2="${y0}"/>` +
+      (sx !== null && sx > 0 && sx < W ? `<line class="pi-spot" x1="${sx.toFixed(2)}" x2="${sx.toFixed(2)}" y1="0" y2="${H}"/>` : "") +
+      `<polyline class="pi-line" points="${pts}"/></svg>`;
+  }
+
+  function tileMeta(s) {
+    if (s.error) return s.key === CUSTOM ? "Add legs to see it" : "Not available on this chain";
+    const prem = s.net_premium;
+    const money = isNum(prem) ? (prem >= 0 ? `<span class="credit">Credit ₹${num(prem)}</span>`
+      : `<span class="debit">Debit ₹${num(-prem)}</span>`) : "";
+    // the strategy's own flag: a finite worst case can still be huge (Nifty cannot go below zero)
+    const capped = typeof s.defined_risk === "boolean" ? s.defined_risk : isNum(s.max_loss);
+    const risk = capped ? "risk capped" : "open risk";
+    return money + (money ? " · " : "") + risk;
+  }
+
+  // The tiles are built once per set of strategies and then only refreshed in place: a live refresh every few
+  // seconds does not rebuild them, so the page and the sideways rows on the phone keep their scroll.
   function drawStrategyTabs(d) {
     const box = byId("strategy-tabs");
-    box.replaceChildren();
-    const tabs = d.strategies.filter((s) => s.key !== CUSTOM && s.family === ui.family)
-      .map((s) => ({ key: s.key, title: s.title, edited: s.edited }));
     document.querySelectorAll("[data-family]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.family === ui.family)));
-    tabs.push({ key: CUSTOM, title: "Custom strategy", edited: false });
-    for (const t of tabs) {
-      const b = button(t.title, () => selectStrategy(t.key), t.edited ? "edited" : "");
-      b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", String(t.key === ui.strategy));
-      if (t.edited) b.title = "Edited";
-      box.append(b);
+    const list = d.strategies.filter((s) => s.key !== CUSTOM && s.family === ui.family);
+    const custom = Object.assign({}, findStrategy(d, CUSTOM) || { key: CUSTOM, error: "no legs" },
+      { title: "Custom strategy", about: CUSTOM_ABOUT });
+    const groups = OUTLOOK_ORDER.map((o) => [o, list.filter((s) => (s.outlook || "neutral") === o)]).filter(([, g]) => g.length);
+    groups.push(["custom", [custom]]);
+    const shape = groups.map(([o, g]) => o + ":" + g.map((s) => s.key).join(",")).join("|");
+    if (box.dataset.shape !== shape) {
+      box.dataset.shape = shape;
+      const frag = document.createDocumentFragment();
+      for (const [o, g] of groups) {
+        const sec = div("strat-group");
+        const grid = div("strat-grid");
+        grid.setAttribute("role", "listbox");
+        grid.setAttribute("aria-label", OUTLOOK_TITLES[o]);
+        for (const s of g) {
+          const t = document.createElement("button");
+          t.type = "button";
+          t.className = "strat-tile";
+          t.dataset.key = s.key;
+          t.setAttribute("role", "option");
+          t.innerHTML = '<span class="pi-box"></span><span class="strat-name"></span><span class="strat-meta"></span>';
+          t.addEventListener("click", () => selectStrategy(s.key));
+          grid.append(t);
+        }
+        sec.append(div("strat-group-title", o === "custom" ? OUTLOOK_TITLES[o] : OUTLOOK_TITLES[o] + " · " + g.length), grid);
+        frag.append(sec);
+      }
+      box.replaceChildren(frag);
+    }
+    let chosen = null;
+    for (const [, g] of groups) {
+      for (const s of g) {
+        const t = box.querySelector(`[data-key="${s.key}"]`);
+        if (!t) continue;
+        const on = s.key === ui.strategy;
+        if (on) chosen = s;
+        t.setAttribute("aria-selected", String(on));
+        t.classList.toggle("edited", !!s.edited && s.key !== CUSTOM);
+        t.classList.toggle("unavailable", !!s.error && s.key !== CUSTOM);
+        t.title = s.about || "";
+        t.querySelector(".strat-name").textContent = s.title;
+        t.querySelector(".strat-meta").innerHTML = tileMeta(s);
+        const svg = payoffIconSvg(s.error ? null : s.icon, s.key);
+        const holder = t.querySelector(".pi-box");
+        if (holder.dataset.svg !== svg) { holder.dataset.svg = svg; holder.innerHTML = svg; }
+      }
+    }
+    const about = byId("strategy-about");
+    about.innerHTML = "";
+    if (chosen && chosen.about) {
+      const b = document.createElement("b");
+      b.textContent = chosen.title;
+      about.append(b, " · " + chosen.about);
     }
   }
 
@@ -1152,6 +1370,7 @@
     }
     drawStrategy(ui.data);
     drawPicks(ui.data);
+    drawSuggest(ui.data);
     drawSimulator(ui.data);
     schedule("none");
   }
@@ -1841,16 +2060,21 @@
     const a = document.activeElement;
     if (a && a !== document.body && a.matches("input, select, textarea, button")) {
       const r = a.getBoundingClientRect();
-      if (r.height && r.bottom > 0 && r.top < window.innerHeight) out.push([a, r.top]);
+      if (r.height && r.bottom > 0 && r.top < window.innerHeight) out.push([a, a.id, r.top]);
     }
-    const marked = [];
+    const marked = [], spanning = [];
     for (const el of document.querySelectorAll("[id]")) {
       if (el.closest(PLACE_SKIP)) continue;   // the header and menus stay put on screen: no use as a marker
       const r = el.getBoundingClientRect();
-      if (r.height && r.top >= 0 && r.top < window.innerHeight) marked.push([el, r.top]);
+      if (!r.height) continue;
+      if (r.top >= 0 && r.top < window.innerHeight) marked.push([el, el.id, r.top]);
+      else if (r.top < 0 && r.bottom > 0) spanning.push([el, el.id, r.top]);
     }
-    marked.sort((x, y) => x[1] - y[1]);
-    return out.concat(marked.slice(0, 12));
+    marked.sort((x, y) => x[2] - y[2]);
+    // No marked top on screen (one tall card fills it): fall back to the blocks that run across the top of the
+    // screen, the innermost first.
+    spanning.sort((x, y) => y[2] - x[2]);
+    return out.concat(marked.slice(0, 12), spanning.slice(0, 6));
   }
 
   function keepPlace(fn) {
@@ -1862,9 +2086,11 @@
         return fn.apply(this, args);
       } finally {
         placeDepth -= 1;
-        for (const [el, top] of anchors) {
-          if (!el.isConnected) continue;
-          const r = el.getBoundingClientRect();
+        for (const [el, id, top] of anchors) {
+          // a block the redraw built anew (a position card) is found again by its id
+          const now = el.isConnected ? el : id ? document.getElementById(id) : null;
+          if (!now) continue;
+          const r = now.getBoundingClientRect();
           if (!r.height) continue;
           const moved = r.top - top;
           if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
@@ -1873,6 +2099,7 @@
       }
     };
   }
+  window.deskKeepPlace = keepPlace;   // shell.js and footprint.js redraw parts of the page too
 
   const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function expiryLabel(iso) {
@@ -1905,7 +2132,7 @@
     const sel = box.querySelector('[aria-selected="true"]');
     if (sel && box.dataset.shown !== current) {
       box.dataset.shown = current;
-      sel.scrollIntoView({ block: "nearest", inline: "nearest" });
+      scrollWithin(box.parentElement, sel);   // only the expiry row: scrollIntoView also moved the page
     }
   }
 
@@ -1917,18 +2144,46 @@
     refresh("none");
   });
 
+  // The day's figures under each index: previous close, open, high, low, close. Live, open/high/low wait for 09:15
+  // and close for the 15:30 close; History shows the day's own.
+  function indexDay(i, strip) {
+    if (!("open" in i)) return "";
+    const wait = { open: "Shown from the 09:15 open", high: "Shown from the 09:15 open",
+      low: "Shown from the 09:15 open", close: "Shown after the 15:30 close" };
+    const cell = (label, key) => {
+      const v = i[key];
+      const tip = !isNum(v) && strip.live && wait[key] ? ` title="${wait[key]}"` : "";
+      return `<span class="idx-cell"${tip}><span class="idx-k">${label}</span>` +
+        `<span class="idx-v">${isNum(v) ? num(v, 2) : "—"}</span></span>`;
+    };
+    return `<span class="idx-ohlc">${cell("Prev close", "prev_close")}${cell("Open", "open")}` +
+      `${cell("High", "high")}${cell("Low", "low")}${cell("Close", "close")}</span>`;
+  }
+
+  // Bring a child into view inside its own sideways-scrolling box without moving the page. (scrollIntoView
+  // scrolls every scrolling ancestor, the window too: opening the Live tab jumped down to the option chain.)
+  function scrollWithin(box, el, center) {
+    if (!box || !el) return;
+    const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (center) box.scrollLeft += (r.left + r.width / 2) - (b.left + b.width / 2);
+    else if (r.left < b.left) box.scrollLeft += r.left - b.left;
+    else if (r.right > b.right) box.scrollLeft += r.right - b.right;
+  }
+
   function drawIndexStrip(d) {
-    const strip = d.indices;
+    // The Simulation tab has its own box (the same three indices), the market pages take it from the view.
+    const strip = ui.mode === "simlab" ? ui.simIndices : d && d.indices;
     const box = byId("index-strip");
     if (!strip || !strip.items) { box.hidden = true; return; }
     box.hidden = false;
+    box.classList.toggle("with-day", strip.items.some((i) => "open" in i));
     box.innerHTML = strip.items.map((i) => {
       const has = isNum(i.change);
       const cls = !has ? "" : i.change >= 0 ? "idx-up" : "idx-down";
       const chg = has ? `${signed(i.change, 2)} (${signed(i.change_pct, 2)}%)` : "";
       return `<div class="idx ${cls}"><span class="idx-name">${i.name}</span>` +
         `<span class="idx-price">${isNum(i.ltp) ? num(i.ltp, 2) : "—"}</span>` +
-        `<span class="idx-chg">${chg}</span></div>`;
+        `<span class="idx-chg">${chg}</span>${indexDay(i, strip)}</div>`;
     }).join("") + (strip.note ? `<div class="idx-note">${strip.note}</div>` : "") +
       (strip.live ? '<span class="idx-live" title="Live from the broker">LIVE</span>' : "");
   }
@@ -1945,6 +2200,7 @@
     drawSummary(d);
     drawStrategy(d);
     drawPicks(d);
+    drawSuggest(d);
     drawEvaluation(d);
     drawEdge(d);
     drawCarry(d);
@@ -2188,6 +2444,15 @@
     const d = new Date(iso + "T12:00:00");
     return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
   }
+  // A day tab's name: short for this year's days ("Thu 10 Dec"), with the year for older ones ("15 Dec 2017").
+  function dayTabName(iso) {
+    if (iso === localToday()) return "Today";
+    const d = new Date(iso + "T12:00:00");
+    if (iso.slice(0, 4) === localToday().slice(0, 4)) {
+      return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+    }
+    return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
 
   // The selected day's label, what exists for it, and when it will be deleted.
   function showDayInfo(info) {
@@ -2197,8 +2462,13 @@
     box.hidden = false;
     byId("day-tag").textContent = info.keep ? `${info.label} · kept` : info.label;
     byId("day-tag").dataset.source = info.source;
+    const tomorrow = new Date(localToday() + "T12:00:00");
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const goes = !info.expires ? ""
+      : info.expires === tomorrow.toLocaleDateString("en-CA") ? "removed tomorrow"
+        : `removed on ${dayName(info.expires)}`;
     const when = info.keep ? "kept until you delete it"
-      : info.expires ? `deleted on ${dayName(info.expires)}` : "";
+      : info.recent ? `one of the last ${ui.recentDays || 5} trading days · ${goes}` : goes;
     byId("day-avail").textContent = [info.describe, when].filter(Boolean).join(" · ");
     byId("day-keep").textContent = info.keep ? "Stop keeping" : "Keep";
   }
@@ -2216,23 +2486,39 @@
       days.replaceChildren();
       const info = {};
       for (const d of c.day_info || []) info[d.day] = d;
-      for (const dd of c.days.slice(-20)) {   // the days on the desk (a week, plus any you kept)
+      // Every stored day is a tab, oldest first: the last few trading days, plus any day fetched from the calendar
+      // (gone the next day unless kept). The row scrolls sideways when they do not fit.
+      ui.storedDays = new Set(c.days);
+      let selectedTab = null;
+      for (const dd of c.days) {
         const meta = info[dd];
-        const b = button(dayName(dd), () => loadCaptures(dd));
+        const b = button(dayTabName(dd), () => loadCaptures(dd));
+        b.title = dayName(dd);                              // replaced below with the label when the day has one
         if (meta) {
           const tag = document.createElement("span");
           tag.className = "day-pill-tag";
           tag.dataset.source = meta.source;
           tag.textContent = meta.keep ? "kept" : meta.label.toLowerCase();
-          b.append(" ", tag);
+          if (meta.keep) tag.dataset.kept = "1";
+          b.append(tag);
+          b.title = `${dayName(dd)} · ${meta.label}${meta.keep ? " · kept" : ""}`;
         }
         b.setAttribute("role", "tab");
         b.setAttribute("aria-selected", String(dd === c.day));
+        if (dd === c.day) selectedTab = b;
         days.append(b);
       }
+      // Show the open day's tab: scroll the tab row (only the row, never the page) so it is in view.
+      if (selectedTab) {
+        days.scrollLeft = Math.max(0, selectedTab.offsetLeft + selectedTab.offsetWidth - days.clientWidth + 8);
+      }
+      ui.canFetch = c.can_fetch !== false;
+      ui.recentDays = c.recent_days;
       showDayInfo(c.day ? info[c.day] : null);
-      byId("fetch-row").hidden = c.can_fetch === false;
+      byId("fill").hidden = !ui.canFetch;
+      byId("day-refetch").hidden = !ui.canFetch;
       byId("fetch-date").max = localToday();
+      if (c.day) byId("fetch-date").value = c.day;
       ui.captures = c.captures;
       loadCoverage();
       if (!c.captures.length) { showCapturePosition(); setNotice(EMPTY_STORE); return; }
@@ -2281,11 +2567,9 @@
       setNotice("Could not delete the day: " + err.message);
     }
   });
-  byId("fetch-go").addEventListener("click", async () => {
-    const day = byId("fetch-date").value;
+  // Fetch a day from NSE and INDstocks (replacing what was stored for it), then open it.
+  async function fetchDay(day, btn, idle) {
     const status = byId("fetch-status");
-    if (!day) { status.textContent = "Pick a day first."; return; }
-    const btn = byId("fetch-go");
     btn.disabled = true;
     btn.textContent = "Fetching…";
     status.textContent = `Fetching ${dayName(day)} from NSE and INDstocks… this can take up to a minute.`;
@@ -2302,8 +2586,34 @@
       status.textContent = "Could not fetch: " + err.message;
     } finally {
       btn.disabled = false;
-      btn.textContent = "Fetch";
+      btn.textContent = idle;
     }
+  }
+  // The calendar: a stored day opens at once; any other day is fetched first (on the desk server only).
+  async function openDay() {
+    const day = byId("fetch-date").value;
+    const status = byId("fetch-status");
+    if (!day) { status.textContent = "Pick a day on the calendar first."; return; }
+    if (ui.storedDays && ui.storedDays.has(day)) {
+      status.textContent = `${dayName(day)} is stored: opened it.`;
+      await loadCaptures(day);
+      return;
+    }
+    const weekday = new Date(day + "T12:00:00").getDay();
+    if (weekday === 0 || weekday === 6) {
+      status.textContent = `${dayName(day)} is a ${weekday === 0 ? "Sunday" : "Saturday"}: the market was closed. Pick a weekday.`;
+      return;
+    }
+    if (!ui.canFetch) {
+      status.textContent = `${dayName(day)} is not stored here. This copy cannot fetch: fetch it on the desk, then it shows here too.`;
+      return;
+    }
+    await fetchDay(day, byId("fetch-go"), "Open");
+  }
+  byId("fetch-go").addEventListener("click", openDay);
+  byId("fetch-date").addEventListener("keydown", (ev) => { if (ev.key === "Enter") openDay(); });
+  byId("day-refetch").addEventListener("click", () => {
+    if (ui.dayShown) fetchDay(ui.dayShown.day, byId("day-refetch"), "Fetch again");
   });
   byId("fill").addEventListener("click", async () => {
     const btn = byId("fill");
@@ -2334,6 +2644,7 @@
     byId("groww-panel").hidden = mode !== "groww";
     byId("desk-layout").hidden = mode === "simlab" || mode === "groww";
     byId("coverage-card").hidden = mode !== "stored";
+    drawIndexStrip(ui.data);   // the Simulation tab and the market pages each have their own index box
     setNotice("");
     if (mode !== "live") hideTokenBanner();
     if (mode === "synthetic") refresh("none");
@@ -2866,7 +3177,7 @@
           ui.simlab = msg.simlab;
           updateSimlabBadge(msg.simlab);
           if (ui.mode === "simlab" && msg.simlab.live_mode) {
-            renderSimlab(msg.simlab);
+            renderSimlab(msg.simlab, { tick: true });
           }
         }
       } catch (e) { /* ignore malformed tick frame */ }
@@ -3067,7 +3378,19 @@
     }
   }
 
+  async function loadSimIndices() {
+    try {
+      ui.simIndices = await getJson("/data/indices?for=simlab");
+    } catch (err) {
+      ui.simIndices = null;   // no box rather than an error: the phone copy has no server to ask
+    }
+    if (ui.mode === "simlab") drawIndexStrip(null);
+  }
+  // Every 5 seconds while the Simulation tab is open (and the page is visible), like the live market's box.
+  setInterval(() => { if (ui.mode === "simlab" && !document.hidden) loadSimIndices(); }, 5000);
+
   async function loadSimlab() {
+    loadSimIndices();
     try {
       const res = await getJson(`/data/simlab?source_mode=${encodeURIComponent(ui.simlabPrevMode)}`);
       ui.simlab = res;
@@ -3118,7 +3441,15 @@
     badge.hidden = n === 0;
   }
 
-  function renderSimlab(s) {
+  const SIMLAB_SCROLL_QUIET_MS = 1200;
+  let simlabScrollAt = 0;
+  let simlabScrollTimer = null;
+  // scroll does not bubble: listen in the capture phase for any leg table scrolled sideways
+  byId("simlab-positions").addEventListener("scroll", (e) => {
+    if (e.target.classList && e.target.classList.contains("table-wrap")) simlabScrollAt = Date.now();
+  }, { capture: true, passive: true });
+
+  function renderSimlab(s, opts) {
     if (!s) return;
     updateSimlabBadge(s);
     const isLive = !!s.live_mode;
@@ -3215,13 +3546,24 @@
 
     const posBox = byId("simlab-positions");
     const editingLevel = document.activeElement && posBox.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
-    if (!editingLevel) {
+    // A live tick while a leg table is being scrolled sideways waits until the scrolling stops (a rebuilt table
+    // would jump back to the left); a click's own result always draws at once.
+    const scrolling = opts && opts.tick && Date.now() - simlabScrollAt < SIMLAB_SCROLL_QUIET_MS;
+    if (scrolling) {
+      clearTimeout(simlabScrollTimer);
+      simlabScrollTimer = setTimeout(() => { if (ui.mode === "simlab" && ui.simlab) renderSimlab(ui.simlab, { tick: true }); },
+        SIMLAB_SCROLL_QUIET_MS);
+    }
+    if (!editingLevel && !scrolling) {
+      const scrollKept = {};   // each position's leg table keeps its sideways scroll across the rebuild
+      posBox.querySelectorAll(".table-wrap[data-trade]").forEach((w) => { scrollKept[w.dataset.trade] = w.scrollLeft; });
       posBox.replaceChildren();
       if (!s.positions.length) {
         posBox.append(div("note", "No positions in Simulation yet. Build a strategy or click any LTP on Live or Practice market, add it to the Order Basket, and click Execute in Simulation."));
       } else {
         for (const p of s.positions) {
           const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss"));
+          card.id = "simlab-pos-" + p.trade_id;
           const head = div("simlab-pos-head");
           const title = div("simlab-pos-title");
           title.append(
@@ -3308,8 +3650,10 @@
             }
           }
           wrap.append(tbl);
+          wrap.dataset.trade = p.trade_id;
           card.append(wrap);
           posBox.append(card);
+          if (scrollKept[p.trade_id]) wrap.scrollLeft = scrollKept[p.trade_id];
         }
       }
     }
@@ -3960,6 +4304,8 @@
   renderBasket = keepPlace(renderBasket);
   renderGroww = keepPlace(renderGroww);
   renderWatchlist = keepPlace(renderWatchlist);
+  drawIndexStrip = keepPlace(drawIndexStrip);
+  drawSuggest = keepPlace(drawSuggest);
 
   buildStaticFields();
   if (window.innerWidth < 1100) byId("inputs-details").open = false;

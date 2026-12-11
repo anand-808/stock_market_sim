@@ -111,8 +111,19 @@
 
   // ---------------------------------------------------------------- chart
 
+  // Each live refresh (every 2 s) redraws the chart: the chart box keeps its scroll, and the page its place.
   function draw() {
+    const scroller = byId("fp-scroll");
+    const view = st.fitKey, left = scroller.scrollLeft, top = scroller.scrollTop;
+    (window.deskKeepPlace || ((fn) => fn))(drawChart)();
+    // the same view redrawn: the chart box goes back to where you had scrolled it (a new view is fitted in drawChart)
+    if (st.fitKey === view) { scroller.scrollLeft = left; scroller.scrollTop = top; }
+  }
+
+  function drawChart() {
     const d = st.data;
+    // measured before the old chart goes: an empty chart box would shrink and lose its scroll
+    const scrollW = byId("fp-scroll").clientWidth;
     card.replaceChildren();
     if (!d) return;
     const cs = d.candles;
@@ -122,7 +133,7 @@
       return;
     }
     const row = d.row, dp = decimals(row);
-    const narrow = (byId("fp-scroll").clientWidth || 800) < 560;
+    const narrow = (scrollW || 800) < 560;
     const rowH = narrow ? 15 : 16;
     const colW = colWidth(), gap = 6, gutter = 58, axisW = 66, top = 22, foot = 4 * 17 + 10;
     let hi = -Infinity, lo = Infinity;
