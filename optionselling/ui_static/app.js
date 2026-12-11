@@ -2188,6 +2188,15 @@
     const d = new Date(iso + "T12:00:00");
     return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
   }
+  // A day tab's name: short for this year's days ("Thu 10 Dec"), with the year for older ones ("15 Dec 2017").
+  function dayTabName(iso) {
+    if (iso === localToday()) return "Today";
+    const d = new Date(iso + "T12:00:00");
+    if (iso.slice(0, 4) === localToday().slice(0, 4)) {
+      return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+    }
+    return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
 
   // The selected day's label, what exists for it, and when it will be deleted.
   function showDayInfo(info) {
@@ -2225,25 +2234,23 @@
       if (c.day && !shown.includes(c.day)) shown.unshift(c.day);
       for (const dd of shown) {
         const meta = info[dd];
-        const b = button(dayName(dd), () => loadCaptures(dd));
+        const b = button(dayTabName(dd), () => loadCaptures(dd));
+        b.title = dayName(dd);                              // replaced below with the label when the day has one
         if (meta) {
           const tag = document.createElement("span");
           tag.className = "day-pill-tag";
           tag.dataset.source = meta.source;
           tag.textContent = meta.keep ? "kept" : meta.label.toLowerCase();
-          b.append(" ", tag);
+          if (meta.keep) tag.dataset.kept = "1";
+          b.append(tag);
+          b.title = `${dayName(dd)} · ${meta.label}${meta.keep ? " · kept" : ""}`;
         }
         b.setAttribute("role", "tab");
         b.setAttribute("aria-selected", String(dd === c.day));
         days.append(b);
       }
       const more = c.days.filter((dd) => !shown.includes(dd)).length;
-      if (more) {
-        const hint = document.createElement("span");
-        hint.className = "muted small day-more";
-        hint.textContent = `+${more} more · on the calendar`;
-        days.append(hint);
-      }
+      byId("day-more").textContent = more ? `+${more} more stored` : "";
       ui.canFetch = c.can_fetch !== false;
       showDayInfo(c.day ? info[c.day] : null);
       byId("fill").hidden = !ui.canFetch;

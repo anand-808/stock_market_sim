@@ -1020,10 +1020,14 @@ html { overflow-anchor: none; }
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); pointer-events: none; }
 
 /* History: day labels, what exists for a day, fetching a real day */
-.day-pill-tag { font-size: 0.72em; padding: 0 0.45em; border-radius: 0.6em; background: var(--wash); color: var(--text-muted); }
-.day-pill-tag[data-source="fetched"] { color: var(--series-1); }
-.day-pill-tag[data-source="recorded"] { color: var(--good-text); }
-.day-pill-tag[data-source="demo"] { color: var(--series-2); }
+/* A day tab's source as a small dot (its name is in the tab's tooltip and in the line below the tabs);
+   a kept day's dot is a ring. */
+.day-pill-tag { display: inline-block; width: 7px; height: 7px; margin-left: 6px; vertical-align: middle;
+  border-radius: 50%; background: var(--text-muted); font-size: 0; overflow: hidden; }
+.day-pill-tag[data-source="fetched"] { background: var(--series-1); }
+.day-pill-tag[data-source="recorded"] { background: var(--good-text); }
+.day-pill-tag[data-source="demo"] { background: var(--series-2); }
+.day-pill-tag[data-kept="1"] { background: transparent; box-shadow: inset 0 0 0 2px var(--text-secondary); }
 .day-tag[data-source="fetched"] { color: var(--series-1); }
 .day-tag[data-source="recorded"] { color: var(--good-text); }
 .day-tag[data-source="demo"] { color: var(--series-2); }
@@ -1033,3 +1037,8 @@ html { overflow-anchor: none; }
 .fetch-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; margin-top: 0.75rem; }
 #fetch-status { margin: 0.4rem 0 0; }
 .day-more{align-self:center;padding:0 .5em;white-space:nowrap}
+.days-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem}
+.days-bar #days{flex:0 1 auto;min-width:0}
+.days-bar #days button{white-space:nowrap}
+.day-pick{display:flex;align-items:center;gap:.4rem;margin-left:auto}
+.day-pick input[type=date]{min-width:9.5em}

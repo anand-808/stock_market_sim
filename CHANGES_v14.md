@@ -18,8 +18,10 @@
 - Weekends and future days are refused. On the phone copy, which has no server, the fetch box is hidden.
 
 ## Five day tabs and a calendar
-- The History bar shows the **5 newest days** as tabs, with "+N more · on the calendar" when more are stored.
-- The **Any day** calendar opens any day: a stored day opens at once (and gets a tab while it is open), any other
+- The History bar shows the **5 newest days** as tabs (short names: "Thu, Dec 10"; older years with the year),
+  each with a coloured dot for where it came from (blue fetched, green recorded, orange demo; a ring when kept).
+  The full label is in the tab's tooltip and in the line below the tabs.
+- The **calendar sits at the right end of the tab row**, with "+N more stored" beside it. It opens any day: a stored day opens at once (and gets a tab while it is open), any other
   weekday is fetched first. Weekends are refused on the page. On the phone copy, which cannot fetch, the calendar
   still opens stored days.
 - **Fetch again** next to Keep refetches the open day, for example to get 5-minute prices after connecting INDstocks.
