@@ -81,6 +81,7 @@ from .feeds import (
     create_broker_feed,
 )
 from .groww import GrowwTrader
+from . import history_days as hist
 from .model import ChainFrame, ChainRow, Kind, finite
 from .pricing import price_chain
 from .desk_merge import MAX_IMPORT_BYTES, export_bundle, import_bundle
@@ -270,6 +271,9 @@ class DeskState:
         self._autorun_last_wall = 0.0
         self._simlab_last_wall = 0.0
         self._simlab_last_error = ""
+        self._history_rotated_on: date | None = None    # History keeps a week: rotation runs once a day
+        self._history_autofetch_on: date | None = None  # the evening fetch of the day just ended, once a day
+        self._history_fetching = False
         self._guard_conn = None          # the desk's side of the exit guard process (optionselling/exit_guard.py)
         self._guard_beat_wall = 0.0
         self._guard_holder: str | None = None   # who exits live SimLab positions: "guard" or "desk"
@@ -1432,6 +1436,10 @@ class DeskState:
         except Exception:
             log.exception("opening model timer failed")
         try:
+            self.history_housekeeping()
+        except Exception:
+            log.exception("history housekeeping failed")
+        try:
             self._own_daily_bar()
         except Exception:
             log.exception("daily bar after the close failed")
@@ -1882,9 +1890,10 @@ class DeskState:
         try:
             latest = store.latest_capture_time()
             if latest is not None and abs((ts - localize(latest, self.cfg)).total_seconds()) < \
-                    self.cfg.capture_interval_minutes * 60:
+                    self.cfg.record_interval_minutes * 60:
                 return False
             store.save_frame(frame)
+            hist.register_day(store, ts.date(), "recorded", now_local(self.cfg))
             return True
         except Exception:   # recording is a convenience: never let it break the live view
             return False
@@ -2527,6 +2536,7 @@ class DeskState:
     def captures(self, day: date | None = None) -> dict:
         store = self._store()
         try:
+            day_info = hist.day_list(store, now_local(self.cfg), self.cfg)
             days = store.capture_days()
             day = day or (days[-1] if days else None)
             rows = []
@@ -2536,6 +2546,10 @@ class DeskState:
             store.close()
         return jsonable({
             "days": days,
+            "day_info": day_info,
+            "keep_days": self.cfg.history_keep_days,
+            "can_fetch": True,
+            "fetching": self._history_fetching,
             "day": day,
             "captures": [{"capture_id": r["capture_id"], "ts": r["ts_local"], "kind": r["kind"],
                           "flags": r["flags"]} for r in rows],
@@ -2577,10 +2591,118 @@ class DeskState:
                 store.save_frame(
                     feed.fetch_frame(close_dt + timedelta(minutes=self.cfg.eod_capture_delay_minutes)), kind="eod"
                 )
+                hist.register_day(store, day, "demo", now_local(self.cfg), replace=True)
                 written.append(day)
         finally:
             store.close()
         return jsonable({"written_days": written})
+
+    # ---- History: real past days ------------------------------------------------------------
+
+    def _history_feed(self):
+        """The logged-in INDstocks feed for 5-minute candles, or None (then NSE's closing data only)."""
+        feed = self.live_feed
+        if feed is None or getattr(feed, "name", "") != "indstocks" or not hasattr(feed, "_get"):
+            return None
+        try:
+            return None if feed.is_token_expired() else feed
+        except Exception:
+            return None
+
+    def history_fetch(self, day: date, http_get=None) -> dict:
+        """Fetch a real day (whatever exists for it) into History, replacing what was stored for it."""
+        if self._history_fetching:
+            raise ValueError("a fetch is already running; wait for it to finish")
+        self._history_fetching = True
+        try:
+            kwargs = {"http_get": http_get} if http_get is not None else {}
+            fetched = hist.fetch_day(day, feed=self._history_feed(), cfg=self.cfg, **kwargs)
+            store = self._store()
+            try:
+                saved = hist.save_fetched(store, fetched, now_local(self.cfg))
+            finally:
+                store.close()
+        finally:
+            self._history_fetching = False
+        summary = fetched.summary()
+        summary.update(saved=saved, describe=hist.describe(fetched.available))
+        if saved:
+            with self.lock:
+                self._note("info", f"History: fetched {day.isoformat()} ({saved} snapshots). {summary['describe']}")
+        return jsonable(summary)
+
+    def history_action(self, req: dict, offline: bool = False) -> dict:
+        action = str(req.get("action") or "")
+        day = date.fromisoformat(str(req.get("day") or "")[:10]) if req.get("day") else None
+        if day is None:
+            raise ValueError("day is required (YYYY-MM-DD)")
+        if action == "fetch":
+            if offline:
+                raise ValueError("Fetching a real day needs the desk server (the phone-only version has no "
+                                 "internet access to NSE or INDstocks). Fetch it on the desk; the phone shows it.")
+            return self.history_fetch(day)
+        store = self._store()
+        try:
+            if action in ("keep", "unkeep"):
+                hist.set_keep(store, day, action == "keep")
+            elif action == "delete":
+                hist.delete_day(store, day)
+            else:
+                raise ValueError("action must be fetch, keep, unkeep or delete")
+        finally:
+            store.close()
+        return self.captures()
+
+    def history_housekeeping(self, now: datetime | None = None, http_get=None) -> dict:
+        """Once a day: drop days older than the keep window; after the evening time on a trading day,
+        fetch the day just ended if nothing was stored for it (or add NSE's closing chain when only
+        a live recording exists). Called by the server's background beat."""
+        now = localize(now or now_local(self.cfg), self.cfg)
+        done: dict = {}
+        if self._history_rotated_on != now.date():
+            self._history_rotated_on = now.date()
+            store = self._store()
+            try:
+                removed = hist.rotate(store, now, self.cfg)
+            finally:
+                store.close()
+            if removed:
+                with self.lock:
+                    self._note("info", f"History: removed {len(removed)} day(s) older than "
+                                       f"{self.cfg.history_keep_days} days: {', '.join(removed)}")
+            done["removed"] = removed
+        if (self._history_autofetch_on != now.date() and now.time() >= self.cfg.history_autofetch_at
+                and is_operating_day(now.date())):
+            self._history_autofetch_on = now.date()
+            store = self._store()
+            try:
+                stored = store.captures_between(*day_bounds(now.date(), self.cfg))
+            finally:
+                store.close()
+            try:
+                if not stored:
+                    done["fetched"] = self.history_fetch(now.date(), http_get=http_get)
+                elif not any(c["kind"] == "eod" for c in stored):
+                    done["eod"] = self._history_add_close(now.date(), http_get=http_get)
+            except Exception as err:
+                with self.lock:
+                    self._note("error", f"History: evening fetch failed: {type(err).__name__}: {err}")
+        return done
+
+    def _history_add_close(self, day: date, http_get=None) -> int:
+        """Add NSE's closing chain to a recorded day (keeps the recording)."""
+        kwargs = {"http_get": http_get} if http_get is not None else {}
+        fetched = hist.fetch_day(day, feed=None, cfg=self.cfg, **kwargs)
+        eods = [(f, k) for f, k in fetched.frames if k == "eod"]
+        if not eods:
+            return 0
+        store = self._store()
+        try:
+            for frame, kind in eods:
+                store.save_frame(frame, kind=kind)
+        finally:
+            store.close()
+        return len(eods)
 
 
 _ACTION_WORDS = {"place": "placed", "exit": "closed", "book": "booked part", "book_skipped": "skipped booking",
@@ -2699,7 +2821,10 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 return HTTPStatus.OK, state.notify_status()
             if path == "/data/captures":
                 day = _first(query, "day")
-                return HTTPStatus.OK, state.captures(date.fromisoformat(day) if day else None)
+                view = state.captures(date.fromisoformat(day) if day else None)
+                if offline:
+                    view["can_fetch"] = False
+                return HTTPStatus.OK, view
             if path == "/data/opening":
                 return HTTPStatus.OK, state.opening_runs()
             if path == "/data/footprint":
@@ -2734,6 +2859,8 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
             if path == "/data/import":
                 req = read_json()
                 return HTTPStatus.OK, import_bundle(state, req.get("bundle") or req, req.get("prefix") or "P-")
+            if path == "/data/history":
+                return HTTPStatus.OK, state.history_action(read_json(), offline=offline)
             if path == "/data/fill-demo":
                 days = max(1, min(int(_first(query, "days", 3)), 20))
                 return HTTPStatus.OK, state.fill_demo(days)

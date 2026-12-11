@@ -2178,20 +2178,61 @@
     }
   }
 
+  function localToday() {
+    const now = new Date();   // this device's own date (toISOString would give the UTC date)
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  }
+
+  function dayName(iso) {
+    if (iso === localToday()) return "Today";
+    const d = new Date(iso + "T12:00:00");
+    return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  // The selected day's label, what exists for it, and when it will be deleted.
+  function showDayInfo(info) {
+    const box = byId("day-info");
+    ui.dayShown = info || null;
+    if (!info) { box.hidden = true; return; }
+    box.hidden = false;
+    byId("day-tag").textContent = info.keep ? `${info.label} · kept` : info.label;
+    byId("day-tag").dataset.source = info.source;
+    const when = info.keep ? "kept until you delete it"
+      : info.expires ? `deleted on ${dayName(info.expires)}` : "";
+    byId("day-avail").textContent = [info.describe, when].filter(Boolean).join(" · ");
+    byId("day-keep").textContent = info.keep ? "Stop keeping" : "Keep";
+  }
+
+  async function historyAction(action, day) {
+    return getJson("/data/history", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, day }) });
+  }
+
   async function loadCaptures(day) {
     try {
       const c = await getJson("/data/captures" + (day ? `?day=${encodeURIComponent(day)}` : ""));
       stopReplay();
       const days = byId("days");
       days.replaceChildren();
-      const now = new Date();   // this device's own date (toISOString would give the UTC date)
-      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-      for (const dd of c.days.slice(-7)) {   // the last week of recorded days
-        const b = button(dd === today ? "Today" : dd, () => loadCaptures(dd));
+      const info = {};
+      for (const d of c.day_info || []) info[d.day] = d;
+      for (const dd of c.days.slice(-20)) {   // the days on the desk (a week, plus any you kept)
+        const meta = info[dd];
+        const b = button(dayName(dd), () => loadCaptures(dd));
+        if (meta) {
+          const tag = document.createElement("span");
+          tag.className = "day-pill-tag";
+          tag.dataset.source = meta.source;
+          tag.textContent = meta.keep ? "kept" : meta.label.toLowerCase();
+          b.append(" ", tag);
+        }
         b.setAttribute("role", "tab");
         b.setAttribute("aria-selected", String(dd === c.day));
         days.append(b);
       }
+      showDayInfo(c.day ? info[c.day] : null);
+      byId("fetch-row").hidden = c.can_fetch === false;
+      byId("fetch-date").max = localToday();
       ui.captures = c.captures;
       loadCoverage();
       if (!c.captures.length) { showCapturePosition(); setNotice(EMPTY_STORE); return; }
@@ -2219,6 +2260,50 @@
   byId("cap-next").addEventListener("click", () => {
     stopReplay();
     if (ui.captureIndex < ui.captures.length - 1) { ui.captureIndex += 1; loadCapture(); }
+  });
+  byId("day-keep").addEventListener("click", async () => {
+    const info = ui.dayShown;
+    if (!info) return;
+    try {
+      await historyAction(info.keep ? "unkeep" : "keep", info.day);
+      await loadCaptures(info.day);
+    } catch (err) {
+      setNotice("Could not change Keep: " + err.message);
+    }
+  });
+  byId("day-delete").addEventListener("click", async () => {
+    const info = ui.dayShown;
+    if (!info || !confirm(`Delete ${dayName(info.day)} from History?`)) return;
+    try {
+      await historyAction("delete", info.day);
+      await loadCaptures();
+    } catch (err) {
+      setNotice("Could not delete the day: " + err.message);
+    }
+  });
+  byId("fetch-go").addEventListener("click", async () => {
+    const day = byId("fetch-date").value;
+    const status = byId("fetch-status");
+    if (!day) { status.textContent = "Pick a day first."; return; }
+    const btn = byId("fetch-go");
+    btn.disabled = true;
+    btn.textContent = "Fetching…";
+    status.textContent = `Fetching ${dayName(day)} from NSE and INDstocks… this can take up to a minute.`;
+    try {
+      const r = await historyAction("fetch", day);
+      const notes = (r.notes || []).join(" ");
+      if (r.saved) {
+        status.textContent = `${dayName(day)}: ${r.saved} snapshot${r.saved === 1 ? "" : "s"}. ${r.describe}. ${notes}`.trim();
+        await loadCaptures(day);
+      } else {
+        status.textContent = `Nothing to show for ${dayName(day)}. ${notes}`.trim();
+      }
+    } catch (err) {
+      status.textContent = "Could not fetch: " + err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Fetch";
+    }
   });
   byId("fill").addEventListener("click", async () => {
     const btn = byId("fill");
