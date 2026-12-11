@@ -1,7 +1,7 @@
 # optionselling v14: real past days in History
 
 ## Fetch any past day
-- The History tab has a **Fetch a real day** box. Pick any trading day, even years back, and press **Fetch**.
+- Pick any trading day on the History tab's calendar, even years back, and press **Open**.
 - **NSE's end-of-day F&O file** gives the closing option chain of every Nifty contract: close, settlement
   price, open interest and volume, with Nifty and India VIX from NSE's index file. It is free, needs no
   login, and was checked back to December 2017. Both NSE file formats are read: the current one (from July 2024)
@@ -16,6 +16,13 @@
 - Candles give prices and volume only. During the day, each contract carries the previous trading day's
   NSE open interest; the closing snapshot has that day's own.
 - Weekends and future days are refused. On the phone copy, which has no server, the fetch box is hidden.
+
+## Five day tabs and a calendar
+- The History bar shows the **5 newest days** as tabs, with "+N more · on the calendar" when more are stored.
+- The **Any day** calendar opens any day: a stored day opens at once (and gets a tab while it is open), any other
+  weekday is fetched first. Weekends are refused on the page. On the phone copy, which cannot fetch, the calendar
+  still opens stored days.
+- **Fetch again** next to Keep refetches the open day, for example to get 5-minute prices after connecting INDstocks.
 
 ## Seven days on the desk
 - Every day in History has a label: **Recorded** (the desk's own live recording), **Fetched** or **Demo**.

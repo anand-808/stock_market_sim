@@ -2203,6 +2203,8 @@
     byId("day-keep").textContent = info.keep ? "Stop keeping" : "Keep";
   }
 
+  const DAY_TABS = 5;   // History shows this many of the newest days as tabs; the calendar opens any other
+
   async function historyAction(action, day) {
     return getJson("/data/history", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, day }) });
@@ -2216,7 +2218,12 @@
       days.replaceChildren();
       const info = {};
       for (const d of c.day_info || []) info[d.day] = d;
-      for (const dd of c.days.slice(-20)) {   // the days on the desk (a week, plus any you kept)
+      // The newest days on the desk as tabs (DAY_TABS of them); any other stored day opens from the calendar, and
+      // gets a tab of its own while it is open.
+      ui.storedDays = new Set(c.days);
+      const shown = c.days.slice(-DAY_TABS);
+      if (c.day && !shown.includes(c.day)) shown.unshift(c.day);
+      for (const dd of shown) {
         const meta = info[dd];
         const b = button(dayName(dd), () => loadCaptures(dd));
         if (meta) {
@@ -2230,9 +2237,19 @@
         b.setAttribute("aria-selected", String(dd === c.day));
         days.append(b);
       }
+      const more = c.days.filter((dd) => !shown.includes(dd)).length;
+      if (more) {
+        const hint = document.createElement("span");
+        hint.className = "muted small day-more";
+        hint.textContent = `+${more} more · on the calendar`;
+        days.append(hint);
+      }
+      ui.canFetch = c.can_fetch !== false;
       showDayInfo(c.day ? info[c.day] : null);
-      byId("fetch-row").hidden = c.can_fetch === false;
+      byId("fill").hidden = !ui.canFetch;
+      byId("day-refetch").hidden = !ui.canFetch;
       byId("fetch-date").max = localToday();
+      if (c.day) byId("fetch-date").value = c.day;
       ui.captures = c.captures;
       loadCoverage();
       if (!c.captures.length) { showCapturePosition(); setNotice(EMPTY_STORE); return; }
@@ -2281,11 +2298,9 @@
       setNotice("Could not delete the day: " + err.message);
     }
   });
-  byId("fetch-go").addEventListener("click", async () => {
-    const day = byId("fetch-date").value;
+  // Fetch a day from NSE and INDstocks (replacing what was stored for it), then open it.
+  async function fetchDay(day, btn, idle) {
     const status = byId("fetch-status");
-    if (!day) { status.textContent = "Pick a day first."; return; }
-    const btn = byId("fetch-go");
     btn.disabled = true;
     btn.textContent = "Fetching…";
     status.textContent = `Fetching ${dayName(day)} from NSE and INDstocks… this can take up to a minute.`;
@@ -2302,8 +2317,34 @@
       status.textContent = "Could not fetch: " + err.message;
     } finally {
       btn.disabled = false;
-      btn.textContent = "Fetch";
+      btn.textContent = idle;
     }
+  }
+  // The calendar: a stored day opens at once; any other day is fetched first (on the desk server only).
+  async function openDay() {
+    const day = byId("fetch-date").value;
+    const status = byId("fetch-status");
+    if (!day) { status.textContent = "Pick a day on the calendar first."; return; }
+    if (ui.storedDays && ui.storedDays.has(day)) {
+      status.textContent = `${dayName(day)} is stored: opened it.`;
+      await loadCaptures(day);
+      return;
+    }
+    const weekday = new Date(day + "T12:00:00").getDay();
+    if (weekday === 0 || weekday === 6) {
+      status.textContent = `${dayName(day)} is a ${weekday === 0 ? "Sunday" : "Saturday"}: the market was closed. Pick a weekday.`;
+      return;
+    }
+    if (!ui.canFetch) {
+      status.textContent = `${dayName(day)} is not stored here. This copy cannot fetch: fetch it on the desk, then it shows here too.`;
+      return;
+    }
+    await fetchDay(day, byId("fetch-go"), "Open");
+  }
+  byId("fetch-go").addEventListener("click", openDay);
+  byId("fetch-date").addEventListener("keydown", (ev) => { if (ev.key === "Enter") openDay(); });
+  byId("day-refetch").addEventListener("click", () => {
+    if (ui.dayShown) fetchDay(ui.dayShown.day, byId("day-refetch"), "Fetch again");
   });
   byId("fill").addEventListener("click", async () => {
     const btn = byId("fill");

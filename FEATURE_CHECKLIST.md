@@ -180,7 +180,7 @@ Start it on the laptop alone with `ui --port 8765 --db data/desk.db`, or for the
 - [ ] F2. Synthetic market tab
 - [ ] F3. Live market tab: Save & Connect with INDstocks (needs broker)
 - [ ] F4. History tab: play a day, the slider, day labels (Recorded / Fetched / Demo)
-- [ ] F4a. History: fetch an old day (e.g. 15 Dec 2017) → NSE closing chain only, availability line shown
+- [ ] F4a. History: 5 day tabs; the calendar opens a stored day at once, fetches any other (e.g. 15 Dec 2017 → NSE closing chain only, availability line shown)
 - [ ] F4b. History: fetch a recent day with INDstocks connected → full 5-minute replay (needs broker)
 - [ ] F4c. History: Keep, Stop keeping, Delete day; a day goes 7 days after it arrived unless kept
 - [ ] F5. Simulation tab

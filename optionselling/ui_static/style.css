@@ -1032,3 +1032,4 @@ html { overflow-anchor: none; }
 .day-actions { display: inline-flex; gap: 0.5rem; margin-left: auto; }
 .fetch-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; margin-top: 0.75rem; }
 #fetch-status { margin: 0.4rem 0 0; }
+.day-more{align-self:center;padding:0 .5em;white-space:nowrap}
