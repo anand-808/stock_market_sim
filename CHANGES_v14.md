@@ -167,9 +167,22 @@
   the straddle is small and comes mostly from standing aside in rough years (2015–2020); from 2024 it picks the
   short straddle on nearly every day. The shipped suggester with the evaluator, replayed on every fifth day from
   2014, did no better than the rules alone (+0.19%, 0.014 per unit of swing).
-- **Real prices**: with `--chain-csv` (NSE's daily F&O files, from July 2024) the same comparison runs on
-  trades built on that day's real chain and valued at real closes; the desk uses the model only if it beats the
-  rules there too (`ranker.usable_for_desk`).
+- **Real prices**: with `--chain-csv` (NSE's daily F&O files) the same comparison runs on trades built on that
+  day's real chain and valued at real closes (intrinsic value on expiry day); the desk uses the model only if it
+  beats the rules there too (`ranker.usable_for_desk`). On 590 sessions, 8 July 2024 to 10 December 2026 (99.4%
+  of valuations at real closes, the rest on the smile where a contract had no price), with the model fitted on
+  the synthetic history before each year:
+
+  | Way of choosing | Average | Swing (sd) | Per unit of swing | Worst 5% |
+  |---|---|---|---|---|
+  | Model, standing aside when it expects a loss | +0.63% | 9.3% | 0.068 | −22.6% |
+  | Always the short straddle | +0.60% | 9.3% | 0.065 | −23.1% |
+  | Rule-based Best for now pick (fit only) | +0.30% | 23.2% | 0.013 | −34.7% |
+  | Rules, best of the six core trades | +0.03% | 7.9% | 0.003 | −15.9% |
+
+  By year (per unit of swing): 2024 model 0.041, straddle 0.015, rules −0.088; 2025 0.158, 0.162, −0.081;
+  2026 0.007, 0.008, 0.065 (the rules' best year). It stood aside on 2% of 2024's days and on none since: on
+  real prices it is, in practice, the short straddle with a different trade on a few days.
 - **In Best for now**: when `trained/ranker.json` passes, the core credit trades the model expects to make money
   lead the three cards in its order (ties keep its order: short straddle first, as in the validation), each card
   shows "History model +x%", and the model decides standing aside (with a major headline or every liked trade
