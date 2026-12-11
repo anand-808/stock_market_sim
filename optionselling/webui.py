@@ -87,6 +87,7 @@ from .model import ChainFrame, ChainRow, Kind, finite
 from .pricing import price_chain
 from .desk_merge import MAX_IMPORT_BYTES, export_bundle, import_bundle
 from .opening_auto import OpeningAuto
+from .algo_auto import AlgoAuto
 from .private_files import broker_file, write_private
 from .session_store import SESSION_ATTRS, restore_session, save_session
 from .simlab import SimulationSession
@@ -99,7 +100,8 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "ui_static"
 STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
-                "/shell.js": "shell.js", "/footprint.js": "footprint.js",
+                "/shell.js": "shell.js", "/footprint.js": "footprint.js", "/charts.js": "charts.js",
+                "/lightweight-charts.js": "lightweight-charts.js", "/algo.js": "algo.js",
                 "/login": "login.html", "/login.html": "login.html", "/login.js": "login.js"}
 OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
 MAX_BODY_BYTES = 1_000_000
@@ -224,6 +226,7 @@ class DeskState:
         self.live_orders = bool(live_orders)
         self.session_path: Path | None = None   # where the session is saved (set by serve / the phone build)
         self.opening_auto = OpeningAuto(cfg)     # the 9:10 opening-price prediction (server only)
+        self.algo_auto = AlgoAuto(cfg)           # the algo's paper trader (server only; never sends orders)
         self.db_path = db_path or cfg.sqlite_path
         self.lock = threading.RLock()
         self.market = dict(DEFAULT_MARKET)
@@ -1459,6 +1462,10 @@ class DeskState:
             self.opening_auto.tick(self)
         except Exception:
             log.exception("opening model timer failed")
+        try:
+            self.algo_auto.tick(self)
+        except Exception:
+            log.exception("algo paper loop timer failed")
         if self.history_auto:
             try:
                 self.history_housekeeping()
@@ -2723,6 +2730,39 @@ class DeskState:
             store.close()
         return jsonable({"written_days": written})
 
+    # ---- Algo page (paper trader) -----------------------------------------------------------
+
+    def algo_view(self) -> dict:
+        """GET /data/algo: the paper loop's status, book, trades, today's decisions and the scoreboard."""
+        if self.sim is None:
+            raise ValueError("the desk is still starting")
+        return jsonable(self.algo_auto.view(self))
+
+    def algo_action(self, body: dict) -> dict:
+        """POST /data/algo: switch the loop on or off, change the risk limits, or approve them."""
+        if self.sim is None:
+            raise ValueError("the desk is still starting")
+        action = str(body.get("action") or "")
+        conn = self.sim.store.conn
+        if action == "enable":
+            self.algo_auto.save_settings(conn, self.lock, enabled=bool(body.get("on", True)))
+        elif action == "limits":
+            self.algo_auto.save_settings(conn, self.lock, limits=dict(body.get("limits") or {}))
+        elif action == "approve":
+            self.algo_auto.save_settings(conn, self.lock, approve=bool(body.get("on", True)))
+        else:
+            raise ValueError(f"unknown action {action!r}")
+        return self.algo_view()
+
+    # ---- Charts page ------------------------------------------------------------------------
+
+    def chart_data(self, days: int = 5) -> dict:
+        """Nifty 1-minute bars of the last `days` sessions for the Charts page (see chart_data.py)."""
+        if getattr(self, "_chart_bars", None) is None:
+            from .chart_data import ChartBars
+            self._chart_bars = ChartBars(self.sim.store.conn, self._history_feed, self.cfg, lock=self.lock)
+        return self._chart_bars.bars(days)
+
     # ---- History: real past days ------------------------------------------------------------
 
     def _history_feed(self):
@@ -3020,6 +3060,10 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 return HTTPStatus.OK, view
             if path == "/data/opening":
                 return HTTPStatus.OK, state.opening_runs()
+            if path == "/data/chart":
+                return HTTPStatus.OK, state.chart_data(int(_first(query, "days", "5") or 5))
+            if path == "/data/algo":
+                return HTTPStatus.OK, state.algo_view()
             if path == "/data/footprint":
                 return HTTPStatus.OK, state.footprint_view(query)
             if path == "/data/health":
@@ -3049,6 +3093,8 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                 return HTTPStatus.OK, state.notify_action(read_json())
             if path == "/data/opening":
                 return HTTPStatus.OK, state.opening_action(read_json())
+            if path == "/data/algo":
+                return HTTPStatus.OK, state.algo_action(read_json())
             if path == "/data/import":
                 req = read_json()
                 return HTTPStatus.OK, import_bundle(state, req.get("bundle") or req, req.get("prefix") or "P-")

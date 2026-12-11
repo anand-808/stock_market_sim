@@ -54,6 +54,7 @@ CATEGORIES = {
     "sl_moves": "every SL, target and booking change (busy)",
     "overnight": "overnight plans before the close",
     "opening": "opening-price model: the 9:10 prediction and its score after the open",
+    "algo": "algo paper trader: book entries and exits, the daily report, failures",
 }
 DEFAULT_ON = frozenset(CATEGORIES) - {"sl_moves", "overnight"}
 

@@ -1,0 +1,1955 @@
+{
+ "built": "2026-12-12T01:45:24",
+ "note": "Exits chosen by the walk-forward for the latest year; out-of-sample record from 2018 on estimated option prices (real recorded prices from April 2025 in 'recorded'). Only rules that passed the gate trade in the book; every rule runs as a shadow.",
+ "sources": [
+  {
+   "name": "rsi_reversal_5m",
+   "style": "intraday",
+   "trade": "sell",
+   "atr_col": "atr14_5m",
+   "window": [
+    "09:30",
+    "14:30"
+   ],
+   "stop_atr": 1.25,
+   "target_r": 1.5,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 1.0,
+   "exit_by": "15:15",
+   "hold_days": 0,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 1.0,
+   "max_per_day": 2,
+   "passed": false,
+   "expected_r": -0.234,
+   "reasons": [
+    "loses after costs (Rs -313,510)",
+    "profit factor 0.66 (need 1.1)",
+    "profitable in 0 of 9 years",
+    "loses on recorded option prices (Rs -94,439 over 348 trades)"
+   ],
+   "summary": {
+    "trades": 1711,
+    "win_rate": 0.467,
+    "net": -313510,
+    "avg_net": -183.2,
+    "avg_r": -0.234,
+    "profit_factor": 0.66,
+    "max_drawdown": -319018,
+    "costs": 112969,
+    "positive_years": 0,
+    "years": 9,
+    "best_year_share": null,
+    "by_year": {
+     "2018": {
+      "trades": 187,
+      "net": -29468
+     },
+     "2019": {
+      "trades": 189,
+      "net": -23849
+     },
+     "2020": {
+      "trades": 195,
+      "net": -76499
+     },
+     "2021": {
+      "trades": 184,
+      "net": -8474
+     },
+     "2022": {
+      "trades": 192,
+      "net": -22081
+     },
+     "2023": {
+      "trades": 184,
+      "net": -21821
+     },
+     "2024": {
+      "trades": 182,
+      "net": -30038
+     },
+     "2025": {
+      "trades": 199,
+      "net": -52036
+     },
+     "2026": {
+      "trades": 199,
+      "net": -49243
+     }
+    }
+   },
+   "recorded": {
+    "trades": 348,
+    "win_rate": 0.428,
+    "net": -94439,
+    "avg_net": -271.4,
+    "avg_r": -0.276,
+    "profit_factor": 0.62,
+    "max_drawdown": -110336,
+    "costs": 24486,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 149,
+      "net": -43870
+     },
+     "2026": {
+      "trades": 199,
+      "net": -50569
+     }
+    }
+   },
+   "description": "RSI(14) on 5-minute bars crosses back above 35 (below 65) while the 15-minute EMA21 is above (below) the EMA50"
+  },
+  {
+   "name": "ema_cross_5m",
+   "style": "intraday",
+   "trade": "sell",
+   "atr_col": "atr14_5m",
+   "window": [
+    "09:30",
+    "14:30"
+   ],
+   "stop_atr": 1.25,
+   "target_r": 1.5,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 1.0,
+   "exit_by": "15:15",
+   "hold_days": 0,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 1.0,
+   "max_per_day": 2,
+   "passed": false,
+   "expected_r": -0.2,
+   "reasons": [
+    "loses after costs (Rs -357,364)",
+    "profit factor 0.73 (need 1.1)",
+    "profitable in 0 of 9 years",
+    "loses on recorded option prices (Rs -69,778 over 539 trades)"
+   ],
+   "summary": {
+    "trades": 2926,
+    "win_rate": 0.467,
+    "net": -357364,
+    "avg_net": -122.1,
+    "avg_r": -0.2,
+    "profit_factor": 0.73,
+    "max_drawdown": -365424,
+    "costs": 189914,
+    "positive_years": 0,
+    "years": 9,
+    "best_year_share": null,
+    "by_year": {
+     "2018": {
+      "trades": 323,
+      "net": -30762
+     },
+     "2019": {
+      "trades": 325,
+      "net": -35683
+     },
+     "2020": {
+      "trades": 335,
+      "net": -35462
+     },
+     "2021": {
+      "trades": 341,
+      "net": -58608
+     },
+     "2022": {
+      "trades": 333,
+      "net": -14827
+     },
+     "2023": {
+      "trades": 330,
+      "net": -39595
+     },
+     "2024": {
+      "trades": 327,
+      "net": -70684
+     },
+     "2025": {
+      "trades": 322,
+      "net": -49311
+     },
+     "2026": {
+      "trades": 290,
+      "net": -22431
+     }
+    }
+   },
+   "recorded": {
+    "trades": 539,
+    "win_rate": 0.469,
+    "net": -69778,
+    "avg_net": -129.5,
+    "avg_r": -0.121,
+    "profit_factor": 0.77,
+    "max_drawdown": -81345,
+    "costs": 37040,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 249,
+      "net": -47352
+     },
+     "2026": {
+      "trades": 290,
+      "net": -22426
+     }
+    }
+   },
+   "description": "EMA9 crosses EMA21 on 5-minute bars, on the same side of VWAP"
+  },
+  {
+   "name": "vwap_pullback",
+   "style": "intraday",
+   "trade": "sell",
+   "atr_col": "atr14_5m",
+   "window": [
+    "09:30",
+    "14:30"
+   ],
+   "stop_atr": 1.25,
+   "target_r": 1.5,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 1.0,
+   "exit_by": "15:15",
+   "hold_days": 0,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 1.0,
+   "max_per_day": 2,
+   "passed": false,
+   "expected_r": -0.18,
+   "reasons": [
+    "loses after costs (Rs -334,805)",
+    "profit factor 0.75 (need 1.1)",
+    "profitable in 1 of 9 years",
+    "loses on recorded option prices (Rs -74,795 over 583 trades)"
+   ],
+   "summary": {
+    "trades": 2919,
+    "win_rate": 0.476,
+    "net": -334805,
+    "avg_net": -114.7,
+    "avg_r": -0.18,
+    "profit_factor": 0.75,
+    "max_drawdown": -339928,
+    "costs": 191264,
+    "positive_years": 1,
+    "years": 9,
+    "best_year_share": null,
+    "by_year": {
+     "2018": {
+      "trades": 328,
+      "net": -53601
+     },
+     "2019": {
+      "trades": 312,
+      "net": -43257
+     },
+     "2020": {
+      "trades": 369,
+      "net": -31060
+     },
+     "2021": {
+      "trades": 334,
+      "net": -50521
+     },
+     "2022": {
+      "trades": 304,
+      "net": -35618
+     },
+     "2023": {
+      "trades": 326,
+      "net": -56318
+     },
+     "2024": {
+      "trades": 283,
+      "net": 8147
+     },
+     "2025": {
+      "trades": 342,
+      "net": -29731
+     },
+     "2026": {
+      "trades": 321,
+      "net": -42846
+     }
+    }
+   },
+   "recorded": {
+    "trades": 583,
+    "win_rate": 0.482,
+    "net": -74795,
+    "avg_net": -128.3,
+    "avg_r": -0.135,
+    "profit_factor": 0.78,
+    "max_drawdown": -83796,
+    "costs": 40051,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 262,
+      "net": -22720
+     },
+     "2026": {
+      "trades": 321,
+      "net": -52075
+     }
+    }
+   },
+   "description": "After 30 minutes mostly above (below) VWAP, a bar touches VWAP and closes back on the trend side"
+  },
+  {
+   "name": "supertrend_15m",
+   "style": "intraday",
+   "trade": "buy",
+   "atr_col": "atr14_15m",
+   "window": [
+    "09:30",
+    "14:30"
+   ],
+   "stop_atr": 1.25,
+   "target_r": null,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 0.5,
+   "exit_by": "15:15",
+   "hold_days": 0,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 1.0,
+   "max_per_day": 2,
+   "passed": false,
+   "expected_r": -0.046,
+   "reasons": [
+    "loses after costs (Rs -48,244)",
+    "profit factor 0.93 (need 1.1)",
+    "profitable in 3 of 9 years",
+    "loses on recorded option prices (Rs -28,087 over 163 trades)"
+   ],
+   "summary": {
+    "trades": 859,
+    "win_rate": 0.481,
+    "net": -48244,
+    "avg_net": -56.2,
+    "avg_r": -0.046,
+    "profit_factor": 0.93,
+    "max_drawdown": -91188,
+    "costs": 57090,
+    "positive_years": 3,
+    "years": 9,
+    "best_year_share": null,
+    "by_year": {
+     "2018": {
+      "trades": 99,
+      "net": -4648
+     },
+     "2019": {
+      "trades": 85,
+      "net": 20170
+     },
+     "2020": {
+      "trades": 103,
+      "net": 5919
+     },
+     "2021": {
+      "trades": 91,
+      "net": -6220
+     },
+     "2022": {
+      "trades": 109,
+      "net": 3125
+     },
+     "2023": {
+      "trades": 95,
+      "net": -18787
+     },
+     "2024": {
+      "trades": 96,
+      "net": -12394
+     },
+     "2025": {
+      "trades": 85,
+      "net": -28728
+     },
+     "2026": {
+      "trades": 96,
+      "net": -6681
+     }
+    }
+   },
+   "recorded": {
+    "trades": 163,
+    "win_rate": 0.454,
+    "net": -28087,
+    "avg_net": -172.3,
+    "avg_r": -0.065,
+    "profit_factor": 0.85,
+    "max_drawdown": -46990,
+    "costs": 11547,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 67,
+      "net": -12227
+     },
+     "2026": {
+      "trades": 96,
+      "net": -15860
+     }
+    }
+   },
+   "description": "Supertrend(10, 3) on 15-minute bars turns up (down) with ADX above 20"
+  },
+  {
+   "name": "orb_15m",
+   "style": "intraday",
+   "trade": "sell",
+   "atr_col": "atr14_5m",
+   "window": [
+    "09:30",
+    "11:30"
+   ],
+   "stop_atr": 1.25,
+   "target_r": 1.5,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 1.0,
+   "exit_by": "15:15",
+   "hold_days": 0,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 1.0,
+   "max_per_day": 1,
+   "passed": false,
+   "expected_r": -0.172,
+   "reasons": [
+    "loses after costs (Rs -325,480)",
+    "profit factor 0.72 (need 1.1)",
+    "profitable in 0 of 9 years",
+    "loses on recorded option prices (Rs -80,186 over 400 trades)"
+   ],
+   "summary": {
+    "trades": 2111,
+    "win_rate": 0.488,
+    "net": -325480,
+    "avg_net": -154.2,
+    "avg_r": -0.172,
+    "profit_factor": 0.72,
+    "max_drawdown": -327716,
+    "costs": 139192,
+    "positive_years": 0,
+    "years": 9,
+    "best_year_share": null,
+    "by_year": {
+     "2018": {
+      "trades": 233,
+      "net": -23867
+     },
+     "2019": {
+      "trades": 230,
+      "net": -39792
+     },
+     "2020": {
+      "trades": 237,
+      "net": -50523
+     },
+     "2021": {
+      "trades": 239,
+      "net": -26745
+     },
+     "2022": {
+      "trades": 239,
+      "net": -9548
+     },
+     "2023": {
+      "trades": 233,
+      "net": -36954
+     },
+     "2024": {
+      "trades": 240,
+      "net": -69914
+     },
+     "2025": {
+      "trades": 238,
+      "net": -31623
+     },
+     "2026": {
+      "trades": 222,
+      "net": -36515
+     }
+    }
+   },
+   "recorded": {
+    "trades": 400,
+    "win_rate": 0.448,
+    "net": -80186,
+    "avg_net": -200.5,
+    "avg_r": -0.163,
+    "profit_factor": 0.7,
+    "max_drawdown": -83092,
+    "costs": 27922,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 178,
+      "net": -37957
+     },
+     "2026": {
+      "trades": 222,
+      "net": -42229
+     }
+    }
+   },
+   "description": "First close above (below) the 09:15-09:30 range, until 11:30"
+  },
+  {
+   "name": "bb_squeeze_15m",
+   "style": "intraday",
+   "trade": "sell",
+   "atr_col": "atr14_15m",
+   "window": [
+    "09:30",
+    "14:30"
+   ],
+   "stop_atr": 1.25,
+   "target_r": 1.5,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 1.0,
+   "exit_by": "15:15",
+   "hold_days": 0,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 1.0,
+   "max_per_day": 2,
+   "passed": false,
+   "expected_r": -0.021,
+   "reasons": [
+    "loses after costs (Rs -23,798)",
+    "profit factor 0.98 (need 1.1)",
+    "profitable in 3 of 9 years",
+    "loses on recorded option prices (Rs -52,039 over 254 trades)"
+   ],
+   "summary": {
+    "trades": 1380,
+    "win_rate": 0.521,
+    "net": -23798,
+    "avg_net": -17.2,
+    "avg_r": -0.021,
+    "profit_factor": 0.98,
+    "max_drawdown": -45897,
+    "costs": 90396,
+    "positive_years": 3,
+    "years": 9,
+    "best_year_share": null,
+    "by_year": {
+     "2018": {
+      "trades": 139,
+      "net": -17931
+     },
+     "2019": {
+      "trades": 153,
+      "net": -2291
+     },
+     "2020": {
+      "trades": 169,
+      "net": 20807
+     },
+     "2021": {
+      "trades": 168,
+      "net": -9406
+     },
+     "2022": {
+      "trades": 163,
+      "net": 5582
+     },
+     "2023": {
+      "trades": 142,
+      "net": -11513
+     },
+     "2024": {
+      "trades": 148,
+      "net": 13941
+     },
+     "2025": {
+      "trades": 152,
+      "net": -21723
+     },
+     "2026": {
+      "trades": 146,
+      "net": -1263
+     }
+    }
+   },
+   "recorded": {
+    "trades": 254,
+    "win_rate": 0.476,
+    "net": -52039,
+    "avg_net": -204.9,
+    "avg_r": -0.124,
+    "profit_factor": 0.77,
+    "max_drawdown": -55909,
+    "costs": 17475,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 108,
+      "net": -28497
+     },
+     "2026": {
+      "trades": 146,
+      "net": -23542
+     }
+    }
+   },
+   "description": "15-minute Bollinger width in its lowest fifth, then a close outside the band"
+  },
+  {
+   "name": "rsi_reversal_d",
+   "style": "swing",
+   "trade": "buy",
+   "atr_col": "atr14_d",
+   "window": [
+    "09:15",
+    "09:16"
+   ],
+   "stop_atr": 1.5,
+   "target_r": 1.5,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 0.5,
+   "exit_by": "15:15",
+   "hold_days": 5,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 6.0,
+   "max_per_day": 1,
+   "passed": false,
+   "expected_r": -0.05,
+   "reasons": [
+    "only 13 out-of-sample trades (need 100)",
+    "loses after costs (Rs -2,779)",
+    "profit factor 0.95 (need 1.1)",
+    "profitable in 1 of 3 years"
+   ],
+   "summary": {
+    "trades": 13,
+    "win_rate": 0.462,
+    "net": -2779,
+    "avg_net": -213.8,
+    "avg_r": -0.05,
+    "profit_factor": 0.95,
+    "max_drawdown": -36494,
+    "costs": 970,
+    "positive_years": 1,
+    "years": 3,
+    "best_year_share": null,
+    "by_year": {
+     "2024": {
+      "trades": 5,
+      "net": 21320
+     },
+     "2025": {
+      "trades": 5,
+      "net": -6415
+     },
+     "2026": {
+      "trades": 3,
+      "net": -17685
+     }
+    }
+   },
+   "recorded": {
+    "trades": 8,
+    "win_rate": 0.25,
+    "net": -23893,
+    "avg_net": -2986.6,
+    "avg_r": -0.351,
+    "profit_factor": 0.44,
+    "max_drawdown": -35778,
+    "costs": 574,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 5,
+      "net": -5693
+     },
+     "2026": {
+      "trades": 3,
+      "net": -18199
+     }
+    }
+   },
+   "description": "Daily RSI crosses back above 40 (below 60) with the daily EMA21 above (below) the EMA50"
+  },
+  {
+   "name": "ema_cross_d",
+   "style": "swing",
+   "trade": "sell",
+   "atr_col": "atr14_d",
+   "window": [
+    "09:15",
+    "09:16"
+   ],
+   "stop_atr": 1.0,
+   "target_r": null,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 1.0,
+   "exit_by": "15:15",
+   "hold_days": 5,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 6.0,
+   "max_per_day": 1,
+   "passed": false,
+   "expected_r": 0.149,
+   "reasons": [
+    "only 74 out-of-sample trades (need 100)",
+    "profitable in 3 of 8 years",
+    "one year makes 152% of the profit",
+    "loses on recorded option prices (Rs -13,912 over 20 trades)"
+   ],
+   "summary": {
+    "trades": 74,
+    "win_rate": 0.459,
+    "net": 34999,
+    "avg_net": 473.0,
+    "avg_r": 0.149,
+    "profit_factor": 1.13,
+    "max_drawdown": -81312,
+    "costs": 5640,
+    "positive_years": 3,
+    "years": 8,
+    "best_year_share": 1.52,
+    "by_year": {
+     "2019": {
+      "trades": 10,
+      "net": 4941
+     },
+     "2020": {
+      "trades": 6,
+      "net": 53248
+     },
+     "2021": {
+      "trades": 7,
+      "net": -1511
+     },
+     "2022": {
+      "trades": 11,
+      "net": -5074
+     },
+     "2023": {
+      "trades": 8,
+      "net": 28637
+     },
+     "2024": {
+      "trades": 9,
+      "net": -24305
+     },
+     "2025": {
+      "trades": 13,
+      "net": -5824
+     },
+     "2026": {
+      "trades": 10,
+      "net": -15112
+     }
+    }
+   },
+   "recorded": {
+    "trades": 20,
+    "win_rate": 0.35,
+    "net": -13912,
+    "avg_net": -695.6,
+    "avg_r": -0.095,
+    "profit_factor": 0.84,
+    "max_drawdown": -57973,
+    "costs": 1629,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 10,
+      "net": -10667
+     },
+     "2026": {
+      "trades": 10,
+      "net": -3245
+     }
+    }
+   },
+   "description": "Daily EMA9 crosses EMA21"
+  },
+  {
+   "name": "supertrend_d",
+   "style": "swing",
+   "trade": "sell",
+   "atr_col": "atr14_d",
+   "window": [
+    "09:15",
+    "09:16"
+   ],
+   "stop_atr": 1.5,
+   "target_r": 1.5,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 1.0,
+   "exit_by": "15:15",
+   "hold_days": 5,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 6.0,
+   "max_per_day": 1,
+   "passed": false,
+   "expected_r": 0.128,
+   "reasons": [
+    "only 12 out-of-sample trades (need 100)",
+    "one year makes 105% of the profit"
+   ],
+   "summary": {
+    "trades": 12,
+    "win_rate": 0.583,
+    "net": 24384,
+    "avg_net": 2032.0,
+    "avg_r": 0.128,
+    "profit_factor": 1.36,
+    "max_drawdown": -16038,
+    "costs": 975,
+    "positive_years": 2,
+    "years": 3,
+    "best_year_share": 1.05,
+    "by_year": {
+     "2024": {
+      "trades": 4,
+      "net": 25716
+     },
+     "2025": {
+      "trades": 5,
+      "net": 7849
+     },
+     "2026": {
+      "trades": 3,
+      "net": -9180
+     }
+    }
+   },
+   "recorded": {
+    "trades": 5,
+    "win_rate": 0.4,
+    "net": -8615,
+    "avg_net": -1722.9,
+    "avg_r": -0.282,
+    "profit_factor": 0.8,
+    "max_drawdown": -14948,
+    "costs": 415,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 2,
+      "net": -1747
+     },
+     "2026": {
+      "trades": 3,
+      "net": -6868
+     }
+    }
+   },
+   "description": "Daily Supertrend turns, ADX above 20"
+  },
+  {
+   "name": "bb_squeeze_d",
+   "style": "swing",
+   "trade": "sell",
+   "atr_col": "atr14_d",
+   "window": [
+    "09:15",
+    "09:16"
+   ],
+   "stop_atr": 1.0,
+   "target_r": 2.5,
+   "trail_after_r": 1.0,
+   "trail_atr": 1.0,
+   "premium_stop": 1.0,
+   "exit_by": "15:15",
+   "hold_days": 5,
+   "last_day_exit": "15:15",
+   "delta": 0.5,
+   "min_days_left": 6.0,
+   "max_per_day": 1,
+   "passed": false,
+   "expected_r": -0.08,
+   "reasons": [
+    "only 30 out-of-sample trades (need 100)",
+    "loses after costs (Rs -22,742)",
+    "profit factor 0.81 (need 1.1)",
+    "profitable in 3 of 6 years"
+   ],
+   "summary": {
+    "trades": 30,
+    "win_rate": 0.4,
+    "net": -22742,
+    "avg_net": -758.1,
+    "avg_r": -0.08,
+    "profit_factor": 0.81,
+    "max_drawdown": -49475,
+    "costs": 2240,
+    "positive_years": 3,
+    "years": 6,
+    "best_year_share": null,
+    "by_year": {
+     "2021": {
+      "trades": 3,
+      "net": -18101
+     },
+     "2022": {
+      "trades": 7,
+      "net": 21778
+     },
+     "2023": {
+      "trades": 5,
+      "net": 9310
+     },
+     "2024": {
+      "trades": 6,
+      "net": -37210
+     },
+     "2025": {
+      "trades": 4,
+      "net": 11030
+     },
+     "2026": {
+      "trades": 5,
+      "net": -9549
+     }
+    }
+   },
+   "recorded": {
+    "trades": 7,
+    "win_rate": 0.143,
+    "net": -25886,
+    "avg_net": -3698.0,
+    "avg_r": -0.451,
+    "profit_factor": 0.26,
+    "max_drawdown": -26362,
+    "costs": 536,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 2,
+      "net": -13406
+     },
+     "2026": {
+      "trades": 5,
+      "net": -12480
+     }
+    }
+   },
+   "description": "Daily Bollinger squeeze, then a close outside the band"
+  }
+ ],
+ "not_on_server": [
+  {
+   "name": "bb_squeeze_15m+filter_dl",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -34,057)",
+    "profit factor 0.92 (need 1.1)",
+    "profitable in 2 of 7 years",
+    "loses on recorded option prices (Rs -21,307 over 145 trades)"
+   ],
+   "summary": {
+    "trades": 570,
+    "win_rate": 0.475,
+    "net": -34057,
+    "avg_net": -59.7,
+    "avg_r": -0.068,
+    "profit_factor": 0.92,
+    "max_drawdown": -39027,
+    "costs": 37847,
+    "positive_years": 2,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 77,
+      "net": -7267
+     },
+     "2021": {
+      "trades": 146,
+      "net": -20806
+     },
+     "2022": {
+      "trades": 99,
+      "net": 15501
+     },
+     "2023": {
+      "trades": 70,
+      "net": -2966
+     },
+     "2024": {
+      "trades": 31,
+      "net": 156
+     },
+     "2025": {
+      "trades": 5,
+      "net": -999
+     },
+     "2026": {
+      "trades": 142,
+      "net": -17676
+     }
+    }
+   },
+   "recorded": {
+    "trades": 145,
+    "win_rate": 0.503,
+    "net": -21307,
+    "avg_net": -146.9,
+    "avg_r": -0.151,
+    "profit_factor": 0.75,
+    "max_drawdown": -25783,
+    "costs": 10242,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 3,
+      "net": -174
+     },
+     "2026": {
+      "trades": 142,
+      "net": -21134
+     }
+    }
+   }
+  },
+  {
+   "name": "bb_squeeze_15m+filter_lgbm",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -4,538)",
+    "profit factor 0.99 (need 1.1)",
+    "profitable in 3 of 6 years",
+    "loses on recorded option prices (Rs -18,997 over 147 trades)"
+   ],
+   "summary": {
+    "trades": 473,
+    "win_rate": 0.469,
+    "net": -4538,
+    "avg_net": -9.6,
+    "avg_r": -0.034,
+    "profit_factor": 0.99,
+    "max_drawdown": -29114,
+    "costs": 31756,
+    "positive_years": 3,
+    "years": 6,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 66,
+      "net": 8565
+     },
+     "2021": {
+      "trades": 101,
+      "net": -16684
+     },
+     "2022": {
+      "trades": 106,
+      "net": 24247
+     },
+     "2023": {
+      "trades": 42,
+      "net": 2579
+     },
+     "2025": {
+      "trades": 51,
+      "net": -23119
+     },
+     "2026": {
+      "trades": 107,
+      "net": -126
+     }
+    }
+   },
+   "recorded": {
+    "trades": 147,
+    "win_rate": 0.503,
+    "net": -18997,
+    "avg_net": -129.2,
+    "avg_r": -0.159,
+    "profit_factor": 0.76,
+    "max_drawdown": -21953,
+    "costs": 10220,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 40,
+      "net": -4638
+     },
+     "2026": {
+      "trades": 107,
+      "net": -14358
+     }
+    }
+   }
+  },
+  {
+   "name": "ema_cross_5m+filter_dl",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -176,683)",
+    "profit factor 0.72 (need 1.1)",
+    "profitable in 0 of 7 years",
+    "loses on recorded option prices (Rs -67,076 over 321 trades)"
+   ],
+   "summary": {
+    "trades": 1271,
+    "win_rate": 0.476,
+    "net": -176683,
+    "avg_net": -139.0,
+    "avg_r": -0.166,
+    "profit_factor": 0.72,
+    "max_drawdown": -187396,
+    "costs": 82324,
+    "positive_years": 0,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 148,
+      "net": -16490
+     },
+     "2021": {
+      "trades": 248,
+      "net": -31343
+     },
+     "2022": {
+      "trades": 146,
+      "net": -12716
+     },
+     "2023": {
+      "trades": 205,
+      "net": -13762
+     },
+     "2024": {
+      "trades": 146,
+      "net": -30303
+     },
+     "2025": {
+      "trades": 215,
+      "net": -36847
+     },
+     "2026": {
+      "trades": 163,
+      "net": -35222
+     }
+    }
+   },
+   "recorded": {
+    "trades": 321,
+    "win_rate": 0.458,
+    "net": -67076,
+    "avg_net": -209.0,
+    "avg_r": -0.168,
+    "profit_factor": 0.64,
+    "max_drawdown": -67354,
+    "costs": 22006,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 158,
+      "net": -25604
+     },
+     "2026": {
+      "trades": 163,
+      "net": -41472
+     }
+    }
+   }
+  },
+  {
+   "name": "ema_cross_5m+filter_lgbm",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -79,167)",
+    "profit factor 0.86 (need 1.1)",
+    "profitable in 2 of 7 years",
+    "loses on recorded option prices (Rs -16,488 over 265 trades)"
+   ],
+   "summary": {
+    "trades": 1261,
+    "win_rate": 0.492,
+    "net": -79167,
+    "avg_net": -62.8,
+    "avg_r": -0.13,
+    "profit_factor": 0.86,
+    "max_drawdown": -110739,
+    "costs": 82826,
+    "positive_years": 2,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 255,
+      "net": -27410
+     },
+     "2021": {
+      "trades": 181,
+      "net": -22292
+     },
+     "2022": {
+      "trades": 220,
+      "net": 2801
+     },
+     "2023": {
+      "trades": 204,
+      "net": -24085
+     },
+     "2024": {
+      "trades": 97,
+      "net": 1640
+     },
+     "2025": {
+      "trades": 130,
+      "net": -4007
+     },
+     "2026": {
+      "trades": 174,
+      "net": -5814
+     }
+    }
+   },
+   "recorded": {
+    "trades": 265,
+    "win_rate": 0.506,
+    "net": -16488,
+    "avg_net": -62.2,
+    "avg_r": -0.048,
+    "profit_factor": 0.87,
+    "max_drawdown": -26646,
+    "costs": 18153,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 91,
+      "net": -8764
+     },
+     "2026": {
+      "trades": 174,
+      "net": -7723
+     }
+    }
+   }
+  },
+  {
+   "name": "model_dl",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -228,503)",
+    "profit factor 0.77 (need 1.1)",
+    "profitable in 0 of 7 years",
+    "loses on recorded option prices (Rs -109,986 over 480 trades)"
+   ],
+   "summary": {
+    "trades": 1710,
+    "win_rate": 0.498,
+    "net": -228503,
+    "avg_net": -133.6,
+    "avg_r": -0.118,
+    "profit_factor": 0.77,
+    "max_drawdown": -239854,
+    "costs": 115352,
+    "positive_years": 0,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 137,
+      "net": -9384
+     },
+     "2021": {
+      "trades": 475,
+      "net": -47529
+     },
+     "2022": {
+      "trades": 163,
+      "net": -27513
+     },
+     "2023": {
+      "trades": 91,
+      "net": -15512
+     },
+     "2024": {
+      "trades": 298,
+      "net": -22792
+     },
+     "2025": {
+      "trades": 211,
+      "net": -36991
+     },
+     "2026": {
+      "trades": 335,
+      "net": -68783
+     }
+    }
+   },
+   "recorded": {
+    "trades": 480,
+    "win_rate": 0.458,
+    "net": -109986,
+    "avg_net": -229.1,
+    "avg_r": -0.18,
+    "profit_factor": 0.66,
+    "max_drawdown": -122700,
+    "costs": 33521,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 145,
+      "net": -31462
+     },
+     "2026": {
+      "trades": 335,
+      "net": -78524
+     }
+    }
+   }
+  },
+  {
+   "name": "model_lgbm",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -126,415)",
+    "profit factor 0.86 (need 1.1)",
+    "profitable in 2 of 7 years",
+    "loses on recorded option prices (Rs -46,380 over 333 trades)"
+   ],
+   "summary": {
+    "trades": 1590,
+    "win_rate": 0.519,
+    "net": -126415,
+    "avg_net": -79.5,
+    "avg_r": -0.061,
+    "profit_factor": 0.86,
+    "max_drawdown": -131571,
+    "costs": 105647,
+    "positive_years": 2,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 260,
+      "net": -28501
+     },
+     "2021": {
+      "trades": 154,
+      "net": 13250
+     },
+     "2022": {
+      "trades": 99,
+      "net": -21833
+     },
+     "2023": {
+      "trades": 365,
+      "net": -21244
+     },
+     "2024": {
+      "trades": 336,
+      "net": -26194
+     },
+     "2025": {
+      "trades": 138,
+      "net": 10701
+     },
+     "2026": {
+      "trades": 238,
+      "net": -52594
+     }
+    }
+   },
+   "recorded": {
+    "trades": 333,
+    "win_rate": 0.48,
+    "net": -46380,
+    "avg_net": -139.3,
+    "avg_r": -0.121,
+    "profit_factor": 0.79,
+    "max_drawdown": -60952,
+    "costs": 23867,
+    "positive_years": 1,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 95,
+      "net": 3721
+     },
+     "2026": {
+      "trades": 238,
+      "net": -50100
+     }
+    }
+   }
+  },
+  {
+   "name": "orb_15m+filter_dl",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -119,777)",
+    "profit factor 0.77 (need 1.1)",
+    "profitable in 1 of 7 years",
+    "loses on recorded option prices (Rs -62,304 over 270 trades)"
+   ],
+   "summary": {
+    "trades": 885,
+    "win_rate": 0.513,
+    "net": -119777,
+    "avg_net": -135.3,
+    "avg_r": -0.125,
+    "profit_factor": 0.77,
+    "max_drawdown": -123100,
+    "costs": 59223,
+    "positive_years": 1,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 76,
+      "net": -21490
+     },
+     "2021": {
+      "trades": 139,
+      "net": 45
+     },
+     "2022": {
+      "trades": 126,
+      "net": -21789
+     },
+     "2023": {
+      "trades": 146,
+      "net": -10793
+     },
+     "2024": {
+      "trades": 84,
+      "net": -5868
+     },
+     "2025": {
+      "trades": 135,
+      "net": -32280
+     },
+     "2026": {
+      "trades": 179,
+      "net": -27602
+     }
+    }
+   },
+   "recorded": {
+    "trades": 270,
+    "win_rate": 0.433,
+    "net": -62304,
+    "avg_net": -230.8,
+    "avg_r": -0.205,
+    "profit_factor": 0.66,
+    "max_drawdown": -64543,
+    "costs": 18888,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 91,
+      "net": -31908
+     },
+     "2026": {
+      "trades": 179,
+      "net": -30396
+     }
+    }
+   }
+  },
+  {
+   "name": "orb_15m+filter_lgbm",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -109,455)",
+    "profit factor 0.77 (need 1.1)",
+    "profitable in 1 of 7 years",
+    "loses on recorded option prices (Rs -12,765 over 197 trades)"
+   ],
+   "summary": {
+    "trades": 814,
+    "win_rate": 0.466,
+    "net": -109455,
+    "avg_net": -134.5,
+    "avg_r": -0.183,
+    "profit_factor": 0.77,
+    "max_drawdown": -120847,
+    "costs": 54681,
+    "positive_years": 1,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 149,
+      "net": -53113
+     },
+     "2021": {
+      "trades": 112,
+      "net": 6797
+     },
+     "2022": {
+      "trades": 156,
+      "net": -19012
+     },
+     "2023": {
+      "trades": 119,
+      "net": -12170
+     },
+     "2024": {
+      "trades": 64,
+      "net": -19739
+     },
+     "2025": {
+      "trades": 64,
+      "net": -11280
+     },
+     "2026": {
+      "trades": 150,
+      "net": -938
+     }
+    }
+   },
+   "recorded": {
+    "trades": 197,
+    "win_rate": 0.503,
+    "net": -12765,
+    "avg_net": -64.8,
+    "avg_r": -0.061,
+    "profit_factor": 0.9,
+    "max_drawdown": -16799,
+    "costs": 13768,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 47,
+      "net": -11955
+     },
+     "2026": {
+      "trades": 150,
+      "net": -810
+     }
+    }
+   }
+  },
+  {
+   "name": "rsi_reversal_5m+filter_dl",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -134,860)",
+    "profit factor 0.67 (need 1.1)",
+    "profitable in 0 of 7 years",
+    "loses on recorded option prices (Rs -69,787 over 239 trades)"
+   ],
+   "summary": {
+    "trades": 686,
+    "win_rate": 0.468,
+    "net": -134860,
+    "avg_net": -196.6,
+    "avg_r": -0.218,
+    "profit_factor": 0.67,
+    "max_drawdown": -140341,
+    "costs": 45683,
+    "positive_years": 0,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 61,
+      "net": -12968
+     },
+     "2021": {
+      "trades": 116,
+      "net": -12948
+     },
+     "2022": {
+      "trades": 62,
+      "net": -13391
+     },
+     "2023": {
+      "trades": 112,
+      "net": -10885
+     },
+     "2024": {
+      "trades": 59,
+      "net": -5633
+     },
+     "2025": {
+      "trades": 151,
+      "net": -43502
+     },
+     "2026": {
+      "trades": 125,
+      "net": -35532
+     }
+    }
+   },
+   "recorded": {
+    "trades": 239,
+    "win_rate": 0.423,
+    "net": -69787,
+    "avg_net": -292.0,
+    "avg_r": -0.285,
+    "profit_factor": 0.61,
+    "max_drawdown": -85857,
+    "costs": 16932,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 114,
+      "net": -32937
+     },
+     "2026": {
+      "trades": 125,
+      "net": -36850
+     }
+    }
+   }
+  },
+  {
+   "name": "rsi_reversal_5m+filter_lgbm",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -106,840)",
+    "profit factor 0.71 (need 1.1)",
+    "profitable in 1 of 7 years",
+    "loses on recorded option prices (Rs -40,202 over 166 trades)"
+   ],
+   "summary": {
+    "trades": 610,
+    "win_rate": 0.48,
+    "net": -106840,
+    "avg_net": -175.1,
+    "avg_r": -0.187,
+    "profit_factor": 0.71,
+    "max_drawdown": -118067,
+    "costs": 41210,
+    "positive_years": 1,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 88,
+      "net": -51010
+     },
+     "2021": {
+      "trades": 91,
+      "net": -13997
+     },
+     "2022": {
+      "trades": 119,
+      "net": -6483
+     },
+     "2023": {
+      "trades": 79,
+      "net": -7504
+     },
+     "2024": {
+      "trades": 52,
+      "net": 13314
+     },
+     "2025": {
+      "trades": 62,
+      "net": -21503
+     },
+     "2026": {
+      "trades": 119,
+      "net": -19657
+     }
+    }
+   },
+   "recorded": {
+    "trades": 166,
+    "win_rate": 0.416,
+    "net": -40202,
+    "avg_net": -242.2,
+    "avg_r": -0.287,
+    "profit_factor": 0.67,
+    "max_drawdown": -54903,
+    "costs": 11836,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 47,
+      "net": -20262
+     },
+     "2026": {
+      "trades": 119,
+      "net": -19939
+     }
+    }
+   }
+  },
+  {
+   "name": "supertrend_15m+filter_dl",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -22,480)",
+    "profit factor 0.74 (need 1.1)",
+    "profitable in 0 of 2 years"
+   ],
+   "summary": {
+    "trades": 120,
+    "win_rate": 0.408,
+    "net": -22480,
+    "avg_net": -187.3,
+    "avg_r": -0.139,
+    "profit_factor": 0.74,
+    "max_drawdown": -22881,
+    "costs": 7683,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2021": {
+      "trades": 74,
+      "net": -13138
+     },
+     "2023": {
+      "trades": 46,
+      "net": -9343
+     }
+    }
+   },
+   "recorded": {}
+  },
+  {
+   "name": "supertrend_15m+filter_lgbm",
+   "passed": false,
+   "reasons": [
+    "only 74 out-of-sample trades (need 100)",
+    "one year makes 67% of the profit"
+   ],
+   "summary": {
+    "trades": 74,
+    "win_rate": 0.541,
+    "net": 15186,
+    "avg_net": 205.2,
+    "avg_r": 0.155,
+    "profit_factor": 1.25,
+    "max_drawdown": -14202,
+    "costs": 4816,
+    "positive_years": 2,
+    "years": 2,
+    "best_year_share": 0.67,
+    "by_year": {
+     "2021": {
+      "trades": 57,
+      "net": 10207
+     },
+     "2023": {
+      "trades": 17,
+      "net": 4979
+     }
+    }
+   },
+   "recorded": {}
+  },
+  {
+   "name": "vwap_pullback+filter_dl",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -104,680)",
+    "profit factor 0.83 (need 1.1)",
+    "profitable in 1 of 7 years",
+    "loses on recorded option prices (Rs -36,567 over 369 trades)"
+   ],
+   "summary": {
+    "trades": 1234,
+    "win_rate": 0.507,
+    "net": -104680,
+    "avg_net": -84.8,
+    "avg_r": -0.095,
+    "profit_factor": 0.83,
+    "max_drawdown": -116511,
+    "costs": 82179,
+    "positive_years": 1,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 128,
+      "net": -14271
+     },
+     "2021": {
+      "trades": 210,
+      "net": -30025
+     },
+     "2022": {
+      "trades": 173,
+      "net": -7601
+     },
+     "2023": {
+      "trades": 176,
+      "net": -29586
+     },
+     "2024": {
+      "trades": 117,
+      "net": 13613
+     },
+     "2025": {
+      "trades": 231,
+      "net": -23960
+     },
+     "2026": {
+      "trades": 199,
+      "net": -12849
+     }
+    }
+   },
+   "recorded": {
+    "trades": 369,
+    "win_rate": 0.496,
+    "net": -36567,
+    "avg_net": -99.1,
+    "avg_r": -0.106,
+    "profit_factor": 0.83,
+    "max_drawdown": -48748,
+    "costs": 25369,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 170,
+      "net": -17045
+     },
+     "2026": {
+      "trades": 199,
+      "net": -19523
+     }
+    }
+   }
+  },
+  {
+   "name": "vwap_pullback+filter_lgbm",
+   "passed": false,
+   "reasons": [
+    "loses after costs (Rs -111,956)",
+    "profit factor 0.82 (need 1.1)",
+    "profitable in 1 of 7 years",
+    "loses on recorded option prices (Rs -44,694 over 354 trades)"
+   ],
+   "summary": {
+    "trades": 1214,
+    "win_rate": 0.496,
+    "net": -111956,
+    "avg_net": -92.2,
+    "avg_r": -0.108,
+    "profit_factor": 0.82,
+    "max_drawdown": -122671,
+    "costs": 81623,
+    "positive_years": 1,
+    "years": 7,
+    "best_year_share": null,
+    "by_year": {
+     "2020": {
+      "trades": 242,
+      "net": -25073
+     },
+     "2021": {
+      "trades": 168,
+      "net": -10097
+     },
+     "2022": {
+      "trades": 204,
+      "net": -21356
+     },
+     "2023": {
+      "trades": 117,
+      "net": -13991
+     },
+     "2024": {
+      "trades": 82,
+      "net": 174
+     },
+     "2025": {
+      "trades": 194,
+      "net": -23707
+     },
+     "2026": {
+      "trades": 207,
+      "net": -17906
+     }
+    }
+   },
+   "recorded": {
+    "trades": 354,
+    "win_rate": 0.486,
+    "net": -44694,
+    "avg_net": -126.3,
+    "avg_r": -0.15,
+    "profit_factor": 0.78,
+    "max_drawdown": -62716,
+    "costs": 24252,
+    "positive_years": 0,
+    "years": 2,
+    "best_year_share": null,
+    "by_year": {
+     "2025": {
+      "trades": 147,
+      "net": -18250
+     },
+     "2026": {
+      "trades": 207,
+      "net": -26444
+     }
+    }
+   }
+  }
+ ]
+}
