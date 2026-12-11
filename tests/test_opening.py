@@ -17,8 +17,11 @@ GUIDE_POINTS = {"24900CE": 221.0, "25000CE": 164.1, "25100CE": 118.5, "25150CE":
                 "24900PE": 99.8, "25000PE": 141.7, "25100PE": 196.5}
 
 
+GUIDE = OpeningParams(iv_from="contract", parity_strikes=0)     # the guide's own method
+
+
 def test_reproduces_the_guides_muhurat_results():
-    preds = {p.contract: p for p in predict_open(muhurat_case())}
+    preds = {p.contract: p for p in predict_open(muhurat_case(), GUIDE)}
     for tag, want in GUIDE_POINTS.items():
         assert preds[tag].point == pytest.approx(want, abs=0.06), tag
     s = summarize(list(preds.values()))
@@ -100,3 +103,24 @@ def test_cli_predict_and_score(tmp_path, cfg, capsys):
     assert "scored 1" in capsys.readouterr().out
     cli.main(["opening", "predict", "--spec", str(tmp_path / "spec.json"), "--db", db, "--no-log"])
     assert "logged" not in capsys.readouterr().out
+
+
+def test_stale_in_the_money_close_does_not_break_the_iv():
+    """A deep in-the-money call whose close sits under intrinsic (it did not trade near the close) used to get an
+    IV of about zero, and its neighbour a negative one through the smile slope. Its IV now comes from the
+    out-of-the-money put at the same strike, as put-call parity requires."""
+    spec = muhurat_case()
+    low = min(spec.ce)
+    fwd = spec.parity_forward()
+    spec.ce[low] = max(fwd - low - 30.0, 1.0)            # 30 points under intrinsic: a stale close
+    preds = {p.contract: p for p in predict_open(spec)}
+    for p in preds.values():
+        assert p.iv >= 0.03
+    tag = f"{int(low)}CE"
+    put = preds[f"{int(low)}PE"]
+    assert preds[tag].iv == pytest.approx(put.iv, rel=1e-9)
+    assert preds[tag].point - put.point == pytest.approx(spec.parity_forward() - low + (spec.fut_preopen - spec.fut_close), abs=1.0)
+    guide = {p.contract: p for p in predict_open(spec, GUIDE)}
+    assert guide[tag].iv_ref < 0.01                       # what the guide's method made of it
+    s = summarize(list(preds.values()))
+    assert s["mae"]["model"] < 9.0

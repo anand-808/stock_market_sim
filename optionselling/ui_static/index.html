@@ -838,6 +838,8 @@
           <div>
             <div class="h2" role="heading" aria-level="2">Error history</div>
             <div class="note">Saved every day after the open is scored: how far off the model was, per expiry, next to the previous close it has to beat.
+              Errors are in % of the price: all the misses added up over all the first trades (so a ₹1 miss on a ₹5 option does not count as 20%);
+              "typical contract" is the median miss. The first trades are the opens of the 09:15 one-minute candles.
               The download has every contract with its inputs (gap, moneyness, days to expiry, IV, delta…) for improving the model later.</div>
           </div>
           <button id="op-errors-csv" type="button">Download errors (CSV)</button>

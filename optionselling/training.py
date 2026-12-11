@@ -329,7 +329,7 @@ def train_gap(bars, say=print, split_day: str = "2021-01-01", recent: int = 1250
     say(f"  {len(events)} scheduled events (FOMC, RBI, Budget, elections): {n_event} nights before an open they can move "
         f"(FOMC after the close, election counting before the open; RBI and Budget come inside the session); "
         f"US close cue on {sum(r['cue'] is not None for r in model.records)} nights")
-    gaps = model.all_gaps() * 100
+    gaps = model.all_gaps(calibrate=False) * 100
     say(f"  gap (open vs previous close): sd {gaps.std():.2f}%, 10%..90% {np.quantile(gaps, 0.1):+.2f}%.."
         f"{np.quantile(gaps, 0.9):+.2f}%, beyond 0.5% on {np.mean(np.abs(gaps) >= 0.5):.0%} of nights, beyond 1% on "
         f"{np.mean(np.abs(gaps) >= 1):.0%}")
@@ -358,10 +358,10 @@ def train_gap(bars, say=print, split_day: str = "2021-01-01", recent: int = 1250
                 "long_break": rec["long_break"]}
         cand = {"all_past_gaps": everything,
                 "conditioned": past.conditional_records(regime_first=True, **cond)[0],
-                "conditioned_vix_scaled": past.scaled_sample(prev.get("vix_close"), regime_first=True, **cond)[0]}
+                "conditioned_vix_scaled": past.scaled_sample(prev.get("vix_close"), calibrate=False, regime_first=True, **cond)[0]}
         cand["conditioned"] = np.array([r["gap"] for r in cand["conditioned"]])
         recent_past.records = [r for r in model.records if r["day"] < rec["day"]]
-        cand["recent_conditioned_vix_scaled"] = recent_past.scaled_sample(prev.get("vix_close"), regime_first=True,
+        cand["recent_conditioned_vix_scaled"] = recent_past.scaled_sample(prev.get("vix_close"), calibrate=False, regime_first=True,
                                                                           **cond)[0]
         big_true.append(abs(rec["gap"]) >= 0.005)
         for k, sample in cand.items():
@@ -427,7 +427,7 @@ def _gap_condition_choice(records, used, recent, say, choose=("2016-01-01", "202
                     continue
                 prev = prev_of[rec["day"]]
                 gm.records = records[:i]
-                sample, _ = gm.scaled_sample(prev.get("vix_close"), regime=rec["regime"], regime_first=True,
+                sample, _ = gm.scaled_sample(prev.get("vix_close"), calibrate=False, regime=rec["regime"], regime_first=True,
                                              strength=strength_bin(close_strength(prev)), event=rec["event"],
                                              long_break=rec["long_break"], cue=rec["cue"])
                 lo_, ok, p_big = _gap_scores(rec["gap"], sample)

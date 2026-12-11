@@ -47,6 +47,9 @@ from .pricing import black_76_value, norm_cdf, norm_pdf, solve_iv
 
 SESSION_MIN = 375.0                    # 09:15-15:30
 MIN_PER_YEAR = SESSION_MIN * 250.0     # trading minutes per year
+PARITY_STRIKES = 12                    # strikes nearest the futures used for the parity forward
+IV_VALID = 0.01                        # an IV below this came from a price at or under intrinsic: not usable
+IV_FLOOR = 0.03                        # the adjusted IV never goes below this
 
 
 def model_version() -> str:
@@ -104,6 +107,9 @@ class OpeningParams:
     anchor: str = "parity"       # "parity": forward from the call/put closes; "futures": futures close
     iv_sd: float = 0.10          # log-sd of IV uncertainty for the band
     f_sd_pts: float = 10.0       # sd of the futures at the print vs the input level, in points
+    iv_from: str = "otm"         # "otm": a strike's IV from its out-of-the-money side; "contract": each contract's
+                                 # own close (the guide's method: a stale in-the-money close breaks it)
+    parity_strikes: int = PARITY_STRIKES   # strikes nearest the futures for the parity forward; 0 = all (the guide)
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "OpeningParams":
@@ -243,9 +249,18 @@ class OpeningSpec:
     expiry: date | None = None
     truth: dict[str, float] = field(default_factory=dict)   # "25000CE" -> first print, filled in after the open
 
-    def parity_forward(self) -> float | None:
-        f = [k + self.ce[k] - self.pe[k] for k in self.ce if k in self.pe]
-        return sum(f) / len(f) if f else None
+    def parity_forward(self, strikes: int = PARITY_STRIKES) -> float | None:
+        """K + C - P at the `strikes` nearest the futures, median: far strikes trade rarely and their stale
+        closes would drag an average off by tens of points. strikes=0: the mean over all (the guide)."""
+        both = [k for k in self.ce if k in self.pe]
+        if not both:
+            return None
+        if strikes <= 0:
+            return sum(k + self.ce[k] - self.pe[k] for k in both) / len(both)
+        near = sorted(both, key=lambda k: abs(k - self.fut_close))[:strikes]
+        f = sorted(k + self.ce[k] - self.pe[k] for k in near)
+        mid = len(f) // 2
+        return f[mid] if len(f) % 2 else 0.5 * (f[mid - 1] + f[mid])
 
     def to_dict(self) -> dict:
         return {"id": self.id, "ref_time": _naive(self.ref_time).isoformat(),
@@ -329,16 +344,34 @@ class OpeningPrediction:
 
 
 def _ref_forward(spec: OpeningSpec, p: OpeningParams) -> float:
-    f_par = spec.parity_forward()
+    f_par = spec.parity_forward(p.parity_strikes)
     return f_par if p.anchor == "parity" and f_par else spec.fut_close
 
 
 def _new_forward(spec: OpeningSpec, p: OpeningParams) -> float:
     """Parity forward shifted by the futures move (or the futures pre-open price itself)."""
-    f_par = spec.parity_forward()
+    f_par = spec.parity_forward(p.parity_strikes)
     if p.anchor == "parity" and f_par:
         return f_par + (spec.fut_preopen - spec.fut_close)
     return spec.fut_preopen
+
+
+def _strike_iv(spec: OpeningSpec, strike: float, f_ref: float, tau_ref: float, kind: Kind,
+               iv_from: str = "otm") -> float | None:
+    """IV at a strike from its out-of-the-money option (mostly time value, traded often); the contract's own
+    close when that is missing. A call and a put at one strike share it, as put-call parity requires: a stale
+    in-the-money close (at or under intrinsic) would otherwise give an IV of nearly zero. None if neither works."""
+    if iv_from == "contract":
+        book = spec.ce if kind is Kind.UPPER else spec.pe
+        return _implied_vol(book[strike], f_ref, strike, tau_ref, kind) if strike in book else None
+    otm = Kind.UPPER if strike >= f_ref else Kind.LOWER
+    for k in (otm, kind):
+        book = spec.ce if k is Kind.UPPER else spec.pe
+        if strike in book and book[strike] > 0:
+            iv = _implied_vol(book[strike], f_ref, strike, tau_ref, k)
+            if math.isfinite(iv) and iv >= IV_VALID:
+                return iv
+    return None
 
 
 def predict_contract(spec: OpeningSpec, strike: float, kind: Kind, p: OpeningParams = OpeningParams(),
@@ -350,11 +383,16 @@ def predict_contract(spec: OpeningSpec, strike: float, kind: Kind, p: OpeningPar
     i = strikes.index(strike)
     neighbours = strikes[max(0, i - 1): i + 2]
 
-    # 1. IV anchored on the previous close, on the variance clock, plus the local smile slope.
+    # 1. IV anchored on the previous close (the strike's out-of-the-money side), on the variance clock, plus the
+    #    local smile slope from the neighbours' usable IVs.
     tau_ref = tau_years(spec.ref_time, spec.segments, p, reflects_next_open=False)
     f_ref = _ref_forward(spec, p)
-    iv_ref = _implied_vol(prev, f_ref, strike, tau_ref, kind)
-    pts = [(math.log(k / f_ref), _implied_vol(book[k], f_ref, k, tau_ref, kind)) for k in neighbours]
+    iv_ref = _strike_iv(spec, strike, f_ref, tau_ref, kind, p.iv_from)
+    if iv_ref is None:
+        iv_ref = max(_implied_vol(prev, f_ref, strike, tau_ref, kind), IV_FLOOR)
+    pts = [(math.log(k / f_ref), v) for k in neighbours
+           if (v := _strike_iv(spec, k, f_ref, tau_ref, kind, p.iv_from)) is not None
+           and (p.iv_from == "contract" or v >= IV_VALID)]
     slope = 0.0
     if len(pts) >= 2:
         mx = sum(x for x, _ in pts) / len(pts)
@@ -374,6 +412,7 @@ def predict_contract(spec: OpeningSpec, strike: float, kind: Kind, p: OpeningPar
     imb = (buy_qty - sell_qty) / (buy_qty + sell_qty) if buy_qty is not None and sell_qty is not None \
         and (buy_qty + sell_qty) > 0 else 0.0
     iv *= 1 + p.k_imb * imb + p.k_oi * max(-1.0, min(1.0, (oi_chg or 0.0) / 0.10))
+    iv = max(iv, IV_FLOOR)
 
     # 5. Point and band.
     point = _price(fwd, strike, tau, iv, kind)
@@ -660,9 +699,21 @@ def score_run(conn, run_id: int, prints: dict[str, float], source: str, n_mc: in
                          [(px, source, run_id, t) for t, px in wanted.items()])
     spec.truth.clear()
     spec.truth.update(wanted)
-    preds = predict_open(spec, p, n_mc)
+    preds = stored_predictions(conn, run_id)     # what was predicted before the open, not today's code re-run
     save_score(conn, run_id, spec, preds, source)
     return preds
+
+
+def stored_predictions(conn, run_id: int) -> list[OpeningPrediction]:
+    """The predictions saved for a run before the open, with their first prints."""
+    rows = conn.execute("SELECT contract, point, p10, p50, p90, prev_close, base_delta, base_calendar, iv, actual "
+                        "FROM opening_predictions WHERE run_id = ?", (run_id,)).fetchall()
+    out = []
+    for tag, point, p10, p50, p90, prev, bd, bc, iv, actual in rows:
+        strike, kind = parse_tag(tag)
+        out.append(OpeningPrediction(tag, strike, kind, point, p10, p50, p90, iv if iv is not None else math.nan,
+                                     math.nan, math.nan, math.nan, math.nan, prev, bd, bc, actual))
+    return sorted(out, key=lambda r: (r.kind.value, r.strike))
 
 
 def save_score(conn, run_id: int, spec: OpeningSpec, preds: list[OpeningPrediction], source: str,
@@ -694,11 +745,32 @@ def save_score(conn, run_id: int, spec: OpeningSpec, preds: list[OpeningPredicti
 
 
 def daily_scores(conn, limit: int = 120) -> list[dict]:
-    """The saved daily errors, newest first."""
+    """The saved daily errors, newest first: one batch per open (the automatic run when it was scored, else the
+    latest scored one), with the errors as a share of the price: the sum of the misses over the sum of the
+    first prints (a 1-point miss on a 5-rupee option does not count as 20%), and the median miss in %."""
     ensure_log_schema(conn)
-    cur = conn.execute("SELECT * FROM opening_scores ORDER BY open_date DESC, expiry LIMIT ?", (limit,))
+    cur = conn.execute("SELECT s.*, b.source AS batch_source FROM opening_scores s "
+                       "LEFT JOIN opening_batches b ON b.batch_id = s.batch_id ORDER BY s.open_date DESC, s.expiry")
     names = [d[0] for d in cur.description]
-    return [dict(zip(names, r)) for r in cur.fetchall()]
+    rows = [dict(zip(names, r)) for r in cur.fetchall()]
+    chosen: dict[str, int | None] = {}
+    for r in sorted(rows, key=lambda r: (r["batch_source"] != "auto", -(r["batch_id"] or 0))):
+        chosen.setdefault(r["open_date"], r["batch_id"])
+    out = []
+    for r in rows:
+        if r["batch_id"] != chosen[r["open_date"]]:
+            continue
+        got = conn.execute("SELECT point, prev_close, base_delta, actual FROM opening_predictions "
+                           "WHERE run_id = ? AND actual IS NOT NULL AND actual > 0", (r["run_id"],)).fetchall()
+        total = sum(a for *_, a in got)
+        if total > 0:
+            r["pct_model"] = sum(abs(pt - a) for pt, _, _, a in got) / total
+            r["pct_prev_close"] = sum(abs(pc - a) for _, pc, _, a in got) / total
+            r["pct_delta"] = sum(abs(bd - a) for _, _, bd, a in got if bd is not None) / total
+            pcts = sorted(abs(pt - a) / a for pt, _, _, a in got)
+            r["pct_median"] = pcts[len(pcts) // 2]
+        out.append(r)
+    return out[:limit]
 
 
 def error_rows(conn, since: date | None = None) -> tuple[list[str], list[tuple]]:

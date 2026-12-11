@@ -239,3 +239,119 @@ def test_scoring_waits_for_the_open_and_skips_untraded_contracts(tmp_path):
         assert batches(store.conn)[0]["scored_at"] is None
     finally:
         store.close()
+
+
+class _CandleBroker:
+    """A broker with the INDstocks history endpoints: each contract's 09:15 one-minute candle opens at
+    `first[tag]`; contracts missing from `first` have no 09:15 trade. The live chain is `frame`."""
+
+    def __init__(self, first: dict, frame=None):
+        self.first, self.frame, self.calls = first, frame, []
+        self.ids = {}
+        for expiry, tags in first.items():
+            for tag in tags:
+                self.ids[(expiry, tag)] = f"{len(self.ids) + 1000}"
+
+    def fetch_frame(self, now):
+        return self.frame
+
+    def _get(self, path, params=None, timeout=None):
+        from optionselling.opening import parse_tag
+
+        self.calls.append(path)
+        if path == "/market/instruments/search":
+            expiry = date.fromisoformat(params["expiry"])
+            rows = []
+            for (e, tag), sid in self.ids.items():
+                if e == expiry:
+                    strike, kind = parse_tag(tag)
+                    rows.append({"option_type": "CE" if tag.endswith("CE") else "PE", "strike_price": strike,
+                                 "security_id": sid})
+            data = {"instruments": rows, "count": len(rows)}
+        elif path == "/market/historical/1minute":
+            start = int(params["start_time"]) // 1000
+            data = {}
+            for code in params["scrip-codes"].split(","):
+                (e, tag), = [k for k, v in self.ids.items() if f"NFO_{v}" == code]
+                px = self.first[e][tag]
+                data[code] = {"candles": [] if px is None else
+                              [{"ts": start, "o": px, "h": px, "l": px, "c": px, "v": 100},
+                               {"ts": start + 60, "o": px * 2, "h": px * 2, "l": px * 2, "c": px * 2, "v": 100}]}
+        else:
+            raise AssertionError(path)
+        return SimpleNamespace(json=lambda: {"data": data})
+
+
+def test_first_trades_come_from_the_0915_candles_and_late_chains_are_rescored(tmp_path):
+    """The chain read at 09:21 shows six minutes of trading, not the open: the 09:15 candle's open is the
+    first trade. A batch scored from a late chain (or never scored) is scored again from the candles."""
+    from optionselling.opening import daily_scores
+    from optionselling.opening_auto import CANDLE_SOURCE, pending_scores
+
+    state = DeskState(db_path=str(tmp_path / "desk.db"))
+    try:
+        store = state.sim.store
+        store.save_frame(_feed(24000.0, STORED).fetch_frame(_at(date(2026, 12, 8), 15, 35)), kind="eod")
+        live = _feed(24060.0, LATER).fetch_frame(_at(OPEN, 9, 10))
+        inputs = gather_inputs(store, None, _at(OPEN, 9, 10), live=live)
+        result = predict_batch(store.conn, store, inputs, _at(OPEN, 9, 10), "auto", n_mc=100)
+        bid = result["batch_id"]
+        preds = {}
+        for run in result["runs"]:
+            rows = store.conn.execute("SELECT contract, point FROM opening_predictions WHERE run_id = ?",
+                                      (run["run_id"],)).fetchall()
+            preds[date.fromisoformat(run["expiry"])] = dict(rows)
+        # The first trades: 2% above every prediction; one contract per expiry did not trade at 09:15.
+        first = {e: {t: round(px * 1.02, 2) for t, px in rows.items()} for e, rows in preds.items()}
+        for rows in first.values():
+            rows[sorted(rows)[0]] = None
+
+        # Scored at 09:21 from the live chain (the old way): a late chain.
+        late = _feed(24140.0, LATER, seed=3).fetch_frame(_at(OPEN, 9, 21, 51))
+        score_batch(store.conn, bid, prints_from_frame(late), "live chain at 09:21:51", n_mc=100)
+        auto = OpeningAuto(DEFAULT)
+        now = _at(OPEN, 15, 40)
+        assert [b["batch_id"] for b in pending_scores(store.conn, now)] == [bid]
+        assert auto.due(store.conn, store, now) is None                     # no candle broker: nothing to do
+        assert auto.due(store.conn, store, now, candles=True) == "catch_up"
+
+        state.live_feed = _CandleBroker(first)
+        auto._run(state, "catch_up", now)
+        assert auto.status["state"] == "scored", auto.status
+        assert auto.due(store.conn, store, now, candles=True) is None
+        scores = daily_scores(store.conn)
+        assert {s["source"] for s in scores} == {CANDLE_SOURCE}
+        for s in scores:
+            want = sum(px for px in first[date.fromisoformat(s["expiry"])].values() if px)
+            assert s["contracts"] == len([px for px in first[date.fromisoformat(s["expiry"])].values() if px])
+            assert abs(s["pct_model"] - (s["mae_model"] * s["contracts"]) / want) < 1e-9
+            assert 0.019 < s["pct_median"] < 0.0205                         # every contract off by 2%
+            assert s["bias_model"] < 0
+        # The candle's open, not the later minute, and the saved prediction, not a re-run.
+        tag, px = next((t, v) for t, v in first[LATER[0]].items() if v)
+        got = store.conn.execute("SELECT p.actual, p.point FROM opening_predictions p JOIN opening_runs r USING (run_id) "
+                                 "WHERE r.batch_id = ? AND r.expiry = ? AND p.contract = ?",
+                                 (bid, LATER[0].isoformat(), tag)).fetchone()
+        assert tuple(got) == (px, preds[LATER[0]][tag])
+        shown = state.opening_action({"action": "batch", "batch_id": bid})
+        assert 0.019 < shown["runs"][0]["summary"]["pct"]["median"] < 0.0205
+    finally:
+        state.close()
+
+
+def test_the_page_lists_one_batch_per_open_preferring_the_automatic_one(tmp_path):
+    from optionselling.opening import daily_scores
+
+    store = _store_with_close(tmp_path)
+    try:
+        live = _feed(24080.0, LATER).fetch_frame(_at(OPEN, 9, 10))
+        inputs = gather_inputs(store, None, _at(OPEN, 9, 10), live=live)
+        auto = predict_batch(store.conn, store, inputs, _at(OPEN, 9, 10), "auto", n_mc=100)
+        manual = predict_batch(store.conn, store, inputs, _at(OPEN, 9, 12), "manual", n_mc=100)
+        first = prints_from_frame(_feed(24085.0, LATER, seed=8).fetch_frame(_at(OPEN, 9, 15, 30)))
+        score_batch(store.conn, manual["batch_id"], first, "test", n_mc=100)
+        assert {s["batch_id"] for s in daily_scores(store.conn)} == {manual["batch_id"]}
+        score_batch(store.conn, auto["batch_id"], first, "test", n_mc=100)
+        assert {s["batch_id"] for s in daily_scores(store.conn)} == {auto["batch_id"]}
+    finally:
+        store.close()

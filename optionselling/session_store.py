@@ -134,17 +134,19 @@ def backfill(value, fresh=None, _seen=None) -> None:
     if not _ours(value):
         return
     have = value.__dict__
+    # object.__setattr__: a frozen dataclass (Settings) refuses setattr, and a field added to it in newer code
+    # must still be filled in, or the whole session is set aside.
     if is_dataclass(value):
         for f in fields(value):
             if f.name not in have:
                 if f.default is not MISSING:
-                    setattr(value, f.name, f.default)
+                    object.__setattr__(value, f.name, f.default)
                 elif f.default_factory is not MISSING:
-                    setattr(value, f.name, f.default_factory())
+                    object.__setattr__(value, f.name, f.default_factory())
     twin = fresh.__dict__ if fresh is not None and type(fresh) is type(value) else {}
     for k, v in twin.items():
         if k not in have:
-            setattr(value, k, v)
+            object.__setattr__(value, k, v)
     for k, v in list(have.items()):
         backfill(v, twin.get(k), seen)
 

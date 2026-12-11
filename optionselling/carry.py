@@ -129,10 +129,21 @@ class GapModel:
         return len(self.records)
 
     def conditional(self, regime: str = "calm", strength: str = "mid", event: bool = False,
-                    long_break: bool = False, cue: str | None = None) -> tuple[np.ndarray, str]:
-        """Gaps for the closest bucket with at least `min_count` records."""
+                    long_break: bool = False, cue: str | None = None, calibrate: bool = True) -> tuple[np.ndarray, str]:
+        """Gaps for the closest bucket with at least `min_count` records, widened by the track record's
+        calibration unless `calibrate` is False."""
         recs, label = self.conditional_records(regime, strength, event, long_break, cue)
-        return np.array([r["gap"] for r in recs]), label
+        gaps, label = self._calibrated(np.array([r["gap"] for r in recs]), label, calibrate)
+        return gaps, label
+
+    @staticmethod
+    def _calibrated(gaps: np.ndarray, label: str, calibrate: bool) -> tuple[np.ndarray, str]:
+        from .calibration import scale, widen
+
+        s = scale("gap") if calibrate else 1.0
+        if s != 1.0 and len(gaps):
+            return widen(gaps, s), label + f", range ×{s:.2f} from the track record"
+        return gaps, label
 
     def conditional_records(self, regime: str = "calm", strength: str = "mid", event: bool = False,
                             long_break: bool = False, cue: str | None = None,
@@ -178,8 +189,9 @@ class GapModel:
                 return recs, label
         return [], "none"
 
-    def scaled_sample(self, vix_now: float | None = None, **cond) -> tuple[np.ndarray, str]:
-        """Conditioned gaps, each rescaled by today's VIX over the VIX at its own close when both are known."""
+    def scaled_sample(self, vix_now: float | None = None, calibrate: bool = True, **cond) -> tuple[np.ndarray, str]:
+        """Conditioned gaps, each rescaled by today's VIX over the VIX at its own close when both are known, then
+        widened by the track record's calibration unless `calibrate` is False."""
         recs, label = self.conditional_records(**cond)
         gaps = np.array([r["gap"] for r in recs])
         if vix_now is not None and finite(vix_now) and vix_now > 0 and len(recs):
@@ -188,10 +200,10 @@ class GapModel:
             if ok.mean() >= 0.8:
                 gaps = np.where(ok, gaps * vix_now / np.where(ok, vix, 1.0), gaps)
                 label += ", scaled to today's VIX"
-        return gaps, label
+        return self._calibrated(gaps, label, calibrate)
 
     def probabilities(self, direction: int, threshold: float, **cond) -> dict:
-        gaps, basis = self.conditional(**cond)
+        gaps, basis = self.conditional(**cond)   # calibrated
         if not len(gaps):
             return {"favourable": math.nan, "adverse": math.nan, "flat": math.nan, "n": 0, "basis": basis}
         signed = gaps * (direction or 1)
@@ -202,8 +214,8 @@ class GapModel:
     def intraday_moves(self) -> np.ndarray:
         return np.array([r["intraday"] for r in self.records])
 
-    def all_gaps(self) -> np.ndarray:
-        return np.array([r["gap"] for r in self.records])
+    def all_gaps(self, calibrate: bool = True) -> np.ndarray:
+        return self._calibrated(np.array([r["gap"] for r in self.records]), "", calibrate)[0]
 
 
 # Nifty's index open is only a real auction price from the pre-open session NSE started in late 2010:
