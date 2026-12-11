@@ -48,6 +48,12 @@
       ? "Runs only on the desk server (its background beat). This copy shows the stored trades."
       : [s.message, s.last_bar ? `last bar ${String(s.last_bar).slice(11, 16)}` : "", s.bars ? `bars: ${s.bars}` : "",
         s.at ? `checked ${String(s.at).slice(11, 19)}` : ""].filter(Boolean).join(" · ");
+    const pre = d.preopen;
+    if (pre && s.server) {
+      byId("algo-msg").textContent += (byId("algo-msg").textContent ? " · " : "") + (pre.ok
+        ? `pre-open check ${String(pre.at).slice(11, 16)}: all well`
+        : `pre-open check ${String(pre.at).slice(11, 16)}: ${(pre.problems || []).join("; ")}`);
+    }
     const b = d.book || {}, t = d.today || {}, pb = d.playbook || {};
     root.innerHTML = [
       tile("Book equity", rs(b.equity)),

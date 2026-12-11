@@ -24,8 +24,8 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 | 2.2 Algo overlays | partly: book-trade arrows; SL/target lines and backtest trades to do |
 | 2.3 Open in Groww / TradingView | done |
 | 3.1 One decision engine | partly: passed rules against "no trade"; the 61 strategies not joined yet |
-| 3.2 Risk book | done: limits; event blackout and expiry-day rules to do |
-| 4.1 Paper loop on the server | done, deployed 12 Dec 2026 (first live session Mon 14 Dec); pre-open checks to do |
+| 3.2 Risk book | done: limits, event blackout; expiry day handled by days-to-expiry minimums |
+| 4.1 Paper loop on the server | done, deployed 12 Dec 2026 (first live session Mon 14 Dec), with pre-open checks |
 | 4.2 Telegram | done: book entry and exit alerts, daily report; kill switch on the Algo page |
 | 4.3 Scoreboard | done: backtest against shadow trades, rule by rule |
 | 5 Live with approval | to do, after paper results |
@@ -124,7 +124,12 @@ money have too few trades for the gate and lose on the real prices since Apr 202
   costs (https://groww.in/pricing/futures-and-options, https://zerodha.com/pricing,
   https://www.businesstoday.in/markets/story/stt-hike-on-fo-trades-to-take-effect-from-april-1-trading-costs-to-rise-522428-2026-03-26,
   https://nsearchives.nseindia.com/content/circulars/FA73061.pdf).
-- To do: event blackout (RBI, FOMC, Budget), expiry-day rules, the overnight plan for swing trades.
+- Event blackout (12 Dec 2026): no new book trade from 60 minutes before a high-importance calendar event
+  (RBI policy, Fed decision, Budget; the desk's events table) to 30 minutes after it, nor one whose planned
+  exit comes after the event. Limits on the Algo page. Shadow trades still run, as their backtests do.
+- Expiry day: a contract expiring today is never traded (intraday rules need 1 trading day to expiry,
+  swing rules 6, so a 5-day swing never runs into its expiry).
+- To do: the overnight plan for swing trades (gap risk sizing).
 
 ## Phase 4
 
@@ -147,4 +152,7 @@ money have too few trades for the gate and lose on the real prices since Apr 202
 - Server dry run (12 Dec, numpy only, Friday 11 Dec's real minutes, estimated quotes): 374 steps, 0.57 s
   mean and 1.6 s max a step, 74 MB; 5 shadow trades, none in the book.
 - Needs the INDstocks token each morning (Settings), as the charts and the chain do.
-- To do: pre-open checks (token, feed, server) with an alert; a Telegram command to switch it off.
+- Pre-open check at 09:00 (12 Dec 2026): INDstocks token, 30 sessions of minutes loaded (also warms the
+  cache for 09:16), 250+ daily bars, the playbook, disk (1 GB) and memory (120 MB). Problems go to Telegram
+  and the Algo page. In the session, no fresh bar for 5 minutes sends one alert a day; no entries meanwhile.
+- To do: a Telegram command to switch it off (the Algo page switch works from the phone meanwhile).

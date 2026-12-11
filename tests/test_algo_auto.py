@@ -157,3 +157,56 @@ def test_events_keep_the_book_out_but_not_the_shadows():
     assert first["entry_ts"] not in {r["entry_ts"] for r in blocked.rows("shadow = 0")}
     logged = [t for (t,) in blocked.conn.execute("SELECT text FROM algo_events WHERE kind = 'decision'")]
     assert any("event blackout: RBI policy" in t for t in logged)
+
+
+class FakeDesk:
+    """Just enough of the desk for AlgoAuto's checks and alerts."""
+
+    def __init__(self, tmp_path, feed=None):
+        import threading
+        from types import SimpleNamespace
+
+        from optionselling.telemetry import TelemetryStore
+        self.db_path = str(tmp_path / "desk.db")
+        self.sim = SimpleNamespace(store=TelemetryStore(self.db_path, shared=True))
+        self.lock = threading.RLock()
+        self.background = True
+        self.feed = feed
+        self.told: list[tuple[str, str, str]] = []
+
+    def _history_feed(self):
+        return self.feed
+
+    def _notify(self, category, text, key=None):
+        self.told.append((category, text, key))
+
+
+def test_preopen_check_reports_a_missing_token(tmp_path):
+    from optionselling.algo_auto import AlgoAuto
+    desk = FakeDesk(tmp_path)
+    auto = AlgoAuto()
+    now = datetime(2026, 12, 14, 9, 0, 5, tzinfo=market_zone())
+    auto._preopen(desk, now)
+    assert auto.preopen["ok"] is False and "INDstocks token" in auto.preopen["problems"][0]
+    assert len(desk.told) == 1 and desk.told[0][0] == "algo" and "pre-open" in desk.told[0][1]
+    view = auto.view(desk)
+    assert view["preopen"]["problems"] and view["playbook"]["sources"] >= 1
+
+
+def test_stale_bars_alert_once_a_day(tmp_path):
+    from optionselling.algo_auto import AlgoAuto
+    desk = FakeDesk(tmp_path)
+    auto = AlgoAuto()
+    z = market_zone()
+    at = lambda h, m: datetime(2026, 12, 14, h, m, 4, tzinfo=z)      # noqa: E731
+    auto._watch_stale(desk, at(9, 40), "2026-12-14T09:39")               # fresh
+    for m in range(41, 47):                                             # stale from 09:42 (3 minutes old)
+        auto._watch_stale(desk, at(9, m), "2026-12-14T09:39")
+    assert desk.told == []
+    auto._watch_stale(desk, at(9, 47), "2026-12-14T09:39")               # 5 minutes stale
+    assert len(desk.told) == 1 and "no fresh Nifty minute bar" in desk.told[0][1]
+    for m in range(48, 59):
+        auto._watch_stale(desk, at(9, m), None)
+    assert len(desk.told) == 1                                          # once a day
+    auto._watch_stale(desk, at(15, 45), None)                           # after the close: nothing
+    assert len(desk.told) == 1
