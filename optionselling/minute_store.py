@@ -190,3 +190,12 @@ def daily(df: pd.DataFrame) -> pd.DataFrame:
 def full_days(store: MinuteStore, series: str) -> set[date]:
     cov = store.coverage(series)
     return set(cov.index[cov["full"]])
+
+
+def session_days(store: MinuteStore, series: str = "nifty_1m") -> set[date]:
+    """Regular trading days: weekday sessions that opened by 10:00, short ones included (a day with a gap in
+    the data, or the 24 Feb 2021 outage, still counts). Muhurat sessions (evening or afternoon only) and
+    Saturday drills do not: no expiry falls on them and they add almost no time to an option's life."""
+    cov = store.coverage(series)
+    keep = [d for d, first in zip(cov.index, cov["first"]) if d.weekday() < 5 and first <= time(10, 0)]
+    return set(keep)
