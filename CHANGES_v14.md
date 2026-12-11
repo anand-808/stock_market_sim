@@ -52,6 +52,22 @@
   scroll when the cards are redrawn, and a live update waits while you are scrolling (until 1.2 s after it stops).
   A click's own result (Exit, Update SL/Target, ...) still draws at once.
 
+## Fix: pages that jumped or lost their scroll
+- **Live (and Practice) opened half-way down the page.** The option chain brought its selected expiry button into view
+  with `scrollIntoView`, which scrolls the page as well as the button row. It now scrolls only the row. The Opening
+  model's table did the same when centring the at-the-money strike; it now scrolls only the table.
+- **Simulation on the laptop: the page jumped while you scrolled.** Each live update rebuilds the position cards; when a
+  card above the screen grew or shrank by a line, what you were reading moved. The "keep your place" step now finds a
+  rebuilt card again (cards have ids) and, when no marked block starts on screen, anchors on the block that runs across
+  the top of it.
+- **Every chart:** a chart was emptied and then measured, so the page was a chart shorter for a moment and the browser
+  pulled the scroll up. Charts are now measured first and swapped in one step.
+- **Footprint:** the live refresh (every 2 s) kept resetting the chart box's own scroll; it now stays where you put it.
+- The Today page, the Models page and the Simulation tab's models card and index box now also keep your place when
+  they refresh.
+- Checked by scrolling every page and every sideways table, then letting the market step for 9 s, at phone and
+  laptop widths; and on Simulation with live updates sent through the page's stream while scrolling with the wheel.
+
 ## Recording
 - The desk now records the live chain **every 5 minutes** (`record_interval_minutes`, was 3), about
   1.4 MB a day.

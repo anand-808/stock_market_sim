@@ -207,10 +207,12 @@
   }
 
   function newChart(box, label, aspect, minH, maxH) {
-    box.replaceChildren();
+    // Measure first, then swap the old chart for the new in one step: measuring an empty box made the page
+    // shorter for a moment, and the browser pulled the scroll up with it.
     const w = Math.max(260, Math.floor(box.clientWidth));
     const h = Math.round(Math.min(maxH, Math.max(minH, w * aspect)));
-    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: "img", "aria-label": label }, box);
+    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: "img", "aria-label": label });
+    box.replaceChildren(svg);
     return { svg, w, h };
   }
 
@@ -1842,16 +1844,21 @@
     const a = document.activeElement;
     if (a && a !== document.body && a.matches("input, select, textarea, button")) {
       const r = a.getBoundingClientRect();
-      if (r.height && r.bottom > 0 && r.top < window.innerHeight) out.push([a, r.top]);
+      if (r.height && r.bottom > 0 && r.top < window.innerHeight) out.push([a, a.id, r.top]);
     }
-    const marked = [];
+    const marked = [], spanning = [];
     for (const el of document.querySelectorAll("[id]")) {
       if (el.closest(PLACE_SKIP)) continue;   // the header and menus stay put on screen: no use as a marker
       const r = el.getBoundingClientRect();
-      if (r.height && r.top >= 0 && r.top < window.innerHeight) marked.push([el, r.top]);
+      if (!r.height) continue;
+      if (r.top >= 0 && r.top < window.innerHeight) marked.push([el, el.id, r.top]);
+      else if (r.top < 0 && r.bottom > 0) spanning.push([el, el.id, r.top]);
     }
-    marked.sort((x, y) => x[1] - y[1]);
-    return out.concat(marked.slice(0, 12));
+    marked.sort((x, y) => x[2] - y[2]);
+    // No marked top on screen (one tall card fills it): fall back to the blocks that run across the top of the
+    // screen, the innermost first.
+    spanning.sort((x, y) => y[2] - x[2]);
+    return out.concat(marked.slice(0, 12), spanning.slice(0, 6));
   }
 
   function keepPlace(fn) {
@@ -1863,9 +1870,11 @@
         return fn.apply(this, args);
       } finally {
         placeDepth -= 1;
-        for (const [el, top] of anchors) {
-          if (!el.isConnected) continue;
-          const r = el.getBoundingClientRect();
+        for (const [el, id, top] of anchors) {
+          // a block the redraw built anew (a position card) is found again by its id
+          const now = el.isConnected ? el : id ? document.getElementById(id) : null;
+          if (!now) continue;
+          const r = now.getBoundingClientRect();
           if (!r.height) continue;
           const moved = r.top - top;
           if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
@@ -1874,6 +1883,7 @@
       }
     };
   }
+  window.deskKeepPlace = keepPlace;   // shell.js and footprint.js redraw parts of the page too
 
   const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function expiryLabel(iso) {
@@ -1906,7 +1916,7 @@
     const sel = box.querySelector('[aria-selected="true"]');
     if (sel && box.dataset.shown !== current) {
       box.dataset.shown = current;
-      sel.scrollIntoView({ block: "nearest", inline: "nearest" });
+      scrollWithin(box.parentElement, sel);   // only the expiry row: scrollIntoView also moved the page
     }
   }
 
@@ -1932,6 +1942,16 @@
     };
     return `<span class="idx-ohlc">${cell("Prev close", "prev_close")}${cell("Open", "open")}` +
       `${cell("High", "high")}${cell("Low", "low")}${cell("Close", "close")}</span>`;
+  }
+
+  // Bring a child into view inside its own sideways-scrolling box without moving the page. (scrollIntoView
+  // scrolls every scrolling ancestor, the window too: opening the Live tab jumped down to the option chain.)
+  function scrollWithin(box, el, center) {
+    if (!box || !el) return;
+    const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (center) box.scrollLeft += (r.left + r.width / 2) - (b.left + b.width / 2);
+    else if (r.left < b.left) box.scrollLeft += r.left - b.left;
+    else if (r.right > b.right) box.scrollLeft += r.right - b.right;
   }
 
   function drawIndexStrip(d) {
@@ -3326,6 +3346,7 @@
       } else {
         for (const p of s.positions) {
           const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss"));
+          card.id = "simlab-pos-" + p.trade_id;
           const head = div("simlab-pos-head");
           const title = div("simlab-pos-title");
           title.append(
@@ -4066,6 +4087,7 @@
   renderBasket = keepPlace(renderBasket);
   renderGroww = keepPlace(renderGroww);
   renderWatchlist = keepPlace(renderWatchlist);
+  drawIndexStrip = keepPlace(drawIndexStrip);
 
   buildStaticFields();
   if (window.innerWidth < 1100) byId("inputs-details").open = false;

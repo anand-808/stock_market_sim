@@ -5,6 +5,8 @@
 // switches app.js's data source by clicking its (partly hidden) source tabs.
 (function () {
   const byId = (id) => document.getElementById(id);
+  // Redraw without moving what you are looking at (keepPlace in app.js, loaded first).
+  const placeKept = (fn) => (window.deskKeepPlace ? window.deskKeepPlace(fn) : fn)();
   const PAGES = {
     today: "Today", market: "Market", strategies: "Strategies", positions: "Paper trader", simulation: "Simulation",
     models: "Models",
@@ -363,8 +365,13 @@
       "<th class='side'>Strike</th>" + (scored ? "<th>Actual</th>" : "") + "<th>Predicted open</th><th>Likely range</th><th>Prev close</th></tr></thead>";
     byId("op-table").innerHTML = rows.length ? head + "<tbody>" + strikes.map((k) =>
       `<tr class="${k === atm ? "center" : ""}">${cell(by[k].CE, "CE")}<td class="strike-cell">${fmt(k, 0)}</td>${cell(by[k].PE, "PE")}</tr>`).join("") + "</tbody>" : "";
-    const center = byId("op-table").querySelector("tr.center");
-    if (center) center.scrollIntoView({ block: "nearest", inline: "center" });
+    // Centre the at-the-money strike sideways inside the table's own box; scrollIntoView also scrolled the page.
+    const strikeCell = byId("op-table").querySelector("tr.center .strike-cell");
+    const wrap = byId("op-table").parentElement;
+    if (strikeCell && wrap) {
+      const b = wrap.getBoundingClientRect(), r = strikeCell.getBoundingClientRect();
+      wrap.scrollLeft += (r.left + r.width / 2) - (b.left + b.width / 2);
+    }
   }
   byId("op-expiries").addEventListener("click", (e) => {
     const b = e.target.closest("[data-exp]");
@@ -627,22 +634,25 @@
         api("/data/models"), api("/data/simlab").catch(() => ({ positions: [] })),
         api("/data/autorun?since=" + awaySince).catch(() => null), api("/data/broker").catch(() => null),
         api("/data/track_record").catch(() => null)]);
-      const m = models.market || {};
-      drawTodayHero(m, lab);
-      drawTodayPositions(lab, models, models.exit_guard);
-      drawTodayRead(m, track);
-      drawTodayEvents(m);
-      if (auto && auto.events) {
-        awayItems = awayItems.concat(auto.events).slice(-50);
-        awaySince = auto.seq || awaySince;
-      }
-      drawTodayDesk(models, broker, auto);
-      drawTodayAway();
+      placeKept(() => drawToday(models, lab, auto, broker, track));
     } catch (err) {
       byId("td-positions").innerHTML = `<div class="note error">${esc(err.message)}</div>`;
     } finally {
       todayBusy = false;
     }
+  }
+  function drawToday(models, lab, auto, broker, track) {
+    const m = models.market || {};
+    drawTodayHero(m, lab);
+    drawTodayPositions(lab, models, models.exit_guard);
+    drawTodayRead(m, track);
+    drawTodayEvents(m);
+    if (auto && auto.events) {
+      awayItems = awayItems.concat(auto.events).slice(-50);
+      awaySince = auto.seq || awaySince;
+    }
+    drawTodayDesk(models, broker, auto);
+    drawTodayAway();
   }
   onShow.today = loadToday;
   setInterval(() => { if (page === "today" && document.visibilityState === "visible") loadToday(); }, 20000);
@@ -872,13 +882,15 @@
     modelsBusy = true;
     try {
       const d = await api("/data/models");
-      drawModelPositions(d);
-      if (page === "models") {
-        drawModelsNow(d.market || {}, d.history);
-        drawModelCards(d.models || []);
-        drawRuntime(d);
-        loadTrack();
-      }
+      placeKept(() => {
+        drawModelPositions(d);
+        if (page === "models") {
+          drawModelsNow(d.market || {}, d.history);
+          drawModelCards(d.models || []);
+          drawRuntime(d);
+        }
+      });
+      if (page === "models") loadTrack();
     } catch (err) {
       byId("mdl-pos-notes").innerHTML = `<span class="error">${esc(err.message)}</span>`;
       if (page === "models") byId("mdl-now").innerHTML = `<div class="note error">${esc(err.message)}</div>`;
