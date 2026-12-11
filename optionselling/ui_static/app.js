@@ -1129,19 +1129,108 @@
     return item;
   }
 
+  const OUTLOOK_ORDER = ["neutral", "bullish", "bearish", "volatile"];
+  const OUTLOOK_TITLES = { neutral: "Range-bound", bullish: "Bullish", bearish: "Bearish",
+    volatile: "Big move either way", custom: "Your own" };
+  const CUSTOM_ABOUT = "Your own legs: any strikes, sides and units, priced from the chain.";
+
+  // A strategy's own payoff at expiry as a small picture: green where it ends in profit, red where in loss, the
+  // zero line and today's spot. Colours come from the theme (style.css), so light and dark each get their own.
+  function payoffIconSvg(icon, key) {
+    const W = 100, H = 40, pad = 3;
+    if (!icon || !icon.pnl || icon.pnl.length < 2) {
+      return `<svg class="payoff-icon" viewBox="0 0 ${W} ${H}" aria-hidden="true">` +
+        `<line class="pi-axis" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/>` +
+        `<path class="pi-plus" d="M${W / 2 - 7} ${H / 2}h14M${W / 2} ${H / 2 - 7}v14"/></svg>`;
+    }
+    const xs = icon.prices, ys = icon.pnl.map((v) => (isNum(v) ? v : 0));
+    const lo = Math.min(0, ...ys), hi = Math.max(0, ...ys), span = hi - lo || 1;
+    const x = (i) => (i / (ys.length - 1)) * W;
+    const y = (v) => pad + (1 - (v - lo) / span) * (H - 2 * pad);
+    const y0 = y(0).toFixed(2);
+    const pts = ys.map((v, i) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(" ");
+    const area = `0,${y0} ${pts} ${W},${y0}`;
+    const sx = isNum(icon.spot) ? ((icon.spot - xs[0]) / (xs[xs.length - 1] - xs[0])) * W : null;
+    const id = "pi-" + String(key).replace(/[^a-z0-9_-]/gi, "");
+    return `<svg class="payoff-icon" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">` +
+      `<defs><clipPath id="${id}-up"><rect x="0" y="0" width="${W}" height="${y0}"/></clipPath>` +
+      `<clipPath id="${id}-dn"><rect x="0" y="${y0}" width="${W}" height="${(H - y(0)).toFixed(2)}"/></clipPath></defs>` +
+      `<polygon class="pi-gain" points="${area}" clip-path="url(#${id}-up)"/>` +
+      `<polygon class="pi-loss" points="${area}" clip-path="url(#${id}-dn)"/>` +
+      `<line class="pi-axis" x1="0" x2="${W}" y1="${y0}" y2="${y0}"/>` +
+      (sx !== null && sx > 0 && sx < W ? `<line class="pi-spot" x1="${sx.toFixed(2)}" x2="${sx.toFixed(2)}" y1="0" y2="${H}"/>` : "") +
+      `<polyline class="pi-line" points="${pts}"/></svg>`;
+  }
+
+  function tileMeta(s) {
+    if (s.error) return s.key === CUSTOM ? "Add legs to see it" : "Not available on this chain";
+    const prem = s.net_premium;
+    const money = isNum(prem) ? (prem >= 0 ? `<span class="credit">Credit ₹${num(prem)}</span>`
+      : `<span class="debit">Debit ₹${num(-prem)}</span>`) : "";
+    // the strategy's own flag: a finite worst case can still be huge (Nifty cannot go below zero)
+    const capped = typeof s.defined_risk === "boolean" ? s.defined_risk : isNum(s.max_loss);
+    const risk = capped ? "risk capped" : "open risk";
+    return money + (money ? " · " : "") + risk;
+  }
+
+  // The tiles are built once per set of strategies and then only refreshed in place: a live refresh every few
+  // seconds does not rebuild them, so the page and the sideways rows on the phone keep their scroll.
   function drawStrategyTabs(d) {
     const box = byId("strategy-tabs");
-    box.replaceChildren();
-    const tabs = d.strategies.filter((s) => s.key !== CUSTOM && s.family === ui.family)
-      .map((s) => ({ key: s.key, title: s.title, edited: s.edited }));
     document.querySelectorAll("[data-family]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.family === ui.family)));
-    tabs.push({ key: CUSTOM, title: "Custom strategy", edited: false });
-    for (const t of tabs) {
-      const b = button(t.title, () => selectStrategy(t.key), t.edited ? "edited" : "");
-      b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", String(t.key === ui.strategy));
-      if (t.edited) b.title = "Edited";
-      box.append(b);
+    const list = d.strategies.filter((s) => s.key !== CUSTOM && s.family === ui.family);
+    const custom = Object.assign({}, findStrategy(d, CUSTOM) || { key: CUSTOM, error: "no legs" },
+      { title: "Custom strategy", about: CUSTOM_ABOUT });
+    const groups = OUTLOOK_ORDER.map((o) => [o, list.filter((s) => (s.outlook || "neutral") === o)]).filter(([, g]) => g.length);
+    groups.push(["custom", [custom]]);
+    const shape = groups.map(([o, g]) => o + ":" + g.map((s) => s.key).join(",")).join("|");
+    if (box.dataset.shape !== shape) {
+      box.dataset.shape = shape;
+      const frag = document.createDocumentFragment();
+      for (const [o, g] of groups) {
+        const sec = div("strat-group");
+        const grid = div("strat-grid");
+        grid.setAttribute("role", "listbox");
+        grid.setAttribute("aria-label", OUTLOOK_TITLES[o]);
+        for (const s of g) {
+          const t = document.createElement("button");
+          t.type = "button";
+          t.className = "strat-tile";
+          t.dataset.key = s.key;
+          t.setAttribute("role", "option");
+          t.innerHTML = '<span class="pi-box"></span><span class="strat-name"></span><span class="strat-meta"></span>';
+          t.addEventListener("click", () => selectStrategy(s.key));
+          grid.append(t);
+        }
+        sec.append(div("strat-group-title", OUTLOOK_TITLES[o]), grid);
+        frag.append(sec);
+      }
+      box.replaceChildren(frag);
+    }
+    let chosen = null;
+    for (const [, g] of groups) {
+      for (const s of g) {
+        const t = box.querySelector(`[data-key="${s.key}"]`);
+        if (!t) continue;
+        const on = s.key === ui.strategy;
+        if (on) chosen = s;
+        t.setAttribute("aria-selected", String(on));
+        t.classList.toggle("edited", !!s.edited && s.key !== CUSTOM);
+        t.classList.toggle("unavailable", !!s.error && s.key !== CUSTOM);
+        t.title = s.about || "";
+        t.querySelector(".strat-name").textContent = s.title;
+        t.querySelector(".strat-meta").innerHTML = tileMeta(s);
+        const svg = payoffIconSvg(s.error ? null : s.icon, s.key);
+        const holder = t.querySelector(".pi-box");
+        if (holder.dataset.svg !== svg) { holder.dataset.svg = svg; holder.innerHTML = svg; }
+      }
+    }
+    const about = byId("strategy-about");
+    about.innerHTML = "";
+    if (chosen && chosen.about) {
+      const b = document.createElement("b");
+      b.textContent = chosen.title;
+      about.append(b, " · " + chosen.about);
     }
   }
 

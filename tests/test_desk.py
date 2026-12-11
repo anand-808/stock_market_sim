@@ -22,6 +22,12 @@ def test_desk_view_is_strict_json(frame, now, cfg):
     assert len(view["chain"]) == 25
     assert {s["key"] for s in view["strategies"]} == set(FULL_LIBRARY)
     assert all("error" not in s for s in view["strategies"])
+    for s in view["strategies"]:            # each tile's picture: the strategy's own payoff at expiry
+        icon = s["icon"]
+        assert s["outlook"] in ("neutral", "bullish", "bearish", "volatile") and s["about"]
+        assert len(icon["prices"]) == len(icon["pnl"]) == 41 and icon["prices"][0] < icon["spot"] < icon["prices"][-1]
+        strikes = [leg["strike"] for leg in s["legs"]]
+        assert icon["prices"][0] < min(strikes) and max(strikes) < icon["prices"][-1]
     s = next(s for s in view["strategies"] if s["key"] == "short_straddle")
     assert len(s["curve"]["prices"]) == len(s["curve"]["at_expiry"]) == len(s["curve"]["today"]) == 121
     assert s["max_loss"] is None  # unbounded becomes null

@@ -187,7 +187,11 @@ def test_exit_levels(priced, cfg):
 # ---- step 19: buying strategy library -----------------------------------------------------
 
 from optionselling.strategies import (
+    CORE_KEYS,
     FULL_LIBRARY,
+    MORE_LIBRARY,
+    OUTLOOKS,
+    STRATEGY_INFO,
     STRIKE_STYLES,
     BUYING_LIBRARY,
     cost_estimate,
@@ -264,4 +268,57 @@ def test_cost_estimate_and_full_library_round_trip(priced, cfg):
     assert est["total"] == pytest.approx(est["premium_paid"] + est["round_trip_costs"]) and est["round_trip_costs"] > 0
     for t in FULL_LIBRARY.values():
         assert template_from_dict(template_to_dict(t)) == t
-    assert set(FULL_LIBRARY) == set(LIBRARY) | set(BUYING_LIBRARY)
+    assert set(FULL_LIBRARY) == set(LIBRARY) | set(BUYING_LIBRARY) | set(MORE_LIBRARY)
+    assert set(CORE_KEYS) == set(LIBRARY) | set(BUYING_LIBRARY)
+    assert set(STRATEGY_INFO) == set(FULL_LIBRARY) and {o for o, _ in STRATEGY_INFO.values()} <= set(OUTLOOKS)
+
+
+# ---- strategies from the Options Industry Council's list --------------------------------------------
+
+# (key, capped profit, capped loss, expected credit (+1) or debit (-1) or either (0)); "capped" here means the
+# payoff is flat beyond the last strike on that side, so a short put's loss is open even though Nifty stops at zero.
+SHAPES = [
+    ("short_call", True, False, 1), ("short_call_butterfly", True, True, 1), ("short_put_butterfly", True, True, 1),
+    ("short_ratio_call_spread", True, False, 0), ("short_ratio_put_spread", True, False, 0),
+    ("synthetic_short", False, False, 0), ("bull_call_spread", True, True, -1), ("bear_put_spread", True, True, -1),
+    ("double_bull_spread", True, True, 0), ("double_bear_spread", True, True, 0),
+    ("call_ratio_backspread", False, True, 0), ("put_ratio_backspread", False, True, 0),
+    ("synthetic_long", False, False, 0), ("long_call_butterfly", True, True, -1), ("long_put_butterfly", True, True, -1),
+    ("long_call_condor", True, True, -1), ("long_put_condor", True, True, -1), ("long_iron_butterfly", True, True, -1),
+    ("long_iron_condor", True, True, -1),
+]
+
+
+@pytest.mark.parametrize("key,capped_profit,capped_loss,sign", SHAPES)
+def test_more_strategies_build_with_their_textbook_shape(key, capped_profit, capped_loss, sign, priced, cfg):
+    t = MORE_LIBRARY[key]
+    b = build(t, priced, cfg=cfg)
+    strikes = sorted({c.strike for c in b.legs})
+    lo, hi = strikes[0], strikes[-1]
+    far = payoff_at_expiry(b, [lo * 0.7, lo * 0.8, hi * 1.2, hi * 1.3])
+    left_flat, right_flat = abs(far[0] - far[1]) < 1e-6, abs(far[2] - far[3]) < 1e-6
+    # each tail: flat where both profit and loss are capped on that side
+    if capped_profit and capped_loss:
+        assert left_flat and right_flat
+    max_profit, max_loss = extremes(b)
+    assert (max_profit < 1e7) == capped_profit or not capped_profit
+    if capped_loss:
+        assert max_loss > -1e6 and t.defined_risk
+    else:
+        assert not t.defined_risk
+    if sign:
+        assert (b.net_premium() > 0) == (sign > 0)
+    assert len(b.legs) == len(t.specs) and all(c.units >= 1 for c in b.legs)
+
+
+def test_butterflies_and_condors_peak_in_the_middle_and_wings_mirror(priced, cfg):
+    long_fly = build(MORE_LIBRARY["long_call_butterfly"], priced, cfg=cfg)
+    short_fly = build(MORE_LIBRARY["short_call_butterfly"], priced, cfg=cfg)
+    mid = sorted({c.strike for c in long_fly.legs})[1]
+    grid = [mid - 400, mid, mid + 400]
+    lp, sp = payoff_at_expiry(long_fly, grid), payoff_at_expiry(short_fly, grid)
+    assert lp[1] > lp[0] and lp[1] > lp[2]                 # the long fly pays most at the body
+    assert sp[1] < sp[0] and sp[1] < sp[2]                 # the short fly is its mirror
+    assert [round(x, 6) for x in lp] == [round(-x, 6) for x in sp]
+    ratio = build(MORE_LIBRARY["call_ratio_backspread"], priced, cfg=cfg)
+    assert sorted(c.units for c in ratio.legs) == [1, 2]

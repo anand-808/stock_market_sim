@@ -46,6 +46,7 @@ POST /data/view body:
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import json
 import logging
 import math
@@ -103,6 +104,7 @@ STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.
 OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
 MAX_BODY_BYTES = 1_000_000
 LIVE_CHAIN_TTL_SECONDS = 15.0
+GZIP_MIN_BYTES = 2048            # JSON answers larger than this go out gzipped when the browser accepts it
 INDEX_TTL_SECONDS = 3.0          # the index strip's REST quote, between stream ticks
 
 # Background running (server only). Wall-clock seconds between the server's own synthetic steps:
@@ -3013,6 +3015,11 @@ def make_handler(state: DeskState, sl: LoginSL | None = None):
 
         def _json(self, payload, status: int = HTTPStatus.OK, headers: dict | None = None) -> None:
             body = json.dumps(payload, allow_nan=False).encode("utf-8")
+            # The market view is a few hundred KB of numbers every few seconds: gzip it to about a quarter for
+            # browsers that take it (all do), which matters on a phone and on the small cloud server.
+            if len(body) > GZIP_MIN_BYTES and "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
+                body = gzip.compress(body, compresslevel=5)
+                headers = {**(headers or {}), "Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
             self._send(status, body, "application/json; charset=utf-8", headers)
 
         # -- login ---------------------------------------------------------------------------

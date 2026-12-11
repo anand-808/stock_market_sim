@@ -68,6 +68,28 @@
 - Checked by scrolling every page and every sideways table, then letting the market step for 9 s, at phone and
   laptop widths; and on Simulation with live updates sent through the page's stream while scrolling with the wheel.
 
+## Strategies: 19 more, a payoff picture for each, and a new picker
+- **19 strategies added** from the Options Industry Council's list (optionseducation.org, All strategies), those that
+  are Nifty options on one expiry:
+  - selling: short call, short call butterfly, short put butterfly, short ratio call spread, short ratio put spread,
+    synthetic short futures;
+  - buying: bull call spread, bear put spread, double bull spread, double bear spread, long ratio call spread and long
+    ratio put spread (backspreads), synthetic long futures, long call and put butterflies, long call and put condors,
+    long iron butterfly, long iron condor.
+  - Not added: calendar spreads (two expiries; the desk prices one expiry per strategy) and the stock strategies
+    (covered call, protective put, collar, covered strangle, stock repair, cash-secured put and call, synthetic long
+    put), which need shares; Nifty has none.
+  - "Single-leg sell" is now called "Short put" (same strategy).
+  - The automatic trade generator keeps to the original 11 strategies unless others are named in its keys.
+- **Each strategy has a picture of its own payoff at expiry**, drawn from its built legs and today's prices: green
+  where it ends in profit, red where in loss, the zero line and today's spot. Its colours are set separately for the
+  light and the dark theme.
+- **The "Pick a strategy" card is now a gallery** of tiles grouped by outlook (range-bound, bullish, bearish, big move
+  either way, your own), each with the picture, the name, the credit or debit and whether the risk is capped; a line
+  under it says what the chosen strategy is for. On the phone each group is one row that scrolls sideways. The tiles
+  are updated in place on each refresh, so nothing jumps.
+- **The market view is sent gzipped** (about 420 KB to 120 KB per refresh with 30 strategies).
+
 ## Recording
 - The desk now records the live chain **every 5 minutes** (`record_interval_minutes`, was 3), about
   1.4 MB a day.

@@ -251,3 +251,29 @@ def test_set_login_and_ui_commands(tmp_path, monkeypatch, capsys, secret):
     (tmp_path / "bad.json").write_text("{")
     main(["ui", "--login-file", str(tmp_path / "bad.json"), "--port", "0"])
     assert "login not usable" in capsys.readouterr().out
+
+
+def test_large_json_answers_go_out_gzipped_when_the_browser_accepts_it(tmp_path, cfg):
+    import gzip
+
+    server = make_server(cfg, "127.0.0.1", 0, str(tmp_path / "desk.db"), seed=5)
+    thread = threading.Thread(None, server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        body = json.dumps({"source": {"mode": "synthetic", "action": "none"}})
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+        conn.request("POST", "/data/view", body=body,
+                     headers={"Content-Type": "application/json", "Accept-Encoding": "gzip, deflate"})
+        res = conn.getresponse()
+        raw = res.read()
+        assert res.status == 200 and res.getheader("Content-Encoding") == "gzip"
+        view = json.loads(gzip.decompress(raw))
+        assert len(raw) < len(json.dumps(view)) / 2 and view["strategies"]
+        conn.request("POST", "/data/view", body=body, headers={"Content-Type": "application/json"})
+        plain = conn.getresponse()
+        assert plain.getheader("Content-Encoding") is None and json.loads(plain.read())["strategies"]
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()

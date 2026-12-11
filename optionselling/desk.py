@@ -31,6 +31,7 @@ from .strategies import (
     FULL_LIBRARY,
     INVERSE,
     LIBRARY,
+    STRATEGY_INFO,
     Leg,
     ExitRules,
     StrategyBuild,
@@ -202,12 +203,23 @@ def _library_view(key: str, template: StrategyTemplate, units: int, priced: Pric
             expiry = pick_expiry(priced, template.expiry_rule) or expiry
         b = build(template, priced, expiry, units=units, cfg=cfg)
         view = strategy_view(b, priced, cfg, after_days=after_days)
+        view["icon"] = payoff_icon(b, priced.frame.spot)
     except ValueError as err:
         view = {"key": key, "title": template.title, "error": str(err)}
     view["edited"] = edited
     view["units"] = units
     view["family"] = template.family
+    view["outlook"], view["about"] = STRATEGY_INFO.get(key, ("neutral", ""))
     return view
+
+
+def payoff_icon(b: StrategyBuild, spot: float, points: int = 41) -> dict:
+    """The strategy's own payoff at expiry, for its icon on the page: from the built legs and today's prices, over
+    a range that shows every strike with room on both sides (so the shape, not the scale, is what you see)."""
+    strikes = [c.strike for c in b.legs]
+    reach = max(max(abs(k - spot) for k in strikes), spot * 0.004) * 1.8 + spot * 0.003
+    grid = np.linspace(spot - reach, spot + reach, points)
+    return {"prices": grid, "pnl": payoff_at_expiry(b, grid), "spot": spot}
 
 
 def custom_build(spec: dict, priced: PricedChain, expiry: date, cfg: Settings) -> StrategyBuild:
@@ -255,6 +267,7 @@ def _custom_view(spec: dict, priced: PricedChain, expiry: date, cfg: Settings, a
         b = custom_build(spec, priced, expiry, cfg)
         view = strategy_view(b, priced, cfg, after_days=after_days)
         view["family"] = side_of(b)
+        view["icon"] = payoff_icon(b, priced.frame.spot)
     except ValueError as err:
         view = {"key": CUSTOM_KEY, "title": CUSTOM_TITLE, "error": str(err), "family": "custom"}
     view["edited"] = True

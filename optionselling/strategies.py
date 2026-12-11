@@ -213,7 +213,7 @@ def make_single_leg(kind: Kind = L, delta: float = 0.15) -> StrategyTemplate:
     """Single-leg sell on either kind; `delta` is given as a magnitude."""
     signed = abs(delta) if kind is U else -abs(delta)
     key = "single_leg_sell" if kind is L else "single_leg_sell_upper"
-    return _template(key, "Single-leg sell", [LegSpec(kind, INVERSE, StrikeRule.by_delta(signed))],
+    return _template(key, "Short put" if kind is L else "Short call", [LegSpec(kind, INVERSE, StrikeRule.by_delta(signed))],
                      SINGLE_EXIT, False)
 
 
@@ -289,7 +289,128 @@ BUYING_LIBRARY: dict[str, StrategyTemplate] = {
     )
 }
 
-FULL_LIBRARY: dict[str, StrategyTemplate] = {**LIBRARY, **BUYING_LIBRARY}
+# The automatic trade generator and the backtests keep to these (the desk's original set); the strategies added
+# below are for building, simulating and paper trading by hand.
+CORE_KEYS: tuple[str, ...] = tuple(LIBRARY) + tuple(BUYING_LIBRARY)
+
+
+def _more(key: str, title: str, specs: list[LegSpec], defined: bool, family: str) -> StrategyTemplate:
+    if family == "buying":
+        return _template(key, title, specs, BUYING_EXIT, defined, "buying", ExpiryRule("intraday"))
+    return _template(key, title, specs, DEFINED_RISK_EXIT if defined else OPEN_RISK_EXIT, defined)
+
+
+# More strategies from the Options Industry Council's list (optionseducation.org, "All strategies"): those that are
+# index options on one expiry. Not here: calendar spreads (two expiries), and the stock strategies (covered call,
+# protective put, collar, covered strangle, stock repair, cash-secured put and call, synthetic long put).
+MORE_LIBRARY: dict[str, StrategyTemplate] = {
+    t.key: t
+    for t in (
+        # selling: premium taken in
+        _more("short_call", "Short call", [LegSpec(U, INVERSE, StrikeRule.by_delta(0.15))], False, "selling"),
+        _more("short_call_butterfly", "Short call butterfly", [
+            LegSpec(U, DIRECT, StrikeRule.central(), ratio=2),
+            LegSpec(U, INVERSE, StrikeRule.steps_from(0, -4)),
+            LegSpec(U, INVERSE, StrikeRule.steps_from(0, 4))], True, "selling"),
+        _more("short_put_butterfly", "Short put butterfly", [
+            LegSpec(L, DIRECT, StrikeRule.central(), ratio=2),
+            LegSpec(L, INVERSE, StrikeRule.steps_from(0, 4)),
+            LegSpec(L, INVERSE, StrikeRule.steps_from(0, -4))], True, "selling"),
+        _more("short_ratio_call_spread", "Short ratio call spread", [
+            LegSpec(U, DIRECT, StrikeRule.central()),
+            LegSpec(U, INVERSE, StrikeRule.steps_from(0, 2), ratio=2)], False, "selling"),
+        _more("short_ratio_put_spread", "Short ratio put spread", [
+            LegSpec(L, DIRECT, StrikeRule.central()),
+            LegSpec(L, INVERSE, StrikeRule.steps_from(0, -2), ratio=2)], False, "selling"),
+        _more("synthetic_short", "Synthetic short futures", [
+            LegSpec(U, INVERSE, StrikeRule.central()), LegSpec(L, DIRECT, StrikeRule.central())], False, "selling"),
+        # buying: premium paid
+        _more("bull_call_spread", "Bull call spread", [
+            LegSpec(U, DIRECT, StrikeRule.central()), LegSpec(U, INVERSE, StrikeRule.steps_from(0, 4))], True, "buying"),
+        _more("bear_put_spread", "Bear put spread", [
+            LegSpec(L, DIRECT, StrikeRule.central()), LegSpec(L, INVERSE, StrikeRule.steps_from(0, -4))], True, "buying"),
+        _more("double_bull_spread", "Double bull spread", [
+            LegSpec(U, DIRECT, StrikeRule.central()), LegSpec(U, INVERSE, StrikeRule.steps_from(0, 4)),
+            LegSpec(L, INVERSE, StrikeRule.central()), LegSpec(L, DIRECT, StrikeRule.steps_from(2, -4))], True, "buying"),
+        _more("double_bear_spread", "Double bear spread", [
+            LegSpec(L, DIRECT, StrikeRule.central()), LegSpec(L, INVERSE, StrikeRule.steps_from(0, -4)),
+            LegSpec(U, INVERSE, StrikeRule.central()), LegSpec(U, DIRECT, StrikeRule.steps_from(2, 4))], True, "buying"),
+        _more("call_ratio_backspread", "Long ratio call spread", [
+            LegSpec(U, INVERSE, StrikeRule.central()),
+            LegSpec(U, DIRECT, StrikeRule.steps_from(0, 2), ratio=2)], True, "buying"),
+        _more("put_ratio_backspread", "Long ratio put spread", [
+            LegSpec(L, INVERSE, StrikeRule.central()),
+            LegSpec(L, DIRECT, StrikeRule.steps_from(0, -2), ratio=2)], True, "buying"),
+        _more("synthetic_long", "Synthetic long futures", [
+            LegSpec(U, DIRECT, StrikeRule.central()), LegSpec(L, INVERSE, StrikeRule.central())], False, "buying"),
+        _more("long_call_butterfly", "Long call butterfly", [
+            LegSpec(U, INVERSE, StrikeRule.central(), ratio=2),
+            LegSpec(U, DIRECT, StrikeRule.steps_from(0, -4)),
+            LegSpec(U, DIRECT, StrikeRule.steps_from(0, 4))], True, "buying"),
+        _more("long_put_butterfly", "Long put butterfly", [
+            LegSpec(L, INVERSE, StrikeRule.central(), ratio=2),
+            LegSpec(L, DIRECT, StrikeRule.steps_from(0, 4)),
+            LegSpec(L, DIRECT, StrikeRule.steps_from(0, -4))], True, "buying"),
+        _more("long_call_condor", "Long call condor", [
+            LegSpec(U, INVERSE, StrikeRule.by_steps(2)), LegSpec(U, INVERSE, StrikeRule.steps_from(0, -4)),
+            LegSpec(U, DIRECT, StrikeRule.steps_from(1, -4)), LegSpec(U, DIRECT, StrikeRule.steps_from(0, 4))],
+            True, "buying"),
+        _more("long_put_condor", "Long put condor", [
+            LegSpec(L, INVERSE, StrikeRule.by_steps(2)), LegSpec(L, INVERSE, StrikeRule.steps_from(0, 4)),
+            LegSpec(L, DIRECT, StrikeRule.steps_from(1, 4)), LegSpec(L, DIRECT, StrikeRule.steps_from(0, -4))],
+            True, "buying"),
+        _more("long_iron_butterfly", "Long iron butterfly", [
+            LegSpec(U, DIRECT, StrikeRule.central()), LegSpec(L, DIRECT, StrikeRule.central()),
+            LegSpec(U, INVERSE, StrikeRule.steps_from(0, 6)), LegSpec(L, INVERSE, StrikeRule.steps_from(1, -6))],
+            True, "buying"),
+        _more("long_iron_condor", "Long iron condor", [
+            LegSpec(U, DIRECT, StrikeRule.by_delta(0.20)), LegSpec(U, INVERSE, StrikeRule.steps_from(0, 4)),
+            LegSpec(L, DIRECT, StrikeRule.by_delta(-0.20)), LegSpec(L, INVERSE, StrikeRule.steps_from(2, -4))],
+            True, "buying"),
+    )
+}
+
+FULL_LIBRARY: dict[str, StrategyTemplate] = {**LIBRARY, **BUYING_LIBRARY, **MORE_LIBRARY}
+
+# What each strategy is for, for the strategy picker on the page: the outlook it suits and one line on it.
+OUTLOOKS = ("neutral", "bullish", "bearish", "volatile")
+STRATEGY_INFO: dict[str, tuple[str, str]] = {
+    "short_straddle": ("neutral", "Sell the at-the-money call and put: the most premium, profits if Nifty stays put."),
+    "short_strangle": ("neutral", "Sell an out-of-the-money call and put: a wider range than the straddle."),
+    "iron_condor": ("neutral", "A short strangle with bought wings: the range trade with the risk capped."),
+    "iron_butterfly": ("neutral", "A short straddle with bought wings: the most premium with the risk capped."),
+    "bull_put_spread": ("bullish", "Sell a put and buy a lower one: paid if Nifty holds above the short put."),
+    "bear_call_spread": ("bearish", "Sell a call and buy a higher one: paid if Nifty stays below the short call."),
+    "single_leg_sell": ("bullish", "Sell one out-of-the-money put (a naked put): paid if Nifty does not fall far."),
+    "short_call": ("bearish", "Sell one out-of-the-money call (a naked call): paid if Nifty does not rise far."),
+    "short_call_butterfly": ("volatile", "Sell the outer calls, buy two at the money: paid for a move out of the wings."),
+    "short_put_butterfly": ("volatile", "Sell the outer puts, buy two at the money: paid for a move out of the wings."),
+    "short_ratio_call_spread": ("neutral", "Buy one call, sell two higher: paid if Nifty stays steady or IV falls; "
+                                          "a sharp rise is the risk."),
+    "short_ratio_put_spread": ("neutral", "Buy one put, sell two lower: paid if Nifty stays steady or IV falls; "
+                                         "a sharp fall is the risk."),
+    "synthetic_short": ("bearish", "Sell the call, buy the put at one strike: moves like a short future."),
+    "long_call": ("bullish", "Buy a call: gains as Nifty rises, the most you lose is what you paid."),
+    "long_put": ("bearish", "Buy a put: gains as Nifty falls, the most you lose is what you paid."),
+    "long_straddle": ("volatile", "Buy the at-the-money call and put: gains from a big move either way."),
+    "long_strangle": ("volatile", "Buy an out-of-the-money call and put: cheaper, needs a bigger move."),
+    "bull_call_spread": ("bullish", "Buy a call, sell a higher one: a cheaper bet on a rise, gain capped."),
+    "bear_put_spread": ("bearish", "Buy a put, sell a lower one: a cheaper bet on a fall, gain capped."),
+    "double_bull_spread": ("bullish", "A bull call spread and a bull put spread together: a stronger bet on a rise."),
+    "double_bear_spread": ("bearish", "A bear put spread and a bear call spread together: a stronger bet on a fall."),
+    "call_ratio_backspread": ("bullish", "Sell one call, buy two higher: low cost, unlimited gain on a sharp rise."),
+    "put_ratio_backspread": ("bearish", "Sell one put, buy two lower: low cost, large gain on a sharp fall."),
+    "synthetic_long": ("bullish", "Buy the call, sell the put at one strike: moves like a long future."),
+    "long_call_butterfly": ("neutral", "Buy the outer calls, sell two at the money: a cheap bet that Nifty ends "
+                                       "near the middle."),
+    "long_put_butterfly": ("neutral", "Buy the outer puts, sell two at the money: a cheap bet that Nifty ends "
+                                      "near the middle."),
+    "long_call_condor": ("neutral", "Calls bought outside, sold inside: paid if Nifty ends between the short strikes."),
+    "long_put_condor": ("neutral", "Puts bought outside, sold inside: paid if Nifty ends between the short strikes."),
+    "long_iron_butterfly": ("volatile", "Buy the at-the-money call and put, sell wings: a move either way, risk "
+                                        "and gain capped."),
+    "long_iron_condor": ("volatile", "Buy an out-of-the-money strangle, sell wings: a move out of the range, capped."),
+}
 
 
 def with_strike_style(template: StrategyTemplate, style: str) -> StrategyTemplate:
