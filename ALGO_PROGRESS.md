@@ -10,17 +10,25 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 | Step | Status |
 |---|---|
 | 0.1 Nifty 1-minute history | done |
-| 0.2 Option prices for backtests | next |
-| 0.3 Minute recording of ATM ±10 | to do |
-| 1.1 Indicator engine | to do |
-| 1.2 Rule format and starter rules | to do |
-| 1.3 Single-leg minute backtester | to do |
-| 1.4 Pass gate | to do |
-| 1.5–1.8 ML and DL models, scoreboard | to do |
-| 2 Charts | to do |
-| 3 Decision engine and risk book | to do |
-| 4 Paper loop on the server | to do |
-| 5 Live with approval (built, switched off) | to do |
+| 0.2 Option prices for backtests | done; intraday calibration on the real option minutes to do |
+| 0.3 Minute recording of ATM ±10 | replaced by INDstocks expired-contract candles (420 days fetched); weekly refresh to do |
+| 1.1 Indicator engine | done (pandas for research, numpy copy for the server) |
+| 1.2 Rule format and starter rules | done: 10 rules (6 intraday, 4 daily swing) |
+| 1.3 Single-leg minute backtester | done, with walk-forward |
+| 1.4 Pass gate | done: **no rule passes** |
+| 1.5 Trade filter, ML and DL | done: no filtered rule passes |
+| 1.6 Signal model, ML and DL | done: neither passes |
+| 1.7 Exit model, ML and DL | to do |
+| 1.8 Model scoreboard | partly: gate verdicts and the Algo page scoreboard |
+| 2.1 Chart page | done |
+| 2.2 Algo overlays | partly: book-trade arrows; SL/target lines and backtest trades to do |
+| 2.3 Open in Groww / TradingView | done |
+| 3.1 One decision engine | partly: passed rules against "no trade"; the 61 strategies not joined yet |
+| 3.2 Risk book | done: limits, event blackout; expiry day handled by days-to-expiry minimums |
+| 4.1 Paper loop on the server | done, deployed 12 Dec 2026 (first live session Mon 14 Dec), with pre-open checks |
+| 4.2 Telegram | done: book entry and exit alerts, daily report; kill switch on the Algo page |
+| 4.3 Scoreboard | done: backtest against shadow trades, rule by rule |
+| 5 Live with approval | to do, after paper results |
 
 ## Phase 0
 
@@ -36,3 +44,115 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
   the close differs by 0.05% median because NSE's official close is the last-30-minute average, not the last bar.
 - Index bars carry no volume, so VWAP needs another source (futures volume) or a proxy.
 - Refresh: fetch the newest 60 days through the Kite MCP and run the merge tool again.
+
+
+### 0.2 Option prices for backtests (done 12 Dec 2026)
+- `option_estimator.py`: ATM IV from VIX by trading time to expiry, a smile on standardised moneyness, the
+  forward from put-call parity, a trading-time clock (overnight and weekend weights measured on Nifty) and
+  the Nifty expiry calendar since 2015 (matches NSE's nearest expiry on all 739 days checked).
+- `ChainSurfaces`: each day starts from the previous close's real NSE surface and moves with VIX and time.
+  Held-out 2026: median error 7.1% at the close (model alone 18%, flat VIX 51%).
+- `charges.py`: Rs 20 an order, STT 0.15% on sells (from 1 Apr 2026), NSE 0.03553%, SEBI, stamp 0.003%,
+  GST 18%; slippage max(0.25, 0.3%) on limit orders, 1.2% on stops.
+
+### 0.3 Real option minutes (decided 12 Dec 2026)
+- INDstocks serves 1-minute candles of expired contracts, so the desk does not need to record them.
+  Fetched 420 days (24 Mar 2025 to 8 Dec 2026): 21,232,948 candles in `data/options_1m/` (22 monthly
+  Parquet files); raw copies in `Downloads\optionselling_training_data\options_1m_raw`. Some candles are
+  flat with volume 0 (filled forward by the source).
+- To do: `tools/fetch_expired_options.py` and a weekly job for newly expired contracts.
+
+## Phase 1
+
+### 1.1-1.4 Indicators, rules, backtester, pass gate (done 12 Dec 2026)
+- `indicators.py`, `rules.py`, `backtest.py`, `walkforward.py`, `option_store.py` (see commit 6a93413).
+- Walk-forward: exits (stop 0.75/1.25 ATR intraday, 1/1.5 daily; target 1.5R, 2.5R or none; buy or sell)
+  chosen each year on the years before it; out of sample 2018 to 2026.
+- Gate: profitable after costs out of sample, at least 100 trades, no single year carries the result, and
+  still holds on recorded option prices (from Apr 2025). Run: `python tools/run_lab.py rules|models|filter|gate`;
+  verdicts in `data/lab/verdicts.json` and `verdicts.csv`.
+
+Out of sample after costs (1 lot, estimated prices; last column on real recorded prices from Apr 2025):
+
+| Rule | Trades | Net Rs | PF | Avg R | Years up | Real prices: trades, net |
+|---|---|---|---|---|---|---|
+| rsi_reversal_5m | 1,711 | -313,510 | 0.66 | -0.23 | 0/9 | 348, -94,439 |
+| ema_cross_5m | 2,926 | -357,364 | 0.73 | -0.20 | 0/9 | 539, -69,778 |
+| vwap_pullback | 2,919 | -334,805 | 0.75 | -0.18 | 1/9 | 583, -74,795 |
+| supertrend_15m | 859 | -48,244 | 0.93 | -0.05 | 3/9 | 163, -28,087 |
+| orb_15m | 2,111 | -325,480 | 0.72 | -0.17 | 0/9 | 400, -80,186 |
+| bb_squeeze_15m | 1,380 | -23,798 | 0.98 | -0.02 | 3/9 | 254, -52,039 |
+| rsi_reversal_d | 13 | -2,779 | 0.95 | -0.05 | 1/3 | 8, -23,893 |
+| ema_cross_d | 74 | +34,999 | 1.13 | +0.15 | 3/8 | 20, -13,912 |
+| supertrend_d | 12 | +24,384 | 1.36 | +0.13 | 2/3 | 5, -8,615 |
+| bb_squeeze_d | 30 | -22,742 | 0.81 | -0.08 | 3/6 | 7, -25,886 |
+
+Finding: simple indicator rules on Nifty options lose after 2026 costs. The two daily swing rules that make
+money have too few trades for the gate and lose on the real prices since Apr 2025.
+
+### 1.5-1.6 ML and DL (done 12 Dec 2026)
+- `features.py`: 67 scale-free inputs per decision bar, 60-bar sequences for DL, triple-barrier labels.
+- `models.py`: LightGBM and a GRU + dense PyTorch net (GPU), trained year by year (train before Y-1, early
+  stop on Y-1, test on Y).
+- Signal models as rules: LightGBM 1,590 trades, -Rs 126,415, PF 0.86; DL 1,710 trades, -Rs 228,503, PF 0.77.
+- Trade filter on the rules' signals: AUC 0.526 (LightGBM) and 0.518 (DL); top tenth wins 37% against a
+  34% base. Best filtered rule: supertrend_15m + LightGBM filter, 74 trades, +Rs 15,186, PF 1.25, but
+  under the 100-trade minimum and no recorded-price trades yet. All others lose.
+
+## Phase 2
+
+### 2.1-2.3 Charts (done 12 Dec 2026)
+- Charts page (Insight menu): Nifty 1m to daily, EMA 9/21/50, VWAP, Supertrend, Bollinger, RSI or MACD,
+  the algo's book trades as arrows; Open in Groww and Open in TradingView. Bars from INDstocks while its
+  token is valid (kept in table chart_bars), desk ticks otherwise.
+
+## Phase 3
+
+### 3.2 Risk book (done 12 Dec 2026; values to approve on the Algo page)
+- `algo_risk.py`. Your caps: capital Rs 2.5 lakh, at most 3 intraday trades and 1 BTST/swing a day, no
+  minimum. The page refuses values above them.
+- Researched defaults (changeable, not advice): risk 1% of capital a trade (Rs 2,500); stop for the day at
+  -3%, for the week at -6%; pause new trades after a 10% fall from the peak; bought options need reward at
+  least 1.5x risk; one trade's premium at most 25% of capital, a sold option's margin at most 60%; 10 lots.
+- A book trade also needs a rule that passed the gate and a positive expected R. One position at a time.
+- Sources: SEBI FY25 study (91% of individual F&O traders lost money:
+  https://www.business-standard.com/markets/news/net-losses-of-traders-in-fo-widens-in-fy25-sebi-study-125070701221_1.html,
+  https://moneylife.in/article/91-percentage-of-retail-traders-lost-money-in-derivatives-losses-in-fo-surged-41-percentage-to-rs105-lakh-crore-in-fy25-sebi-study/77613.html),
+  risk per trade and daily limits (https://dhan.co/blog/intraday-trading/risk-management-in-intraday-trading/,
+  https://www.sahi.com/courses/scalping-in-trading/scalping-risk-and-money-management,
+  https://cn.tradingview.com/chart/BANKNIFTY/DSgPs1OA-Risk-Management-Position-Sizing-in-Options-Trading),
+  costs (https://groww.in/pricing/futures-and-options, https://zerodha.com/pricing,
+  https://www.businesstoday.in/markets/story/stt-hike-on-fo-trades-to-take-effect-from-april-1-trading-costs-to-rise-522428-2026-03-26,
+  https://nsearchives.nseindia.com/content/circulars/FA73061.pdf).
+- Event blackout (12 Dec 2026): no new book trade from 60 minutes before a high-importance calendar event
+  (RBI policy, Fed decision, Budget; the desk's events table) to 30 minutes after it, nor one whose planned
+  exit comes after the event. Limits on the Algo page. Shadow trades still run, as their backtests do.
+- Expiry day: a contract expiring today is never traded (intraday rules need 1 trading day to expiry,
+  swing rules 6, so a 5-day swing never runs into its expiry).
+- To do: the overnight plan for swing trades (gap risk sizing).
+
+## Phase 4
+
+### 4.1-4.3 Paper loop on the server (done 12 Dec 2026)
+- `npcore.py` and `nprules.py`: the indicator panel, the 67 model inputs and the ten rules in numpy only
+  (the server has no pandas). Against pandas on 12 years: every column within 1e-7, no NaN differences;
+  rule signals identical except one bar where the close equals VWAP to the last digit.
+- `algo_auto.py`: on trading days 09:16-15:31, once a minute (worker thread, server only) it reads 30
+  sessions of Nifty minutes and VIX 5-minute bars, manages open trades with each rule's tested exits
+  (stop, target, trail on Nifty; premium stop on the contract's own candles; time exit), opens a 1-lot
+  shadow trade for every rule signal, and at most one book trade from rules that passed the gate. Report on
+  Telegram at 15:35. Paper only: it never sends an order.
+- `tools/export_playbook.py` writes `optionselling/trained/algo_playbook.json` (each rule's exits chosen
+  for the latest year, its record and verdict). Today: 10 rules, 0 passed, so the book stays flat and
+  only shadow trades run.
+- Tests: the loop reproduces the backtest's trades on the same bars (same entry minute, side, prices,
+  exit reason; live stop exits one minute later, when the bar closes); the book keeps every limit.
+- Algo page (Trade menu): status and on/off switch, book usage, open and closed trades, today's signals and
+  decisions, scoreboard (backtest against shadow), the limits with Approve.
+- Server dry run (12 Dec, numpy only, Friday 11 Dec's real minutes, estimated quotes): 374 steps, 0.57 s
+  mean and 1.6 s max a step, 74 MB; 5 shadow trades, none in the book.
+- Needs the INDstocks token each morning (Settings), as the charts and the chain do.
+- Pre-open check at 09:00 (12 Dec 2026): INDstocks token, 30 sessions of minutes loaded (also warms the
+  cache for 09:16), 250+ daily bars, the playbook, disk (1 GB) and memory (120 MB). Problems go to Telegram
+  and the Algo page. In the session, no fresh bar for 5 minutes sends one alert a day; no entries meanwhile.
+- To do: a Telegram command to switch it off (the Algo page switch works from the phone meanwhile).

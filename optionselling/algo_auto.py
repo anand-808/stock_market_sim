@@ -26,13 +26,13 @@ import logging
 import math
 import threading
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
 import numpy as np
 
-from .algo_risk import AlgoRiskBook, ClosedTrade, RiskLimits, TradePlan, choose
+from .algo_risk import AlgoRiskBook, ClosedTrade, EventTime, RiskLimits, TradePlan, choose
 from .charges import DEFAULT_CHARGES, DEFAULT_SLIPPAGE, Charges, Slippage
 from .clock import is_operating_day, localize, now_local
 from .config import DEFAULT, Settings
@@ -49,7 +49,11 @@ OPEN_MIN = 9 * 60 + 15
 HISTORY_SESSIONS = 30              # 1-minute sessions read for the intraday indicators
 DAILY_DAYS = 420                   # calendar days of daily bars (the 200-day averages need ~290)
 REPORT_AT = time(15, 35)
-STEP_AFTER_SECONDS = 4             # into each minute, so the minute that just closed is in the candles
+STEP_AFTER_SECONDS = 4
+PREOPEN_AT = time(9, 0)            # checks before the first step: token, bars, playbook, disk and memory
+STALE_MINUTES = 5                  # no fresh Nifty bar for this long in the session: alert once a day
+MIN_FREE_DISK = 1 << 30            # bytes
+MIN_FREE_MEMORY_MB = 120             # into each minute, so the minute that just closed is in the candles
 SELL_MARGIN_SHARE = 0.08           # a sold Nifty option ties up about 8% of its notional (SPAN + exposure)
 
 SCHEMA = """
@@ -208,8 +212,10 @@ class AlgoEngine:
     # ---- one step -------------------------------------------------------------------------------------
 
     def step(self, now: datetime, m1: Bars, vix: Bars | None, daily: Resampled | None, quote: QuoteFn,
-             expiries: list[date] | None = None, option_bars: OptionBarsFn | None = None) -> dict:
-        """Manage open trades, then look for entries on the 1-minute bar that just closed. Returns what happened."""
+             expiries: list[date] | None = None, option_bars: OptionBarsFn | None = None,
+             events: list[EventTime] | None = None) -> dict:
+        """Manage open trades, then look for entries on the 1-minute bar that just closed. Returns what happened.
+        events: the calendar's events at their market times; the book opens nothing around or through one."""
         now = localize(now, self.cfg)
         minute_now = np.datetime64(_naive(now).replace(second=0, microsecond=0), "m")
         done = np.flatnonzero(m1.ts < minute_now)
@@ -238,7 +244,7 @@ class AlgoEngine:
         self.last_decision = m1.ts[i]
         if m1.day[i] != np.datetime64(_naive(now).date(), "D"):
             return out                                          # the last bar is from an earlier session
-        out["opened"] = self._entries(now, m1, p, i, quote, expiries, spot_now)
+        out["opened"] = self._entries(now, m1, p, i, quote, expiries, spot_now, events or ())
         return out
 
     # ---- exits ----------------------------------------------------------------------------------------
@@ -354,7 +360,7 @@ class AlgoEngine:
         return int(localize(datetime.combine(day, t), self.cfg).timestamp())
 
     def _entries(self, now: datetime, m1: Bars, p: dict, i: int, quote: QuoteFn,
-                 expiries: list[date] | None, spot_now: float | None = None) -> list[dict]:
+                 expiries: list[date] | None, spot_now: float | None = None, events=()) -> list[dict]:
         opened, plans = [], []
         minute = int(m1.minute[i])
         open_rows = self.rows("status = 'open'")
@@ -393,7 +399,7 @@ class AlgoEngine:
                                         ("; ".join(src.reasons[:2]) or "has not passed the gate")))
         if plans:
             book = self.book(now)
-            best, refused = choose([pl for pl, _, _ in plans], book, _naive(now))
+            best, refused = choose([pl for pl, _, _ in plans], book, _naive(now), events)
             for name, why in refused:
                 self._decided(now, {"time": str(m1.ts[i])[11:16], "source": name, "outcome": f"book: {why}"})
             if best is not None:
@@ -435,7 +441,8 @@ class AlgoEngine:
                                                                                       else "swing"),
                          side=side, buying=buying, premium=q.mid, loss_per_unit=loss, gain_per_unit=gain,
                          lot_size=self.lot_size, margin_per_lot=0.0 if buying else SELL_MARGIN_SHARE * spot * self.lot_size,
-                         expected_r=src.expected_r)
+                         expected_r=src.expected_r,
+                         until=datetime.fromtimestamp(self._last_ts(now, src) + IST, timezone.utc).replace(tzinfo=None))
         info = {"expiry": expiry, "strike": strike, "is_call": is_call, "delta": delta, "atr": atr_v, "spot": spot,
                 "stop_dist": stop_dist, "quote": q, "signal_ts": _utc(m1.ts[i])}
         return plan, info
@@ -538,6 +545,10 @@ class AlgoAuto:
         self._busy = threading.Lock()
         self._last_minute: datetime | None = None
         self._reported: date | None = None
+        self.preopen: dict | None = None
+        self._preopen_day: date | None = None
+        self._stale_since: datetime | None = None
+        self._stale_told: date | None = None
         self._nifty = None
         self._vix = None
 
@@ -566,6 +577,8 @@ class AlgoAuto:
                     raise ValueError(f"{k} must be zero or more")
                 if isinstance(v, float) and k not in ("capital", "min_reward_risk") and v > 1:
                     raise ValueError(f"{k} is a share of capital: at most 100%")
+                if k == "event_min_importance" and v not in (1, 2, 3):
+                    raise ValueError("event_min_importance is 1, 2 or 3")
                 cap = USER_MAXIMA.get(k)
                 if cap is not None and v > cap:
                     raise ValueError(f"{k} above your stated maximum ({cap:g})")
@@ -606,6 +619,10 @@ class AlgoAuto:
         if not is_operating_day(now.date(), frozenset(store.holidays())):
             return
         t = now.time()
+        if PREOPEN_AT <= t < time(9, 16) and self._preopen_day != now.date():
+            self._preopen_day = now.date()
+            threading.Thread(target=self._preopen, args=(state, now), name="algo-preopen", daemon=True).start()
+            return
         if t >= REPORT_AT and self._reported != now.date():
             threading.Thread(target=self._report, args=(state, now), name="algo-report", daemon=True).start()
             return
@@ -616,6 +633,76 @@ class AlgoAuto:
             return
         self._last_minute = minute
         threading.Thread(target=self._run, args=(state, now), name="algo-step", daemon=True).start()
+
+    def checks(self, state, now: datetime) -> list[str]:
+        """What would stop today's paper trading: the INDstocks token, the 30 sessions of minutes, the daily
+        bars, the playbook, disk and memory. Empty when all is well. Loading the bars also warms the cache."""
+        import shutil
+
+        problems = []
+        if state._history_feed() is None:
+            problems.append("the INDstocks token is missing or expired: set today's token in Settings "
+                            "(without it there are no bars and no trades)")
+        else:
+            try:
+                m1, _, daily, _ = self._bars(state, now)
+                sessions = len(np.unique(m1.day)) if m1 is not None and len(m1) else 0
+                if sessions < HISTORY_SESSIONS - 2:
+                    problems.append(f"only {sessions} of the last {HISTORY_SESSIONS} sessions of Nifty minutes loaded")
+                if daily is None or len(daily.c) < 250:
+                    problems.append("fewer than 250 daily bars: the daily rules cannot run")
+            except Exception as err:
+                problems.append(f"Nifty minutes not loaded ({err})")
+        try:
+            if not self._engine(state).sources:
+                problems.append("no playbook (trained/algo_playbook.json): no rules to run")
+        except Exception as err:
+            problems.append(f"the paper engine did not start ({err})")
+        try:
+            free = shutil.disk_usage(Path(getattr(state, "db_path", ".")).resolve().parent).free
+            if free < MIN_FREE_DISK:
+                problems.append(f"only {free / 2**20:.0f} MB of disk left")
+        except OSError:
+            pass
+        avail = _available_memory_mb()
+        if avail is not None and avail < MIN_FREE_MEMORY_MB:
+            problems.append(f"only {avail:.0f} MB of memory available")
+        return problems
+
+    def _preopen(self, state, now: datetime) -> None:
+        with self._busy:
+            try:
+                if not self.settings(state.sim.store.conn, state.lock)["enabled"]:
+                    return
+                problems = self.checks(state, now)
+            except Exception as err:
+                problems = [f"the check itself failed ({err})"]
+            self.preopen = {"at": now.isoformat(timespec="seconds"), "ok": not problems, "problems": problems}
+            text = "pre-open check: all well" if not problems else "pre-open check: " + "; ".join(problems)
+            try:
+                self._engine(state).event(now, "preopen", text)
+            except Exception:
+                pass
+            if problems:
+                self._tell(state, "Algo pre-open check found problems:\n- " + "\n- ".join(problems)
+                           + "\nNo new paper entries until they are fixed.", f"algo-preopen-{now.date()}")
+
+    def _watch_stale(self, state, now: datetime, last_bar: str | None) -> None:
+        """Alert once a day when the session has no fresh Nifty bar for STALE_MINUTES (no entries meanwhile)."""
+        if now.time() < time(9, 16) or now.time() > time(15, 30):
+            return
+        fresh = False
+        if last_bar:
+            last = datetime.fromisoformat(last_bar[:16])
+            fresh = _naive(now) - last <= timedelta(minutes=3)
+        if fresh:
+            self._stale_since = None
+            return
+        self._stale_since = self._stale_since or now
+        if now - self._stale_since >= timedelta(minutes=STALE_MINUTES) and self._stale_told != now.date():
+            self._stale_told = now.date()
+            self._tell(state, f"Algo: no fresh Nifty minute bar for {STALE_MINUTES} minutes (INDstocks token or "
+                              "feed). No new paper entries until bars return.", f"algo-stale-{now.date()}")
 
     def _quote_fn(self, state) -> tuple[QuoteFn, list[date] | None]:
         frame = None
@@ -658,6 +745,19 @@ class AlgoAuto:
             return _bars_from(rows)
         return fetch
 
+    def _events(self, state, now: datetime) -> list[EventTime]:
+        """High- and medium-importance calendar events from yesterday to ten days ahead, at market time."""
+        store = state.sim.store
+        day = _naive(now).date()
+        try:
+            with state.lock:
+                evs = store.events_between(day - timedelta(days=1), day + timedelta(days=10))
+        except Exception as err:
+            log.info("algo: events not read (%s)", err)
+            return []
+        return [EventTime(datetime.combine(e.day, e.at or self.cfg.market_open), e.title, int(e.importance))
+                for e in evs if int(e.importance) >= 2]
+
     def _bars(self, state, now: datetime):
         from .chart_data import VIX_CODE, ChartBars
         store = state.sim.store
@@ -692,12 +792,15 @@ class AlgoAuto:
                 if m1 is None or not len(m1):
                     self.status = {"state": "no data", "at": now.isoformat(timespec="seconds"),
                                    "message": "no Nifty minute bars: the INDstocks token is needed (Settings)"}
+                    self._watch_stale(state, now, None)
                     return
                 quote, expiries = self._quote_fn(state)
-                out = eng.step(now, m1, vx, daily, quote, expiries, self._option_bars_fn(state, now))
+                out = eng.step(now, m1, vx, daily, quote, expiries, self._option_bars_fn(state, now),
+                               self._events(state, now))
                 self.status = {"state": "running", "at": now.isoformat(timespec="seconds"),
                                "bars": ", ".join(sorted(sources)) or "stored", "last_bar": out["decision_bar"],
                                "message": out.get("skipped") or ""}
+                self._watch_stale(state, now, out["decision_bar"])
                 for row in out["opened"]:
                     if not row["shadow"]:
                         self._tell(state, _entry_text(row), f"algo-open-{row['id']}")
@@ -754,7 +857,8 @@ class AlgoAuto:
             events = store.conn.execute("SELECT ts, kind, source, text FROM algo_events ORDER BY ts DESC LIMIT 40"
                                         ).fetchall()
         lim = eng.limits
-        return {"status": dict(self.status, enabled=conf["enabled"] and bool(getattr(state, "background", False)),
+        return {"preopen": self.preopen,
+                "status": dict(self.status, enabled=conf["enabled"] and bool(getattr(state, "background", False)),
                                switched_on=conf["enabled"], server=bool(getattr(state, "background", False))),
                 "settings": conf, "limits_note": LIMITS_NOTE,
                 "book": {"equity": round(book.equity()), "today_net": round(book.pnl_since(now.date())),
@@ -772,7 +876,21 @@ class AlgoAuto:
 USER_MAXIMA = {"capital": 250_000.0, "max_intraday_trades": 3, "max_btst_trades": 1}   # your numbers, 12 Dec 2026
 LIMITS_NOTE = ("Defaults from published retail guidance, to be approved or changed by you (not advice): risk 1% of "
                "capital per trade at the stop, stop for the day at a 3% loss, 6% for the week, pause for review "
-               "after a 10% fall from the peak, bought options need a reward at least 1.5x the risk.")
+               "after a 10% fall from the peak, bought options need a reward at least 1.5x the risk. No new trade "
+               "from 60 minutes before a high-importance event (RBI policy, Fed decision, Budget) to 30 minutes "
+               "after it, nor one that would be held through it.")
+
+
+def _available_memory_mb() -> float | None:
+    """MemAvailable from /proc/meminfo (Linux), or None elsewhere."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / 1024
+    except OSError:
+        return None
+    return None
 
 
 def _row_view(r: dict) -> dict:

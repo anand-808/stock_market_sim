@@ -48,6 +48,12 @@
       ? "Runs only on the desk server (its background beat). This copy shows the stored trades."
       : [s.message, s.last_bar ? `last bar ${String(s.last_bar).slice(11, 16)}` : "", s.bars ? `bars: ${s.bars}` : "",
         s.at ? `checked ${String(s.at).slice(11, 19)}` : ""].filter(Boolean).join(" · ");
+    const pre = d.preopen;
+    if (pre && s.server) {
+      byId("algo-msg").textContent += (byId("algo-msg").textContent ? " · " : "") + (pre.ok
+        ? `pre-open check ${String(pre.at).slice(11, 16)}: all well`
+        : `pre-open check ${String(pre.at).slice(11, 16)}: ${(pre.problems || []).join("; ")}`);
+    }
     const b = d.book || {}, t = d.today || {}, pb = d.playbook || {};
     root.innerHTML = [
       tile("Book equity", rs(b.equity)),
@@ -119,6 +125,9 @@
     max_btst_trades: ["BTST / swing trades a day", 1], min_reward_risk: ["Minimum reward : risk (bought options)", 1],
     max_premium_share: ["Premium of one trade, at most (% of capital)", 100],
     max_margin_share: ["Margin of one sold option, at most (% of capital)", 100], max_lots: ["Lots, at most", 1],
+    event_before_minutes: ["No new trade before an event (minutes)", 1],
+    event_after_minutes: ["... and after it (minutes)", 1],
+    event_min_importance: ["Events counted: 3 = high only, 2 = medium too", 1],
   };
 
   function drawLimits(d) {
