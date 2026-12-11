@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time as _time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Callable
 
 from .clock import market_zone, now_local, previous_trading_days, session_bounds
@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS chart_bars (
 );
 """
 NIFTY_CODE = "NIDX_40000001"
-FULL_DAY = 370                 # a stored day with at least this many bars counts as complete
+VIX_CODE = "NIDX_40000107"
+FULL_DAY = 370                 # a stored day with at least this many 1-minute bars counts as complete
 TODAY_REFRESH_SECONDS = 20.0
 LINKS = {
     "groww": "https://groww.in/charts/indices/nifty",
@@ -39,14 +40,21 @@ LINKS = {
 
 
 class ChartBars:
+    """Bars of one series (Nifty 1-minute by default; India VIX 5-minute for the algo), stored by symbol.
+
+    `lock` (the desk's) is held only around database work, never during a download."""
+
     def __init__(self, conn: sqlite3.Connection, feed_getter: Callable[[], object | None], cfg: Settings = DEFAULT,
-                 holidays=frozenset()):
+                 holidays=frozenset(), symbol: str = "NIFTY", code: str = NIFTY_CODE, interval: int = 1, lock=None):
         self.conn = conn
         self.feed_getter = feed_getter
         self.cfg = cfg
         self.holidays = holidays
+        self.symbol, self.code, self.interval = symbol, code, int(interval)
+        self.full_day = FULL_DAY // self.interval
+        self.lock = lock if lock is not None else _NoLock()
         self._today_fetched = 0.0
-        with self.conn:
+        with self.lock, self.conn:
             self.conn.executescript(SCHEMA)
 
     def _window(self, day: date) -> tuple[int, int]:
@@ -55,8 +63,9 @@ class ChartBars:
 
     def stored(self, day: date) -> list[tuple]:
         lo, hi = self._window(day)
-        rows = self.conn.execute("SELECT ts, o, h, l, c FROM chart_bars WHERE symbol = ? AND ts >= ? AND ts < ? "
-                                 "ORDER BY ts", ("NIFTY", lo, hi)).fetchall()
+        with self.lock:
+            rows = self.conn.execute("SELECT ts, o, h, l, c FROM chart_bars WHERE symbol = ? AND ts >= ? AND ts < ? "
+                                     "ORDER BY ts", (self.symbol, lo, hi)).fetchall()
         return [tuple(r) for r in rows]
 
     def _fetch(self, day: date) -> int:
@@ -65,24 +74,27 @@ class ChartBars:
             return 0
         from .history_days import IndstocksHistory
         try:
-            got = IndstocksHistory(feed, self.cfg).candles([NIFTY_CODE], day, 1).get(NIFTY_CODE) or []
+            got = IndstocksHistory(feed, self.cfg).candles([self.code], day, self.interval).get(self.code) or []
         except Exception as err:
-            log.info("chart bars for %s not fetched: %s", day, err)
+            log.info("%s bars for %s not fetched: %s", self.symbol, day, err)
             return 0
-        rows = [("NIFTY", int(c["ts"]), c.get("o"), c.get("h"), c.get("l"), c.get("c")) for c in got
+        rows = [(self.symbol, int(c["ts"]), c.get("o"), c.get("h"), c.get("l"), c.get("c")) for c in got
                 if c.get("ts") is not None and c.get("c")]
         lo, hi = self._window(day)
         rows = [r for r in rows if lo <= r[1] < hi]
-        with self.conn:
+        with self.lock, self.conn:
             self.conn.executemany("INSERT OR REPLACE INTO chart_bars (symbol, ts, o, h, l, c) VALUES (?, ?, ?, ?, ?, ?)",
                                   rows)
         return len(rows)
 
     def _from_ticks(self, day: date) -> list[tuple]:
+        if self.symbol != "NIFTY" or self.interval != 1:
+            return []
         lo, hi = self._window(day)
         try:
-            ticks = self.conn.execute("SELECT ts, spot FROM market_ticks WHERE ts >= ? AND ts < ? AND spot > 0 "
-                                      "ORDER BY ts", (lo, hi)).fetchall()
+            with self.lock:
+                ticks = self.conn.execute("SELECT ts, spot FROM market_ticks WHERE ts >= ? AND ts < ? AND spot > 0 "
+                                          "ORDER BY ts", (lo, hi)).fetchall()
         except sqlite3.Error:
             return []
         bars: dict[int, list[float]] = {}
@@ -103,15 +115,15 @@ class ChartBars:
             days.append(today)
         return days[-count:]
 
-    def bars(self, count: int = 5, now: datetime | None = None) -> dict:
+    def series(self, count: int = 5, now: datetime | None = None) -> tuple[list[tuple], set[str]]:
+        """(bars of the last `count` sessions as (ts, o, h, l, c), the sources they came from)."""
         now = now or now_local(self.cfg)
-        count = max(1, min(int(count), 30))
         out, sources = [], set()
         for day in self.days(count, now):
             have = self.stored(day)
             is_today = day == now.date()
             stale = is_today and _time.monotonic() - self._today_fetched > TODAY_REFRESH_SECONDS
-            if len(have) < FULL_DAY and (not is_today or stale):
+            if len(have) < self.full_day and (not is_today or stale):
                 if is_today:
                     self._today_fetched = _time.monotonic()
                 if self._fetch(day):
@@ -123,6 +135,11 @@ class ChartBars:
                 if have:
                     sources.add("desk ticks")
             out.extend(have)
+        return out, sources
+
+    def bars(self, count: int = 5, now: datetime | None = None) -> dict:
+        count = max(1, min(int(count), 30))
+        out, sources = self.series(count, now)
         markers = self.markers(out[0][0] if out else None)
         zone = market_zone(self.cfg)
         return {"symbol": "NIFTY 50", "bars": [[t, o, h, l, c] for t, o, h, l, c in out],
@@ -137,8 +154,9 @@ class ChartBars:
         if since is None:
             return []
         try:
-            rows = self.conn.execute("SELECT entry_ts, exit_ts, side, rule, net, status FROM algo_trades "
-                                     "WHERE entry_ts >= ? ORDER BY entry_ts", (since,)).fetchall()
+            with self.lock:
+                rows = self.conn.execute("SELECT entry_ts, exit_ts, side, source, net, status FROM algo_trades "
+                                         "WHERE entry_ts >= ? AND shadow = 0 ORDER BY entry_ts", (since,)).fetchall()
         except sqlite3.Error:
             return []
         out = []
@@ -150,6 +168,9 @@ class ChartBars:
         return out
 
 
-def tick_window(day: date, cfg: Settings = DEFAULT) -> tuple[datetime, datetime]:
-    open_dt, close_dt = session_bounds(day, cfg)
-    return open_dt, close_dt + timedelta(minutes=1)
+class _NoLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False

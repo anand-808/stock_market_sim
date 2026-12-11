@@ -236,7 +236,9 @@ def walk_forward_models(X: pd.DataFrame, S: np.ndarray | None, Y: pd.DataFrame, 
                 probs = model.predict(S[fold.test], Xn[fold.test])
                 if fold is folds[-1]:
                     out.last_models["dl"] = model
-            out.preds[kind].loc[X.index[fold.test], targets] = probs
+            # by position: the filter's rows repeat a timestamp when two rules fire in the same minute
+            cols = [out.preds[kind].columns.get_loc(t) for t in targets]
+            out.preds[kind].iloc[np.flatnonzero(fold.test), cols] = probs
             for j, tgt in enumerate(targets):
                 y, p = Yn[fold.test, j], probs[:, j]
                 out.metrics.append({"kind": kind, "target": tgt, "year": fold.year, "rows": int(np.isfinite(y).sum()),

@@ -23,6 +23,7 @@
       <button type="button" class="nav-item" data-go="strategies"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>Strategies</span></button>
       <button type="button" class="nav-item" data-go="simulation"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><span>Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></span></button>
       <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Paper trader</span></button>
+      <button type="button" class="nav-item" data-go="algo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"/></svg><span>Algo</span></button>
       <div class="nav-group">Insight</div>
       <button type="button" class="nav-item" data-go="charts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 8h-2v8h2M17 4v16M17 7h-2v6h2M12 6v14M12 10h-2v6h2"/></svg><span>Charts</span></button>
       <button type="button" class="nav-item" data-go="models"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6.5A4 4 0 0 0 9 20h1V3.5M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1 3 6.5A4 4 0 0 1 15 20h-1V3.5"/></svg><span>Models</span></button>
@@ -665,6 +666,56 @@
       </section>
       <div id="news-empty" class="notice" data-page="news">No news panel for this market yet. It shows on the practice and live markets once the desk has headlines or calendar events.</div>
 
+      <section class="card" data-page="algo">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Algo paper trader</div>
+            <div class="note">Paper only: nothing is sent to the broker. Every minute it reads Nifty's bars, manages open trades
+              with the tested stops and targets, and opens at most one book trade from rules that passed the tests, or none.</div>
+          </div>
+          <span id="algo-state" class="status-pill">Loading</span>
+        </div>
+        <div class="algo-row">
+          <button type="button" id="algo-toggle" class="quiet">Switch off</button>
+          <span id="algo-msg" class="note"></span>
+        </div>
+        <div class="algo-tiles" id="algo-tiles"></div>
+      </section>
+
+      <section class="card" data-page="algo">
+        <div class="h2" role="heading" aria-level="2">Open trades</div>
+        <div class="note">Book: counted against your limits. Shadow: each rule on its own at 1 lot, to compare with its backtest.</div>
+        <div class="table-wrap"><table class="num" id="algo-open"></table></div>
+      </section>
+
+      <section class="card" data-page="algo">
+        <div class="h2" role="heading" aria-level="2">Today's signals and decisions</div>
+        <ul id="algo-decisions" class="algo-list"></ul>
+      </section>
+
+      <section class="card" data-page="algo">
+        <div class="h2" role="heading" aria-level="2">Scoreboard</div>
+        <div class="note">Each rule's out-of-sample backtest (2018 onwards, estimated option prices; real prices from Apr 2025)
+          beside its live shadow trades. Only rules that pass the gate may trade in the book.</div>
+        <div class="table-wrap"><table class="num" id="algo-board"></table></div>
+      </section>
+
+      <section class="card" data-page="algo">
+        <div class="h2" role="heading" aria-level="2">Closed trades (30 days)</div>
+        <div class="table-wrap"><table class="num" id="algo-closed"></table></div>
+      </section>
+
+      <section class="card" data-page="algo">
+        <div class="h2" role="heading" aria-level="2">Risk limits</div>
+        <div class="note" id="algo-limits-note"></div>
+        <div class="algo-limits" id="algo-limits"></div>
+        <div class="algo-row">
+          <button type="button" id="algo-limits-save">Save limits</button>
+          <button type="button" id="algo-limits-approve" class="quiet">Approve these limits</button>
+          <span id="algo-limits-msg" class="note"></span>
+        </div>
+      </section>
+
       <section class="card" data-page="charts">
         <div class="card-head">
           <div>
@@ -1081,5 +1132,6 @@
 <script src="/footprint.js"></script>
 <script src="/lightweight-charts.js"></script>
 <script src="/charts.js"></script>
+<script src="/algo.js"></script>
 </body>
 </html>

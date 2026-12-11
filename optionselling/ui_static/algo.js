@@ -1,0 +1,182 @@
+"use strict";
+
+// Algo page: the paper trader's status, open and closed trades, today's decisions, the scoreboard and the
+// risk limits. Data: GET/POST /data/algo (optionselling/algo_auto.py). Paper only: nothing reaches a broker.
+(function () {
+  const byId = (id) => document.getElementById(id);
+  const root = byId("algo-tiles");
+  if (!root) return;
+  const app = byId("app");
+  let data = null, timer = null, busy = false;
+
+  const esc = (v) => String(v === null || v === undefined ? "" : v).replace(/[&<>"']/g,
+    (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const num = (v, d = 0) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—"
+    : Number(v).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d }));
+  const rs = (v) => (v === null || v === undefined ? "—" : (v < 0 ? "−₹" : "₹") + num(Math.abs(v)));
+  const signed = (v) => (v === null || v === undefined ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + "₹" + num(Math.abs(v)));
+  const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+  const hhmm = (epoch) => {
+    if (!epoch) return "—";
+    const d = new Date((Number(epoch) + 19800) * 1000);
+    return d.toISOString().slice(5, 16).replace("T", " ");
+  };
+  const contract = (r) => `${num(r.strike)} ${esc(r.kind)} ${esc(String(r.expiry || "").slice(5))}`;
+
+  async function call(method, body) {
+    const opts = { method, cache: "no-store" };
+    if (body) { opts.headers = { "Content-Type": "application/json" }; opts.body = JSON.stringify(body); }
+    const res = await fetch("/data/algo", opts);
+    const out = await res.json();
+    if (res.status === 401 && out.login) { window.location.href = "/login"; return null; }
+    if (!res.ok || out.error) throw new Error(out.error || res.statusText);
+    return out;
+  }
+
+  function tile(k, v, extra) {
+    return `<div class="algo-tile"><div class="k">${esc(k)}</div><div class="v ${extra || ""}">${v}</div></div>`;
+  }
+
+  function drawStatus(d) {
+    const s = d.status || {};
+    const pill = byId("algo-state");
+    const label = !s.server ? "Server only" : !s.switched_on ? "Off" : ({ running: "Running", waiting: "Waiting",
+      "no data": "No data", error: "Error", off: "Off" }[s.state] || s.state || "—");
+    pill.textContent = label;
+    byId("algo-toggle").textContent = s.switched_on ? "Switch off" : "Switch on";
+    byId("algo-msg").textContent = !s.server
+      ? "Runs only on the desk server (its background beat). This copy shows the stored trades."
+      : [s.message, s.last_bar ? `last bar ${String(s.last_bar).slice(11, 16)}` : "", s.bars ? `bars: ${s.bars}` : "",
+        s.at ? `checked ${String(s.at).slice(11, 19)}` : ""].filter(Boolean).join(" · ");
+    const b = d.book || {}, t = d.today || {}, pb = d.playbook || {};
+    root.innerHTML = [
+      tile("Book equity", rs(b.equity)),
+      tile("Book today", signed(b.today_net), cls(b.today_net)),
+      tile("Daily loss limit", rs(b.daily_limit)),
+      tile("Intraday trades", `${num(b.intraday_used)} / ${num(b.intraday_max)}`),
+      tile("BTST / swing", `${num(b.btst_used)} / ${num(b.btst_max)}`),
+      tile("Shadow today", signed((t.shadow || {}).net), cls((t.shadow || {}).net)),
+      tile("Rules passed", `${num(pb.passed)} of ${num(pb.sources)}`),
+    ].join("");
+  }
+
+  function drawOpen(rows) {
+    const el = byId("algo-open");
+    if (!rows.length) { el.innerHTML = "<tr><td class=\"left note\">No open trades.</td></tr>"; return; }
+    el.innerHTML = "<tr><th class=\"left\">Rule</th><th class=\"left\">In</th><th class=\"left\">Option</th><th>Qty</th>" +
+      "<th>Entry</th><th>Now</th><th>P&amp;L</th><th>Stop (Nifty)</th><th>Target</th><th class=\"left\">Out by</th></tr>" +
+      rows.map((r) => `<tr><td class="left">${esc(r.source)}</td><td class="left">${r.shadow ? "shadow" : "<b>book</b>"}</td>
+        <td class="left">${r.trade === "buy" ? "Buy" : "Sell"} ${contract(r)}</td><td>${num(r.qty)}</td>
+        <td>${num(r.prem_in, 2)}</td><td>${num(r.mark, 2)}</td><td class="${cls(r.open_pnl)}">${signed(r.open_pnl)}</td>
+        <td>${num(r.stop)}${r.moved ? " (trail)" : ""}</td><td>${r.target ? num(r.target) : "—"}</td>
+        <td class="left">${hhmm(r.last_ts)}</td></tr>`).join("");
+  }
+
+  function drawClosed(rows) {
+    const el = byId("algo-closed");
+    if (!rows.length) { el.innerHTML = "<tr><td class=\"left note\">None yet.</td></tr>"; return; }
+    el.innerHTML = "<tr><th class=\"left\">Closed</th><th class=\"left\">Rule</th><th class=\"left\">In</th>" +
+      "<th class=\"left\">Option</th><th>Qty</th><th>Entry</th><th>Exit</th><th class=\"left\">Why</th><th>Costs</th>" +
+      "<th>Net</th><th>R</th></tr>" +
+      rows.map((r) => `<tr><td class="left">${hhmm(r.exit_ts)}</td><td class="left">${esc(r.source)}</td>
+        <td class="left">${r.shadow ? "shadow" : "<b>book</b>"}</td><td class="left">${r.trade === "buy" ? "Buy" : "Sell"} ${contract(r)}</td>
+        <td>${num(r.qty)}</td><td>${num(r.prem_in, 2)}</td><td>${num(r.prem_out, 2)}</td><td class="left">${esc(r.reason)}</td>
+        <td>${rs(r.costs)}</td><td class="${cls(r.net)}">${signed(r.net)}</td><td>${num(r.r, 2)}</td></tr>`).join("");
+  }
+
+  function drawDecisions(list) {
+    const el = byId("algo-decisions");
+    el.innerHTML = list.length ? list.map((x) => `<li><b>${esc(x.time)}</b> ${esc(x.source)}${x.side ? " " + esc(x.side) : ""}:
+      ${esc(x.outcome)}</li>`).join("") : "<li class=\"note\">No signal yet today. No trade is a normal outcome.</li>";
+  }
+
+  function stat(s, key, d) { return s && s[key] !== undefined && s[key] !== null ? num(s[key], d) : "—"; }
+
+  function drawBoard(rows) {
+    const el = byId("algo-board");
+    if (!rows.length) { el.innerHTML = "<tr><td class=\"left note\">No playbook on this desk yet.</td></tr>"; return; }
+    el.innerHTML = "<tr><th class=\"left\">Rule</th><th class=\"left\">Gate</th><th class=\"left\">Tested exits</th>" +
+      "<th>Trades</th><th>Win %</th><th>PF</th><th>Avg R</th><th>Net</th><th>Real-price net</th>" +
+      "<th>Shadow trades</th><th>Shadow net</th><th>Shadow avg R</th></tr>" +
+      rows.map((r) => {
+        const b = r.backtest || {}, rec = r.recorded || {}, sh = r.shadow || {};
+        const gate = r.passed ? "<span class=\"algo-pass\">passed</span>"
+          : `<span class="algo-fail" title="${esc((r.reasons || []).join("; "))}">not passed</span>`;
+        return `<tr><td class="left" title="${esc(r.description)}">${esc(r.source)}</td><td class="left">${gate}</td>
+          <td class="left">${esc(r.variant)}</td><td>${stat(b, "trades")}</td>
+          <td>${b.win_rate !== undefined && b.win_rate !== null ? num(100 * b.win_rate, 0) : "—"}</td>
+          <td>${stat(b, "profit_factor", 2)}</td><td>${stat(b, "avg_r", 2)}</td><td class="${cls(b.net)}">${signed(b.net)}</td>
+          <td class="${cls(rec.net)}">${rec.trades ? signed(rec.net) + " (" + num(rec.trades) + ")" : "—"}</td>
+          <td>${num(sh.trades)}</td><td class="${cls(sh.net)}">${sh.trades ? signed(sh.net) : "—"}</td>
+          <td>${sh.trades ? stat(sh, "avg_r", 2) : "—"}</td></tr>`;
+      }).join("");
+  }
+
+  const LIMIT_LABELS = {
+    capital: ["Capital (₹)", 1], risk_per_trade: ["Risk per trade (% of capital)", 100],
+    max_daily_loss: ["Daily loss limit (%)", 100], max_weekly_loss: ["Weekly loss limit (%)", 100],
+    pause_drawdown: ["Pause after a fall from the peak (%)", 100], max_intraday_trades: ["Intraday trades a day", 1],
+    max_btst_trades: ["BTST / swing trades a day", 1], min_reward_risk: ["Minimum reward : risk (bought options)", 1],
+    max_premium_share: ["Premium of one trade, at most (% of capital)", 100],
+    max_margin_share: ["Margin of one sold option, at most (% of capital)", 100], max_lots: ["Lots, at most", 1],
+  };
+
+  function drawLimits(d) {
+    const lim = (d.settings || {}).limits || {};
+    byId("algo-limits-note").textContent = (d.limits_note || "") + ((d.settings || {}).limits_approved
+      ? " You approved these limits." : " Not approved yet: the book runs on paper with them meanwhile.");
+    byId("algo-limits").innerHTML = Object.keys(LIMIT_LABELS).map((k) => {
+      const [label, scale] = LIMIT_LABELS[k];
+      const v = lim[k] === undefined ? "" : Math.round(lim[k] * scale * 1000) / 1000;
+      return `<label class="inp"><span>${esc(label)}</span><input type="number" step="any" min="0" data-k="${k}"
+        data-scale="${scale}" value="${esc(v)}"></label>`;
+    }).join("");
+    byId("algo-limits-approve").textContent = (d.settings || {}).limits_approved ? "Withdraw approval" : "Approve these limits";
+  }
+
+  function draw(d) {
+    data = d;
+    drawStatus(d); drawOpen(d.open || []); drawClosed(d.closed || []); drawDecisions(d.decisions || []);
+    drawBoard(d.scoreboard || []); drawLimits(d);
+  }
+
+  async function load() {
+    if (busy) return;
+    busy = true;
+    try { const d = await call("GET"); if (d) draw(d); }
+    catch (e) { byId("algo-state").textContent = "Error"; byId("algo-msg").textContent = String(e.message || e); }
+    finally { busy = false; }
+  }
+
+  async function act(body, msgId) {
+    try { const d = await call("POST", body); if (d) draw(d); if (msgId) byId(msgId).textContent = "Saved."; }
+    catch (e) { if (msgId) byId(msgId).textContent = String(e.message || e); else byId("algo-msg").textContent = String(e.message || e); }
+  }
+
+  byId("algo-toggle").addEventListener("click", () => {
+    const on = !(data && data.status && data.status.switched_on);
+    act({ action: "enable", on });
+  });
+  byId("algo-limits-save").addEventListener("click", () => {
+    const limits = {};
+    byId("algo-limits").querySelectorAll("input[data-k]").forEach((inp) => {
+      if (inp.value === "") return;
+      limits[inp.dataset.k] = Number(inp.value) / Number(inp.dataset.scale);
+    });
+    act({ action: "limits", limits }, "algo-limits-msg");
+  });
+  byId("algo-limits-approve").addEventListener("click", () => {
+    const on = !(data && data.settings && data.settings.limits_approved);
+    act({ action: "approve", on }, "algo-limits-msg");
+  });
+
+  function onPage() { return app.dataset.current === "algo" && !document.hidden; }
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => { if (onPage()) await load(); schedule(); }, 30000);
+  }
+  new MutationObserver(() => { if (onPage()) { load(); schedule(); } })
+    .observe(app, { attributes: true, attributeFilter: ["data-current"] });
+  document.addEventListener("visibilitychange", () => { if (onPage()) load(); });
+  if (onPage()) { load(); schedule(); }
+})();

@@ -34,7 +34,11 @@ from pathlib import Path
 from typing import Iterable
 
 import numpy as np
-import pandas as pd
+
+try:
+    import pandas as pd
+except ImportError:      # the server has no pandas: the clock and the estimator itself do not need it,
+    pd = None            # only calibration, surfaces and validation do
 
 from .pricing import black_76_value_array
 
