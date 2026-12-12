@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Algo test report</title>
+<meta name="claude:search" content="A backtest report of a Nifty options trading algo over August to December 2026. A calendar colours each trading day green, red or grey by its profit; clicking a day opens every trade with buy and sell prices, lots, margin, costs and the reason for entry and exit. It also compares three ways of trading and lists each model's error over the period, like a trading journal or a P&L calendar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#04140d);--ink:light-dark(#111111,#eef5f1);--mut:light-dark(#5b605d,#9fb3a9);
+--line:light-dark(#e3e6e4,#18332a);--em:#00a86b;--emd:light-dark(#007a4e,#3fd69a);--pink:light-dark(#ffd6e0,#3a1a24);
+--win:#00a86b;--loss:#e03b3b;--none:light-dark(#d5d9d7,#2a3b34);--off:light-dark(#f4f5f4,#0a2018);--card:light-dark(#ffffff,#0a2018)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4.4vw,50px);line-height:1.05;font-weight:800;margin:0 0 12px;max-width:22ch}
+h2{font-size:clamp(24px,3vw,34px);line-height:1.1;font-weight:800;margin:0 0 8px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 10px;max-width:70ch}
+.mut{color:var(--mut)}
+.hero{background:var(--pink)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;margin-top:22px;border-top:2px solid var(--ink)}
+.fig{padding:12px 14px 12px 0}
+.fig b{display:block;font-size:clamp(24px,3vw,34px);font-weight:800;line-height:1.1}
+.fig span{font-size:14px;color:var(--mut)}
+.pos{color:var(--emd)}.neg{color:var(--loss)}
+.seg{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
+.seg button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,.day:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+.trackline{font-size:15px;color:var(--mut)}
+.months{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px;margin-top:18px}
+.month h3{font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.wd{font-size:13px;color:var(--mut);text-align:center}
+.day{aspect-ratio:1/1;border:0;padding:3px;font:inherit;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;cursor:pointer;color:#fff;background:var(--none);text-align:left}
+.day .n{font-size:13px;font-weight:600}
+.day .v{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;max-width:100%}
+.day.win{background:var(--win)}.day.loss{background:var(--loss)}
+.day.none{background:var(--none);color:var(--ink)}
+.day.off,.day.blank{background:var(--off);color:var(--mut);cursor:default}
+.day.blank{visibility:hidden}
+.day.ev{box-shadow:inset 0 -4px 0 #ffcf33}
+.day.sel{outline:3px solid var(--ink);outline-offset:1px}
+.key{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;color:var(--mut);margin-top:14px}
+.key i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:5px}
+.panel{border-top:2px solid var(--ink);margin-top:26px;padding-top:16px}
+.panelhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.nav button{font:inherit;min-height:44px;padding:6px 12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.trade{border:1px solid var(--line);background:var(--card);padding:14px;margin:12px 0}
+.trade .top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.trade .top b{font-size:18px}
+.tag{font-size:13px;padding:2px 8px;border:1px solid var(--line);white-space:nowrap}
+.tag.buy{background:light-dark(#e0f6ec,#0f3324)}.tag.sell{background:var(--pink)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px 16px;margin:12px 0}
+.kv div span{display:block;font-size:13px;color:var(--mut)}
+.kv div b{font-weight:600}
+.why{margin:6px 0 0;font-size:15px}
+.why em{font-style:normal;font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600}
+th:first-child,td:first-child,td.l,th.l{text-align:left}
+.chartbox{position:relative;margin-top:14px}
+#eq{width:100%;height:260px;display:block}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 8px;white-space:nowrap;display:none}
+.errs{margin-top:10px}
+.err{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:4px 16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.err .bar{position:relative;height:22px;background:var(--off)}
+.err .bar i{position:absolute;inset:0 auto 0 0;background:var(--em)}
+.err .bar i.bad{background:var(--loss)}
+.err .bar u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.err .meta{grid-column:2;font-size:14px;color:var(--mut)}
+.err b{font-size:16px}
+.grp{margin-top:26px}
+.green{background:var(--em);color:#fff}
+.green p,.green .mut{color:#eafff5}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+@media(max-width:600px){table{font-size:13px}.err{grid-template-columns:minmax(0,1fr)}.err .meta{grid-column:1}
+.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.day{transition:transform .1s}.day:not(.off):not(.blank):hover{transform:scale(1.06)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band hero"><div class="in">
+  <p class="mut">Nifty options algo · test run 10 Aug to 11 Dec 2026 · 85 trading days · capital ₹2,50,000</p>
+  <h1>Let every rule trade and the algo roughly breaks even; on its real settings it stands aside every day</h1>
+  <p>Each rule's signals were replayed minute by minute on recorded option prices and passed through the live risk book: lot sizing at 1% risk, 3 intraday trades and 1 overnight a day, loss limits, event blackouts and one position at a time. No rule has passed the profitability gate, so the live book took no trade; the test book below lets all of them in so you can see what they do.</p>
+  <div class="figs" id="figs"><div class="fig"><b>…</b><span id="load">loading the test results</span></div></div>
+  <div class="seg" role="group" aria-label="Which way of trading colours the calendar">
+    <button type="button" id="t-book" data-t="book" aria-pressed="true">Test book: all rules allowed</button>
+    <button type="button" id="t-live" data-t="live" aria-pressed="false">Live settings</button>
+    <button type="button" id="t-credit" data-t="credit" aria-pressed="false">Credit trades: ranker's pick</button>
+  </div>
+  <div class="trackline" id="trackline"></div>
+</div></header>
+
+<section class="band"><div class="in" id="cal">
+  <h2>Day by day</h2>
+  <p class="mut">Green made money after costs, red lost, grey traded nothing. A yellow edge marks an RBI, Fed or Budget day. Click a day for its trades.</p>
+  <div class="months" id="months"></div>
+  <div class="key"><span><i style="background:var(--win)"></i>profit</span><span><i style="background:var(--loss)"></i>loss</span><span><i style="background:var(--none)"></i>no trade</span><span><i style="background:var(--off)"></i>market holiday</span><span><i style="background:var(--none);box-shadow:inset 0 -4px 0 #ffcf33"></i>scheduled event</span></div>
+  <div class="panel" id="panel" aria-live="polite"><p class="mut">Pick a day in the calendar to see its trades.</p></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2 id="eqtitle">Running profit and loss</h2>
+  <p class="mut" id="eqnote">After costs and slippage, at the lots the risk book chose.</p>
+  <div class="chartbox"><svg id="eq" role="img" aria-label="Cumulative profit and loss over the test"></svg><div class="tip" id="tip"></div></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>Each rule on its own</h2>
+  <p class="mut">Every signal each rule gave, 1 lot each, recorded option prices where they exist (to 8 Dec; the estimator after). "In the book" counts how many the risk book actually took.</p>
+  <div class="scroll"><table id="rules" class="stack"></table></div>
+</div></section>
+
+<section class="band green"><div class="in">
+  <h2>Model error over these months</h2>
+  <p>Each model scored only on what happened between 10 Aug and 11 Dec 2026. "Error" means a different thing per model, so each line says what it counts and what a no-skill guess would score: the thin black mark. A green bar beats the guess, a red one does not.</p>
+</div></section>
+<section class="band"><div class="in" id="errs"></div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>How to read this test</h2>
+  <p>Rules use the exits their walk-forward picked for 2026 from earlier years only. Option prices are INDstocks' recorded 1-minute candles where they exist, which covers about 98% of trade minutes to 8 Dec; 9 to 11 Dec use the price estimator. Costs: ₹20 an order, STT, exchange and SEBI fees, stamp duty, GST, and slippage of 0.3% (1.2% on stops).</p>
+  <p>The test book ranks rules by their out-of-sample record and takes the best allowed signal; the daily (swing) rules were always turned away because one lot at their 1 to 1.5 daily-ATR stop risks more than ₹2,500. Sold options are sized with margin of about 8% of the notional, so the book sells one lot at a time.</p>
+  <p>Credit trades open at the close on NSE's closing prices and are held to the next weekly expiry with the desk's stop and target checked at closes. The shipped ranker was trained on data that includes these months, so its picks here flatter it. The signal, filter and exit models were trained on years before 2026.</p>
+</div></section>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const inr = (v, d = 0) => v == null || isNaN(v) ? "—" : Number(v).toLocaleString("en-IN", {minimumFractionDigits: d, maximumFractionDigits: d});
+const rs = (v) => v == null || isNaN(v) ? "—" : (v < 0 ? "−₹" : "₹") + inr(Math.abs(v));
+const srs = (v) => v == null || isNaN(v) ? "—" : (v > 0 ? "+₹" : v < 0 ? "−₹" : "₹") + inr(Math.abs(v));
+const short = (v) => { const a = Math.abs(v), s = v > 0 ? "+" : v < 0 ? "−" : ""; return a >= 1000 ? s + (a / 1000).toFixed(a >= 10000 ? 0 : 1) + "k" : s + Math.round(a); };
+const cls = (v) => v > 0 ? "pos" : v < 0 ? "neg" : "";
+const hm = (ts) => ts ? String(ts).slice(11, 16) : "";
+const dmy = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const nice = (s) => { const d = dmy(s); return `${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`; };
+const KEYS = {short_straddle:"Short straddle",short_strangle:"Short strangle",iron_condor:"Iron condor",iron_butterfly:"Iron butterfly",bull_put_spread:"Bull put spread",bear_call_spread:"Bear call spread"};
+const REASON = {stop:"stop",target:"target",trail:"trailing stop",time:"time exit",premium_stop:"premium stop",expiry:"expiry","next close":"next close"};
+let D = null, track = "book", sel = null;
+const byDay = {book: {}, sig: {}, credit: {}};
+
+function stats(t) {
+  const days = D.sessions, net = days.map((d) => dayNet(t, d));
+  const traded = net.filter((v) => v != null);
+  let cum = 0, peak = 0, dd = 0;
+  for (const v of net) { cum += v || 0; peak = Math.max(peak, cum); dd = Math.min(dd, cum - peak); }
+  return {net: traded.reduce((a, b) => a + b, 0), win: traded.filter((v) => v > 0).length, loss: traded.filter((v) => v <= 0).length,
+    none: net.filter((v) => v == null).length, dd, best: Math.max(0, ...traded), worst: Math.min(0, ...traded)};
+}
+function dayNet(t, d) {
+  if (t === "book") { const x = byDay.book[d]; return x ? x.reduce((a, b) => a + b.book_net, 0) : null; }
+  if (t === "credit") { const c = byDay.credit[d]; if (!c || !c.pick) return null; return c.trades.find((x) => x.key === c.pick).pnl; }
+  return null;
+}
+function figs() {
+  const s = stats(track);
+  let items;
+  if (track === "book") {
+    const b = D.book, costs = b.reduce((a, t) => a + t.book_costs, 0), wins = b.filter((t) => t.book_net > 0).length;
+    items = [[srs(s.net), "net after costs", cls(s.net)], [inr(b.length), `trades, ${Math.round(100 * wins / b.length)}% won`],
+      [`${s.win} / ${s.loss} / ${s.none}`, "green / red / grey days"], [rs(s.dd), "deepest fall from a peak", "neg"],
+      [rs(costs), "costs and charges paid"], [rs(Math.max(...b.map((t) => t.margin))), "most margin in use"]];
+  } else if (track === "live") {
+    items = [["₹0", "net"], ["0", "trades"], [`0 / 0 / ${D.sessions.length}`, "green / red / grey days"], [inr(D.signals.length), "rule signals seen, all turned away"]];
+  } else {
+    const done = D.credit.days.filter((d) => d.pick), st = D.credit.days.reduce((a, d) => a + d.trades.find((x) => x.key === "short_straddle").pnl, 0);
+    items = [[srs(s.net), "ranker's picks, 1 lot", cls(s.net)], [srs(st), "plain short straddle every day", cls(st)],
+      [`${s.win} / ${s.loss} / ${s.none}`, "green / red / grey days"], [inr(done.length), "days it picked a trade"], [rs(s.dd), "deepest fall from a peak", "neg"]];
+  }
+  $("figs").innerHTML = items.map(([v, l, c]) => `<div class="fig"><b class="${c || ""}">${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+  $("trackline").textContent = {book: "Test book: every playbook rule may trade; the risk book decides which signal, how many lots, and when to stop for the day.",
+    live: "Live settings: only rules that passed the gate may trade. None has, so the algo stood aside on all 85 days; its signals ran as shadows.",
+    credit: "Credit trades: the desk ranker's pick from six option-selling structures each close, held to expiry. Colour is the result of the trade opened that day."}[track];
+}
+function calendar() {
+  const set = new Set(D.sessions), start = dmy(D.start), end = dmy(D.end);
+  let html = "";
+  for (let m = new Date(start.getFullYear(), start.getMonth(), 1); m <= end; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
+    const cells = [];
+    const first = new Date(m), lead = (first.getDay() + 6) % 7;
+    for (let i = 0; i < (lead >= 5 ? 0 : lead); i++) cells.push(`<span class="day blank"></span>`);
+    for (let d = new Date(m); d.getMonth() === m.getMonth(); d.setDate(d.getDate() + 1)) {
+      const wd = d.getDay(); if (wd === 0 || wd === 6) continue;
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      if (d < start || d > end) { cells.push(`<span class="day off"><span class="n">${d.getDate()}</span></span>`); continue; }
+      if (!set.has(k)) { cells.push(`<span class="day off" title="market holiday"><span class="n">${d.getDate()}</span><span class="v">hol.</span></span>`); continue; }
+      const v = dayNet(track, k), c = v == null ? "none" : v > 0 ? "win" : "loss";
+      const ev = D.events[k] ? " ev" : "";
+      cells.push(`<button type="button" class="day ${c}${ev}${sel === k ? " sel" : ""}" id="d-${k}" data-d="${k}" aria-label="${nice(k)}: ${v == null ? "no trade" : srs(v)}"><span class="n">${d.getDate()}</span><span class="v">${v == null ? "" : short(v)}</span></button>`);
+    }
+    html += `<div class="month"><h3>${MON[m.getMonth()]} ${m.getFullYear()}</h3><div class="grid">${["Mon","Tue","Wed","Thu","Fri"].map((w) => `<span class="wd">${w}</span>`).join("")}${cells.join("")}</div></div>`;
+  }
+  $("months").innerHTML = html;
+}
+function kv(pairs) { return `<div class="kv">${pairs.map(([k, v, c]) => `<div><span>${esc(k)}</span><b class="${c || ""}">${esc(v)}</b></div>`).join("")}</div>`; }
+function view(t) { const up = t.side > 0; return `${up ? "Nifty up" : "Nifty down"} → ${t.trade === "buy" ? "bought" : "sold"} a ${t.kind === "CE" ? "call" : "put"}`; }
+function tradeCard(t) {
+  const buy = t.trade === "buy", exp = t.expiry ? `${dmy(t.expiry).getDate()} ${MON[dmy(t.expiry).getMonth()]}` : "";
+  const real = t.real_share == null ? "" : t.real_share >= 0.99 ? "recorded option prices" : t.real_share > 0 ? `${Math.round(100 * t.real_share)}% recorded, rest estimated` : "estimated option prices";
+  const trailNote = t.reason === "trail" ? "" : (t.target == null ? " No target: the trade runs until the stop, the trailing stop or the time exit." : "");
+  return `<div class="trade"><div class="top"><b>${hm(t.entry_ts)} → ${t.exit_ts && t.exit_ts.slice(0, 10) !== t.entry_ts.slice(0, 10) ? nice(t.exit_ts.slice(0, 10)) + " " : ""}${hm(t.exit_ts)}</b>
+    <span class="tag ${buy ? "buy" : "sell"}">${buy ? "BUY" : "SELL"} ${inr(t.strike)} ${esc(t.kind)} · ${esc(exp)}</span>
+    <span class="tag">${esc(t.rule)}</span><span class="tag">${esc(REASON[t.reason] || t.reason)}</span>
+    <b class="${cls(t.book_net)}" style="margin-left:auto">${srs(t.book_net)}</b></div>
+    <p class="mut" style="margin:6px 0 0">${esc(view(t))} · ${t.lots} lot${t.lots > 1 ? "s" : ""} (${t.qty} options) · ${esc(real)}</p>
+    ${kv([[buy ? "Bought at" : "Sold at", "₹" + inr(t.prem_in, 2)], [buy ? "Sold at" : "Bought back at", "₹" + inr(t.prem_out, 2)],
+      ["Nifty in → out", `${inr(t.spot_in, 1)} → ${inr(t.spot_out, 1)}`], ["Stop / target (Nifty)", `${inr(t.stop, 1)} / ${t.target == null ? "none" : inr(t.target, 1)}`],
+      ["Gross", srs(t.book_gross), cls(t.book_gross)], ["Costs and charges", rs(t.book_costs)], ["Net", srs(t.book_net), cls(t.book_net)],
+      ["Margin used", rs(t.margin)], ["Risk at the stop", rs(t.risk_rs)], ["Reward : risk", t.reward_risk ? t.reward_risk + "×" : "open-ended"],
+      ["Exits chosen", t.variant], ["Days to expiry", inr(t.days_left, 1)]])}
+    <p class="why"><em>Why it entered:</em> ${esc(t.entry_why)}.</p>
+    <p class="why"><em>Why it exited:</em> ${esc(t.exit_why)}.${esc(trailNote)}</p></div>`;
+}
+function sigTable(list) {
+  if (!list.length) return `<p class="mut">No rule gave a signal.</p>`;
+  return `<div class="scroll"><table class="stack"><thead><tr><th class="l">Time</th><th class="l">Rule</th><th class="l">Trade</th><th class="l">Exit</th><th>1 lot net</th></tr></thead><tbody>${list.map((t) =>
+    `<tr><td class="l">${hm(t.entry_ts)}–${hm(t.exit_ts)}</td><td class="l">${esc(t.rule)}</td><td class="l">${t.trade === "buy" ? "Buy" : "Sell"} ${inr(t.strike)} ${esc(t.kind)}</td><td class="l">${esc(REASON[t.reason] || t.reason)}</td><td class="${cls(t.net)}">${srs(t.net)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function panel(k) {
+  sel = k;
+  document.querySelectorAll(".day.sel").forEach((e) => e.classList.remove("sel"));
+  const el = $("d-" + k); if (el) el.classList.add("sel");
+  const n = D.nifty[k] || {}, ev = D.events[k] || [], i = D.sessions.indexOf(k);
+  const v = dayNet(track, k);
+  let body = `<div class="panelhead"><h2 style="margin:0">${nice(k)} <span class="${cls(v)}">${v == null ? "· no trade" : "· " + srs(v)}</span></h2>
+    <div class="nav"><button type="button" id="prev" ${i <= 0 ? "disabled" : ""}>← Previous day</button> <button type="button" id="next" ${i >= D.sessions.length - 1 ? "disabled" : ""}>Next day →</button></div></div>
+    <p class="mut">Nifty opened ${inr(n.open, 1)}, high ${inr(n.high, 1)}, low ${inr(n.low, 1)}, closed ${inr(n.close, 1)} (${n.open ? ((n.close / n.open - 1) * 100).toFixed(2) : "—"}% on the day).${ev.length ? " Events: " + ev.map(esc).join("; ") + "." : ""}</p>`;
+  const sigs = byDay.sig[k] || [];
+  if (track === "book") {
+    const tr = byDay.book[k] || [];
+    body += tr.length ? tr.map(tradeCard).join("") : `<p>The book took no trade this day.</p>`;
+    const sk = (D.skipped[k] || []);
+    if (sk.length) body += `<details><summary>Signals the risk book turned away (${sk.length})</summary><div class="scroll"><table class="stack"><thead><tr><th class="l">Time</th><th class="l">Rule</th><th class="l">Why not</th></tr></thead><tbody>${sk.map((s) => `<tr><td class="l">${esc(s.time)}</td><td class="l">${esc(s.rule)}</td><td class="l">${esc(s.why)}</td></tr>`).join("")}</tbody></table></div></details>`;
+    body += `<details><summary>Every rule's signal this day, 1 lot each (${sigs.length})</summary>${sigTable(sigs)}</details>`;
+  } else if (track === "live") {
+    body += `<p>No trade: only rules that passed the profitability gate may trade in the live book, and none has. These signals ran as shadow trades (1 lot each):</p>${sigTable(sigs)}`;
+  } else {
+    const c = byDay.credit[k];
+    if (!c) body += `<p>No credit trade could be formed this day (expiry day or missing closing chain).</p>`;
+    else {
+      body += `<p>${c.pick ? `The ranker picked <b>${esc(KEYS[c.pick])}</b>, expecting ${(100 * c.trades.find((x) => x.key === c.pick).expected).toFixed(2)}% of the capital it ties up.` : "The ranker expected no structure to make money: no trade."} Opened at the close, held to the ${nice(c.expiry)} expiry with the stop and target checked at each close.</p>
+      <div class="scroll"><table class="stack"><thead><tr><th class="l">Structure</th><th>Expected</th><th>Result</th><th>% of capital</th><th>Capital tied up</th><th class="l">Exit</th></tr></thead><tbody>${c.trades.map((t) =>
+        `<tr><td class="l">${esc(KEYS[t.key] || t.key)}${t.key === c.pick ? " <b>(pick)</b>" : ""}</td><td>${(100 * t.expected).toFixed(2)}%</td><td class="${cls(t.pnl)}">${srs(t.pnl)}</td><td class="${cls(t.ret)}">${(100 * t.ret).toFixed(2)}%</td><td>${rs(t.capital)}</td><td class="l">${esc(REASON[t.exit] || t.exit)}</td></tr>`).join("")}</tbody></table></div>`;
+    }
+  }
+  $("panel").innerHTML = body;
+  $("prev")?.addEventListener("click", () => panel(D.sessions[i - 1]));
+  $("next")?.addEventListener("click", () => panel(D.sessions[i + 1]));
+}
+function equity() {
+  const svg = $("eq"), W = svg.clientWidth || 600, H = 260, pad = {l: 64, r: 12, t: 12, b: 26};
+  const pts = []; let cum = 0;
+  for (const d of D.sessions) { const v = dayNet(track, d); cum += v || 0; pts.push([d, cum]); }
+  let extra = "";
+  if (track === "credit") {
+    let c2 = 0; extra = D.sessions.map((d) => { const c = byDay.credit[d]; c2 += c ? c.trades.find((x) => x.key === "short_straddle").pnl : 0; return c2; });
+  }
+  const all = pts.map((p) => p[1]).concat(extra || [], [0]);
+  const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+  const x = (i) => pad.l + (W - pad.l - pad.r) * i / Math.max(pts.length - 1, 1), y = (v) => pad.t + (H - pad.t - pad.b) * (hi - v) / span;
+  const line = (arr) => arr.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const ticks = [lo, (lo + hi) / 2, hi].map((v) => `<text x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="currentColor" opacity=".7">${short(Math.round(v))}</text><line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".12"/>`).join("");
+  const months = []; pts.forEach((p, i) => { if (i === 0 || p[0].slice(5, 7) !== pts[i - 1][0].slice(5, 7)) months.push(`<text x="${x(i)}" y="${H - 6}" font-size="12" fill="currentColor" opacity=".7">${MON[Number(p[0].slice(5, 7)) - 1]}</text>`); });
+  const last = pts[pts.length - 1][1];
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = `${ticks}<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(0)}" y2="${y(0)}" stroke="currentColor" opacity=".5"/>${months.join("")}
+    ${extra ? `<path d="${line(extra)}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 4" opacity=".6"/>` : ""}
+    <path d="${line(pts.map((p) => p[1]))}" fill="none" stroke="${last >= 0 ? "var(--em)" : "var(--loss)"}" stroke-width="2.5"/>
+    <circle id="dot" r="4" fill="currentColor" style="display:none"/>`;
+  $("eqtitle").textContent = track === "credit" ? "Running result of the ranker's picks" : "Running profit and loss";
+  $("eqnote").textContent = track === "credit" ? "Solid: the ranker's picks. Dashed: a plain short straddle opened every day. 1 lot each, after costs." :
+    track === "live" ? "The live settings took no trade, so the line stays at zero." : "After costs and slippage, at the lots the risk book chose; each point is a day's close.";
+  svg.onmousemove = (e) => {
+    const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(pts.length - 1, Math.round((e.clientX - r.left - pad.l) / (W - pad.l - pad.r) * (pts.length - 1))));
+    const tip = $("tip"), dot = svg.querySelector("#dot"), [d, v] = pts[i];
+    dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(v)); dot.style.display = "";
+    tip.style.display = "block"; tip.textContent = `${nice(d)}: ${srs(v)} so far${dayNet(track, d) != null ? ", day " + srs(dayNet(track, d)) : ""}`;
+    const tx = Math.min(x(i) + 10, W - tip.offsetWidth - 4); tip.style.left = tx + "px"; tip.style.top = Math.max(0, y(v) - 34) + "px";
+  };
+  svg.onmouseleave = () => { $("tip").style.display = "none"; const d = svg.querySelector("#dot"); if (d) d.style.display = "none"; };
+}
+function rules() {
+  const g = {};
+  for (const t of D.signals) (g[t.rule] ||= []).push(t);
+  const inBook = {}; for (const t of D.book) inBook[t.rule] = (inBook[t.rule] || 0) + 1;
+  const rows = D.playbook.map((p) => {
+    const l = g[p.name] || [], net = l.reduce((a, t) => a + t.net, 0), won = l.filter((t) => t.net > 0).length;
+    return `<tr><td class="l">${esc(p.name)}</td><td class="l">${esc(p.style)}, ${esc(p.trade)}</td><td>${l.length}</td><td>${l.length ? Math.round(100 * won / l.length) + "%" : "—"}</td><td class="${cls(net)}">${l.length ? srs(net) : "—"}</td><td>${inBook[p.name] || 0}</td><td class="l">${p.passed ? "passed" : "not passed"}</td></tr>`;
+  });
+  $("rules").innerHTML = `<thead><tr><th class="l">Rule</th><th class="l">Kind</th><th>Signals</th><th>Won</th><th>Net, 1 lot</th><th>In the book</th><th class="l">Gate</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+}
+function errors() {
+  const groups = [["The algo's models", (e) => /Signal|filter|Exit|estimator|ranker/i.test(e.model)], ["Each rule", (e) => e.model.startsWith("Rule:")],
+    ["The desk's daily models", (e) => /Gap|Volatility|Fall|Opening/.test(e.model)]];
+  const lowerBetter = (e) => true;
+  $("errs").innerHTML = groups.map(([title, f]) => {
+    const list = D.errors.filter(f);
+    return `<div class="grp"><h3>${esc(title)}</h3><div class="errs">${list.map((e) => {
+      const base = e.baseline_error_pct ?? (e.model.startsWith("Rule:") ? 50 : e.model === "Gap model" ? 10 : null);
+      const bad = base != null && e.error_pct > base;
+      const extra = [];
+      if (e.auc != null) extra.push(`AUC ${e.auc} (0.5 = no skill)`);
+      if (e.baseline) extra.push(`guess: ${e.baseline} (${e.baseline_error_pct}%)`);
+      else if (e.baseline_error_pct != null) extra.push(`baseline ${e.baseline_error_pct}%`);
+      if (e.hit_rate_top10_pct != null) extra.push(`top-10% right ${e.hit_rate_top10_pct}% vs ${e.base_rate_pct}% overall`);
+      if (e.p90_error_pct != null) extra.push(`1 in 10 off by ${e.p90_error_pct}%+`);
+      if (e.pnl_est != null) extra.push(`same trades: ${srs(e.pnl_est)} estimated vs ${srs(e.pnl_real)} real`);
+      if (e.net != null) extra.push(`net ${srs(e.net)}, stops ${e.stops_pct}%`);
+      if (e.mae_pct_points != null) extra.push(e.model === "Gap model" ? `typical miss of the middle forecast ${e.mae_pct_points} points of %` : `expected vs real off by ${e.mae_pct_points} points of %`);
+      if (e.inside_band_pct != null) extra.push(`inside its band ${e.inside_band_pct}% of days`);
+      if (e.model_mae != null) extra.push(`₹${e.model_mae} off per option vs ₹${e.baseline_mae} for the previous close`);
+      return `<div class="err"><div><b>${esc(e.model)}</b><div class="mut" style="font-size:14px">${esc(e.what)}</div></div>
+        <div><div style="display:flex;justify-content:space-between;gap:8px"><b>${e.error_pct}%</b><span class="mut" style="font-size:14px">${esc(e.error_kind || "")}</span></div>
+        <div class="bar"><i class="${bad ? "bad" : ""}" style="width:${Math.min(100, e.error_pct)}%"></i>${base != null ? `<u style="left:${Math.min(100, base)}%"></u>` : ""}</div></div>
+        <div class="meta">${esc([`${inr(e.n)} cases`, ...extra, e.note].filter(Boolean).join(" · "))}</div></div>`;
+    }).join("")}</div></div>`;
+  }).join("");
+}
+function draw() { figs(); calendar(); equity(); if (sel) panel(sel); }
+document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+  track = b.dataset.t;
+  document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  draw();
+}));
+$("months").addEventListener("click", (e) => { const b = e.target.closest("button.day"); if (b) panel(b.dataset.d); });
+document.addEventListener("keydown", (e) => {
+  if (!sel || !D || e.target.closest("input,textarea")) return;
+  const i = D.sessions.indexOf(sel);
+  if (e.key === "ArrowRight" && i < D.sessions.length - 1) panel(D.sessions[i + 1]);
+  if (e.key === "ArrowLeft" && i > 0) panel(D.sessions[i - 1]);
+});
+const eqObs = new ResizeObserver(() => { if (D) equity(); });
+eqObs.observe($("eq"));
+fetch("data.json").then((r) => r.json()).then((data) => {
+  D = data;
+  for (const t of D.book) (byDay.book[t.entry_ts.slice(0, 10)] ||= []).push(t);
+  for (const t of D.signals) (byDay.sig[t.entry_ts.slice(0, 10)] ||= []).push(t);
+  for (const c of D.credit.days) byDay.credit[c.day] = c;
+  draw(); rules(); errors();
+  const firstGreen = D.sessions.find((d) => (dayNet("book", d) || 0) > 0);
+  if (firstGreen) panel(firstGreen);
+}).catch((err) => { $("load").textContent = "Could not load the results: " + err; });
+}
+</script>
+</body>
+</html>
