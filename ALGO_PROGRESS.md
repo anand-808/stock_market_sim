@@ -208,7 +208,33 @@ money have too few trades for the gate and lose on the real prices since Apr 202
   2.5L). Even a passing ranker would need a higher risk limit, which is your call, before the book could
   take one.
 
-## Where to resume (12 Dec 2026, 10:30 IST)
+### 4.4 Redesign after the first test (12 Dec 2026, the user's review)
+The first test (10 Aug - 11 Dec) traded only single sold options, mostly at 09:30, with no multi-day trades.
+The user's rules: every instrument and the strategies; 3 trades a day intraday and multi-day together, only
+one multi-day position at a time, one BTST on top; wait for quality (any time of day, empty days fine);
+reward : risk at least 1:2, chosen per trade.
+- `optionselling/trade_lab.py`: candidates (6 intraday rules 09:30-14:30; the 4 daily rules at 15:20 on the
+  day so far as BTST and multi-day; an iron condor and an iron butterfly every close, to expiry), every
+  instrument (buy, sell, debit spread, credit spread, condor, butterfly) and exit (target 2/3/4R, trailing
+  or not; condor/butterfly target 50/80% of the credit at 2 or 3x the stop), simulated on recorded candles
+  with slippage and charges per leg; the trade model (LightGBM + MLP, Huber on R) and the book runner.
+- `tools/run_trade_lab.py simulate|fit`: 17,038 candidates since 2018 -> 373,700 outcomes (4 min); fits for
+  validation (before 2025, predicting 2025-01 to 2026-08-07) and test (before 2026-08-10).
+- `algo_risk`: the user's limits (above), min reward:risk 2.0 for every trade, 2% risk for BTST/multi-day
+  (default to approve), open margin of all positions within capital; one intraday, one multi-day and one
+  BTST may be open together.
+- Result: bars chosen on validation (LightGBM, 0.3R intraday / 0.2R overnight) took 0 trades in the test;
+  at a 0R bar 12 trades, +Rs 8,560 (11 intraday sells of bb_squeeze_15m signals + one BTST sell +6,667),
+  entries spread over the day. Trade model AUC 0.60 (top-10% lose 52% vs 67% overall). Since 2018 every
+  intraday instrument loses after costs (spreads worst, about -1.2R, because four orders' charges are large
+  next to an intraday stop); only the rare multi-day signals were positive (buy +0.24R, sell +0.18R).
+- Not yet in the live engine: algo_auto still runs the old playbook (it gets the new limits).
+
+## Where to resume (12 Dec 2026, 11:30 IST)
+- Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
+  artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).
+- Next ideas: more multi-day signals (where the edge was), wire the trade model into algo_auto as a shadow.
+
 - Training data: run `python tools/export_algo_training_data.py` after every lab stage or retrain (the
   user wants every dataset in Downloads\optionselling_training_data).
 - After a few closes: `python tools/pull_option_minutes.py`, then rerun `tools/run_lab.py gate` with the new days.

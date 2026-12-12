@@ -6,11 +6,13 @@ What it runs, all on data the models did not train on unless said:
 * Rules: every playbook rule with the exits its walk-forward chose for that year, on recorded option candles
   (INDstocks, where they exist; the estimator for a minute without one). The live engine's shadow trades match
   these (tests/test_algo_auto.py).
-* The book: those trades in time order through the live risk book (algo_risk.AlgoRiskBook / choose) at its
-  default limits: capital, risk per trade and lot sizing, 3 intraday + 1 overnight a day, daily and weekly loss
-  limits, the pause after a drawdown, the event blackout, one position at a time. With the live settings only
-  rules that passed the gate may trade (none has), so a "test book" lets every rule in, ranked by its
-  out-of-sample record; everything else is unchanged.
+* The algo (Phase 4, optionselling.trade_lab): every candidate signal in every instrument (buy, sell, debit
+  and credit spreads; iron condor and iron butterfly at the close) and exit (target 2-4R, trailing or not),
+  simulated on recorded option candles; the trade model (LightGBM and a network, fitted on data before the
+  period) picks per signal the best instrument and exit, a threshold chosen on Jan 2025 - Aug 2026 decides
+  whether it is worth taking, and the risk book has the final say: 3 trades a day (intraday and multi-day),
+  one multi-day position at a time, one BTST, reward at least twice the risk, lot sizing, loss limits and
+  event blackouts.
 * Credit trades: the desk ranker's six core credit trades on NSE's closing chains (bhavcopy), held to expiry
   with stop and target at closes. The shipped ranker was trained on data that includes these months.
 * Errors: every model's out-of-sample predictions in the period against what happened.
@@ -32,8 +34,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from optionselling.algo_auto import SELL_MARGIN_SHARE  # noqa: E402
-from optionselling.algo_risk import AlgoRiskBook, EventTime, RiskLimits, TradePlan, choose  # noqa: E402
+from optionselling.algo_risk import EventTime, RiskLimits  # noqa: E402
 from optionselling.rules import starter_rules  # noqa: E402
 from optionselling.strategy_lab import load_lab, recorded_check  # noqa: E402
 
@@ -219,57 +220,152 @@ def load_events(start: date, end: date) -> list[EventTime]:
     return out
 
 
-def run_book(trades: pd.DataFrame, events, charges, limits: RiskLimits, test_mode: bool) -> tuple[list, dict]:
-    """Candidates in time order through the risk book. Returns (book trades, {day: [skip reasons]})."""
-    book = AlgoRiskBook(limits=limits)
-    taken, skipped = [], {}
-    open_t = None
-    for ts, group in trades.groupby("entry_ts", sort=True):
-        now = pd.Timestamp(ts).to_pydatetime()
-        if open_t is not None and open_t["exit_ts"] <= ts:
-            book.closed_trade(open_t["style_book"], open_t["book_net"], pd.Timestamp(open_t["exit_ts"]).to_pydatetime())
-            open_t = None
-        plans = []
-        for t in group.to_dict("records"):
-            buying = t["trade"] == "buy"
-            loss = t["risk"] / t["qty"]
-            if buying and t["premium_stop"]:
-                loss = min(loss, t["premium_stop"] * t["prem_in"])
-            gain = (t["risk"] / t["qty"]) * t["target_r"] if t["target_r"] else 0.0
-            style = "intraday" if t["hold_days"] == 0 else ("btst" if t["hold_days"] == 1 else "swing")
-            until = (datetime.combine(now.date(), datetime.strptime("15:15", "%H:%M").time()) if style == "intraday"
-                     else datetime.combine(now.date() + timedelta(days=int(t["hold_days"] * 7 / 5) + 1),
-                                           datetime.strptime("15:15", "%H:%M").time()))
-            exp_r = (1.0 + t["expected_r"]) if test_mode else (t["expected_r"] if t.get("passed") else 0.0)
-            plan = TradePlan(source=t["rule"], style=style, side=int(t["side"]), buying=buying, premium=float(t["prem_in"]),
-                             loss_per_unit=float(loss), gain_per_unit=float(gain), lot_size=LOT,
-                             margin_per_lot=0.0 if buying else SELL_MARGIN_SHARE * float(t["spot_in"]) * LOT,
-                             expected_r=exp_r, until=until)
-            plans.append((plan, t))
-        best, reasons = choose([p for p, _ in plans], book, now, events)
-        day = now.date().isoformat()
-        for src, why in reasons:
-            skipped.setdefault(day, []).append({"time": now.strftime("%H:%M"), "rule": src, "why": why})
-        if best is None:
-            continue
-        t = next(t for p, t in plans if p is best)
-        for p, t2 in plans:
-            if p is not best and all(r[0] != t2["rule"] for r in reasons):
-                skipped.setdefault(day, []).append({"time": now.strftime("%H:%M"), "rule": t2["rule"],
-                                                    "why": f"lower ranked than {best.source} at the same minute"})
-        lots = book.lots(best)
-        qty = lots * LOT
-        buying = best.buying
-        gross = t["gross"] / t["qty"] * qty
-        costs = charges.round_trip(t["prem_in"], t["prem_out"], qty, long=buying)
-        t = dict(t, lots=lots, book_qty=qty, book_gross=gross, book_costs=costs, book_net=gross - costs,
-                 style_book=best.style,
-                 margin=(t["prem_in"] * qty if buying else SELL_MARGIN_SHARE * t["spot_in"] * qty),
-                 risk_rs=best.loss_per_unit * qty, reward_risk=fnum(best.reward_risk))
-        book.opened(best, now)
-        taken.append(t)
-        open_t = t
-    return taken, skipped
+def algo_book(lab, start: date, end: date, events, limits, charges) -> dict:
+    """The Phase 4 algo over the period: model and thresholds chosen on the validation period, then the test."""
+    from optionselling import trade_lab as tl
+    folder = LAB / "trade_lab"
+    cands = pd.read_parquet(folder / "cands.parquet")
+    pred = pd.read_parquet(folder / "predicted.parquet")
+    pred["pmean"] = (pred["p_lgbm"] + pred["p_dl"]) / 2
+    mkt = lab.mkt
+    valid, test = pred[pred["period"] == "valid"], pred[pred["period"] == "test"]
+    test = test[(test["day"] >= start) & (test["day"] <= end)]
+    choices = {}
+    for col, label in (("p_lgbm", "LightGBM"), ("p_dl", "network"), ("pmean", "average of both")):
+        best = tl.best_variants(valid, col)
+        tau, table = tl.pick_thresholds(best, cands, mkt, limits, events, col, charges)
+        top = next(r for r in table if r["intraday"] == tau["intraday"] and r["overnight"] == tau["overnight"])
+        choices[col] = {"label": label, "tau": tau, "valid_net": top["net"], "valid_trades": top["trades"], "table": table}
+        print(f"  validation {label}: bars {tau}, {top['trades']} trades, net {top['net']:,}", flush=True)
+    col = max(choices, key=lambda k: choices[k]["valid_net"])
+    ch = choices[col]
+    best = tl.best_variants(test, col)
+    n_var = test.groupby("cand").size()
+    daily = tl.eod_daily(mkt)
+    f = mkt.f
+
+    def iso(i):
+        return pd.Timestamp(mkt.ts[int(i)]).isoformat(timespec="minutes")
+
+    books, statuses = {}, {}
+    for name, tau in (("set", ch["tau"]), ("zero", {"intraday": 0.0, "overnight": 0.0})):
+        taken, log = tl.run_book(best, cands, mkt, limits, events, tau, col, charges)
+        statuses[name] = {c: (ok, why) for c, ok, why in log}
+        books[name] = [fmt_algo_trade(t, cands, f, daily, mkt, tau, n_var, col, iso) for t in taken]
+    trades = books["set"]
+    status, status0 = statuses["set"], statuses["zero"]
+    signals = {}
+    for r in best.join(cands, on="cand").sort_values("entry_i").to_dict("records"):
+        ok, why = status.get(r["cand"], (False, "not reached"))
+        ok0, why0 = status0.get(r["cand"], (False, "not reached"))
+        day = pd.Timestamp(mkt.ts[int(r["i"])]).date().isoformat()
+        signals.setdefault(day, []).append({
+            "time": iso(r["i"])[11:16], "rule": r["rule"], "style": r["style"], "inst": tl.NAMES[r["instrument"]],
+            "target_r": r["target_r"], "pred": round(float(r[col]), 2), "net": round(float(r["net"])), "taken": ok,
+            "why": why, "taken0": ok0, "why0": why0})
+    hist = pd.read_parquet(folder / "outcomes.parquet", columns=["cand", "instrument", "net", "r"])
+    hist = hist.join(cands[["i", "style"]], on="cand")
+    hist = hist[mkt.ts[hist["i"].to_numpy()] < np.datetime64(pd.Timestamp(start))]
+    evidence = [{"instrument": tl.NAMES[k[0]], "style": k[1], "n": int(len(g)), "win_pct": round(100 * float((g["net"] > 0).mean()), 1),
+                 "avg_net": round(float(g["net"].mean())), "avg_r": round(float(g["r"].clip(-3, 6).mean()), 3)}
+                for k, g in hist.groupby(["instrument", "style"])]
+    errs = []
+    for k, label in (("p_lgbm", "LightGBM"), ("p_dl", "DL")):
+        e = classif(f"Trade model ({label})", "a candidate trade makes money after costs (all instruments and exits)",
+                    (test["net"] > 0).astype(float).to_numpy(), test[k].to_numpy(),
+                    note="out of sample: fitted on data before 10 Aug 2026")
+        if e:
+            pm = test[k].to_numpy()
+            e["r_mae"] = round(float(np.mean(np.abs(np.clip(test["r"], -3, 6) - pm))), 2)
+            errs.append(e)
+    for name, label in (("set", "as set"), ("zero", "at a 0R bar")):
+        tr = books[name]
+        if tr:
+            errs.append({"model": f"The algo's chosen trades, {label}", "what": "a trade it took makes money after costs",
+                         "n": len(tr), "error_pct": round(100 * float(np.mean([t["book_net"] <= 0 for t in tr])), 1),
+                         "error_kind": "trades that lost", "baseline_error_pct": round(100 * float((best["net"] <= 0).mean()), 1),
+                         "baseline": "every signal's best-rated choice",
+                         "r_pred_mean": round(float(np.mean([t["pred"] for t in tr])), 2),
+                         "r_real_mean": round(float(np.mean([t["r"] for t in tr])), 2),
+                         "note": f"model: {ch['label']}"})
+    fit = json.loads((folder / "fit.json").read_text(encoding="utf-8"))
+    return {"trades": trades, "trades_zero": books["zero"], "signals": signals, "errors": errs,
+            "design": {"model": ch["label"], "tau": ch["tau"], "valid_net": ch["valid_net"], "valid_trades": ch["valid_trades"],
+                       "choices": {v["label"]: {"tau": v["tau"], "net": v["valid_net"], "trades": v["valid_trades"]}
+                                   for v in choices.values()},
+                       "grid": ch["table"], "importance": fit.get("test", {}).get("importance"),
+                       "candidates": int(best.shape[0]), "variants": int(test.shape[0]),
+                       "positive": int((best[col] > 0).sum()), "evidence": evidence}}
+
+
+def fmt_algo_trade(t, cands, f, daily, mkt, tau, n_var, col, iso) -> dict:
+    from optionselling import trade_lab as tl
+    c = cands.loc[t["cand"]]
+    t = dict(t, rule=c["rule"], style=c["style"], side=int(c["side"]), stop_atr=float(c["stop_atr"]), atr=float(c["atr"]))
+    bar = tau["intraday" if t["style"] == "intraday" else "overnight"]
+    return {
+        "rule": t["rule"], "style": t["style"], "instrument": t["instrument"], "name": tl.NAMES[t["instrument"]],
+        "side": t["side"], "signal_ts": iso(c["i"]), "entry_ts": iso(t["entry_i"]), "exit_ts": iso(t["exit_i"]),
+        "reason": t["reason"], "expiry": str(t["expiry"])[:10], "spot_in": t["spot_in"], "spot_out": t["spot_out"],
+        "stop": t["stop"], "target": t["target"], "target_r": t["target_r"], "rr": t["rr"], "trail": bool(t["trail"]),
+        "tshare": t["tshare"], "lots": t["lots"], "qty": t["qty"], "book_gross": t["book_gross"],
+        "book_costs": t["book_costs"], "book_net": t["book_net"], "margin": t["book_margin"], "risk_rs": t["risk_rs"],
+        "pred": float(t[col]), "r": t["book_net"] / t["risk_rs"] if t["risk_rs"] else None,
+        "book_mfe": t["book_mfe"], "book_mae": t["book_mae"], "mfe_ts": iso(t["mfe_i"]), "mae_ts": iso(t["mae_i"]),
+        "real_share": t["real_share"], "days_left": t["days_left"],
+        "legs": [{"leg": t[f"leg{j}"], "in": t[f"in{j}"], "out": t[f"out{j}"]} for j in range(4) if t[f"leg{j}"]],
+        "entry_why": algo_entry_why(t, c, f, daily, mkt, bar, int(n_var.get(t["cand"], 0)), col),
+        "exit_why": algo_exit_why(t, mkt)}
+
+
+def algo_entry_why(t, c, f, daily, mkt, bar, n_choices, col) -> str:
+    from optionselling.trade_lab import NAMES
+    if t["style"] == "neutral":
+        i = int(c["i"])
+        legs = [x for x in (t["leg0"], t["leg1"], t["leg2"], t["leg3"]) if x]
+        credit = -sum((1 if lg.startswith("+") else -1) * t[f"in{j}"] for j, lg in enumerate(legs))
+        base = (f"end-of-day sale of a {NAMES[t['instrument']].lower()} to the {t['expiry']} expiry: India VIX "
+                f"{mkt.vix[i]:.1f}, daily ATR {c['atr']:.0f} points ({100 * c['atr'] / mkt.c[i]:.2f}% of Nifty); "
+                f"sold {legs[0][1:]} and {legs[1][1:]}, bought {legs[2][1:]} and {legs[3][1:]} as wings, credit Rs {credit:.2f}")
+    else:
+        cols = WHY.get(t["rule"], [])
+        if t["style"] == "intraday":
+            vals = {k: float(f[k].iloc[int(c["i"])]) for k in cols if k in f.columns}
+        else:
+            d = pd.Timestamp(mkt.ts[int(c["i"])]).normalize()
+            vals = {k: float(daily.loc[d, k]) for k in cols if k in daily.columns and d in daily.index}
+        rule = next((r for r in starter_rules() if r.name == t["rule"]), None)
+        base = entry_reason(t["rule"], int(t["side"]), vals, rule.description if rule else t["rule"])
+        if t["style"] != "intraday":
+            base = f"at 15:20 (the day's bar so far): {base}"
+    plan = (f"{t['target_r']:g}R target" if t["style"] != "neutral" else
+            f"target {100 * t['tshare']:.0f}% of the credit, stop at 1/{t['target_r']:g} of that")
+    return (f"{base}. The trade model expected {t[col]:+.2f}R for a {NAMES[t['instrument']].lower()} with a {plan}"
+            f"{', trailing stop on' if t['trail'] else ''}, the best of {n_choices} choices for this signal "
+            f"(the bar was {bar:.2f}R)")
+
+
+def algo_exit_why(t, mkt) -> str:
+    r, side = t["reason"], t["side"]
+    if t["style"] == "neutral":
+        if r == "target":
+            return f"the position gained {100 * t['tshare']:.0f}% of its credit, the target"
+        if r == "stop":
+            return f"the loss reached the stop (Rs {t['risk']:,.0f} a lot; the target was {t['target_r']:g} times that)"
+        return "held to 15:15 on the expiry day without reaching stop or target"
+    dist = abs(t["spot_in"] - t["stop"])
+    if r == "target":
+        return f"Nifty reached the target {t['target']:,.1f} ({t['target_r']:g} x the stop distance of {dist:.0f} points)"
+    if r == "stop":
+        return f"Nifty hit the stop {t['stop']:,.1f} ({t['stop_atr']:g} ATR {'below' if side > 0 else 'above'} the entry)"
+    if r == "trail":
+        return (f"after Nifty went 1.5 stop distances in favour the stop trailed 1 ATR behind the best price; Nifty came "
+                f"back to it at {t['spot_out']:,.1f} (the stop started at {t['stop']:,.1f})")
+    if r == "premium_stop":
+        return "the option's own premium stop was hit (halved for a bought option, doubled for a sold one)"
+    last = pd.Timestamp(mkt.ts[int(t["last_i"])])
+    return {"intraday": "held to 15:15 without stop or target", "btst": "held to 15:15 the next session",
+            "swing": f"held to 15:15 on {last:%a %d %b} without stop or target"}.get(t["style"], r)
 
 
 def credit_track(start: date, end: date) -> dict:
@@ -500,17 +596,16 @@ def main() -> None:
     print(f"lab loaded {time.time() - t0:.0f}s", flush=True)
     playbook = json.loads((ROOT / "optionselling" / "trained" / "algo_playbook.json").read_text(encoding="utf-8"))
     trades, est = rule_trades(lab, start, end, playbook)
-    events = load_events(start, end)
+    events = load_events(date(2025, 1, 1), end)
     limits = RiskLimits()
     charges = lab.real_setup.charges
-    book, skipped = run_book(trades, events, charges, limits, test_mode=True)
-    live, live_skipped = run_book(trades, events, charges, limits, test_mode=False)
-    print(f"book: {len(book)} trades, net {sum(t['book_net'] for t in book):,.0f}; live settings: {len(live)} trades "
+    algo = algo_book(lab, start, end, events, limits, charges)
+    print(f"algo: {len(algo['trades'])} trades, net {sum(t['book_net'] for t in algo['trades']):,.0f} "
           f"{time.time() - t0:.0f}s", flush=True)
     credit = credit_track(start, end)
     print(f"credit days {len(credit['days'])} {time.time() - t0:.0f}s", flush=True)
     sessions = sorted({d for d in lab.mkt.days if start <= d <= end})
-    errors = model_errors(start, end, trades, est, credit) + desk_model_errors(start, end, args.server_db)
+    errors = algo["errors"] + model_errors(start, end, trades, est, credit) + desk_model_errors(start, end, args.server_db)
     ev_days = {}
     for e in events:
         if start <= e.at.date() <= end and e.importance >= 3:
@@ -525,12 +620,10 @@ def main() -> None:
         "nifty": {d.date().isoformat(): {k: fnum(v, 1) for k, v in r.items()} for d, r in daily.iterrows()
                   if start <= d.date() <= end},
         "events": ev_days,
-        "book": [dict({k: t.get(k) for k in TRADE_KEYS}, lots=t["lots"], qty=t["book_qty"], book_net=t["book_net"],
-                      book_gross=t["book_gross"], book_costs=t["book_costs"], margin=t["margin"], risk_rs=t["risk_rs"],
-                      reward_risk=t["reward_risk"], book_mfe=t["mfe_unit"] * t["book_qty"],
-                      book_mae=t["mae_unit"] * t["book_qty"]) for t in book],
-        "skipped": skipped,
-        "live_book": {"trades": len(live), "why": "only rules that passed the pass gate may trade in the live book; none has"},
+        "book": algo["trades"],
+        "book_zero": algo["trades_zero"],
+        "signals_by_day": algo["signals"],
+        "design": algo["design"],
         "rule_trades": [{k: t.get(k) for k in TRADE_KEYS} for t in trades.to_dict("records")],
         "playbook": [{k: s[k] for k in ("name", "style", "trade", "stop_atr", "target_r", "trail_after_r", "trail_atr",
                                         "hold_days", "expected_r", "passed", "reasons")} for s in playbook["sources"]],

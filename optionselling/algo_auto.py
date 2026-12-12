@@ -196,10 +196,11 @@ class AlgoEngine:
                 b.closed.append(ClosedTrade(_ist64(r["exit_ts"]).astype(object).date(), float(r["net"] or 0), r["style"]))
             else:
                 b.open_styles.append(r["style"])
+                b.open_margins.append(0.0)
         b.today = now.date()
         day_lo = _utc(np.datetime64(now.date(), "m"))
         for r in self.rows("shadow = 0 AND entry_ts >= ?", (day_lo,)):
-            key = "overnight" if r["style"] in ("btst", "swing") else "intraday"
+            key = "overnight" if r["style"] == "btst" else "intraday"
             b.opened_today[key] = b.opened_today.get(key, 0) + 1
         b.peak = max([self.limits.capital] + list(np.cumsum([t.net for t in b.closed]) + self.limits.capital))
         return b
@@ -876,10 +877,13 @@ class AlgoAuto:
                 "playbook": {"sources": len(eng.sources), "passed": sum(1 for s in eng.sources if s.passed)}}
 
 
-USER_MAXIMA = {"capital": 250_000.0, "max_intraday_trades": 3, "max_btst_trades": 1}   # your numbers, 12 Dec 2026
-LIMITS_NOTE = ("Defaults from published retail guidance, to be approved or changed by you (not advice): risk 1% of "
-               "capital per trade at the stop, stop for the day at a 3% loss, 6% for the week, pause for review "
-               "after a 10% fall from the peak, bought options need a reward at least 1.5x the risk. No new trade "
+USER_MAXIMA = {"capital": 250_000.0, "max_intraday_trades": 3, "max_btst_trades": 1,
+               "max_multiday_open": 1}   # your numbers, 12 Dec 2026
+LIMITS_NOTE = ("Your limits: 3 trades a day intraday and multi-day together, one multi-day position at a time, one BTST "
+               "on top, every trade planned at a reward at least twice its risk. Defaults from published retail "
+               "guidance, to be approved or changed by you (not advice): risk at the stop 1% of capital intraday and "
+               "2% for BTST and multi-day trades, stop for the day at a 3% loss, 6% for the week, pause for review "
+               "after a 10% fall from the peak. No new trade "
                "from 60 minutes before a high-importance event (RBI policy, Fed decision, Budget) to 30 minutes "
                "after it, nor one that would be held through it.")
 
