@@ -1,5 +1,6 @@
 """Trim data/lab/test_report.json (from tools/test_report.py) into the page's data.json."""
 import json
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -29,6 +30,11 @@ out["btst"] = json.loads(_bt.read_text(encoding="utf-8")) if _bt.exists() else {
 out["errors"] = out["btst"].get("errors", []) + out["errors"]
 _be = HERE.parent.parent / "data" / "lab" / "breakeven.json"
 out["breakeven"] = json.loads(_be.read_text(encoding="utf-8")) if _be.exists() else {}
+_pr = HERE.parent.parent / "data" / "lab" / "profiles.json"
+out["profiles"] = rnd(json.loads(_pr.read_text(encoding="utf-8"))) if _pr.exists() else {}
+sys.path.insert(0, str(HERE.parent.parent))
+from optionselling.algo_profiles import PROFILES  # noqa: E402
+out["profiles"]["saved"] = PROFILES
 out["design"] = {k: v for k, v in r["design"].items() if k != "grid"}
 (HERE / "data.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
 print((HERE / "data.json").stat().st_size)

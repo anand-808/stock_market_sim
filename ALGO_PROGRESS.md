@@ -280,6 +280,16 @@ reward : risk at least 1:2, chosen per trade.
   BTST +1.5R (2020-25 +5.60L vs +5.52L; 2026 -28.8k vs -25.5k), multi-day +1R (2021-25 +1.90L vs +1.53L; 2026
   +49.4k vs +48.0k). It helps only the multi-day model; gaps still decide the worst trades.
 
+### 4.8 Profiles (12 Dec 2026)
+- Multi-day model book now exits with the stop moved to cost after a close at +1R (`multiday_lab.BOOK_VARIANT`);
+  intraday and BTST keep no move (it hurt them in the test).
+- `optionselling/algo_profiles.py`: Profile 1 = intraday algo inside the user's limits, 0R bar (test 12 trades,
+  +8,560; saved at the user's request). Profile 2 = `tools/run_profiles.py`: every combination of intraday bar,
+  BTST bar, multi-day bar and trades a day on 1 Jan 2025 - 7 Aug 2026, most profit with deepest fall <= 25% of
+  capital -> multi-day 0R + BTST 0R (+ intraday 0.3R, which almost never fires), <= 2 trades a day: 257 trades
+  +1.41L before, test 51 trades +8,480 (BTST +5,384, multi-day +3,096). Writes data/lab/profiles.json.
+- Next: wire profiles into the desk algo (multi-day and BTST models are lab-only so far; paper only).
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).

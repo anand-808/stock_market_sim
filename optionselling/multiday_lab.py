@@ -31,6 +31,8 @@ START = date(2019, 3, 1)           # weekly Nifty options from February 2019
 MIN_RISK_POINTS = 25.0              # the smallest stop, in Nifty points per lot
 GAP_CAP_R = 2.0                     # the main book trades only what cannot lose more than this many R, gap or not
 BE_LEVELS = {"05": 0.5, "10": 1.0, "15": 1.5}   # move the stop to cost once a close shows this many R of profit
+BOOK_VARIANT = "_be10"              # the book's exit: stops during the day, moved to cost after a close at +1R
+                                    # (chosen on 2021-25 among 0.5 / 1 / 1.5R and none; tools/run_breakeven_test.py)
 STOP_SLIP = 0.10                    # a stop inside the day fills 10% of the risk past its level
 NEAR_DAYS = 9                       # calendar days of expiries kept per session
 KEYS = list(FULL_LIBRARY)
@@ -328,12 +330,12 @@ def walk_forward(df: pd.DataFrame, years=range(2021, 2027), say=print, target: s
 # ---- the book --------------------------------------------------------------------------------------------
 
 def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool = True, family: str | None = None,
-             capital: float = 250_000.0, risk_share: float = 0.02, variant: str = "_pess", cost_mult: float = 1.0,
-             fixed_key: str | None = None) -> list[dict]:
+             capital: float = 250_000.0, risk_share: float = 0.02, variant: str = BOOK_VARIANT, cost_mult: float = 1.0,
+             fixed_key: str | None = None, check_margin: bool = True) -> list[dict]:
     """Each close the best strategy by `col` (or always `fixed_key`) if its prediction clears `bar`; one position at
     a time or a new one every close; lots so the risk is at most risk_share of capital (at least 1 lot within it),
-    margin within capital. variant "_pess" (stops during the day, the default), "" (stops only at a close) or
-    "_exp" (no exits)."""
+    margin within capital (check_margin). variant BOOK_VARIANT (the default), "_pess" (stops during the day, no move
+    to cost), "_be05"/"_be15" (move to cost at 0.5 / 1.5R), "" (stops only at a close) or "_exp" (no exits)."""
     d = df if family is None else df[df["family"] == family]
     if fixed_key:
         d = d[d["key"] == fixed_key]
@@ -355,8 +357,9 @@ def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool =
         if lots < 1:
             continue
         margin = lots * r["capital"]
-        if margin + sum(m for _, m in open_until) > capital:
-            lots = int((capital - sum(m for _, m in open_until)) // r["capital"])
+        used = sum(m for _, m in open_until) if check_margin else 0.0
+        if margin + used > capital:          # fewer lots, so it fits in what is free (all capital without the check)
+            lots = int((capital - used) // r["capital"])
             if lots < 1:
                 continue
             margin = lots * r["capital"]

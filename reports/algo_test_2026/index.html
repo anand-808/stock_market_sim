@@ -93,7 +93,7 @@ th:first-child,td:first-child,td.l,th.l{text-align:left}
 .mrow{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:15px;padding:3px 0}
 .mrow .bx{height:16px;background:var(--off);position:relative}.mrow .bx i{position:absolute;inset:0 auto 0 0;background:var(--ink);opacity:.75}
 .mrow b{text-align:right;font-weight:600}
-#bttab td,#mdtab td,#btyears td,#mdyears td,.betab td{white-space:nowrap}.betab td.l{white-space:normal;min-width:13em}#bttab td.l,#mdtab td.l{white-space:normal;min-width:16em}
+#bttab td,#mdtab td,#btyears td,#mdyears td,.betab td{white-space:nowrap}.pcard{border:1px solid var(--line);border-radius:8px}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}.betab td.l{white-space:normal;min-width:13em}#bttab td.l,#mdtab td.l{white-space:normal;min-width:16em}
 .legs{margin:10px 0 0}.legs td,.legs th{padding:4px 8px}
 .green{background:var(--em);color:#fff}
 .green p,.green .mut{color:#eafff5}
@@ -121,7 +121,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 <body>
 <header class="band hero"><div class="in">
   <p class="mut">Nifty options algo · test run 10 Aug to 11 Dec 2026 · 85 trading days · capital ₹2,50,000</p>
-  <h1>With stops checked during the day, the multi-day model made +₹1.53 lakh over 2021–25 and +₹47,991 in 2026; only an overnight gap can still push a trade past its stop</h1>
+  <h1>Two saved profiles: Profile 1 (intraday inside your limits) made +₹8,560 in the test; Profile 2 (multi-day + BTST, built for the most profit before the test) made +₹1.41 lakh before it and +₹8,480 in it</h1>
   <p>Two walk-forward tests (every year predicted by a model fitted only on the years before it), every trade sized at 2% risk with a stop and a target twice as far. <b>Multi-day:</b> every registered strategy opened at every close since 2019 on NSE's real closing prices and held to the weekly expiry; stops are now checked against the day's high and low, not only the close (the earlier version let a short strangle lose ₹42,276 on a ₹3,512 risk). The model took 240 trades in 2021–25 for +₹1,52,911 and 47 in 2026 for +₹47,991; its worst trade was −8R, on an overnight gap through an unhedged sale. Keeping only structures that cannot lose more than 2R even on a gap left almost nothing it expected to profit from (2 trades). <b>BTST:</b> 48 choices weighed at 15:20 every day since 2020; +₹5.5 lakh over 2020–25 (estimated option prices before April 2025) but −₹25,450 in 2026 on recorded prices.</p>
   <div class="figs" id="figs"><div class="fig"><b>…</b><span id="load">loading the test results</span></div></div>
   <div class="seg" role="group" aria-label="Which way of trading colours the calendar">
@@ -151,6 +151,16 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
   <h2 id="eqtitle">Running profit and loss</h2>
   <p class="mut" id="eqnote">After costs and slippage, at the lots the risk book chose.</p>
   <div class="chartbox"><svg id="eq" role="img" aria-label="Cumulative profit and loss over the test"></svg><div class="tip" id="tip"></div></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>Saved profiles</h2>
+  <p class="mut">Profile 1 is the intraday algo inside your limits (its trades are the "Your limits, 0R bar" view). Profile 2 is one system built from every model tested: each combination of models, bars and trades a day was run on 1 Jan 2025 – 7 Aug 2026, the one that made the most with a deepest fall within 25% of capital was kept, then run on 10 Aug – 11 Dec 2026 without changes.</p>
+  <div id="profcards" class="grid2"></div>
+  <h3 style="margin-top:22px">Each model alone, and the best combinations, before and in the test</h3>
+  <div id="proftab"></div>
+  <h3 style="margin-top:22px">Profile 2 trades, 10 Aug – 11 Dec 2026</h3>
+  <div id="proftrades"></div>
 </div></section>
 
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
@@ -229,7 +239,7 @@ const dmy = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const nice = (s) => { const d = dmy(s); return `${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`; };
 const KEYS = {short_straddle:"Short straddle",short_strangle:"Short strangle",iron_condor:"Iron condor",iron_butterfly:"Iron butterfly",bull_put_spread:"Bull put spread",bear_call_spread:"Bear call spread"};
-const REASON = {stop:"stop",target:"target",trail:"trailing stop",time:"time exit",premium_stop:"premium stop",expiry:"expiry","next close":"next close"};
+const REASON = {breakeven:"stop at cost",stop:"stop",target:"target",trail:"trailing stop",time:"time exit",premium_stop:"premium stop",expiry:"expiry","next close":"next close"};
 const STYLE = {intraday:"Intraday",btst:"BTST",swing:"Multi-day",neutral:"Multi-day, to expiry"};
 let D = null, track = "md", sel = null;
 const byDay = {book: {}, zero: {}, free: {}, buy: {}, reg: {}, md: {}, mdb: {}};
@@ -378,7 +388,7 @@ function btCard(t) {
     <p class="why"><em>Why it exited:</em> ${esc(BTEXIT[t.reason] || t.reason)}.</p></div>`;
 }
 function mdLeg(l) { const n = Math.abs(l.s); return `${l.s > 0 ? "Buy" : "Sell"} ${n > 1 ? n + " × " : ""}${inr(l.x)} ${l.k}`; }
-const MDEXIT = {target: "a close at or past the target, twice the risk", stop: "the stop was hit during the day: filled 10% of the risk past it, or at the open when Nifty gapped past it", expiry: "held to expiry: the legs settled at their value on the day"};
+const MDEXIT = {breakeven: "after a close at +1R the stop moved to cost; the position came back to cost during a later day (filled 10% of the risk past it, or at the open after a gap)", target: "a close at or past the target, twice the risk", stop: "the stop was hit during the day: filled 10% of the risk past it, or at the open when Nifty gapped past it", expiry: "held to expiry: the legs settled at their value on the day"};
 function mdCard(t) {
   const c = t.ctx, legs = t.legs.map((l) => `<tr><td class="l">${esc(mdLeg(l))}</td><td>₹${inr(l.in, 2)}</td><td>${l.out == null ? "—" : "₹" + inr(l.out, 2)}</td><td class="${cls(l.out == null ? 0 : Math.sign(l.s) * (l.out - l.in))}">${l.out == null ? "—" : (Math.sign(l.s) * (l.out - l.in) >= 0 ? "+" : "−") + "₹" + inr(Math.abs(l.out - l.in), 2)}</td></tr>`).join("");
   return `<div class="trade"><div class="top"><b>Close ${nice(t.day)} → ${nice(t.exit_day)}</b><span class="tag ${t.family === "buying" ? "buy" : "sell"}">${esc(SNAME(t.key))} · ${esc(t.family)}</span><span class="tag">${esc(REASON[t.exit] || t.exit)}</span><b class="${cls(t.net)}" style="margin-left:auto">${srs(t.net)}</b></div>
@@ -476,7 +486,7 @@ function mix() {
   }).join("");
 }
 function statics() {
-  mdTables(); btTables(); beTables();
+  mdTables(); btTables(); beTables(); profTables();
   const d = D.design, ch = Object.entries(d.choices);
   $("regtot").innerHTML = `<thead><tr><th class="l">Strategy</th><th class="l">Side</th><th>Trades</th><th>Won</th><th>Net</th></tr></thead><tbody>${D.registered.totals.map((a) =>
     `<tr><td class="l">${esc(SNAME(a.key))}</td><td class="l">${esc(a.family)}</td><td>${a.n}</td><td>${Math.round(100 * a.won / a.n)}%</td><td class="${cls(a.net)}">${srs(a.net)}</td></tr>`).join("")}</tbody>`;
@@ -536,6 +546,29 @@ function mixBt() {
     const rows = Object.entries(g).sort((a, c) => c[1].n - a[1].n), mx = Math.max(...rows.map(([, v]) => v.n));
     return `<div><h3>${esc(title)}</h3>` + rows.map(([k, v]) => `<div class="mrow"><span>${esc(k)}</span><span class="bx"><i style="width:${(100 * v.n / mx).toFixed(1)}%"></i></span><b class="${cls(v.net)}">${v.n} · ${short(Math.round(v.net))}</b></div>`).join("") + "</div>";
   }).join("");
+}
+function profTables() {
+  const P = D.profiles;
+  if (!P || !P.saved) return;
+  const PN = {intraday: "Intraday model", btst: "BTST model", multiday: "Multi-day model"};
+  const lim = (l) => Object.entries(l).map(([k, v]) => `${esc(k.replace(/_/g, " "))}: ${esc(typeof v === "number" && v < 1 && v > 0 ? (v * 100) + "%" : v)}`).join(" · ");
+  $("profcards").innerHTML = Object.values(P.saved).map((p) => `<div class="pcard" style="padding:14px 16px"><h3 style="margin:0 0 4px">${esc(p.name)}</h3><p style="margin:0 0 8px">${esc(p.summary)}</p>
+    ${Object.entries(p.pieces).map(([k, v]) => `<p class="mut" style="margin:4px 0"><b>${esc(PN[k])}</b>: ${esc(v.model)}, bar ${esc(typeof v.bar_r === "object" ? v.bar_r.intraday : v.bar_r)}R${v.what ? ". " + esc(v.what) : ""}${v.exits ? ". " + esc(v.exits) : ""}</p>`).join("")}
+    ${p.exits ? `<p class="mut" style="margin:4px 0">Exits: ${esc(p.exits)}</p>` : ""}
+    <p class="mut" style="margin:4px 0">Limits: ${lim(p.limits)}</p>
+    ${p.selection ? `<p style="margin:8px 0 0">Before the test (${esc(p.selection.period.replace("..", " to "))}): ${p.selection.trades} trades, <span class="${cls(p.selection.net)}">${srs(p.selection.net)}</span>, deepest fall ${srs(p.selection.deepest_fall)}</p>` : ""}
+    <p style="margin:4px 0 0"><b>Test 10 Aug – 11 Dec 2026: ${p.test.trades} trades, <span class="${cls(p.test.net)}">${srs(p.test.net)}</span>, won ${p.test.won_pct}%</b></p></div>`).join("");
+  const row = (label, a, b) => `<tr><td class="l">${label}</td><td>${a.n}</td><td>${a.n ? a.won.toFixed(0) + "%" : "—"}</td><td class="${cls(a.net)}">${srs(a.net)}</td><td class="neg">${srs(a.dd)}</td><td>${b.n}</td><td class="${cls(b.net)}">${srs(b.net)}</td><td class="neg">${srs(b.dd)}</td></tr>`;
+  const alone = Object.values(P.alone).map((a) => row(`${PN[a.piece]} alone, bar ${a.bar}R`, a.sel, a.test)).join("");
+  const nm = (g) => ["intraday", "btst", "multiday"].filter((k) => g[k] != null).map((k) => `${PN[k].replace(" model", "")} ${g[k]}R`).join(" + ") + `, ≤${g.per_day}/day`;
+  const seen = new Set();
+  const combos = P.grid_top.filter((g) => { const k = nm(g).replace(/, ≤\d+\/day/, ""); if (seen.has(k)) return false; seen.add(k); return true; })
+    .map((g, i) => row(`${i === 0 ? "<b>Profile 2:</b> " : ""}${esc(nm(g))}`, g, g.test)).join("");
+  $("proftab").innerHTML = `<div class="scroll"><table class="stack betab"><thead><tr><th class="l">Run</th><th>Trades Jan 2025–7 Aug 2026</th><th>Won</th><th>Net</th><th>Deepest fall</th><th>Trades 10 Aug–11 Dec</th><th>Net</th><th>Deepest fall</th></tr></thead><tbody>${combos}${alone}</tbody></table></div>`;
+  const what = (t) => t.piece === "btst" ? `${esc(t.card.name)} ${t.card.side > 0 ? "up" : "down"}, ${t.card.target_r}R${t.card.trail ? " trailing" : ""}` : esc(t.card.key.replace(/_/g, " "));
+  const ex = (t) => esc(REASON[t.card.reason || t.card.exit] || t.card.reason || t.card.exit);
+  $("proftrades").innerHTML = `<div class="scroll"><table class="stack betab"><thead><tr><th class="l">Day</th><th class="l">Model</th><th class="l">Trade</th><th>Lots</th><th>Risk</th><th class="l">Exit</th><th>Net</th><th>R</th></tr></thead><tbody>${P.trades.map((t) =>
+    `<tr><td class="l">${esc(t.day)}</td><td class="l">${PN[t.piece]}</td><td class="l">${what(t)}</td><td>${t.card.lots}</td><td>${srs(t.card.risk).replace("+", "")}</td><td class="l">${ex(t)}</td><td class="${cls(t.net)}">${srs(t.net)}</td><td class="${cls(t.card.r)}">${(+t.card.r).toFixed(1)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function beTables() {
   const B = D.breakeven;

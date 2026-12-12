@@ -131,7 +131,7 @@ def multiday_rows() -> dict:
     for name, (label, kw) in books.items():
         rows = []
         for tag, tlabel in TAGS.items():
-            tr = ml.run_book(df, variant="_pess" if not tag else f"_be{tag}", **kw)
+            tr = ml.run_book(df, variant="_pess" if not tag else f"_be{tag}", **kw)   # every version, whatever the default
             row = {"tag": tag, "label": tlabel}
             for per, (lo, hi) in {"sel": ("2021", "2025-12-31"), "test": ("2026", "2026-12-31"), "window": WINDOW}.items():
                 x = [t for t in tr if lo <= t["day"] <= hi]

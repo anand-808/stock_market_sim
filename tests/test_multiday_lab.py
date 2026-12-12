@@ -43,7 +43,8 @@ def cases():
                      "gross_pess": gross, "gross_exp": gross, "exit": "target", "exit_pess": "target", "held": 2,
                      "legs_json": json.dumps([]), "legs_pess_json": json.dumps([]), "spot": 1.0, "exit_spot": 1.0,
                      "exit_spot_pess": 1.0, "held_pess": 2, "max_loss": -4000.0, "vix": 12.0, "ret5_z": 0.0, "d_rsi14": 50.0,
-                     "d_ema_gap": 0.0, "d_bb_rank": 0.5, "d_donchian": 0.5, "d_ma50_gap": 0.0})
+                     "d_ema_gap": 0.0, "d_bb_rank": 0.5, "d_donchian": 0.5, "d_ma50_gap": 0.0,
+                     "gross_be10": gross, "exit_be10": "target", "held_be10": 2, "exit_day_be10": xd})
     return pd.DataFrame(rows)
 
 
