@@ -1,14 +1,17 @@
 """The algo's risk book: how much it may risk, how often it may trade, and when it must stop.
 
-The limits are the user's (12 Dec 2026): capital up to Rs 2.5 lakh, at most 3 intraday trades a day plus 1
-BTST, and no minimum (a day or a week with no trade is fine). The rest are defaults taken from published
-retail risk guidance, to be approved or changed by the user, not advice:
+The limits are the user's (12 Dec 2026): capital up to Rs 2.5 lakh; at most 3 trades a day, intraday and
+multi-day together, of which only one multi-day position may be open at a time; one BTST a day on top; every
+trade planned with a reward at least twice its risk; and no minimum (a day or a week with no trade is fine).
+An intraday trade, a multi-day position and a BTST may be open together, one of each. The rest are defaults
+taken from published retail risk guidance, to be approved or changed by the user, not advice:
 
-* risk per trade 1% of capital at the stop (guides range 0.5-2%; Rs 2,500 on Rs 2.5 lakh);
+* risk per trade at the stop: 1% of capital intraday (Rs 2,500 on Rs 2.5 lakh), 2% for BTST and multi-day
+  trades, whose stops are a day's range wide (guides range 0.5-2%);
 * daily loss limit 3% (stop for the day), weekly 6%, and a pause for review after a 10% fall from the
   equity peak;
-* a bought option needs a planned reward at least 1.5 times its risk; a 40-50% win rate can then still pay;
-* the premium paid for one trade at most 25% of capital; margin for one sold option at most 60%.
+* the premium paid for one trade at most 25% of capital; margin for one trade at most 60%, and for everything
+  open together at most all of it.
 
 `check` says whether a planned trade may be opened now and why not; `lots` sizes it so the loss at its stop
 stays within the risk per trade.
@@ -27,11 +30,14 @@ class RiskLimits:
     max_daily_loss: float = 0.03
     max_weekly_loss: float = 0.06
     pause_drawdown: float = 0.10
-    max_intraday_trades: int = 3
+    max_intraday_trades: int = 3     # trades a day other than the BTST: intraday and multi-day together
     max_btst_trades: int = 1
-    min_reward_risk: float = 1.5
+    max_multiday_open: int = 1       # multi-day positions open at once
+    min_reward_risk: float = 2.0     # planned reward : risk of every trade
+    risk_per_trade_overnight: float = 0.02
     max_premium_share: float = 0.25
     max_margin_share: float = 0.60
+    max_total_margin_share: float = 1.0
     max_lots: int = 10
     event_before_minutes: int = 60   # no new trade from this long before a high-importance event (RBI, Fed, Budget)
     event_after_minutes: int = 30    # ... until this long after it; nor one that would be held through it
@@ -45,7 +51,7 @@ class RiskLimits:
 class TradePlan:
     """One candidate trade as the decision engine sees it."""
     source: str                      # the rule or model proposing it
-    style: str                       # intraday, btst or swing
+    style: str                       # intraday, btst or swing (multi-day)
     side: int                        # +1 long Nifty, -1 short
     buying: bool                     # buying the option (True) or selling it
     premium: float                   # option price now
@@ -96,6 +102,7 @@ class AlgoRiskBook:
     limits: RiskLimits = field(default_factory=RiskLimits)
     closed: list[ClosedTrade] = field(default_factory=list)
     open_styles: list[str] = field(default_factory=list)
+    open_margins: list[float] = field(default_factory=list)
     opened_today: dict[str, int] = field(default_factory=dict)
     today: date | None = None
     peak: float = 0.0
@@ -114,7 +121,8 @@ class AlgoRiskBook:
     def lots(self, plan: TradePlan) -> int:
         """Lots so the loss at the stop stays within the risk per trade (0 when even one lot is too much)."""
         lim = self.limits
-        risk_budget = lim.risk_per_trade * min(self.equity(), lim.capital)
+        share = lim.risk_per_trade_overnight if plan.style in ("btst", "swing") else lim.risk_per_trade
+        risk_budget = share * min(self.equity(), lim.capital)
         per_lot = plan.loss_per_unit * plan.lot_size
         if per_lot <= 0:
             return 0
@@ -142,30 +150,49 @@ class AlgoRiskBook:
         blocked = event_block(events, now, plan.until, lim)
         if blocked:
             return False, blocked
-        if plan.style == "btst" or plan.style == "swing":
+        if plan.style == "btst":
             if self.opened_today.get("overnight", 0) >= lim.max_btst_trades:
                 return False, "today's BTST trade is already used"
-        elif self.opened_today.get("intraday", 0) >= lim.max_intraday_trades:
-            return False, f"already {lim.max_intraday_trades} intraday trades today"
-        if self.open_styles:
-            return False, "a position is already open"
-        if plan.buying and plan.gain_per_unit > 0 and plan.reward_risk < lim.min_reward_risk:
+            if "btst" in self.open_styles:
+                return False, "a BTST position is already open"
+        else:
+            if self.opened_today.get("intraday", 0) >= lim.max_intraday_trades:
+                return False, f"already {lim.max_intraday_trades} trades today"
+            if plan.style == "swing" and self.open_styles.count("swing") >= lim.max_multiday_open:
+                return False, "a multi-day position is already open"
+            if plan.style == "intraday" and "intraday" in self.open_styles:
+                return False, "an intraday position is already open"
+        if plan.gain_per_unit <= 0:
+            return False, "no target: every trade needs a planned reward"
+        if plan.reward_risk < lim.min_reward_risk - 1e-9:
             return False, f"reward {plan.reward_risk:.2f}x the risk (needs {lim.min_reward_risk:g}x)"
         if plan.expected_r <= 0:
             return False, "no proven edge: this source has not been profitable out of sample"
-        if self.lots(plan) < 1:
+        n = self.lots(plan)
+        if n < 1:
             return False, "one lot would risk more than the risk per trade"
+        need = n * (plan.margin_per_lot if not plan.buying or plan.margin_per_lot > 0 else plan.premium * plan.lot_size)
+        if sum(self.open_margins) + need > lim.max_total_margin_share * lim.capital:
+            return False, "not enough margin left with the open positions"
         return True, ""
 
-    def opened(self, plan: TradePlan, now: datetime) -> None:
+    def opened(self, plan: TradePlan, now: datetime, lots: int | None = None) -> None:
+        """Count a trade opened now. Day counters: "intraday" holds the day's trades other than the BTST
+        (intraday and multi-day), "overnight" the BTST."""
         self._roll(now)
-        key = "overnight" if plan.style in ("btst", "swing") else "intraday"
+        key = "overnight" if plan.style == "btst" else "intraday"
         self.opened_today[key] = self.opened_today.get(key, 0) + 1
         self.open_styles.append(plan.style)
+        n = self.lots(plan) if lots is None else lots
+        per = plan.margin_per_lot if (not plan.buying or plan.margin_per_lot > 0) else plan.premium * plan.lot_size
+        self.open_margins.append(n * per)
 
     def closed_trade(self, style: str, net: float, when: datetime) -> None:
         if style in self.open_styles:
-            self.open_styles.remove(style)
+            k = self.open_styles.index(style)
+            self.open_styles.pop(k)
+            if k < len(self.open_margins):
+                self.open_margins.pop(k)
         self.closed.append(ClosedTrade(when.date(), net, style))
         self.peak = max(self.peak, self.equity())
 
