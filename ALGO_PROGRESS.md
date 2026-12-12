@@ -11,14 +11,14 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 |---|---|
 | 0.1 Nifty 1-minute history | done |
 | 0.2 Option prices for backtests | done; intraday calibration on the real option minutes to do |
-| 0.3 Minute recording of ATM ±10 | replaced by INDstocks expired-contract candles (420 days fetched); weekly refresh to do |
+| 0.3 Minute recording of ATM ±10 | replaced by INDstocks expired-contract candles (420 days); the server now fetches new days after each close |
 | 1.1 Indicator engine | done (pandas for research, numpy copy for the server) |
 | 1.2 Rule format and starter rules | done: 10 rules (6 intraday, 4 daily swing) |
 | 1.3 Single-leg minute backtester | done, with walk-forward |
 | 1.4 Pass gate | done: **no rule passes** |
 | 1.5 Trade filter, ML and DL | done: no filtered rule passes |
 | 1.6 Signal model, ML and DL | done: neither passes |
-| 1.7 Exit model, ML and DL | to do |
+| 1.7 Exit model, ML and DL | done: predicts, but closing early loses more than the fixed exits; not used |
 | 1.8 Model scoreboard | partly: gate verdicts and the Algo page scoreboard |
 | 2.1 Chart page | done |
 | 2.2 Algo overlays | done: book and shadow trades, open stops and targets, a rule's backtest trades |
@@ -60,7 +60,11 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
   Fetched 420 days (24 Mar 2025 to 8 Dec 2026): 21,232,948 candles in `data/options_1m/` (22 monthly
   Parquet files); raw copies in `Downloads\optionselling_training_data\options_1m_raw`. Some candles are
   flat with volume 0 (filled forward by the source).
-- To do: `tools/fetch_expired_options.py` and a weekly job for newly expired contracts.
+- Done 12 Dec: `optionselling/option_fetch.py` runs on the server after 16:05 each day (with the desk's INDstocks
+  token): it fetches every day whose two nearest expiries have now expired, 25 days a run at most, into
+  /opt/optionselling/data/expired_1m/days (index.json records each day's expiries; a day written short, as
+  the last 8 were, is fetched again once complete). On the laptop `python tools/pull_option_minutes.py` copies
+  the new files to Downloads\optionselling_training_data\options_1m_raw and merges them into data/options_1m.
 
 ## Phase 1
 
@@ -98,6 +102,19 @@ money have too few trades for the gate and lose on the real prices since Apr 202
 - Trade filter on the rules' signals: AUC 0.526 (LightGBM) and 0.518 (DL); top tenth wins 37% against a
   34% base. Best filtered rule: supertrend_15m + LightGBM filter, 74 trades, +Rs 15,186, PF 1.25, but
   under the 100-trade minimum and no recorded-price trades yet. All others lose.
+
+### 1.7 Exit model (done 12 Dec 2026): not used
+- `optionselling/exit_lab.py`, `python tools/run_lab.py exits` (and `exits_gain`). Every 5 minutes inside each
+  intraday rule's out-of-sample trade: the 67 inputs plus the trade's state (minutes held and left, R so far,
+  distance to stop and target in ATRs, trailing). Label: holding to the real exit beats closing now, on the
+  backtest's own option prices. 87,562 checks from 11,906 trades; holding was better 46% of the time.
+- Trained year by year (test 2021-2026). It predicts: AUC 0.63 (LightGBM) and 0.61 (DL), against 0.52 for
+  the entry models. But the policy (close at the first check below a threshold chosen on earlier years) loses
+  more: fixed exits -Rs 9.51 lakh; LightGBM -Rs 11.17 lakh (worse 6/6 years); DL -Rs 10.47 lakh (worse 4/6).
+  Holding wins less often but by more (targets), so closing on the chance alone cuts winners.
+- Also tried once: a LightGBM regression of the expected gain from holding (in R). Correlation with the real
+  gain 0.01; policy -Rs 9.65 lakh (worse 6/6). Verdict: keep the fixed stop, target and trail.
+- Dataset in Downloads\optionselling_training_data\algo_exit (tools/export_algo_training_data.py).
 
 ## Phase 2
 
@@ -161,3 +178,11 @@ money have too few trades for the gate and lose on the real prices since Apr 202
   cache for 09:16), 250+ daily bars, the playbook, disk (1 GB) and memory (120 MB). Problems go to Telegram
   and the Algo page. In the session, no fresh bar for 5 minutes sends one alert a day; no entries meanwhile.
 - To do: a Telegram command to switch it off (the Algo page switch works from the phone meanwhile).
+
+## Where to resume (12 Dec 2026, 09:45 IST)
+- Training data: run `python tools/export_algo_training_data.py` after every lab stage or retrain (the
+  user wants every dataset in Downloads\optionselling_training_data).
+- After a few closes: `python tools/pull_option_minutes.py`, then rerun `tools/run_lab.py gate` with the new days.
+- Fixed 12 Dec: Telegram getUpdates sent `hedge` instead of `offset` (read messages came back again).
+- Then: estimator intraday calibration, joining the 61 strategies
+  (3.1), the overnight plan for swing trades, a Telegram off command, Phase 5 after your compliance check (5.0).

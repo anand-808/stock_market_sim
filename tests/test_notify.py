@@ -45,7 +45,7 @@ class FakeTelegram:
         self.token = token
         self.sent: list[dict] = []
         self.updates: list[dict] = []
-        self.hedges: list = []
+        self.offsets: list = []
         self.fail_next: list[tuple[int, dict]] = []   # (status, body) answers to use first
         fake = self
 
@@ -68,8 +68,8 @@ class FakeTelegram:
                     fake.sent.append(payload)
                     return self._answer(200, {"ok": True, "result": {"message_id": len(fake.sent)}})
                 if method == "getUpdates":
-                    fake.hedges.append(payload.get("hedge"))
-                    off = payload.get("hedge") or 0
+                    fake.offsets.append(payload.get("offset"))
+                    off = payload.get("offset") or 0
                     return self._answer(200, {"ok": True, "result": [u for u in fake.updates if u["update_id"] >= off]})
                 return self._answer(404, {"ok": False, "description": "Not Found"})
 
@@ -173,7 +173,7 @@ def test_find_chat_takes_the_newest_message_and_marks_it_read(telegram, token):
         {"update_id": 11, "message": {"chat": {"id": 222, "first_name": "Desk", "last_name": "Owner"}}},
     ]
     assert find_chat(client, wait_seconds=0, clock=clock) == {"id": "222", "name": "Desk Owner"}
-    assert telegram.hedges[-1] == 12
+    assert telegram.offsets[-1] == 12
 
 
 def test_notifier_categories_cooldown_pacing_and_retries(telegram, token):

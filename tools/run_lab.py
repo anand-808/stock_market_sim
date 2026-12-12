@@ -4,6 +4,7 @@
     python tools/run_lab.py models         # model-signal rules from data/model/signal_*/oos_*.parquet
     python tools/run_lab.py filter         # trade filter (LightGBM and DL) on the starter rules
     python tools/run_lab.py gate           # recorded-price check and the pass gate for everything above
+    python tools/run_lab.py exits          # exit model (LightGBM and DL) against the fixed exits
 
 Walk-forward results are kept in data/lab/*.pkl so `gate` can run again when new recorded prices arrive.
 """
@@ -83,6 +84,87 @@ def main(stage: str) -> None:
             frs = [filtered_rule(r, k, meta, probs, len(lab.mkt.ts)) for k, r in enumerate(rules)]
             frs = [fr.with_(name=f"{fr.name}_{kind}") for fr in frs]
             run_walk(frs, lab, t0)
+    elif stage == "exits":
+        import json
+
+        from optionselling.exit_lab import exit_dataset, policy_report
+        from optionselling.features import sequence_inputs
+        rules = [r for r in starter_rules() if r.style == "intraday"]
+        X_in = pd.read_parquet(MODEL / "inputs_full.parquet")
+        parts, metas, trades = [], [], []
+        for rule in rules:
+            with open(LAB / f"{rule.name}.pkl", "rb") as fh:
+                wf = pickle.load(fh)["wf"]
+            Xr, mr = exit_dataset(lab, rule, wf.oos, X_in)
+            parts.append(Xr)
+            metas.append(mr)
+            trades.append(pd.DataFrame({"rule": rule.name, "trade": np.arange(len(wf.oos)),
+                                        "year": pd.DatetimeIndex(wf.oos["entry_ts"]).year,
+                                        "net": wf.oos["net"].to_numpy(float)}))
+            print(f"{rule.name:18s} trades {len(wf.oos):5d} checks {len(Xr):6d} hold better {mr['hold'].mean():.3f} "
+                  f"{time.time() - t0:.0f}s", flush=True)
+        X, meta = pd.concat(parts), pd.concat(metas)
+        for rule in rules:
+            X[f"rule_{rule.name}"] = (meta["rule"] == rule.name).to_numpy().astype("float32")
+        S = sequence_inputs(lab.mkt.f, meta["row"].to_numpy())
+        Y = pd.DataFrame({"hold": meta["hold"].to_numpy()}, index=X.index)
+        out = MODEL / "exit"
+        out.mkdir(parents=True, exist_ok=True)
+        X.assign(**{f"meta_{c}": meta[c].to_numpy() for c in ("rule", "trade", "row", "net", "year", "gain", "hold")}
+                 ).to_parquet(out / "exit_dataset.parquet")
+        np.save(out / "exit_seq.npy", S)
+        print(f"exit rows {len(X):,}, holding better {Y['hold'].mean():.3f}", flush=True)
+        wfm = walk_forward_models(X, S, Y, ["hold"], kinds=("lgbm", "dl"), first_test=2021)
+        save_predictions(wfm, out)
+        print(wfm.table().groupby("kind").agg(auc=("auc", "mean"), top10=("top10_rate", "mean"),
+                                              base=("base_rate", "mean")).round(4), flush=True)
+        scored = pd.concat(trades)
+        scored = scored[scored["year"] >= 2021]
+        report = {}
+        for kind in ("lgbm", "dl"):
+            rep = policy_report(meta, wfm.preds[kind]["hold"].to_numpy(), scored)
+            report[kind] = rep
+            print(f"--- {kind}: fixed exits {rep['total']['fixed_net']:,} -> with the model {rep['total']['model_net']:,}"
+                  f" (better in {rep['total']['years_better']}/{rep['total']['years']} years), thresholds "
+                  f"{rep['chosen']}", flush=True)
+            for name, r in rep["rules"].items():
+                print(f"    {name:18s} trades {r['trades']:5d} fixed {r['fixed_net']:>10,} model {r['model_net']:>10,} "
+                      f"closed early {r['closed_early']:5d} years better {r['years_better']}/{r['years']}", flush=True)
+        (LAB / "exit_model.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+
+    elif stage == "exits_gain":
+        import json
+
+        from optionselling.exit_lab import GAIN_THRESHOLDS, policy_report, walk_forward_gain
+        d = pd.read_parquet(MODEL / "exit" / "exit_dataset.parquet")
+        meta = d[[c for c in d.columns if c.startswith("meta_")]].rename(columns=lambda c: c[5:])
+        X = d.drop(columns=[c for c in d.columns if c.startswith("meta_")])
+        risk, trades = {}, []
+        for name in sorted(meta["rule"].unique()):
+            with open(LAB / f"{name}.pkl", "rb") as fh:
+                oos = pickle.load(fh)["wf"].oos
+            risk.update({(name, n): float(r) for n, r in enumerate(oos["risk"].to_numpy(float))})
+            trades.append(pd.DataFrame({"rule": name, "trade": np.arange(len(oos)),
+                                        "year": pd.DatetimeIndex(oos["entry_ts"]).year, "net": oos["net"].to_numpy(float)}))
+        r = np.array([risk[(a, int(b))] for a, b in zip(meta["rule"], meta["trade"])])
+        gain_r = meta["gain"].to_numpy(float) / np.where(r > 0, r, np.nan)
+        pred = walk_forward_gain(X, gain_r, first_test=2021)
+        ok = np.isfinite(pred) & np.isfinite(gain_r)
+        corr = float(np.corrcoef(pred[ok], gain_r[ok])[0, 1])
+        print(f"expected-gain model: rows {ok.sum():,}, correlation with the real gain {corr:.3f}", flush=True)
+        scored = pd.concat(trades)
+        rep = policy_report(meta, pred, scored[scored["year"] >= 2021], thresholds=GAIN_THRESHOLDS, first=0.0)
+        print(f"--- gain: fixed exits {rep['total']['fixed_net']:,} -> with the model {rep['total']['model_net']:,} "
+              f"(better in {rep['total']['years_better']}/{rep['total']['years']} years), thresholds {rep['chosen']}",
+              flush=True)
+        for name, x in rep["rules"].items():
+            print(f"    {name:18s} trades {x['trades']:5d} fixed {x['fixed_net']:>10,} model {x['model_net']:>10,} "
+                  f"closed early {x['closed_early']:5d} years better {x['years_better']}/{x['years']}", flush=True)
+        path = LAB / "exit_model.json"
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        saved["lgbm_gain"] = dict(rep, correlation=round(corr, 4))
+        path.write_text(json.dumps(saved, indent=1, default=str), encoding="utf-8")
+
     elif stage == "gate":
         rules = {r.name: r for r in starter_rules()}
         verdicts = []
