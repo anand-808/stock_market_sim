@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -28,6 +28,11 @@ class _FakeResp:
 
     def json(self):
         return self._json if self._json is not None else json.loads(self._text)
+
+
+def _next_week() -> str:
+    """An expiry still ahead whenever the test runs (the desk-state tests read the real clock)."""
+    return (date.today() + timedelta(days=7)).isoformat()
 
 
 def _sample_http(exp_iso="2026-12-10"):
@@ -193,7 +198,7 @@ def test_broker_registry_and_desk_state_live_mode(tmp_path, cfg):
                 token=(credentials or {}).get("token", ""),
                 cache_dir=tmp_path / "inst",
                 cfg=cfg,
-                http_get=_sample_http("2026-12-10"),
+                http_get=_sample_http(_next_week()),
                 auto_stream=False,
                 **kwargs,
             )
@@ -249,7 +254,7 @@ def test_live_picker_evaluator_and_simlab_whatif_exit_undo(tmp_path, cfg):
                 token=(credentials or {}).get("token", ""),
                 cache_dir=tmp_path / "inst",
                 cfg=cfg,
-                http_get=_sample_http("2026-12-10"),
+                http_get=_sample_http(_next_week()),
                 auto_stream=False,
                 **kwargs,
             )
