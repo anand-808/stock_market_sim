@@ -192,6 +192,7 @@ def test_http_gate_login_and_logout(desk, secret):
     cookie = headers["Set-Cookie"]
     assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/" in cookie and "Max-Age=43200" in cookie
     session = cookie.split(";")[0]
+    assert session.startswith("desk_session=desk_user.")   # the username leads, for the server's front door
 
     assert _call(desk, "GET", "/", cookie=session)[0] == 200
     status, headers, _ = _call(desk, "GET", "/login", cookie=session)
@@ -277,3 +278,10 @@ def test_large_json_answers_go_out_gzipped_when_the_browser_accepts_it(tmp_path,
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_tokens_start_with_a_plain_username():
+    from optionselling.desk_login import new_token
+    assert new_token("Bharat").startswith("bharat.") and len(new_token("bharat")) > 40
+    assert new_token("bharat") != new_token("bharat")
+    assert "." not in new_token("two words") and "." not in new_token("a;b=c")   # not a routable name: no prefix

@@ -14,7 +14,10 @@ for `lockout_seconds`, and each further lockout before a good login doubles that
 shows the time left. A good login clears the count.
 
 Sessions are random tokens in an HttpOnly, SameSite=Strict cookie, kept in memory and ended by
-logout, by their age limit, or by a restart of the desk.
+logout, by their age limit, or by a restart of the desk. A token starts with the username and a dot
+("name.<random>"), so the server's front door (Caddy, cloud/server_setup.sh) can send each person's
+requests to their own desk when several people have one; it is only a routing hint: each desk accepts
+only tokens it gave out itself.
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -36,6 +40,7 @@ COOKIE_NAME = "desk_session"
 HASH_SCHEME = "pbkdf2_sha256"
 DEFAULT_ITERATIONS = 600_000
 MIN_PASSWORD_LENGTH = 8
+ROUTABLE_NAME = re.compile(r"[a-z0-9_-]{1,32}")
 
 
 class LoginConfigError(ValueError):
@@ -192,7 +197,7 @@ class LoginSL:
                 return LoginResult(False, retry_after=wait, message=f"locked; try again in {_say(wait)}")
             if good:
                 self._failures = self._lockouts = 0
-                token = secrets.token_urlsafe(32)
+                token = new_token(self.login.username)
                 self._sessions[token] = now + self.rules.session_hours * 3600.0
                 return LoginResult(True, token=token, message="logged in")
             self._failures += 1
@@ -227,6 +232,13 @@ class LoginSL:
 
     def session_seconds(self) -> int:
         return int(self.rules.session_hours * 3600)
+
+
+def new_token(username: str) -> str:
+    """A random session token, led by the lower-cased username when it is a plain name (see the module text)."""
+    name = username.strip().lower()
+    body = secrets.token_urlsafe(32)
+    return f"{name}.{body}" if ROUTABLE_NAME.fullmatch(name) else body
 
 
 def _say(seconds: float) -> str:
