@@ -196,10 +196,10 @@ class TelegramClient:
         return self.call("sendMessage", {"chat_id": chat_id, "text": text[:MAX_TEXT],
                                          "disable_web_page_preview": True})
 
-    def get_updates(self, hedge: int | None = None, wait_seconds: int = 0) -> list[dict]:
+    def get_updates(self, offset: int | None = None, wait_seconds: int = 0) -> list[dict]:
         payload = {"timeout": wait_seconds, "allowed_updates": ["message"]}
-        if hedge is not None:
-            payload["hedge"] = hedge
+        if offset is not None:
+            payload["offset"] = offset
         return self.call("getUpdates", payload, timeout=self.timeout + wait_seconds) or []
 
 
@@ -207,20 +207,20 @@ def find_chat(client: TelegramClient, wait_seconds: float = 120.0, clock=time.mo
     """The chat of the newest message sent to the bot, waiting up to `wait_seconds` for one.
     Returns {"id", "name"} or None."""
     deadline = clock() + wait_seconds
-    hedge = None
+    offset = None
     found = None
     while True:
         left = max(0, int(deadline - clock()))
-        updates = client.get_updates(hedge, wait_seconds=min(left, 25))
+        updates = client.get_updates(offset, wait_seconds=min(left, 25))
         for up in updates:
-            hedge = up["update_id"] + 1
+            offset = up["update_id"] + 1
             chat = (up.get("message") or {}).get("chat") or {}
             if "id" in chat:
                 name = chat.get("title") or " ".join(x for x in (chat.get("first_name"), chat.get("last_name")) if x)
                 found = {"id": str(chat["id"]), "name": name or chat.get("username") or str(chat["id"])}
         if found or clock() >= deadline:
-            if hedge is not None:                      # mark them read so they are not seen again
-                client.get_updates(hedge, wait_seconds=0)
+            if offset is not None:                      # mark them read so they are not seen again
+                client.get_updates(offset, wait_seconds=0)
             return found
 
 
