@@ -176,7 +176,16 @@ def main() -> None:
     s_sel, s_test = summary(sel_tr), summary(test_tr)
     print("selection", s_sel, "\ntest", s_test, flush=True)
     cards = [{"piece": t["piece"], "day": t["entry"].date().isoformat(), "net": round(t["net"]), **{"card": t["card"]}} for t in test_tr]
-    out = {"chosen": best, "sel": s_sel, "test": s_test, "grid_top": top, "alone": alone, "trades": cards,
+    def what(t):
+        c = t["card"]
+        if t["piece"] == "btst":
+            return f"{c['name']} {'up' if c['side'] > 0 else 'down'}"
+        if t["piece"] == "multiday":
+            return c["key"].replace("_", " ")
+        return str(c.get("name") or c.get("instrument") or "intraday")
+    sel_list = [{"piece": t["piece"], "day": t["entry"].date().isoformat(), "exit": t["exit"].date().isoformat(),
+                 "net": round(t["net"]), "r": round(t["r"], 2), "what": what(t)} for t in sel_tr + test_tr]
+    out = {"chosen": best, "sel": s_sel, "test": s_test, "grid_top": top, "alone": alone, "trades": cards, "all": sel_list,
            "periods": {"sel": SEL, "test": TEST}, "max_dd_share": MAX_DD_SHARE, "combos": len(grid)}
     (LAB / "profiles.json").write_text(json.dumps(out, default=str), encoding="utf-8")
     print("written", flush=True)

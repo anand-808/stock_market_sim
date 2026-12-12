@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Profile 2 test report</title>
+<meta name="claude:search" content="Paper test report of Profile 2 of a Nifty options algo (multi-day strategy model plus BTST model) over 10 August to 11 December 2026, with a trading calendar, every trade's legs, stops and best and worst points, a running total since January 2025, monthly results and how the profile was chosen.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#04140d);--ink:light-dark(#111111,#eef5f1);--mut:light-dark(#5b605d,#9fb3a9);
+--line:light-dark(#e3e6e4,#18332a);--em:#00a86b;--emd:light-dark(#007a4e,#3fd69a);--pink:light-dark(#ffd6e0,#3a1a24);
+--win:#00a86b;--loss:#e03b3b;--none:light-dark(#d5d9d7,#2a3b34);--off:light-dark(#f4f5f4,#0a2018);--card:light-dark(#ffffff,#0a2018)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4.4vw,50px);line-height:1.05;font-weight:800;margin:0 0 12px;max-width:22ch}
+h2{font-size:clamp(24px,3vw,34px);line-height:1.1;font-weight:800;margin:0 0 8px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 10px;max-width:70ch}
+.mut{color:var(--mut)}
+.hero{background:var(--pink)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;margin-top:22px;border-top:2px solid var(--ink)}
+.fig{padding:12px 14px 12px 0}
+.fig b{display:block;font-size:clamp(24px,3vw,34px);font-weight:800;line-height:1.1}
+.fig span{font-size:14px;color:var(--mut)}
+.pos{color:var(--emd)}.neg{color:var(--loss)}
+.seg{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
+.seg button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,.day:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+.trackline{font-size:15px;color:var(--mut)}
+.months{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px;margin-top:18px}
+.month h3{font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.wd{font-size:13px;color:var(--mut);text-align:center}
+.day{aspect-ratio:1/1;border:0;padding:3px;font:inherit;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;cursor:pointer;color:#fff;background:var(--none);text-align:left}
+.day .n{font-size:13px;font-weight:600}
+.day .v{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;max-width:100%}
+.day.win{background:var(--win)}.day.loss{background:var(--loss)}
+.day.none{background:var(--none);color:var(--ink)}
+.day.off,.day.blank{background:var(--off);color:var(--mut);cursor:default}
+.day.blank{visibility:hidden}
+.day.ev{box-shadow:inset 0 -4px 0 #ffcf33}
+.day.sel{outline:3px solid var(--ink);outline-offset:1px}
+.key{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;color:var(--mut);margin-top:14px}
+.key i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:5px}
+.panel{border-top:2px solid var(--ink);margin-top:26px;padding-top:16px}
+.panelhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.nav button{font:inherit;min-height:44px;padding:6px 12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.trade{border:1px solid var(--line);background:var(--card);padding:14px;margin:12px 0}
+.trade .top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.trade .top b{font-size:18px}
+.tag{font-size:13px;padding:2px 8px;border:1px solid var(--line);white-space:nowrap}
+.tag.buy{background:light-dark(#e0f6ec,#0f3324)}.tag.sell{background:var(--pink)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px 16px;margin:12px 0}
+.kv div span{display:block;font-size:13px;color:var(--mut)}
+.kv div b{font-weight:600}
+.why{margin:6px 0 0;font-size:15px}
+.run{margin:14px 0 4px}
+.run .track{position:relative;height:30px;background:var(--line);margin:30px 0 30px}
+.run .rng{position:absolute;top:8px;bottom:8px;background:linear-gradient(90deg,var(--loss),var(--loss) var(--z),var(--win) var(--z),var(--win))}
+.run .mk{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.run .mk span{position:absolute;left:50%;transform:translateX(-50%);font-size:13px;white-space:nowrap;color:var(--mut)}
+.run .mk.le span{left:0;transform:none}.run .mk.re span{left:auto;right:0;transform:none}
+.run .mk.up span{bottom:100%;margin-bottom:2px}.run .mk.dn span{top:100%;margin-top:2px}
+.run .mk.ex{width:4px;background:var(--em);top:-6px;bottom:-6px}
+.run .mk.ex.l{background:var(--loss)}
+.runrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 16px}
+.runrow div span{display:block;font-size:13px;color:var(--mut)}
+.why em{font-style:normal;font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600}
+th:first-child,td:first-child,td.l,th.l{text-align:left}
+.chartbox{position:relative;margin-top:14px}
+#eq{width:100%;height:260px;display:block}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 8px;white-space:nowrap;display:none}
+.errs{margin-top:10px}
+.err{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:4px 16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.err .bar{position:relative;height:22px;background:var(--off)}
+.err .bar i{position:absolute;inset:0 auto 0 0;background:var(--em)}
+.err .bar i.bad{background:var(--loss)}
+.err .bar u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.err .meta{grid-column:2;font-size:14px;color:var(--mut)}
+.err b{font-size:16px}
+.grp{margin-top:26px}
+.mix{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px 32px;margin-top:14px}
+.mrow{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:15px;padding:3px 0}
+.mrow .bx{height:16px;background:var(--off);position:relative}.mrow .bx i{position:absolute;inset:0 auto 0 0;background:var(--ink);opacity:.75}
+.mrow b{text-align:right;font-weight:600}
+#bttab td,#mdtab td,#btyears td,#mdyears td,.betab td{white-space:nowrap}.pcard{border:1px solid var(--line);border-radius:8px}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}.betab td.l{white-space:normal;min-width:13em}#bttab td.l,#mdtab td.l{white-space:normal;min-width:16em}
+.legs{margin:10px 0 0}.legs td,.legs th{padding:4px 8px}
+.green{background:var(--em);color:#fff}
+.green p,.green .mut{color:#eafff5}
+.calhead{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.size{display:flex;gap:8px}
+.size button{font:inherit;font-size:15px;min-height:44px;padding:6px 14px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.size button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#cal.min .months{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:14px}
+#cal.min .grid{gap:3px}
+#cal.min .day{aspect-ratio:auto;height:20px;padding:0}
+#cal.min .day .n,#cal.min .day .v,#cal.min .wd,#cal.min .calnote{display:none}
+#cal.min .month h3{font-size:14px;margin-bottom:4px}
+#calband.max{position:fixed;inset:0;z-index:50;overflow:auto;background:var(--bg);padding:16px max(3vw,16px)}
+#calband.max .in{max-width:none}
+#calband.max .months{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px}
+#calband.max .day .n{font-size:15px}#calband.max .day .v{font-size:16px}
+body.lock{overflow:hidden}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+@media(max-width:600px){table{font-size:13px}.err{grid-template-columns:minmax(0,1fr)}.err .meta{grid-column:1}
+.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.day{transition:transform .1s}.day:not(.off):not(.blank):hover{transform:scale(1.06)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band hero"><div class="in">
+  <p class="trackline">Nifty options algo · Profile 2 · paper test 10 Aug to 11 Dec 2026 · capital ₹2,50,000</p>
+  <h1 id="headline">Profile 2 test report</h1>
+  <p id="sub" class="mut"></p>
+  <div class="figs" id="figs"></div>
+</div></header>
+
+<section class="band"><div class="in">
+  <h2>What Profile 2 does</h2>
+  <div id="setup" class="grid2" style="margin-top:12px"></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>Every trading day of the test</h2>
+  <p class="mut">Each day is coloured by the net result of the trades entered that day (a BTST or multi-day trade closes on a later day). Grey: no trade. Yellow line: a high-importance event. Pick a day to see its trades.</p>
+  <div id="cal"><div class="months" id="months"></div></div>
+  <div class="key"><span><i style="background:var(--win)"></i>Profit</span><span><i style="background:var(--loss)"></i>Loss</span><span><i style="background:var(--none)"></i>No trade</span><span><i style="background:var(--off)"></i>Market closed</span></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <div class="panelhead"><h2 id="tradeshead">All 51 trades</h2></div>
+  <div class="seg" id="filt" role="group" aria-label="Show trades">
+    <button data-f="all" aria-pressed="true">All</button><button data-f="btst" aria-pressed="false">BTST</button><button data-f="multiday" aria-pressed="false">Multi-day</button><button data-f="win" aria-pressed="false">Winners</button><button data-f="loss" aria-pressed="false">Losers</button>
+  </div>
+  <div id="trades"></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>Money over time, Jan 2025 to Dec 2026</h2>
+  <p class="mut">Running total of closed trades. The shaded part is the test; everything before it is where Profile 2 was chosen.</p>
+  <div class="chartbox"><svg id="eqsvg" viewBox="0 0 1000 300" role="img" aria-label="Running total of Profile 2 trades" style="width:100%;height:auto;display:block"></svg><div class="tip" id="tip"></div></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>Month by month</h2>
+  <div class="scroll"><table class="stack" id="months_t"></table></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>How Profile 2 was chosen</h2>
+  <p class="mut" id="howp"></p>
+  <div class="scroll"><table class="stack" id="choose"></table></div>
+</div></section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const rs = (v) => "₹" + Math.round(Math.abs(v)).toLocaleString("en-IN");
+const srs = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + rs(v);
+const cls = (v) => v > 0 ? "pos" : v < 0 ? "neg" : "";
+const k = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + (Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toFixed(1) + "k" : Math.round(Math.abs(v)));
+const PN = {btst: "BTST", multiday: "Multi-day", intraday: "Intraday"};
+const EXIT = {stop: "Stop hit", target: "Target hit", trail: "Trailing stop", time: "Time exit (15:15 next session)", breakeven: "Stop at cost", expiry: "Held to expiry", "next close": "Next close"};
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const fd = (d) => { const [y, m, dd] = d.slice(0, 10).split("-"); return `${+dd} ${MON[+m - 1]}${d.length > 10 ? " " + d.slice(11, 16) : ""}`; };
+let D, filt = "all", pick = null;
+
+function header() {
+  const T = D.test, S = D.sel, tr = D.trades;
+  const best = tr.reduce((a, b) => b.net > a.net ? b : a), worst = tr.reduce((a, b) => b.net < a.net ? b : a);
+  $("headline").textContent = `Profile 2 made ${srs(T.net)} on ${T.n} trades from 10 Aug to 11 Dec 2026`;
+  $("sub").innerHTML = `Chosen on 1 Jan 2025 – 7 Aug 2026, where the same settings made <b class="${cls(S.net)}">${srs(S.net)}</b> on ${S.n} trades (deepest fall ${srs(S.dd)}), then run on the test months without changes. Profile 1 made ${srs(D.profile1.test.net)} on ${D.profile1.test.trades} trades over the same test.`;
+  const bp = T.by_piece;
+  const figs = [[srs(T.net), "Net after costs", cls(T.net)], [T.n, "Trades"], [T.won.toFixed(0) + "%", "Won"], [srs(T.dd), "Deepest fall", "neg"],
+    [srs(bp.btst?.net || 0), `BTST, ${bp.btst?.n || 0} trades`, cls(bp.btst?.net)], [srs(bp.multiday?.net || 0), `Multi-day, ${bp.multiday?.n || 0} trades`, cls(bp.multiday?.net)],
+    [srs(best.net), `Best trade, ${fd(best.day)}`, "pos"], [srs(worst.net), `Worst trade, ${fd(worst.day)}`, "neg"]];
+  $("figs").innerHTML = figs.map(([v, l, c]) => `<div class="fig"><b class="${c || ""}">${v}</b><span>${esc(l)}</span></div>`).join("");
+}
+
+function setup() {
+  const p = D.profile, L = p.limits;
+  const pieces = [["multiday", "Multi-day model"], ["btst", "BTST model"], ["intraday", "Intraday model"]].filter(([x]) => p.pieces[x]).map(([x, n]) => {
+    const v = p.pieces[x];
+    return `<div class="pcard" style="padding:14px 16px"><h3>${n}</h3><p class="mut" style="margin:0 0 6px">${esc(v.model)} · takes a trade when its expected R is above ${v.bar_r}R</p><p style="margin:0 0 6px">${esc(v.what || "")}</p>${v.exits ? `<p class="mut" style="margin:0">Exits: ${esc(v.exits)}</p>` : ""}</div>`;
+  }).join("");
+  const lim = `<div class="pcard" style="padding:14px 16px"><h3>Limits</h3><p style="margin:0">At most ${L.trades_a_day} new trades a day · 1 multi-day position open · 1 BTST a day · 1 intraday open · reward:risk at least 1:${L.min_reward_risk} · risk ${L.risk_intraday * 100}% of capital intraday, ${L.risk_overnight * 100}% overnight · open margin within capital</p><p class="mut" style="margin:6px 0 0">Paper only: no orders are sent.</p></div>`;
+  $("setup").innerHTML = pieces + lim;
+}
+
+function byDay() { const m = {}; for (const t of D.trades) (m[t.day] ||= []).push(t); return m; }
+
+function calendar() {
+  const S = new Set(D.sessions), bd = byDay(), months = {};
+  for (const s of D.sessions) (months[s.slice(0, 7)] ||= true);
+  $("months").innerHTML = Object.keys(months).map((ym) => {
+    const [y, m] = ym.split("-").map(Number);
+    const cells = [];
+    let lead = -1;
+    for (let d = 1; d <= 31; d++) {
+      const dt = new Date(Date.UTC(y, m - 1, d)); if (dt.getUTCMonth() !== m - 1) break;
+      const wd = dt.getUTCDay(); if (wd === 0 || wd === 6) continue;
+      const iso = dt.toISOString().slice(0, 10);
+      if (iso < D.sessions[0] || iso > D.sessions[D.sessions.length - 1]) continue;
+      if (lead < 0) { lead = wd - 1; for (let i = 0; i < lead; i++) cells.push(`<div class="day blank"></div>`); }
+      if (!S.has(iso)) { cells.push(`<div class="day off" title="Market closed"><span class="n">${d}</span></div>`); continue; }
+      const ts = bd[iso] || [], net = ts.reduce((a, t) => a + t.net, 0);
+      const c = !ts.length ? "none" : net >= 0 ? "win" : "loss";
+      const ev = D.events[iso] ? " ev" : "";
+      cells.push(`<button class="day ${c}${ev}${pick === iso ? " sel" : ""}" data-d="${iso}" aria-label="${fd(iso)}: ${ts.length ? ts.length + " trades, " + srs(net) : "no trade"}" title="${esc((D.events[iso] || []).join("; "))}"><span class="n">${d}</span><span class="v">${ts.length ? k(net) : ""}</span></button>`);
+    }
+    return `<div class="month"><h3>${MON[m - 1]} ${y}</h3><div class="grid">${["M","T","W","T","F"].map((w) => `<div class="wd">${w}</div>`).join("")}${cells.join("")}</div></div>`;
+  }).join("");
+  for (const b of document.querySelectorAll("#months button.day")) b.onclick = () => { pick = pick === b.dataset.d ? null : b.dataset.d; calendar(); trades(); if (pick) $("tradeshead").scrollIntoView({behavior: "smooth"}); };
+}
+
+function bar(lo, hi, exit) {
+  lo = Math.min(lo, 0, exit); hi = Math.max(hi, 0, exit);
+  const span = hi - lo || 1, x = (v) => ((v - lo) / span * 100).toFixed(1) + "%";
+  const z = x(0);
+  return `<div class="run"><div class="track"><div class="rng" style="left:0;right:0;--z:${z}"></div>
+    <div class="mk up le" style="left:0"><span>Worst while open ${srs(lo)}</span></div>
+    <div class="mk dn" style="left:${z}"><span>Entry</span></div>
+    <div class="mk ex${exit < 0 ? " l" : ""}" style="left:${x(exit)}"></div>
+    <div class="mk up re" style="left:calc(100% - 2px)"><span>Best while open ${srs(hi)}</span></div></div>
+    <p class="mut" style="font-size:14px;margin:0">Thick mark: where it closed, ${srs(exit)}.</p></div>`;
+}
+
+function card(t) {
+  const c = t.card;
+  if (t.piece === "btst") {
+    const legs = c.legs.map((l) => `<tr><td class="l">${l.leg.startsWith("-") ? "Sell" : "Buy"} ${esc(l.leg.replace(/^[-+]/, ""))}</td><td>${l.in}</td><td>${l.out}</td></tr>`).join("");
+    return `<article class="trade"><div class="top"><b class="${cls(t.net)}">${srs(t.net)}</b><span class="tag">BTST</span><span class="tag ${c.instrument.includes("sell") || c.instrument.includes("credit") ? "sell" : "buy"}">${esc(c.name)}</span><span>Nifty ${c.side > 0 ? "up" : "down"} · ${c.target_r}R target${c.trail ? ", trailing" : ""}</span><span class="${cls(c.r)}">${c.r >= 0 ? "+" : ""}${(+c.r).toFixed(2)}R</span><span class="mut">${esc(EXIT[c.reason] || c.reason)}</span></div>
+      <div class="kv"><div><span>Entry</span><b>${fd(c.entry_ts)}</b></div><div><span>Exit</span><b>${fd(c.exit_ts)}</b></div><div><span>Nifty in → out</span><b>${c.spot_in} → ${c.spot_out}</b></div><div><span>Stop / target on Nifty</span><b>${c.stop} / ${c.target}</b></div>
+      <div><span>Lots (qty)</span><b>${c.lots} (${c.qty})</b></div><div><span>Risk</span><b>${rs(c.risk)}</b></div><div><span>Margin</span><b>${rs(c.margin)}</b></div><div><span>Costs</span><b>${rs(c.costs)}</b></div><div><span>Gross</span><b class="${cls(c.gross)}">${srs(c.gross)}</b></div><div><span>Model's expected R</span><b>${(+c.pred).toFixed(2)}</b></div><div><span>Expiry</span><b>${fd(c.expiry)}</b></div></div>
+      <table class="legs"><thead><tr><th class="l">Leg</th><th>Entry ₹</th><th>Exit ₹</th></tr></thead><tbody>${legs}</tbody></table>
+      ${bar(c.mae, c.mfe, c.gross)}</article>`;
+  }
+  const legs = c.legs.map((l) => `<tr><td class="l">${l.s > 0 ? "Buy" : "Sell"} ${l.x} ${l.k}</td><td>${l.in}</td><td>${l.out}</td></tr>`).join("");
+  const ml = c.max_loss == null ? "Open-ended (sold option, no hedge)" : rs(c.max_loss);
+  const ctx = c.ctx || {};
+  return `<article class="trade"><div class="top"><b class="${cls(t.net)}">${srs(t.net)}</b><span class="tag">Multi-day</span><span class="tag ${c.family === "selling" ? "sell" : "buy"}">${esc(c.key.replace(/_/g, " "))}</span><span class="${cls(c.r)}">${c.r >= 0 ? "+" : ""}${(+c.r).toFixed(2)}R</span><span class="mut">${esc(EXIT[c.exit] || c.exit)}</span></div>
+    <div class="kv"><div><span>Entered</span><b>${fd(c.day)} at the close</b></div><div><span>Closed</span><b>${fd(c.exit_day)} (${c.held} day${c.held === 1 ? "" : "s"})</b></div><div><span>Expiry</span><b>${fd(c.expiry)}</b></div><div><span>Nifty in → out</span><b>${c.spot} → ${c.exit_spot}</b></div>
+    <div><span>Lots</span><b>${c.lots}</b></div><div><span>Risk (stop)</span><b>${rs(c.risk)}</b></div><div><span>Target</span><b>${rs(c.target)}</b></div><div><span>Margin</span><b>${rs(c.margin)}</b></div><div><span>Costs</span><b>${rs(c.costs)}</b></div><div><span>Most it could lose</span><b>${ml}</b></div>
+    <div><span>Model's expected R</span><b>${(+c.pred).toFixed(2)}</b></div><div><span>Strategies it compared</span><b>${c.choices}</b></div><div><span>VIX that day</span><b>${ctx.vix ?? "—"}</b></div><div><span>RSI(14)</span><b>${ctx.d_rsi14 != null ? (+ctx.d_rsi14).toFixed(0) : "—"}</b></div></div>
+    <table class="legs"><thead><tr><th class="l">Leg</th><th>Entry ₹</th><th>Exit ₹</th></tr></thead><tbody>${legs}</tbody></table>
+    <p class="mut" style="font-size:14px;margin:8px 0 0">Stop ${rs(c.risk)} and target ${rs(c.target)} on the position's P and L, checked during the day; after a close at +1R the stop moves to cost.</p></article>`;
+}
+
+function trades() {
+  let ts = D.trades.slice();
+  if (pick) ts = ts.filter((t) => t.day === pick);
+  if (filt === "btst" || filt === "multiday") ts = ts.filter((t) => t.piece === filt);
+  if (filt === "win") ts = ts.filter((t) => t.net > 0);
+  if (filt === "loss") ts = ts.filter((t) => t.net <= 0);
+  const net = !pick && filt === "all" ? D.test.net : ts.reduce((a, t) => a + t.net, 0);
+  $("tradeshead").innerHTML = `${pick ? "Trades entered " + fd(pick) : "Test trades"}: ${ts.length}, <span class="${cls(net)}">${srs(net)}</span>${pick ? ` <button class="nav" style="font:inherit;font-size:15px;min-height:44px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer" id="clr">Show all days</button>` : ""}`;
+  if ($("clr")) $("clr").onclick = () => { pick = null; calendar(); trades(); };
+  $("trades").innerHTML = ts.length ? ts.map(card).join("") : `<p class="mut">No trades.</p>`;
+}
+
+function equity() {
+  const all = D.all.slice().sort((a, b) => a.exit < b.exit ? -1 : 1);
+  const t0 = Date.parse("2025-01-01"), t1 = Date.parse(D.periods.test[1]), ts0 = Date.parse(D.periods.test[0]);
+  let c = 0; const pts = [{t: t0, v: 0}];
+  for (const t of all) { c += t.net; pts.push({t: Date.parse(t.exit), v: c, tr: t}); }
+  const lo = Math.min(0, ...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v));
+  const X = (t) => 60 + (t - t0) / (t1 - t0) * 920, Y = (v) => 270 - (v - lo) / (hi - lo || 1) * 250;
+  let d = `M${X(pts[0].t)},${Y(0)}`;
+  for (let i = 1; i < pts.length; i++) d += `H${X(pts[i].t).toFixed(1)}V${Y(pts[i].v).toFixed(1)}`;
+  const ticks = [];
+  for (let v = Math.ceil(lo / 50000) * 50000; v <= hi; v += 50000) ticks.push(`<line x1="60" x2="980" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="54" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${v / 100000}L</text>`);
+  const mts = ["2025-01-01", "2025-04-01", "2025-07-01", "2025-10-01", "2026-01-01", "2026-04-01", "2026-07-01", "2026-10-01"].map((m) => `<text x="${X(Date.parse(m))}" y="292" font-size="12" fill="var(--mut)">${MON[+m.slice(5, 7) - 1]} ${m.slice(2, 4)}</text>`);
+  $("eqsvg").innerHTML = `<rect x="${X(ts0)}" y="10" width="${X(t1) - X(ts0)}" height="262" fill="var(--pink)"/><text x="${X(ts0) + 6}" y="26" font-size="12" fill="var(--mut)">Test</text>${ticks.join("")}${mts.join("")}<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2"/><circle id="dot" r="4" fill="var(--em)" style="display:none"/>`;
+  const svg = $("eqsvg"), tip = $("tip"), dot = $("dot");
+  svg.onmousemove = (e) => {
+    const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 1000;
+    let best = pts[0]; for (const p of pts) if (Math.abs(X(p.t) - x) < Math.abs(X(best.t) - x)) best = p;
+    dot.setAttribute("cx", X(best.t)); dot.setAttribute("cy", Y(best.v)); dot.style.display = "";
+    tip.style.display = "block"; tip.style.left = Math.min(e.clientX - r.left + 12, r.width - 230) + "px"; tip.style.top = (Y(best.v) / 300 * r.height - 40) + "px";
+    tip.innerHTML = best.tr ? `${fd(best.tr.exit)} · ${PN[best.tr.piece]} ${esc(best.tr.what)} ${srs(best.tr.net)}<br>Total ${srs(best.v)}` : "Start";
+  };
+  svg.onmouseleave = () => { tip.style.display = "none"; dot.style.display = "none"; };
+}
+
+function monthsTable() {
+  const m = {};
+  for (const t of D.all) { const k2 = t.exit.slice(0, 7), a = (m[k2] ||= {n: 0, won: 0, btst: 0, multiday: 0, intraday: 0, net: 0}); a.n++; a.won += t.net > 0; a[t.piece] += t.net; a.net += t.net; }
+  let run = 0;
+  const rows = Object.keys(m).sort().map((k2) => { const a = m[k2]; run += a.net; const test = k2 >= D.periods.test[0].slice(0, 7);
+    return `<tr${test ? ' style="background:var(--pink)"' : ""}><td class="l">${MON[+k2.slice(5) - 1]} ${k2.slice(0, 4)}${test ? " (test)" : ""}</td><td>${a.n}</td><td>${(a.won / a.n * 100).toFixed(0)}%</td><td class="${cls(a.btst)}">${srs(a.btst)}</td><td class="${cls(a.multiday)}">${srs(a.multiday)}</td><td class="${cls(a.net)}"><b>${srs(a.net)}</b></td><td class="${cls(run)}">${srs(run)}</td></tr>`; }).join("");
+  $("months_t").innerHTML = `<thead><tr><th class="l">Month (by close date)</th><th>Trades</th><th>Won</th><th>BTST</th><th>Multi-day</th><th>Net</th><th>Running total</th></tr></thead><tbody>${rows}</tbody>`;
+}
+
+function choose() {
+  $("howp").textContent = `${D.combos} combinations (which models, how picky each is, and up to 1–6 trades a day) were run on 1 Jan 2025 – 7 Aug 2026. The one that made the most without falling more than 25% of capital from its high is Profile 2. The test columns were not used to choose.`;
+  const row = (l, a, b, bold) => `<tr${bold ? ' style="font-weight:600"' : ""}><td class="l">${l}</td><td>${a.n}</td><td class="${cls(a.net)}">${srs(a.net)}</td><td class="neg">${srs(a.dd)}</td><td>${b.n}</td><td class="${cls(b.net)}">${srs(b.net)}</td><td class="neg">${srs(b.dd)}</td></tr>`;
+  const nm = (g) => ["intraday", "btst", "multiday"].filter((x) => g[x] != null).map((x) => `${PN[x]} ${g[x]}R`).join(" + ") + `, up to ${g.per_day} a day`;
+  const g = D.grid_top[0];
+  const alone = Object.values(D.alone).filter((a) => a.piece !== "intraday" || a.bar === 0).map((a) => row(`${PN[a.piece]} alone, bar ${a.bar}R`, a.sel, a.test)).join("");
+  $("choose").innerHTML = `<thead><tr><th class="l">Run</th><th>Trades before</th><th>Net before</th><th>Deepest fall</th><th>Trades in test</th><th>Net in test</th><th>Deepest fall</th></tr></thead><tbody>${row("Profile 2: " + esc(nm(g)), g, g.test, true)}${alone}</tbody>`;
+}
+
+fetch("data.json").then((r) => r.json()).then((d) => { D = d; header(); setup(); calendar(); trades(); equity(); monthsTable(); choose();
+  for (const b of document.querySelectorAll("#filt button")) b.onclick = () => { filt = b.dataset.f; for (const x of document.querySelectorAll("#filt button")) x.setAttribute("aria-pressed", x === b); trades(); };
+});
+</script>
+</body>
+</html>
