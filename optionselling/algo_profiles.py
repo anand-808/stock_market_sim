@@ -3,9 +3,15 @@
 Profile 1 (the user saved it on 12 Dec 2026): the intraday trade model inside the user's limits, taking any trade it
 expects to profit from (0R bar). Test 10 Aug - 11 Dec 2026: 12 trades, +Rs 8,560.
 
-Profile 2 (built on 12 Dec 2026 from every model tested, tools/run_profiles.py): the multi-day strategy model and the
-BTST model together, the intraday model only above 0.3R, at most 2 trades a day; chosen on 1 Jan 2025 - 7 Aug 2026
-for the most profit with a deepest fall within 25% of capital. Test 10 Aug - 11 Dec 2026: 51 trades, +Rs 8,480.
+Profile 2 (built on 12 Dec 2026 from every model tested, tools/run_profiles.py; rebuilt the same day when the
+multi-day model learned to enter at any time of day): the multi-day strategy model (above 0.25R) and the BTST model
+(above 0R), every instrument, at most 1 trade a day; chosen on 1 Jan 2025 - 7 Aug 2026 for the most profit with a
+deepest fall within 25% of capital. Test 10 Aug - 11 Dec 2026: 45 trades, +Rs 7,711.
+
+Profile 3 (12 Dec 2026, the user asked for hedged trades with option buying): built the same way from hedged
+trades only (no sold option without a bought one), with at least a fifth of its trades option buying: BTST buying
+only (a bought option or a debit spread) and multi-day hedged strategies, at most 2 trades a day. Test: 8 trades,
++Rs 23,321.
 
 Paper only: no profile places orders. The models behind them run on the laptop (the server cannot hold them).
 """
@@ -31,21 +37,40 @@ PROFILES: dict[int, dict] = {
     },
     2: {
         "name": "Profile 2",
-        "summary": "Multi-day strategies and BTST together, chosen for the most profit before the test.",
+        "summary": "Multi-day strategies and BTST together, every instrument, chosen for the most profit before the test.",
         "capital": 250_000,
         "pieces": {
-            "multiday": {"model": "multi-day strategy model, average of LightGBM and MLP", "bar_r": 0.0,
-                         "what": "the best of the 61 registered strategies at the close, held to the weekly expiry",
-                         "exits": "stop 1R (checked during the day), target 2R, stop moved to cost after a close at +1R"},
+            "multiday": {"model": "multi-day strategy model, MLP", "bar_r": 0.25,
+                         "what": "the best of the 61 registered strategies at 09:20, 11:00, 13:00 or the close, held to the weekly expiry",
+                         "exits": "stop 1R (checked during the day), target 2R, stop moved to cost after a close at +1.5R"},
             "btst": {"model": "BTST model, MLP", "bar_r": 0.0,
                      "what": "the best of 48 choices at 15:20 (up or down x buy, sell, spreads x 2-4R x trailing)",
                      "exits": "stop half a daily ATR on Nifty, target 2-4R, exit by 15:15 next session"},
             "intraday": {"model": "trade lab, LightGBM", "bar_r": 0.3, "what": "intraday signals only, rarely clears the bar"},
         },
-        "limits": {"trades_a_day": 2, "multiday_open": 1, "btst_a_day": 1, "intraday_open": 1,
+        "limits": {"trades_a_day": 1, "multiday_open": 1, "btst_a_day": 1, "intraday_open": 1,
                    "min_reward_risk": 2.0, "risk_intraday": 0.01, "risk_overnight": 0.02, "open_margin_share": 1.0},
-        "test": {"period": "2026-08-10..2026-12-11", "trades": 51, "net": 8480, "won_pct": 47.1},
-        "selection": {"period": "2025-01-01..2026-08-07", "trades": 257, "net": 140866, "deepest_fall": -61093},
+        "test": {"period": "2026-08-10..2026-12-11", "trades": 45, "net": 7711, "won_pct": 51.1},
+        "selection": {"period": "2025-01-01..2026-08-07", "trades": 246, "net": 161153, "deepest_fall": -61093},
+    },
+    3: {
+        "name": "Profile 3",
+        "summary": "Hedged trades only, mostly option buying: every loss is capped by a bought option.",
+        "capital": 250_000,
+        "pieces": {
+            "btst": {"model": "BTST model, MLP", "bar_r": 0.0, "trades": "buying only",
+                     "what": "the best bought option or debit spread at 15:20 (up or down x 2-4R x trailing)",
+                     "exits": "stop half a daily ATR on Nifty, target 2-4R, exit by 15:15 next session"},
+            "multiday": {"model": "multi-day strategy model, MLP", "bar_r": 0.0, "trades": "hedged only",
+                         "what": "the best hedged registered strategy (spreads, iron condors and butterflies, bought "
+                                 "options) at 09:20, 11:00, 13:00 or the close, held to the weekly expiry",
+                         "exits": "stop 1R (checked during the day), target 2R, stop moved to cost after a close at +1.5R"},
+        },
+        "limits": {"trades_a_day": 2, "multiday_open": 1, "btst_a_day": 1, "min_reward_risk": 2.0,
+                   "risk_overnight": 0.02, "open_margin_share": 1.0, "naked_selling": "never"},
+        "test": {"period": "2026-08-10..2026-12-11", "trades": 8, "net": 23321, "won_pct": 50.0},
+        "selection": {"period": "2025-01-01..2026-08-07", "trades": 85, "net": 76186, "deepest_fall": -28383,
+                      "buying_pct": 85.9},
     },
 }
 

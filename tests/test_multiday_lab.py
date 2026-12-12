@@ -44,7 +44,8 @@ def cases():
                      "legs_json": json.dumps([]), "legs_pess_json": json.dumps([]), "spot": 1.0, "exit_spot": 1.0,
                      "exit_spot_pess": 1.0, "held_pess": 2, "max_loss": -4000.0, "vix": 12.0, "ret5_z": 0.0, "d_rsi14": 50.0,
                      "d_ema_gap": 0.0, "d_bb_rank": 0.5, "d_donchian": 0.5, "d_ma50_gap": 0.0,
-                     "gross_be10": gross, "exit_be10": "target", "held_be10": 2, "exit_day_be10": xd})
+                     **{f"{c}{v}": x for v in ("_be10", ml.BOOK_VARIANT)
+                        for c, x in (("gross", gross), ("exit", "target"), ("held", 2), ("exit_day", xd))}})
     return pd.DataFrame(rows)
 
 
@@ -68,3 +69,17 @@ def test_losses_stop_at_the_most_the_structure_can_lose_and_the_gap_cap():
     assert c["gross_pess"].iloc[3] == -12000.0                          # open-ended: nothing to clamp at
     assert c["gap_ok"].tolist() == [True, True, False, False]          # 2,000 risk: at most 2R = 4,000
     assert np.isclose(c["r_pess"].iloc[0], (-4000 - 100) / 2000)
+
+
+def test_book_takes_the_first_entry_time_of_a_day_that_clears_the_bar():
+    base = cases().iloc[[0]]
+    day = pd.concat([base.assign(slot="0920", p=-0.1, gross=1.0), base.assign(slot="1100", p=0.2, gross=500.0),
+                     base.assign(slot="1300", p=0.8, gross=900.0), base.assign(slot="close", p=0.9, gross=950.0)])
+    day = day.assign(**{"gross" + ml.BOOK_VARIANT: day["gross"]})
+    tr = ml.run_book(day, "p", bar=0.0)
+    assert [t["slot"] for t in tr] == ["1100"]       # 09:20 below the bar; later times not known at 11:00, then busy
+    again = pd.concat([day, cases().iloc[[2]].assign(slot="0920", day="2026-01-05"),
+                       cases().iloc[[2]].assign(slot="close", day="2026-01-05", p=0.4)])
+    again = again.assign(**{"gross" + ml.BOOK_VARIANT: again["gross"]})
+    days = [(t["day"], t["slot"]) for t in ml.run_book(again, "p", bar=0.0)]
+    assert days == [("2026-01-01", "1100"), ("2026-01-05", "close")]   # the first closes 5 Jan: only that close

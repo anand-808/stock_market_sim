@@ -121,7 +121,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 <body>
 <header class="band hero"><div class="in">
   <p class="mut">Nifty options algo · test run 10 Aug to 11 Dec 2026 · 85 trading days · capital ₹2,50,000</p>
-  <h1>Two saved profiles: Profile 1 (intraday inside your limits) made +₹8,560 in the test; Profile 2 (multi-day + BTST, built for the most profit before the test) made +₹1.41 lakh before it and +₹8,480 in it</h1>
+  <h1>Three saved profiles: in the test, Profile 1 (intraday inside your limits) made +₹8,560, Profile 2 (multi-day + BTST, every instrument) +₹7,711, Profile 3 (hedged, mostly option buying) +₹23,321 on 8 trades</h1>
   <p>Two walk-forward tests (every year predicted by a model fitted only on the years before it), every trade sized at 2% risk with a stop and a target twice as far. <b>Multi-day:</b> every registered strategy opened at every close since 2019 on NSE's real closing prices and held to the weekly expiry; stops are now checked against the day's high and low, not only the close (the earlier version let a short strangle lose ₹42,276 on a ₹3,512 risk). The model took 240 trades in 2021–25 for +₹1,52,911 and 47 in 2026 for +₹47,991; its worst trade was −8R, on an overnight gap through an unhedged sale. Keeping only structures that cannot lose more than 2R even on a gap left almost nothing it expected to profit from (2 trades). <b>BTST:</b> 48 choices weighed at 15:20 every day since 2020; +₹5.5 lakh over 2020–25 (estimated option prices before April 2025) but −₹25,450 in 2026 on recorded prices.</p>
   <div class="figs" id="figs"><div class="fig"><b>…</b><span id="load">loading the test results</span></div></div>
   <div class="seg" role="group" aria-label="Which way of trading colours the calendar">
@@ -155,7 +155,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
   <h2>Saved profiles</h2>
-  <p class="mut">Profile 1 is the intraday algo inside your limits (its trades are the "Your limits, 0R bar" view). Profile 2 is one system built from every model tested: each combination of models, bars and trades a day was run on 1 Jan 2025 – 7 Aug 2026, the one that made the most with a deepest fall within 25% of capital was kept, then run on 10 Aug – 11 Dec 2026 without changes.</p>
+  <p class="mut">Profile 1 is the intraday algo inside your limits (its trades are the "Your limits, 0R bar" view). Profile 3 is built like Profile 2 from hedged trades only, at least a fifth of them option buying; each of Profiles 2 and 3 has its own report. Profile 2 is one system built from every model tested: each combination of models, bars and trades a day was run on 1 Jan 2025 – 7 Aug 2026, the one that made the most with a deepest fall within 25% of capital was kept, then run on 10 Aug – 11 Dec 2026 without changes.</p>
   <div id="profcards" class="grid2"></div>
   <h3 style="margin-top:22px">Each model alone, and the best combinations, before and in the test</h3>
   <div id="proftab"></div>
@@ -166,7 +166,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
   <h2>Stop moved to cost, on every model</h2>
   <p class="mut">The same trades each model chose, with one change: once a trade is 0.5, 1 or 1.5 times its risk in profit, its stop moves to cost (the position back to what it paid or received; the exit then pays only slippage and charges). The ratio is chosen per model on the years before the test; the later columns were not looked at.</p>
-  <p><b>Result:</b> it helped the multi-day model (moving at +1R: +₹1,89,604 instead of +₹1,52,911 over 2021–25, and +₹49,418 instead of +₹47,991 in 2026). On the intraday and BTST models it changed little before the test and made the test months worse (BTST at +1.5R: −₹28,846 instead of −₹25,450 in 2026). A move to cost does not stop a gap: the worst trades stay the same.</p>
+  <p><b>Result:</b> on the multi-day model (now entering at 09:20, 11:00, 13:00 or the close) moving at +1.5R was best over 2021–25 (+₹3,78,962 instead of +₹3,71,909) and turned 2026 from −₹1,566 to +₹7,109, so the multi-day model uses it. On the intraday and BTST models it changed little before the test and made the test months worse, so they do not use it. A move to cost does not stop a gap: the worst trades stay the same.</p>
   <div id="betabs"></div>
 </div></section>
 
@@ -391,14 +391,14 @@ function mdLeg(l) { const n = Math.abs(l.s); return `${l.s > 0 ? "Buy" : "Sell"}
 const MDEXIT = {breakeven: "after a close at +1R the stop moved to cost; the position came back to cost during a later day (filled 10% of the risk past it, or at the open after a gap)", target: "a close at or past the target, twice the risk", stop: "the stop was hit during the day: filled 10% of the risk past it, or at the open when Nifty gapped past it", expiry: "held to expiry: the legs settled at their value on the day"};
 function mdCard(t) {
   const c = t.ctx, legs = t.legs.map((l) => `<tr><td class="l">${esc(mdLeg(l))}</td><td>₹${inr(l.in, 2)}</td><td>${l.out == null ? "—" : "₹" + inr(l.out, 2)}</td><td class="${cls(l.out == null ? 0 : Math.sign(l.s) * (l.out - l.in))}">${l.out == null ? "—" : (Math.sign(l.s) * (l.out - l.in) >= 0 ? "+" : "−") + "₹" + inr(Math.abs(l.out - l.in), 2)}</td></tr>`).join("");
-  return `<div class="trade"><div class="top"><b>Close ${nice(t.day)} → ${nice(t.exit_day)}</b><span class="tag ${t.family === "buying" ? "buy" : "sell"}">${esc(SNAME(t.key))} · ${esc(t.family)}</span><span class="tag">${esc(REASON[t.exit] || t.exit)}</span><b class="${cls(t.net)}" style="margin-left:auto">${srs(t.net)}</b></div>
+  return `<div class="trade"><div class="top"><b>${t.slot && t.slot !== "close" ? nice(t.day) + " " + t.entry_ts.slice(11, 16) : "Close " + nice(t.day)} → ${nice(t.exit_day)}</b><span class="tag ${t.family === "buying" ? "buy" : "sell"}">${esc(SNAME(t.key))} · ${esc(t.family)}</span><span class="tag">${esc(REASON[t.exit] || t.exit)}</span><b class="${cls(t.net)}" style="margin-left:auto">${srs(t.net)}</b></div>
   <p class="mut" style="margin:6px 0 0">${t.lots} lot${t.lots > 1 ? "s" : ""} (65 options a lot) · held ${t.held} session${t.held > 1 ? "s" : ""} · ${nice(t.expiry)} expiry · real NSE closing prices</p>
   <div class="scroll"><table class="legs"><thead><tr><th class="l">Leg</th><th>Entry</th><th>${t.exit === "stop" ? "Close that day" : "Exit"}</th><th>Per option</th></tr></thead><tbody>${legs}</tbody></table></div>
   ${t.exit === "stop" ? `<p class="mut" style="margin:4px 0 0">The stop filled during the day, so the net below is the stop fill, not these closing prices.</p>` : ""}
   ${kv([["Nifty in → out", `${inr(t.spot, 1)} → ${inr(t.exit_spot, 1)}`], ["Risk at the stop", rs(t.risk)], ["Target", srs(t.target)], ["Reward : risk planned", "2.0 : 1"],
     ["Costs and charges", rs(t.costs)], ["Net", srs(t.net), cls(t.net)], ["Margin used", rs(t.margin)],
     ["Most it could lose", t.max_loss == null ? "no limit (unhedged sale)" : rs(t.max_loss), t.max_loss == null ? "neg" : ""], ["Expected / actual", `${t.pred >= 0 ? "+" : ""}${Number(t.pred).toFixed(2)}R / ${t.r >= 0 ? "+" : ""}${Number(t.r).toFixed(2)}R`]])}
-  <p class="why"><em>Why it entered:</em> at the close the trade model expected ${t.pred >= 0 ? "+" : ""}${Number(t.pred).toFixed(2)}R for ${esc(SNAME(t.key))}, the best of ${t.choices} strategies it could build (the bar was ${D.multiday.bar}R). Daily picture: RSI(14) ${inr(c.d_rsi14, 1)}, EMA 9–21 gap ${Number(c.d_ema_gap).toFixed(2)} ATR, Nifty ${(100 * c.d_ma50_gap).toFixed(1)}% from its 50-day average, at ${Math.round(100 * c.d_donchian)}% of its 20-day range, Bollinger width in the ${Math.round(100 * c.d_bb_rank)}th percentile of 120 days, VIX ${inr(c.vix, 1)}.</p>
+  <p class="why"><em>Why it entered:</em> ${t.slot && t.slot !== "close" ? "at " + t.entry_ts.slice(11, 16) + " (option prices estimated from the previous close's surface, the live Nifty and VIX)" : "at the close"} the trade model expected ${t.pred >= 0 ? "+" : ""}${Number(t.pred).toFixed(2)}R for ${esc(SNAME(t.key))}, the best of ${t.choices} strategies it could build (the bar was ${D.multiday.bar}R). Daily picture: RSI(14) ${inr(c.d_rsi14, 1)}, EMA 9–21 gap ${Number(c.d_ema_gap).toFixed(2)} ATR, Nifty ${(100 * c.d_ma50_gap).toFixed(1)}% from its 50-day average, at ${Math.round(100 * c.d_donchian)}% of its 20-day range, Bollinger width in the ${Math.round(100 * c.d_bb_rank)}th percentile of 120 days, VIX ${inr(c.vix, 1)}.</p>
   <p class="why"><em>Why it exited:</em> ${esc(MDEXIT[t.exit] || t.exit)}.</p></div>`;
 }
 function sigTable(list, tk) {
@@ -559,8 +559,8 @@ function profTables() {
     ${p.selection ? `<p style="margin:8px 0 0">Before the test (${esc(p.selection.period.replace("..", " to "))}): ${p.selection.trades} trades, <span class="${cls(p.selection.net)}">${srs(p.selection.net)}</span>, deepest fall ${srs(p.selection.deepest_fall)}</p>` : ""}
     <p style="margin:4px 0 0"><b>Test 10 Aug – 11 Dec 2026: ${p.test.trades} trades, <span class="${cls(p.test.net)}">${srs(p.test.net)}</span>, won ${p.test.won_pct}%</b></p></div>`).join("");
   const row = (label, a, b) => `<tr><td class="l">${label}</td><td>${a.n}</td><td>${a.n ? a.won.toFixed(0) + "%" : "—"}</td><td class="${cls(a.net)}">${srs(a.net)}</td><td class="neg">${srs(a.dd)}</td><td>${b.n}</td><td class="${cls(b.net)}">${srs(b.net)}</td><td class="neg">${srs(b.dd)}</td></tr>`;
-  const alone = Object.values(P.alone).map((a) => row(`${PN[a.piece]} alone, bar ${a.bar}R`, a.sel, a.test)).join("");
-  const nm = (g) => ["intraday", "btst", "multiday"].filter((k) => g[k] != null).map((k) => `${PN[k].replace(" model", "")} ${g[k]}R`).join(" + ") + `, ≤${g.per_day}/day`;
+  const alone = Object.values(P.alone).filter((a) => !a.mode || a.mode === "all").map((a) => row(`${PN[a.piece]} alone, bar ${a.bar}R`, a.sel, a.test)).join("");
+  const nm = (g) => ["intraday", "btst", "multiday"].filter((k) => g[k] != null).map((k) => `${PN[k].replace(" model", "")} ${Array.isArray(g[k]) ? g[k][1] : g[k]}R`).join(" + ") + `, ≤${g.per_day}/day`;
   const seen = new Set();
   const combos = P.grid_top.filter((g) => { const k = nm(g).replace(/, ≤\d+\/day/, ""); if (seen.has(k)) return false; seen.add(k); return true; })
     .map((g, i) => row(`${i === 0 ? "<b>Profile 2:</b> " : ""}${esc(nm(g))}`, g, g.test)).join("");

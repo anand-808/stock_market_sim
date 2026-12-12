@@ -1,7 +1,14 @@
 """Phase 4.6: multi-day trades with the registered strategies, buying and selling alike.
 
-Every registered strategy is built at every close on NSE's real closing chain (from March 2019, when weekly options
-had started) and held to the weekly expiry with a stop and a target at reward : risk 1:2, checked at each close.
+Every registered strategy is built at four times of every session (from March 2019, when weekly options had
+started) and held to the weekly expiry with a stop and a target at reward : risk 1:2:
+  - at the close, on NSE's real closing chain;
+  - at 09:20, 11:00 and 13:00, on the chain at that minute priced by the anchored estimator (yesterday's closing
+    surface moved to the minute's Nifty and VIX, so nothing later in the day leaks in). The entry day's profit and
+    loss is measured on estimated prices only (the entry and that day's close from the same surface, so the
+    estimator's level error cancels), with stops checked at Nifty's minute highs and lows after the entry; from
+    that close on, real closing prices as for a close entry. The model sees the previous close's features and the
+    day so far (gap, move, range, VIX change, minute).
 Each case also records two stress versions:
   - stops inside the day: the stop also fires during the session, judged at Nifty's two extremes of the day (every
     call at its day high and every put at its low, or the other way round), filled 10% of the risk past the stop
@@ -16,7 +23,8 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import date
+from dataclasses import replace
+from datetime import date, datetime, time
 
 import numpy as np
 import pandas as pd
@@ -31,13 +39,17 @@ START = date(2019, 3, 1)           # weekly Nifty options from February 2019
 MIN_RISK_POINTS = 25.0              # the smallest stop, in Nifty points per lot
 GAP_CAP_R = 2.0                     # the main book trades only what cannot lose more than this many R, gap or not
 BE_LEVELS = {"05": 0.5, "10": 1.0, "15": 1.5}   # move the stop to cost once a close shows this many R of profit
-BOOK_VARIANT = "_be10"              # the book's exit: stops during the day, moved to cost after a close at +1R
-                                    # (chosen on 2021-25 among 0.5 / 1 / 1.5R and none; tools/run_breakeven_test.py)
+BOOK_VARIANT = "_be15"              # the book's exit: stops during the day, moved to cost after a close at +1.5R
+                                    # (chosen on 2021-25 among 0.5 / 1 / 1.5R and none, with entries at any time of
+                                    # day; it was +1R when the model entered only at the close)
 STOP_SLIP = 0.10                    # a stop inside the day fills 10% of the risk past its level
 NEAR_DAYS = 9                       # calendar days of expiries kept per session
 KEYS = list(FULL_LIBRARY)
 SIG_FEATURES = ("d_rsi14", "d_ema_gap", "d_ma50_gap", "d_bb_width", "d_bb_rank", "d_donchian", "d_cross_age", "d_atr")
-FEATURES = DAY_FEATURES + STRATEGY_FEATURES + SIG_FEATURES + ("key_code", "risk_share", "prem_risk")
+SLOTS = (("0920", 9, 20), ("1100", 11, 0), ("1300", 13, 0))   # entries inside the day; "close" is the real chain
+SLOT_TIME = {"0920": "09:20", "1100": "11:00", "1300": "13:00", "close": "15:29"}
+SLOT_FEATURES = ("slot_min", "gap_now", "move_now", "range_now", "vix_now_chg")
+FEATURES = DAY_FEATURES + STRATEGY_FEATURES + SIG_FEATURES + SLOT_FEATURES + ("key_code", "risk_share", "prem_risk")
 
 
 def rr_exit(b, reward_risk: float = 2.0):
@@ -172,8 +184,79 @@ def _leg_prices(b, day: date, spot: float, px: dict) -> list[float | None]:
     return out
 
 
-def simulate(bars, frames: dict, events=(), cfg=DEFAULT, say=print, start: date = START) -> pd.DataFrame:
-    """One row per (session, strategy) from `start`."""
+class IntradayEntries:
+    """Entries inside the day from the lab's minute market and the anchored option estimator."""
+
+    def __init__(self, mkt, surfaces, cfg=DEFAULT):
+        from .clock import market_zone
+        self.mkt, self.surf, self.zone = mkt, surfaces, market_zone(cfg)
+        self.at = {d: (int(a), int(b)) for d, a, b in zip(mkt.days, mkt.starts, mkt.ends)}
+        self._cache: dict = {}
+
+    def chain(self, day: date, hh: int, mm: int, prev_frame, expiry: date):
+        """(minute index, ChainFrame at that minute with yesterday's traded strikes of `expiry`) or None."""
+        from .model import ChainFrame, ChainRow
+        se = self.at.get(day)
+        if se is None:
+            return None
+        a, b = se
+        i = a + int(np.searchsorted(self.mkt.minute[a:b], hh * 60 + mm - (9 * 60 + 15)))
+        if i >= b - 2:
+            return None
+        rows = [r for r in prev_frame.rows if r.expiry == expiry]
+        if len(rows) < 10:
+            return None
+        spot, vix = float(self.mkt.c[i]), float(self.mkt.vix[i])
+        if not (math.isfinite(spot) and math.isfinite(vix)):
+            return None
+        n = len(rows)
+        px = self.surf.price_path(day, expiry, np.repeat(self.mkt.ts[i], n), np.full(n, spot), np.full(n, vix),
+                                  np.array([r.strike for r in rows], float), np.array([r.kind is Kind.UPPER for r in rows]))
+        new = [ChainRow(expiry=expiry, strike=r.strike, kind=r.kind, ltp=float(x), volume=1.0)
+               for r, x in zip(rows, px) if math.isfinite(x) and x >= 0.05]
+        if len(self._cache) > 5000:
+            self._cache = {}
+        return i, ChainFrame(ts=datetime.combine(day, time(hh, mm), self.zone), spot=spot, rows=new,
+                             futures=math.nan, vix=vix, source="estimated")
+
+    def context(self, i: int, prev_bar: dict) -> dict:
+        m = self.mkt
+        a = int(m.starts[m.day_id[i]])
+        pc, op = float(prev_bar["close"]), float(m.o[a])
+        pv = float(prev_bar.get("vix_close") or math.nan)
+        return {"slot_min": float(m.minute[i]), "gap_now": op / pc - 1, "move_now": float(m.c[i]) / op - 1,
+                "range_now": (float(np.max(m.h[a:i + 1])) - float(np.min(m.l[a:i + 1]))) / pc,
+                "vix_now_chg": float(m.vix[i]) / pv - 1 if pv > 0 else 0.0}
+
+    def align(self, b, day: date, i: int, px: dict):
+        """(the build with each leg's entry moved by (real close - estimated close) that day, the worst P and L
+        after the entry at Nifty's minute highs and lows) or None if a leg has no real close."""
+        m = self.mkt
+        _, e = self.at[day]
+        sl = slice(i + 1, e)
+        legs, up, dn = [], 0.0, 0.0
+        for c in b.legs:
+            call = c.kind is Kind.UPPER
+            q = px.get((c.expiry.isoformat(), float(c.strike), "CE" if call else "PE"))
+            if q is None or not math.isfinite(q[3]):
+                return None
+            key = (i, c.expiry, float(c.strike), call)
+            if key not in self._cache:
+                hi = self.surf.price_path(day, c.expiry, m.ts[sl], m.h[sl], m.vix[sl], c.strike, call)
+                lo = self.surf.price_path(day, c.expiry, m.ts[sl], m.l[sl], m.vix[sl], c.strike, call)
+                self._cache[key] = (np.asarray(hi, float), np.asarray(lo, float), float(np.asarray(
+                    self.surf.price_path(day, c.expiry, m.ts[e - 1:e], m.c[e - 1:e], m.vix[e - 1:e], c.strike, call))[0]))
+            hi, lo, cl = self._cache[key]
+            k = c.side * c.units * b.multiple
+            up = up + k * (hi - c.entry)          # every leg priced with Nifty at the minute's high
+            dn = dn + k * (lo - c.entry)          # ... and at its low
+            legs.append(replace(c, entry=c.entry + (q[3] - cl)))
+        return replace(b, legs=legs), float(min(np.min(up), np.min(dn)))
+
+
+def simulate(bars, frames: dict, events=(), cfg=DEFAULT, say=print, start: date = START,
+             minutes: IntradayEntries | None = None) -> pd.DataFrame:
+    """One row per (session, entry time, strategy) from `start`; entries inside the day need `minutes`."""
     from .pricing import price_chain
     from .suggest import holding_view, profile
 
@@ -187,97 +270,128 @@ def simulate(bars, frames: dict, events=(), cfg=DEFAULT, say=print, start: date 
         day = bar["day"]
         if days[t] < start or day not in frames or table[t] is None:
             continue
-        feats = table[t]
-        e = feats["_expiry"]
+        feats_t = table[t]
+        e = feats_t["_expiry"]
         expiry = days[e]
-        frame, _ = frames[day]
-        try:
-            priced = price_chain(frame, cfg, frame.ts)
-        except (ValueError, KeyError):
-            continue
-        if expiry not in priced.expiries():
-            continue
-        spot = float(bar["close"])
+        frame, px_t = frames[day]
+        close = float(bar["close"])
         path = [(days[j], float(bars[j]["close"]), frames.get(bars[j]["day"], (None, None))[1]) for j in range(t + 1, e + 1)]
-        tau0 = max((expiry - days[t]).days, 0) / 365.0
-        for k, key in enumerate(KEYS):
-            tpl = FULL_LIBRARY[key]
-            try:
-                b = build(tpl, priced, expiry, cfg=cfg)
-            except (ValueError, KeyError):
-                continue
-            lv = rr_exit(b)
-            if lv is None:
-                continue
-            loss, tgt = lv
-            trip = costs.round_trip(b.legs, b.multiple)
-            base = None
-            gross_exp = None
-            info = []
-            for j, (dj, sp, px) in enumerate(path, start=1):
-                px = px or {}
-                v = _value(b, dj, sp, px, 3)
-                last = dj >= expiry
-                w = _value(b, dj, sp, px, -1)
-                o = _value(b, dj, sp, px, 0)
-                info.append((j, dj, v, w, o, last))
-                if v is None:
+        prev = bars[t - 1] if t > 0 else None
+        entries = []                     # (slot, priced chain, spot, day features, signals, slot features, minute)
+        try:
+            pc = float(prev["close"]) if prev else close
+            pv = float(prev.get("vix_close") or math.nan) if prev else math.nan
+            entries.append(("close", price_chain(frame, cfg, frame.ts), close, feats_t, sig[t],
+                            {"slot_min": 375.0, "gap_now": float(bar["open"]) / pc - 1, "move_now": close / float(bar["open"]) - 1,
+                             "range_now": (float(bar["high"]) - float(bar["low"])) / pc,
+                             "vix_now_chg": float(bar.get("vix_close") or math.nan) / pv - 1 if pv > 0 else 0.0}, None))
+        except (ValueError, KeyError):
+            pass
+        if minutes is not None and prev is not None and e > t and table[t - 1] is not None and prev["day"] in frames:
+            feats_p = dict(table[t - 1], sessions_left=feats_t["sessions_left"], weekday=feats_t["weekday"],
+                           event_ahead=feats_t["event_ahead"])
+            for slot, hh, mm in SLOTS:
+                got = minutes.chain(days[t], hh, mm, frames[prev["day"]][0], expiry)
+                if got is None:
                     continue
-                hit = "expiry" if last else "stop" if v <= -loss else "target" if v >= tgt else None
-                if base is None and hit:
-                    base = (v, hit, j, dj)
-                if last:
-                    gross_exp = v
-                    break
-            if base is None or gross_exp is None:
+                i, fr = got
+                try:
+                    entries.append((slot, price_chain(fr, cfg, fr.ts), fr.spot, feats_p, sig[t - 1],
+                                    minutes.context(i, prev), i))
+                except (ValueError, KeyError):
+                    continue
+        tau0 = max((expiry - days[t]).days, 0) / 365.0
+        for slot, priced, spot, feats, sg, sf, i_min in entries:
+            if expiry not in priced.expiries():
                 continue
-
-            def intraday(be=None):
-                """Stops during the day (at the day's extremes; filled STOP_SLIP of the risk past the level, or at the
-                open when it gapped past); target and expiry at a close; with `be`, the stop moves to cost (P and L 0)
-                after a close at least be x risk in profit."""
-                armed = False
+            for k, key in enumerate(KEYS):
+                tpl = FULL_LIBRARY[key]
+                try:
+                    b = build(tpl, priced, expiry, cfg=cfg)
+                except (ValueError, KeyError):
+                    continue
+                lv = rr_exit(b)
+                if lv is None:
+                    continue
+                loss, tgt = lv
+                trip = costs.round_trip(b.legs, b.multiple)
+                bv = b                       # the build the profit and loss is measured on
+                info = []
+                if i_min is not None:
+                    al = minutes.align(b, days[t], i_min, px_t)
+                    if al is None:
+                        continue
+                    bv, w0 = al
+                    v0 = _value(bv, days[t], close, px_t, 3)
+                    info.append((0, days[t], v0, None if v0 is None else min(w0, v0), None, False))
+                for j, (dj, sp, px) in enumerate(path, start=1):
+                    px = px or {}
+                    last = dj >= expiry
+                    info.append((j, dj, _value(bv, dj, sp, px, 3), _value(bv, dj, sp, px, -1), _value(bv, dj, sp, px, 0), last))
+                    if last:
+                        break
+                base, gross_exp = None, None
                 for j, dj, v, w, o, last in info:
-                    floor = 0.0 if armed else -loss
-                    if w is not None and w <= floor:
-                        fill = o if o is not None and o <= floor else floor - STOP_SLIP * loss
-                        return fill, "breakeven" if armed else "stop", j, dj
                     if v is None:
                         continue
+                    hit = "expiry" if last else "stop" if v <= -loss else "target" if v >= tgt else None
+                    if base is None and hit:
+                        base = (v, hit, j, dj)
                     if last:
-                        return v, "expiry", j, dj
-                    if v >= tgt:
-                        return v, "target", j, dj
-                    if be is not None and v >= be * loss:
-                        armed = True
-                return base
-            pess = intraday()
-            bes = {tag: intraday(lv) for tag, lv in BE_LEVELS.items()}
-            p = profile(b, priced, *holding_view("selling", e - t, feats["rv20"]))
-            cap = capital_of(b, spot, tau0, priced.rate, cfg)
-            def legs_at(xday):
-                xspot = float(bars[at[xday]]["close"])
-                return xspot, [{"s": c.side * c.units, "k": "CE" if c.kind is Kind.UPPER else "PE", "x": c.strike,
-                                "in": round(c.entry, 2), "out": None if q is None else round(q, 2)}
-                               for c, q in zip(b.legs, _leg_prices(b, xday, xspot,
-                                                                   frames.get(xday.isoformat(), (None, {}))[1] or {}))]
-            xspot, legs = legs_at(base[3])
-            xspot_p, legs_p = legs_at(pess[3])
-            _, ml_ = extremes(b)
-            row = {"day": day, "expiry": expiry.isoformat(), "key": key, "key_code": k, "family": tpl.family,
-                   "risk": loss, "target": tgt, "costs": trip, "capital": cap,
-                   "gross": base[0], "exit": base[1], "held": base[2], "exit_day": base[3].isoformat(),
-                   "gross_pess": pess[0], "exit_pess": pess[1], "held_pess": pess[2], "exit_day_pess": pess[3].isoformat(),
-                   "gross_exp": gross_exp, "spot": spot, "exit_spot": xspot, "legs_json": json.dumps(legs),
-                   "exit_spot_pess": xspot_p, "legs_pess_json": json.dumps(legs_p),
-                   "max_loss": float(ml_) if math.isfinite(ml_) else -math.inf,
-                   **{f"{c}_be{tag}": x for tag, o_ in bes.items()
-                      for c, x in zip(("gross", "exit", "held", "exit_day"), (o_[0], o_[1], o_[2], o_[3].isoformat()))},
-                   "risk_share": loss / max(cap, 1.0), "prem_risk": b.net_premium() / loss}
-            row.update({f: feats[f] for f in DAY_FEATURES})
-            row.update(strategy_features(b, p, cap, tpl.family, spot))
-            row.update(sig[t])
-            rows.append(row)
+                        gross_exp = v
+                        break
+                if base is None or gross_exp is None:
+                    continue
+
+                def intraday(be=None):
+                    """Stops during the day (at the day's extremes; filled STOP_SLIP of the risk past the level, or at
+                    the open when it gapped past); target and expiry at a close; with `be`, the stop moves to cost
+                    (P and L 0) after a close at least be x risk in profit."""
+                    armed = False
+                    for j, dj, v, w, o, last in info:
+                        floor = 0.0 if armed else -loss
+                        if w is not None and w <= floor:
+                            fill = o if o is not None and o <= floor else floor - STOP_SLIP * loss
+                            return fill, "breakeven" if armed else "stop", j, dj
+                        if v is None:
+                            continue
+                        if last:
+                            return v, "expiry", j, dj
+                        if v >= tgt:
+                            return v, "target", j, dj
+                        if be is not None and v >= be * loss:
+                            armed = True
+                    return base
+                pess = intraday()
+                bes = {tag: intraday(lv) for tag, lv in BE_LEVELS.items()}
+                p = profile(b, priced, *holding_view("selling", e - t, feats["rv20"]))
+                cap = capital_of(b, spot, tau0, priced.rate, cfg)
+
+                def legs_at(xday):
+                    xspot = float(bars[at[xday]]["close"])
+                    return xspot, [{"s": c.side * c.units, "k": "CE" if c.kind is Kind.UPPER else "PE", "x": c.strike,
+                                    "in": round(c.entry, 2), "out": None if q is None else round(q, 2)}
+                                   for c, q in zip(bv.legs, _leg_prices(bv, xday, xspot,
+                                                                        frames.get(xday.isoformat(), (None, {}))[1] or {}))]
+                xspot, legs = legs_at(base[3])
+                xspot_p, legs_p = legs_at(pess[3])
+                _, ml_ = extremes(b)
+                row = {"day": day, "slot": slot, "entry_ts": f"{day} {SLOT_TIME[slot]}", "expiry": expiry.isoformat(),
+                       "key": key, "key_code": k, "family": tpl.family,
+                       "risk": loss, "target": tgt, "costs": trip, "capital": cap,
+                       "gross": base[0], "exit": base[1], "held": base[2], "exit_day": base[3].isoformat(),
+                       "gross_pess": pess[0], "exit_pess": pess[1], "held_pess": pess[2], "exit_day_pess": pess[3].isoformat(),
+                       "gross_exp": gross_exp, "spot": spot, "exit_spot": xspot, "legs_json": json.dumps(legs),
+                       "exit_spot_pess": xspot_p, "legs_pess_json": json.dumps(legs_p),
+                       "max_loss": float(ml_) if math.isfinite(ml_) else -math.inf,
+                       **{f"{c}_be{tag}": x for tag, o_ in bes.items()
+                          for c, x in zip(("gross", "exit", "held", "exit_day"), (o_[0], o_[1], o_[2], o_[3].isoformat()))},
+                       "risk_share": loss / max(cap, 1.0), "prem_risk": b.net_premium() / loss}
+                row.update({f: feats[f] for f in DAY_FEATURES})
+                row.update(strategy_features(b, p, cap, tpl.family, spot))
+                row.update(sg)
+                row.update(sf)
+                rows.append(row)
         if t % 100 == 0:
             say(f"  {day}: {len(rows):,} cases", flush=True)
     return clean(pd.DataFrame(rows))
@@ -332,25 +446,29 @@ def walk_forward(df: pd.DataFrame, years=range(2021, 2027), say=print, target: s
 def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool = True, family: str | None = None,
              capital: float = 250_000.0, risk_share: float = 0.02, variant: str = BOOK_VARIANT, cost_mult: float = 1.0,
              fixed_key: str | None = None, check_margin: bool = True) -> list[dict]:
-    """Each close the best strategy by `col` (or always `fixed_key`) if its prediction clears `bar`; one position at
-    a time or a new one every close; lots so the risk is at most risk_share of capital (at least 1 lot within it),
+    """At each entry time in order (09:20, 11:00, 13:00, the close) the best strategy by `col` (or always
+    `fixed_key`) if its prediction clears `bar`; one position at a time (a new one from the day after the last one
+    closed, or at that day's close) or a new one every time; lots so the risk is at most risk_share of capital (at least 1 lot within it),
     margin within capital (check_margin). variant BOOK_VARIANT (the default), "_pess" (stops during the day, no move
     to cost), "_be05"/"_be15" (move to cost at 0.5 / 1.5R), "" (stops only at a close) or "_exp" (no exits)."""
     d = df if family is None else df[df["family"] == family]
+    if "slot" not in d:
+        d = d.assign(slot="close")
     if fixed_key:
         d = d[d["key"] == fixed_key]
-        best = d.set_index("day")
+        best = d.drop_duplicates(["day", "slot"])
     else:
         d = d[np.isfinite(d[col])]
-        best = d.loc[d.groupby("day")[col].idxmax()].set_index("day")
-    choices = d.groupby("day").size()
+        best = d.loc[d.groupby(["day", "slot"])[col].idxmax()]
+    choices = d.groupby(["day", "slot"]).size()
     trades, free_from = [], ""
     open_until: list[tuple[str, float]] = []
-    for day, r in best.sort_index().iterrows():
+    for _, r in best.sort_values(["day", "slot"]).iterrows():
+        day, slot = r["day"], r["slot"]
         if not fixed_key and r[col] <= bar:
             continue
         xd = r["expiry"] if variant == "_exp" else r["exit_day" + variant]
-        if one_at_a_time and day < free_from:
+        if one_at_a_time and (day < free_from or day == free_from and slot != "close"):
             continue
         open_until = [(x, m) for x, m in open_until if x > day]
         lots = int(risk_share * capital // r["risk"])
@@ -365,7 +483,7 @@ def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool =
             margin = lots * r["capital"]
         gross = r["gross" + variant] if variant else r["gross"]
         net = lots * (gross - cost_mult * r["costs"])
-        trades.append({"day": day, "exit_day": xd, "key": r["key"], "family": r["family"], "lots": lots,
+        trades.append({"day": day, "slot": slot, "entry_ts": r.get("entry_ts", f"{day} 15:29"), "exit_day": xd, "key": r["key"], "family": r["family"], "lots": lots,
                        "pred": None if fixed_key else float(r[col]), "risk": lots * r["risk"], "target": lots * r["target"],
                        "costs": lots * cost_mult * r["costs"], "net": net, "r": net / (lots * r["risk"]),
                        "exit": "expiry" if variant == "_exp" else r["exit" + variant],
@@ -373,7 +491,7 @@ def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool =
                        "expiry": r["expiry"], "spot": r["spot"],
                        "exit_spot": r["exit_spot" if variant == "" else "exit_spot_pess"],
                        "held": int(r["held"] if variant in ("", "_exp") else r["held" + variant]),
-                       "max_loss": lots * float(r["max_loss"]) if math.isfinite(r["max_loss"]) else None, "choices": int(choices.get(day, 1)),
+                       "max_loss": lots * float(r["max_loss"]) if math.isfinite(r["max_loss"]) else None, "choices": int(choices.get((day, slot), 1)),
                        "ctx": {k: round(float(r[k]), 3) for k in ("vix", "ret5_z", "d_rsi14", "d_ema_gap", "d_bb_rank",
                                                                   "d_donchian", "d_ma50_gap")}})
         free_from = xd

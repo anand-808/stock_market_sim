@@ -290,6 +290,20 @@ reward : risk at least 1:2, chosen per trade.
   +1.41L before, test 51 trades +8,480 (BTST +5,384, multi-day +3,096). Writes data/lab/profiles.json.
 - Next: wire profiles into the desk algo (multi-day and BTST models are lab-only so far; paper only).
 
+### 4.9 Multi-day entries at any time of day; Profile 3 (12 Dec 2026)
+- Multi-day lab enters at 09:20, 11:00, 13:00 and the close (`multiday_lab.SLOTS`, `IntradayEntries`). Inside-day
+  chains are priced by the anchored estimator (yesterday's surface + live Nifty/VIX; checked against NSE closes:
+  median error 0%, middle half -7% to +7%). The entry day's P and L is measured on estimated prices only (entry
+  and that day's estimated close), stops at minute highs/lows; real closes from then on. Features: previous close
+  + gap/move/range/VIX change so far + minute. 366,545 cases; AUC ~0.59. Book picks in time order per slot.
+  2021-25 +3.79L (close-only was +1.90L); 2026 +7.1k (was +49.4k); stop to cost now +1.5R (best on 2021-25).
+  The 3 Feb 2026 gap made one sold strangle lose 24R (close entry, 1 day to expiry).
+  `predicted_close_only.parquet` keeps the old version.
+- Profile 2 rebuilt: multi-day 0.25R + BTST 0R, every instrument, <= 1 trade a day: before +1.61L, test 45 trades +7,711.
+- Profile 3 (`run_profiles.py 3`, data/lab/profile3.json): hedged only, >= 20% buying -> BTST buying only 0R +
+  multi-day hedged 0R, <= 2 a day: before 85 trades +76,186 (deepest fall -28k, worst -2R, 86% buying), test
+  8 trades +23,321 (two winners of +10k and +15.7k carry it). Reports: reports/profiles/make_data.py -> profile2/, profile3/.
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).

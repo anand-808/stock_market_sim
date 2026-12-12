@@ -470,7 +470,7 @@ def multiday_section(start: date, end: date) -> dict:
     df = df.assign(p_random=rng.random(len(df)))
     gap = df[df["gap_ok"]]
     runs = {
-        "main": ("Multi-day model (stops during the day, moved to cost at +1R, one position at a time)", df, dict(col=col, bar=bar)),
+        "main": ("Multi-day model (entries at 09:20, 11:00, 13:00 or the close; stops during the day, moved to cost at +1.5R; one position at a time)", df, dict(col=col, bar=bar)),
         "nobe": ("The same without moving the stop to cost", df, dict(col=col, bar=bar, variant="_pess")),
         "gapcap": ("Only structures that cannot lose more than 2R even on a gap", gap, dict(col=col, bar=bar)),
         "buy": ("Multi-day model, buying strategies only", df, dict(col=col, bar=bar, family="buying")),

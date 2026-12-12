@@ -1,6 +1,6 @@
 """Phase 4.6: build the multi-day strategy cases and the walk-forward trade model.
 
-  python tools/run_multiday_lab.py simulate   # every registered strategy at every close since March 2019
+  python tools/run_multiday_lab.py simulate   # every registered strategy at 09:20, 11:00, 13:00 and the close since March 2019
   python tools/run_multiday_lab.py fit        # LightGBM + MLP, walk-forward by year (2021 to 2026)
 """
 
@@ -46,10 +46,14 @@ def main(stage: str) -> None:
         frames = ml._frames(df, {b["day"]: b for b in bars})
         del df
         print(f"frames {len(frames)} {time.time() - t0:.0f}s", flush=True)
-        cases = ml.simulate(bars, frames, events(), cfg=CFG)
+        from optionselling.strategy_lab import load_lab
+        lab = load_lab(start="2019-01-01", with_recorded=False)
+        print(f"minutes {len(lab.mkt.ts):,} {time.time() - t0:.0f}s", flush=True)
+        minutes = ml.IntradayEntries(lab.mkt, lab.setup.prices.surfaces, CFG)
+        cases = ml.simulate(bars, frames, events(), cfg=CFG, minutes=minutes)
         cases.to_parquet(OUT / "cases.parquet")
         print(f"cases: {len(cases):,} over {cases['day'].nunique()} sessions {time.time() - t0:.0f}s", flush=True)
-        print(cases.groupby("family")[["r", "r_pess", "r_exp"]].mean().round(3), flush=True)
+        print(cases.groupby(["slot", "family"])[["r", "r_pess", "r_exp"]].mean().round(3), flush=True)
     elif stage == "fit":
         cases = pd.read_parquet(OUT / "cases.parquet")
         pred = ml.walk_forward(cases)
