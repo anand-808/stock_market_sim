@@ -91,7 +91,10 @@
     submit.textContent = "Checking…";
     say("");
     try {
-      const { status, data } = await post("/auth/login", { username: user.value.trim(), password: pass.value });
+      // The name in the address lets a server with several desks (one per person) pick the right one.
+      const name = user.value.trim();
+      const { status, data } = await post("/auth/login?user=" + encodeURIComponent(name.toLowerCase()),
+                                          { username: name, password: pass.value });
       if (status === 200 && data.ok) {
         submit.textContent = "Opening the desk…";
         window.location.replace("/");
