@@ -10,6 +10,7 @@
 #   /opt/optionselling/data   the database, sessions and instrument lists (kept across updates)
 #   /opt/optionselling/.config/optionselling   the desk login, broker tokens (kept, never in git)
 #   optionselling-desk.service  runs the desk all the time, restarts it if it stops, starts at boot
+#   /opt/optionselling/users/<name>   a separate desk for each extra login listed in /opt/optionselling/desk_users
 #   Caddy                       the only way in: HTTPS on 443 with a free Let's Encrypt certificate
 # The desk itself listens on 127.0.0.1 only, and every page needs the desk login.
 set -euo pipefail
@@ -76,65 +77,107 @@ if [ ! -s "$LOGIN" ]; then
 fi
 
 echo "== Service"
-cat > /etc/systemd/system/optionselling-desk.service <<UNIT
+# desk_units SUFFIX HOME_DIR PORT HIDDEN_PATHS: the desk and its exit guard for one login. HOME_DIR holds that
+# login's data/ (database, simulator session, instrument lists, option minutes) and .config/optionselling
+# (login, broker tokens, Telegram settings); the services can write only there and cannot see HIDDEN_PATHS.
+desk_units() {
+  local suffix="$1" home="$2" port="$3" hidden="$4"
+  cat > "/etc/systemd/system/optionselling-desk$suffix.service" <<UNIT
 [Unit]
-Description=Option selling desk
+Description=Option selling desk$suffix
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=desk
 Group=desk
-WorkingDirectory=$ROOT
-Environment=HOME=$ROOT
+WorkingDirectory=$home
+Environment=HOME=$home
 Environment=PYTHONPATH=$ROOT/app
 Environment=PYTHONUNBUFFERED=1
 Environment=TZ=Asia/Kolkata
 Environment=OPTIONSELLING_SECURE_COOKIE=1
-ExecStart=$ROOT/venv/bin/python -m optionselling.cli ui --host 127.0.0.1 --port $PORT --db $ROOT/data/desk.db --login-file $LOGIN
+ExecStart=$ROOT/venv/bin/python -m optionselling.cli ui --host 127.0.0.1 --port $port --db $home/data/desk.db --login-file $home/.config/optionselling/desk_login.json
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=$ROOT/data $ROOT/.config
+ReadWritePaths=$home/data $home/.config
+InaccessiblePaths=$hidden
 
 [Install]
 WantedBy=multi-user.target
 UNIT
-# The exit guard: SL and target exits for live SimLab positions in a process of its own, so a desk that is
-# restarting, busy or down still has its positions watched (optionselling/exit_guard.py). Paper only.
-cat > /etc/systemd/system/optionselling-exits.service <<UNIT
+  # The exit guard: SL and target exits for live SimLab positions in a process of its own, so a desk that is
+  # restarting, busy or down still has its positions watched (optionselling/exit_guard.py). Paper only.
+  cat > "/etc/systemd/system/optionselling-exits$suffix.service" <<UNIT
 [Unit]
-Description=Option selling desk: exit guard
+Description=Option selling desk$suffix: exit guard
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=desk
 Group=desk
-WorkingDirectory=$ROOT
-Environment=HOME=$ROOT
+WorkingDirectory=$home
+Environment=HOME=$home
 Environment=PYTHONPATH=$ROOT/app
 Environment=PYTHONUNBUFFERED=1
 Environment=TZ=Asia/Kolkata
-ExecStart=$ROOT/venv/bin/python -m optionselling.cli exit-guard --db $ROOT/data/desk.db
+ExecStart=$ROOT/venv/bin/python -m optionselling.cli exit-guard --db $home/data/desk.db
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=$ROOT/data $ROOT/.config
+ReadWritePaths=$home/data $home/.config
+InaccessiblePaths=$hidden
 
 [Install]
 WantedBy=multi-user.target
 UNIT
+}
+# The first login's desk lives in $ROOT itself (as before) and cannot see the other people's desks.
+desk_units "" "$ROOT" "$PORT" "-$ROOT/users"
+
+echo "== More logins (one desk each)"
+# $ROOT/desk_users lists more people, one "name port" a line (e.g. "bharat 8766"). Each gets a desk of their own
+# in $ROOT/users/<name>: own login, database, simulator session, broker tokens and Telegram, nothing shared.
+# Their login file is made with set-login (cloud/README.md, "More logins"); a name without one is not started.
+USERS_FILE="$ROOT/desk_users"
+USER_DESKS=()       # "name port" of each desk started
+if [ -s "$USERS_FILE" ]; then
+  while read -r name uport _; do
+    case "$name" in ''|\#*) continue ;; esac
+    if ! [[ "$name" =~ ^[a-z0-9_-]{1,32}$ && "$uport" =~ ^[0-9]{4,5}$ ]] || [ "$uport" = "$PORT" ]; then
+      echo "skipping '$name $uport' in $USERS_FILE: needs a lower-case name and a port other than $PORT" >&2
+      continue
+    fi
+    UROOT="$ROOT/users/$name"
+    mkdir -p "$UROOT/data" "$UROOT/.config/optionselling"
+    chown -R desk:desk "$UROOT"
+    chmod 700 "$ROOT/users" "$UROOT" "$UROOT/.config" "$UROOT/.config/optionselling"
+    if [ ! -s "$UROOT/.config/optionselling/desk_login.json" ]; then
+      echo "no login for $name yet ($UROOT/.config/optionselling/desk_login.json): its desk is not started" >&2
+      continue
+    fi
+    desk_units "-$name" "$UROOT" "$uport" "$ROOT/data $ROOT/.config"
+    USER_DESKS+=("$name $uport")
+  done < "$USERS_FILE"
+fi
+
 systemctl daemon-reload
 systemctl enable --quiet optionselling-desk optionselling-exits
 systemctl restart optionselling-desk
 systemctl restart optionselling-exits
+for entry in "${USER_DESKS[@]}"; do
+  name="${entry% *}"
+  systemctl enable --quiet "optionselling-desk-$name" "optionselling-exits-$name"
+  systemctl restart "optionselling-desk-$name" "optionselling-exits-$name"
+done
 
 echo "== HTTPS"
 # A chosen name (DESK_DOMAIN, e.g. a DuckDNS one) is remembered, so later updates keep it.
@@ -152,6 +195,26 @@ SSLIP=""
 [ -n "$DESK_DOMAIN" ] || { echo "could not find this server's public IP; set DESK_DOMAIN" >&2; exit 1; }
 SITES="$DESK_DOMAIN"
 [ -n "$SSLIP" ] && [ "$SSLIP" != "$DESK_DOMAIN" ] && SITES="$DESK_DOMAIN, $SSLIP"
+# Each person's requests go to their own desk: the login by the ?user= the login page sends, everything else by
+# the session cookie, which starts with the username (optionselling/desk_login.py). Anything else goes to the
+# first desk. Routing is only a convenience: each desk accepts only the sessions it gave out itself.
+ROUTES=""
+PROXIES=""
+for entry in "${USER_DESKS[@]}"; do
+  name="${entry% *}"; uport="${entry#* }"
+  ROUTES+="	@login_$name {
+		path /auth/login
+		query user=$name
+	}
+	@session_$name {
+		not path /auth/login
+		header_regexp session_$name Cookie \`(?:^|;\\s*)desk_session=$name\\.\`
+	}
+"
+  PROXIES+="		reverse_proxy @login_$name 127.0.0.1:$uport
+		reverse_proxy @session_$name 127.0.0.1:$uport
+"
+done
 cat > /etc/caddy/Caddyfile <<CADDY
 $SITES {
 	encode gzip
@@ -160,7 +223,9 @@ $SITES {
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 	}
-	reverse_proxy 127.0.0.1:$PORT
+$ROUTES	route {
+$PROXIES		reverse_proxy 127.0.0.1:$PORT
+	}
 }
 CADDY
 systemctl enable --quiet caddy
@@ -174,6 +239,15 @@ done
 if command -v netfilter-persistent >/dev/null; then netfilter-persistent save >/dev/null 2>&1 || true; fi
 
 sleep 3
+for entry in "${USER_DESKS[@]}"; do
+  name="${entry% *}"
+  if systemctl is-active --quiet "optionselling-desk-$name"; then
+    echo "Desk for $name is running (same address, log in as $name)."
+  else
+    echo "The desk for $name did not start. Last log lines:" >&2
+    journalctl -u "optionselling-desk-$name" -n 30 --no-pager >&2
+  fi
+done
 if systemctl is-active --quiet optionselling-desk; then
   echo
   echo "Desk is running.  Open on the laptop and the phone:  https://$DESK_DOMAIN"

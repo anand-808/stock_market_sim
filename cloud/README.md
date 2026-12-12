@@ -118,3 +118,32 @@ What sits where on the server:
 - `/opt/optionselling/.config/optionselling`: the desk login and broker tokens. This is never in git.
 
 The service is `optionselling-desk`. It restarts by itself if it stops, and at boot.
+
+## More logins (a separate desk for each person)
+
+Each extra login gets a desk of its own on the same server and the same address: its own database
+(trade history, paper trades), simulator session, broker tokens, Telegram settings and exit guard, in
+`/opt/optionselling/users/<name>`. Its services cannot read the first desk's folders, and the first
+desk's services cannot read theirs. Both people open the same address; the login page sends each one to
+their own desk.
+
+1. List the person in `/opt/optionselling/desk_users`, one `name port` a line, lower-case name, a free port:
+
+   ```
+   bharat 8766
+   ```
+
+2. Choose their password on the server (it is asked for, never typed on the command line):
+
+   ```
+   sudo mkdir -p /opt/optionselling/users/bharat/.config/optionselling
+   sudo chown -R desk:desk /opt/optionselling/users
+   sudo -u desk -H env PYTHONPATH=/opt/optionselling/app /opt/optionselling/venv/bin/python -m optionselling.cli \
+     set-login --username bharat --login-file /opt/optionselling/users/bharat/.config/optionselling/desk_login.json
+   ```
+
+3. Deploy as usual (`.\cloud\server.ps1 -Server <ip>`). It starts `optionselling-desk-bharat` and
+   `optionselling-exits-bharat` and adds the routing to Caddy. Logs: `journalctl -u optionselling-desk-bharat`.
+
+To remove someone, delete their line, deploy, then `sudo systemctl disable --now optionselling-desk-<name>
+optionselling-exits-<name>`; their folder stays until you delete it.
