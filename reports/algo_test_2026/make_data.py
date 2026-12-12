@@ -20,6 +20,9 @@ out = {k: r[k] for k in ("built", "start", "end", "sessions", "limits", "nifty",
                          "recorded_until", "signals_by_day")}
 out["book"] = rnd(r["book"])
 out["book_zero"] = rnd(r["book_zero"])
+out["book_free"] = rnd(r["book_free"])
+out["book_buy"] = rnd(r["book_buy"])
+out["registered"] = rnd(r["registered"])
 out["design"] = {k: v for k, v in r["design"].items() if k != "grid"}
 (HERE / "data.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
 print((HERE / "data.json").stat().st_size)

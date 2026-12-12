@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Algo test report</title>
-<meta name="claude:search" content="A backtest report of a Nifty options trading algo over August to December 2026 that chooses between option buying, selling, spreads, iron condors and butterflies. A calendar, which can be minimised or maximised, colours each trading day green, red or grey by its profit; clicking a day opens every trade with its legs, prices, lots, margin, costs, the most profit and loss it reached while open, the reason for entry and exit, and every signal it weighed. It also compares three ways of trading and lists each model's error over the period, like a trading journal or a P&L calendar.">
+<meta name="claude:search" content="A backtest report of a Nifty options trading algo over August to December 2026 that chooses between option buying, selling, spreads, iron condors and butterflies, with free runs without trade limits, an option-buying-only run and all 61 registered strategies at reward to risk 1:2. A calendar, which can be minimised or maximised, colours each trading day green, red or grey by its profit; clicking a day opens every trade with its legs, prices, lots, margin, costs, the most profit and loss it reached while open, the reason for entry and exit, and every signal it weighed. It also compares five ways of trading and lists each model's error over the period, like a trading journal or a P&L calendar.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -120,13 +120,15 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 <body>
 <header class="band hero"><div class="in">
   <p class="mut">Nifty options algo · test run 10 Aug to 11 Dec 2026 · 85 trading days · capital ₹2,50,000</p>
-  <h1>Set before the test, the algo found nothing worth trading in four months; at a 0R bar it made 12 trades for +₹8,560</h1>
-  <p>For every signal the algo now weighs buying, selling, debit and credit spreads, and at the close an iron condor or butterfly, each with a target 2 to 4 times its risk, and a trade model fitted only on earlier data picks one. It trades only when the expected result clears a bar, within your limits: 3 trades a day intraday and multi-day together, one multi-day position at a time, one BTST on top. After costs almost every choice was expected to lose, so the bar set on 2025–26 data took nothing; the 0R view shows what it does when it takes everything it expects to profit from.</p>
+  <h1>Free to trade everything, the algo lost money; the profit in these four months was in buying options for several days</h1>
+  <p>Three free runs, no limit on trades, every one planned at reward:risk 1:2 or better. Every signal traded with the instrument the model picked: 302 trades, −₹74,920. Every signal bought as a call or put: 492 trades, −₹87,272, ₹39,815 of it costs. All 61 registered strategies at every close, held to expiry with a 1:2 stop and target: the buying strategies made +₹5.6 lakh together (strap +₹2.09 lakh, long call +₹1.00 lakh) and the selling ones lost ₹7.7 lakh, but the ranker picked a short straddle nearly every day (−₹71,647). Your limited algo (last two buttons) took 0 trades as set, 12 at a 0R bar.</p>
   <div class="figs" id="figs"><div class="fig"><b>…</b><span id="load">loading the test results</span></div></div>
   <div class="seg" role="group" aria-label="Which way of trading colours the calendar">
-    <button type="button" id="t-book" data-t="book" aria-pressed="false">As set: bar chosen before the test</button>
-    <button type="button" id="t-zero" data-t="zero" aria-pressed="true">Bar at 0R: any trade it expects to profit</button>
-    <button type="button" id="t-credit" data-t="credit" aria-pressed="false">Credit trades: ranker's pick</button>
+    <button type="button" id="t-free" data-t="free" aria-pressed="true">Free run: every signal</button>
+    <button type="button" id="t-buy" data-t="buy" aria-pressed="false">Free run: option buying</button>
+    <button type="button" id="t-reg" data-t="reg" aria-pressed="false">Registered strategies</button>
+    <button type="button" id="t-zero" data-t="zero" aria-pressed="false">With limits, bar at 0R</button>
+    <button type="button" id="t-book" data-t="book" aria-pressed="false">With limits, as set</button>
   </div>
   <div class="trackline" id="trackline"></div>
 </div></header>
@@ -150,7 +152,10 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
   <h2>What it traded</h2>
   <p class="mut" id="mixnote"></p>
   <div class="mix" id="mix"></div>
-  <h3 style="margin-top:26px">Why it mostly sells options</h3>
+  <h3 style="margin-top:26px">Every registered strategy over the test</h3>
+  <p class="mut">The desk's registered strategies (60 of the 61 could be built with a 1:2 stop and target), opened at every close on NSE's closing prices and held to the weekly expiry with a stop and a target twice as far (1:2), checked at each close; 1 lot, after costs.</p>
+  <div class="scroll"><table id="regtot" class="stack"></table></div>
+  <h3 style="margin-top:26px">Why the model leans to selling</h3>
   <p class="mut">Every signal from Jan 2018 to 7 Aug 2026 simulated in every instrument (all its targets, trailing on and off), 1 lot, after charges and slippage. This is what the trade model learned from: what it would have made on average, with no model choosing.</p>
   <div class="scroll"><table id="evid" class="stack"></table></div>
   <h3 style="margin-top:26px">How it chose the bar</h3>
@@ -166,7 +171,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
   <h2>How to read this test</h2>
-  <p>Signals: the six intraday rules from 09:30 to 14:30, and at 15:20 the four daily rules on the day so far plus an iron condor and an iron butterfly offered every day. For each signal the algo weighs every instrument (buy, sell, debit spread, credit spread; condor or butterfly at the close) with a target of 2, 3 or 4 times the risk, trailing or not, and the trade model's expected result picks one. It trades only if that clears the bar, so it can wait all day, trade at the close, or not trade.</p>
+  <p>Signals: the six intraday rules from 09:30 to 14:30, and at 15:20 the four daily rules on the day so far plus an iron condor and an iron butterfly offered every day. For each signal the algo weighs every instrument (buy, sell, debit spread, credit spread; condor or butterfly at the close) with a target of 2, 3 or 4 times the risk, trailing or not, and the trade model's expected result picks one. The free runs trade every signal, limited only by sizing (1% risk, 2% overnight; a signal whose one lot risks more is skipped) and by margin within capital, which is why about a third of the free run's signals were skipped while sold positions were open. The views with your limits trade only above the bar. The registered strategies are a separate test: each of the desk's 61 built at every close and held to the weekly expiry.</p>
   <p>Your limits: 3 trades a day intraday and multi-day together, only one multi-day position at a time, one BTST on top, reward at least twice the risk. Defaults to approve or change: risk at the stop 1% of capital intraday and 2% for BTST and multi-day, loss limits 3% a day and 6% a week, event blackouts, margin of open positions within capital.</p>
   <p>Nothing here saw the test months: the trade model was fitted on data before 10 Aug 2026 and its bars chosen on Jan 2025 to Aug 2026. Option prices are INDstocks' recorded 1-minute candles where they exist (to 8 Dec; the estimator after). Costs: ₹20 an order on every leg, STT, exchange and SEBI fees, stamp duty, GST, and slippage of 0.3% (1.2% on stops). Credit trades: the desk ranker's pick on NSE closing prices, held to expiry; it was trained on data that includes these months, so it is shown only as a reference.</p>
 </div></section>
@@ -187,9 +192,10 @@ const nice = (s) => { const d = dmy(s); return `${["Sun","Mon","Tue","Wed","Thu"
 const KEYS = {short_straddle:"Short straddle",short_strangle:"Short strangle",iron_condor:"Iron condor",iron_butterfly:"Iron butterfly",bull_put_spread:"Bull put spread",bear_call_spread:"Bear call spread"};
 const REASON = {stop:"stop",target:"target",trail:"trailing stop",time:"time exit",premium_stop:"premium stop",expiry:"expiry","next close":"next close"};
 const STYLE = {intraday:"Intraday",btst:"BTST",swing:"Multi-day",neutral:"Multi-day, to expiry"};
-let D = null, track = "zero", sel = null;
-const byDay = {book: {}, zero: {}, credit: {}};
-const LIST = {book: "book", zero: "book_zero"};
+let D = null, track = "free", sel = null;
+const byDay = {book: {}, zero: {}, free: {}, buy: {}, reg: {}};
+const LIST = {book: "book", zero: "book_zero", free: "book_free", buy: "book_buy"};
+const SNAME = (k) => k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 function stats(t) {
   const days = D.sessions, net = days.map((d) => dayNet(t, d));
@@ -200,27 +206,32 @@ function stats(t) {
     none: net.filter((v) => v == null).length, dd, best: Math.max(0, ...traded), worst: Math.min(0, ...traded)};
 }
 function dayNet(t, d) {
-  if (t === "book" || t === "zero") { const x = byDay[t][d]; return x ? x.reduce((a, b) => a + b.book_net, 0) : null; }
-  if (t === "credit") { const c = byDay.credit[d]; if (!c || !c.pick) return null; return c.trades.find((x) => x.key === c.pick).pnl; }
+  if (LIST[t]) { const x = byDay[t][d]; return x ? x.reduce((a, b) => a + b.book_net, 0) : null; }
+  if (t === "reg") { const c = byDay.reg[d]; if (!c || !c.pick) return null; return c.trades.find((x) => x.key === c.pick).pnl; }
   return null;
 }
 function figs() {
   const s = stats(track);
   let items;
-  if (track !== "credit") {
+  if (LIST[track]) {
     const b = D[LIST[track]], costs = b.reduce((a, t) => a + t.book_costs, 0), wins = b.filter((t) => t.book_net > 0).length;
     items = [[srs(s.net), "net after costs", cls(s.net)], [inr(b.length), `trades, ${b.length ? Math.round(100 * wins / b.length) : 0}% won`],
       [`${s.win} / ${s.loss} / ${s.none}`, "green / red / grey days"], [rs(s.dd), "deepest fall from a peak", "neg"],
       [rs(costs), "costs and charges paid"], [rs(Math.max(0, ...b.map((t) => t.margin))), "most margin for one trade"]];
   } else {
-    const done = D.credit.days.filter((d) => d.pick), st = D.credit.days.reduce((a, d) => a + d.trades.find((x) => x.key === "short_straddle").pnl, 0);
-    items = [[srs(s.net), "ranker's picks, 1 lot", cls(s.net)], [srs(st), "plain short straddle every day", cls(st)],
-      [`${s.win} / ${s.loss} / ${s.none}`, "green / red / grey days"], [inr(done.length), "days it picked a trade"], [rs(s.dd), "deepest fall from a peak", "neg"]];
+    const days = D.registered.days, picks = days.map((d) => d.trades.find((x) => x.key === d.pick));
+    const buys = picks.filter((x) => x.family === "buying").length, top = D.registered.totals[0];
+    items = [[srs(s.net), "ranker's pick each close, 1 lot", cls(s.net)], [`${days.length} × ${D.registered.totals.length}`, "days × strategies run"],
+      [`${s.win} / ${s.loss} / ${s.none}`, "green / red / grey days"], [`${buys} / ${picks.length}`, "picks on the buying side"],
+      [srs(top.net), `best over the test: ${SNAME(top.key)}`, cls(top.net)], [rs(s.dd), "deepest fall from a peak", "neg"]];
   }
   $("figs").innerHTML = items.map(([v, l, c]) => `<div class="fig"><b class="${c || ""}">${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
   $("trackline").textContent = {book: `As set: per signal the trade model picks the instrument and target, and trades only above the bar chosen on Jan 2025 – Aug 2026 (${D.design.tau.intraday}R intraday, ${D.design.tau.overnight}R overnight). The risk book sizes it and enforces your limits.`,
-    zero: `Bar at 0R: the same algo taking every trade the model expects to make money after costs (it never takes one it expects to lose). ${D.design.positive} of ${D.design.candidates} signals in the test had such a choice.`,
-    credit: "Credit trades: the desk ranker's pick from six option-selling structures each close, held to expiry. Colour is the result of the trade opened that day."}[track];
+    zero: `With your limits, bar at 0R: every trade the model expects to make money after costs (it never takes one it expects to lose). ${D.design.positive} of ${D.design.candidates} signals in the test had such a choice.`,
+    free: "Free run: every signal is traded, with no limit on how many or how many at once and no bar. The trade model only picks each one's instrument and target among choices planned at reward:risk 1:2 or better; sizing at 1% risk (2% overnight) and margin within capital stay.",
+    buy: "Free run, option buying only: every signal bought as a call (Nifty up) or a put (Nifty down), target 2 to 4 times the risk picked by the model, stop on Nifty; no limits beyond sizing and margin.",
+    reg: "Registered strategies: all 61 of the desk's strategies built at every close on NSE's closing prices and held to the weekly expiry, each with a stop and a target twice as far (1:2), checked at each close. The colour is the ranker's pick that day; the table below has every strategy.",
+  }[track];
 }
 function calendar() {
   const set = new Set(D.sessions), start = dmy(D.start), end = dmy(D.end);
@@ -286,10 +297,10 @@ function runBox(t) {
     <div><span>Most loss it reached</span><b class="neg">${srs(t.book_mae)}${r(t.book_mae)}</b> at ${esc(when(t.mae_ts))}</div>
     <div><span>Exit</span><b class="${cls(ex)}">${srs(ex)}${r(ex)}</b>${t.book_mfe > 0 && ex < t.book_mfe ? `, gave back ${rs(t.book_mfe - ex)} from the best` : ""}</div></div></div>`;
 }
-function sigTable(list, zero) {
+function sigTable(list, tk) {
   if (!list.length) return `<p class="mut">No signal this day.</p>`;
-  return `<div class="scroll"><table class="stack"><thead><tr><th class="l">Time</th><th class="l">Signal</th><th class="l">Best choice</th><th>Expected</th><th>Result, 1 lot</th><th class="l">Decision</th></tr></thead><tbody>${list.map((x) =>
-    `<tr><td class="l">${esc(x.time)}</td><td class="l">${esc(x.rule === "neutral" ? "range sale" : x.rule)} · ${esc(STYLE[x.style])}</td><td class="l">${esc(x.inst)}, ${x.target_r}R</td><td>${x.pred >= 0 ? "+" : ""}${x.pred}R</td><td class="${cls(x.net)}">${srs(x.net)}</td><td class="l">${(zero ? x.taken0 : x.taken) ? "<b>taken</b>" : esc(zero ? x.why0 : x.why)}</td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="scroll"><table class="stack"><thead><tr><th class="l">Time</th><th class="l">Signal</th><th class="l">Choice</th><th>Expected</th><th>Result, 1 lot</th><th class="l">Decision</th></tr></thead><tbody>${list.filter((x) => x.st[tk]).map((x) => { const v = x.st[tk];
+    return `<tr><td class="l">${esc(x.time)}</td><td class="l">${esc(x.rule === "neutral" ? "range sale" : x.rule)} · ${esc(STYLE[x.style])}</td><td class="l">${esc(v.inst)}, ${v.r}R</td><td>${v.pred >= 0 ? "+" : ""}${v.pred}R</td><td class="${cls(v.net)}">${srs(v.net)}</td><td class="l">${v.ok ? "<b>taken</b>" : esc(v.why)}</td></tr>`; }).join("")}</tbody></table></div>`;
 }
 function panel(k) {
   sel = k;
@@ -301,17 +312,18 @@ function panel(k) {
     <div class="nav"><button type="button" id="prev" ${i <= 0 ? "disabled" : ""}>← Previous day</button> <button type="button" id="next" ${i >= D.sessions.length - 1 ? "disabled" : ""}>Next day →</button></div></div>
     <p class="mut">Nifty opened ${inr(n.open, 1)}, high ${inr(n.high, 1)}, low ${inr(n.low, 1)}, closed ${inr(n.close, 1)} (${n.open ? ((n.close / n.open - 1) * 100).toFixed(2) : "—"}% on the day).${ev.length ? " Events: " + ev.map(esc).join("; ") + "." : ""}</p>`;
   const sigs = D.signals_by_day[k] || [];
-  if (track !== "credit") {
+  if (LIST[track]) {
     const tr = byDay[track][k] || [];
     body += tr.length ? tr.map(tradeCard).join("") : `<p>The book took no trade this day.</p>`;
-    body += `<details${tr.length ? "" : " open"}><summary>Every signal the algo weighed this day (${sigs.length})</summary>${sigTable(sigs, track === "zero")}</details>`;
+    body += `<details${tr.length ? "" : " open"}><summary>Every signal the algo weighed this day (${sigs.length})</summary>${sigTable(sigs, track === "book" ? "set" : track)}</details>`;
   } else {
-    const c = byDay.credit[k];
-    if (!c) body += `<p>No credit trade could be formed this day (expiry day or missing closing chain).</p>`;
+    const c = byDay.reg[k];
+    if (!c) body += `<p>No registered strategy could be built this day (expiry day or missing closing chain).</p>`;
     else {
-      body += `<p>${c.pick ? `The ranker picked <b>${esc(KEYS[c.pick])}</b>, expecting ${(100 * c.trades.find((x) => x.key === c.pick).expected).toFixed(2)}% of the capital it ties up.` : "The ranker expected no structure to make money: no trade."} Opened at the close, held to the ${nice(c.expiry)} expiry with the stop and target checked at each close.</p>
-      <div class="scroll"><table class="stack"><thead><tr><th class="l">Structure</th><th>Expected</th><th>Result</th><th>% of capital</th><th>Capital tied up</th><th class="l">Exit</th></tr></thead><tbody>${c.trades.map((t) =>
-        `<tr><td class="l">${esc(KEYS[t.key] || t.key)}${t.key === c.pick ? " <b>(pick)</b>" : ""}</td><td>${(100 * t.expected).toFixed(2)}%</td><td class="${cls(t.pnl)}">${srs(t.pnl)}</td><td class="${cls(t.ret)}">${(100 * t.ret).toFixed(2)}%</td><td>${rs(t.capital)}</td><td class="l">${esc(REASON[t.exit] || t.exit)}</td></tr>`).join("")}</tbody></table></div>`;
+      const pk = c.trades.find((x) => x.key === c.pick), sorted = [...c.trades].sort((a, b) => b.pnl - a.pnl);
+      body += `<p>The ranker picked <b>${esc(SNAME(c.pick))}</b> (${esc(pk.family)} side): risk ${rs(pk.risk)}, target ${srs(pk.target)}, ${esc(REASON[pk.exit] || pk.exit)} after ${pk.sessions} session${pk.sessions > 1 ? "s" : ""}, ${srs(pk.pnl)} after ${rs(pk.costs)} costs. Opened at the close, held to the ${nice(c.expiry)} expiry.</p>
+      <details><summary>All ${c.trades.length} strategies this day, best first</summary><div class="scroll"><table class="stack"><thead><tr><th class="l">Strategy</th><th class="l">Side</th><th>Risk</th><th>Target</th><th class="l">Exit</th><th>Result</th></tr></thead><tbody>${sorted.map((t) =>
+        `<tr><td class="l">${esc(SNAME(t.key))}${t.key === c.pick ? " <b>(pick)</b>" : ""}</td><td class="l">${esc(t.family)}</td><td>${rs(t.risk)}</td><td>${srs(t.target)}</td><td class="l">${esc(REASON[t.exit] || t.exit)}, ${t.sessions}d</td><td class="${cls(t.pnl)}">${srs(t.pnl)}</td></tr>`).join("")}</tbody></table></div></details>`;
     }
   }
   $("panel").innerHTML = body;
@@ -323,9 +335,7 @@ function equity() {
   const pts = []; let cum = 0;
   for (const d of D.sessions) { const v = dayNet(track, d); cum += v || 0; pts.push([d, cum]); }
   let extra = "";
-  if (track === "credit") {
-    let c2 = 0; extra = D.sessions.map((d) => { const c = byDay.credit[d]; c2 += c ? c.trades.find((x) => x.key === "short_straddle").pnl : 0; return c2; });
-  }
+
   const all = pts.map((p) => p[1]).concat(extra || [], [0]);
   const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
   const x = (i) => pad.l + (W - pad.l - pad.r) * i / Math.max(pts.length - 1, 1), y = (v) => pad.t + (H - pad.t - pad.b) * (hi - v) / span;
@@ -338,8 +348,8 @@ function equity() {
     ${extra ? `<path d="${line(extra)}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 4" opacity=".6"/>` : ""}
     <path d="${line(pts.map((p) => p[1]))}" fill="none" stroke="${last >= 0 ? "var(--em)" : "var(--loss)"}" stroke-width="2.5"/>
     <circle id="dot" r="4" fill="currentColor" style="display:none"/>`;
-  $("eqtitle").textContent = track === "credit" ? "Running result of the ranker's picks" : "Running profit and loss";
-  $("eqnote").textContent = track === "credit" ? "Solid: the ranker's picks. Dashed: a plain short straddle opened every day. 1 lot each, after costs." :
+  $("eqtitle").textContent = track === "reg" ? "Running result of the ranker's registered-strategy picks" : "Running profit and loss";
+  $("eqnote").textContent = track === "reg" ? "1 lot each, after costs, counted on the day each trade opened." :
     "After costs and slippage, at the lots the risk book chose; each point is a day's close.";
   svg.onmousemove = (e) => {
     const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(pts.length - 1, Math.round((e.clientX - r.left - pad.l) / (W - pad.l - pad.r) * (pts.length - 1))));
@@ -351,10 +361,10 @@ function equity() {
   svg.onmouseleave = () => { $("tip").style.display = "none"; const d = svg.querySelector("#dot"); if (d) d.style.display = "none"; };
 }
 function mix() {
-  const b = track === "credit" ? D.book_zero : D[LIST[track]], groups = [
+  const b = D[LIST[track]] || D.book_free, groups = [
     ["Instrument", (t) => t.name], ["Holding", (t) => STYLE[t.style]], ["Entry time", (t) => { const h = Number(t.entry_ts.slice(11, 13)), m = Number(t.entry_ts.slice(14, 16)); return h < 10 ? "09:15–10:00" : h < 12 ? "10:00–12:00" : h < 14 ? "12:00–14:00" : (h === 15 && m >= 20) ? "At the close, 15:21" : "14:00–15:20"; }],
     ["Target", (t) => `${t.rr >= 2.95 ? Math.round(t.rr) : Number(t.rr).toFixed(1)} : 1 planned`], ["Signal", (t) => t.rule === "neutral" ? "range sale" : t.rule]];
-  $("mixnote").textContent = track === "book" ? "As set, the algo took no trade in the test, so this shows nothing; switch to the 0R bar above." : `The trades ${track === "zero" ? "at the 0R bar" : "at the 0R bar (the credit view has its own table in each day)"}: count and net after costs.`;
+  $("mixnote").textContent = track === "book" ? "As set, the algo took no trade in the test, so this shows nothing; pick another view above." : `${{zero: "With limits, bar at 0R", free: "Free run, every signal", buy: "Free run, option buying", reg: "Free run, every signal (registered strategies have their table below)"}[track]}: count and net after costs.`;
   if (!b.length) { $("mix").innerHTML = `<p>No trades.</p>`; }
   else $("mix").innerHTML = groups.map(([title, key]) => {
     const g = {}; for (const t of b) { const k = key(t); (g[k] ||= {n: 0, net: 0}); g[k].n++; g[k].net += t.book_net; }
@@ -362,6 +372,8 @@ function mix() {
     return `<div><h3>${esc(title)}</h3>${rows.map(([k, v]) => `<div class="mrow"><span>${esc(k)}</span><span class="bx"><i style="width:${(100 * v.n / mx).toFixed(1)}%"></i></span><b class="${cls(v.net)}">${v.n} · ${short(Math.round(v.net))}</b></div>`).join("")}</div>`;
   }).join("");
   const d = D.design, ch = Object.entries(d.choices);
+  $("regtot").innerHTML = `<thead><tr><th class="l">Strategy</th><th class="l">Side</th><th>Trades</th><th>Won</th><th>Net</th></tr></thead><tbody>${D.registered.totals.map((a) =>
+    `<tr><td class="l">${esc(SNAME(a.key))}</td><td class="l">${esc(a.family)}</td><td>${a.n}</td><td>${Math.round(100 * a.won / a.n)}%</td><td class="${cls(a.net)}">${srs(a.net)}</td></tr>`).join("")}</tbody>`;
   const ev = [...d.evidence].sort((a, c) => c.avg_r - a.avg_r);
   $("evid").innerHTML = `<thead><tr><th class="l">Instrument</th><th class="l">Holding</th><th>Cases</th><th>Won</th><th>Average per lot</th><th>Average R</th></tr></thead><tbody>${ev.map((e) =>
     `<tr><td class="l">${esc(e.instrument)}</td><td class="l">${esc(STYLE[e.style])}</td><td>${inr(e.n)}</td><td>${e.win_pct}%</td><td class="${cls(e.avg_net)}">${srs(e.avg_net)}</td><td class="${cls(e.avg_r)}">${e.avg_r >= 0 ? "+" : ""}${e.avg_r}</td></tr>`).join("")}</tbody>`;
@@ -430,9 +442,11 @@ fetch("data.json").then((r) => r.json()).then((data) => {
   D = data;
   for (const t of D.book) (byDay.book[t.entry_ts.slice(0, 10)] ||= []).push(t);
   for (const t of D.book_zero) (byDay.zero[t.entry_ts.slice(0, 10)] ||= []).push(t);
-  for (const c of D.credit.days) byDay.credit[c.day] = c;
+  for (const c of D.registered.days) byDay.reg[c.day] = c;
+  for (const t of D.book_free) (byDay.free[t.entry_ts.slice(0, 10)] ||= []).push(t);
+  for (const t of D.book_buy) (byDay.buy[t.entry_ts.slice(0, 10)] ||= []).push(t);
   draw(); errors();
-  const firstGreen = D.sessions.find((d) => (dayNet("zero", d) || 0) > 0);
+  const firstGreen = D.sessions.find((d) => (dayNet("free", d) || 0) > 0);
   if (firstGreen) panel(firstGreen);
 }).catch((err) => { $("load").textContent = "Could not load the results: " + err; });
 }

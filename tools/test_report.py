@@ -247,22 +247,27 @@ def algo_book(lab, start: date, end: date, events, limits, charges) -> dict:
     def iso(i):
         return pd.Timestamp(mkt.ts[int(i)]).isoformat(timespec="minutes")
 
-    books, statuses = {}, {}
-    for name, tau in (("set", ch["tau"]), ("zero", {"intraday": 0.0, "overnight": 0.0})):
-        taken, log = tl.run_book(best, cands, mkt, limits, events, tau, col, charges)
-        statuses[name] = {c: (ok, why) for c, ok, why in log}
+    free = RiskLimits(**tl.FREE_LIMITS)
+    rr2 = test[test["rr"] >= limits.min_reward_risk - 1e-9]
+    runs = {"set": (best, limits, ch["tau"], False), "zero": (best, limits, {"intraday": 0.0, "overnight": 0.0}, False),
+            "free": (tl.best_variants(rr2, col), free, {"intraday": -1e9, "overnight": -1e9}, True),
+            "buy": (tl.best_variants(rr2[rr2["instrument"] == "buy"], col), free, {"intraday": -1e9, "overnight": -1e9}, True)}
+    books, signals = {}, {}
+    for name, (bv, lim, tau, take_all) in runs.items():
+        taken, log = tl.run_book(bv, cands, mkt, lim, events, tau, col, charges, take_all=take_all)
         books[name] = [fmt_algo_trade(t, cands, f, daily, mkt, tau, n_var, col, iso) for t in taken]
+        status = {c: (ok, why) for c, ok, why in log}
+        for r in bv.join(cands, on="cand").to_dict("records"):
+            day = pd.Timestamp(mkt.ts[int(r["i"])]).date().isoformat()
+            key = (int(r["i"]), r["rule"], r["style"])
+            row = signals.setdefault(day, {}).setdefault(key, {"time": iso(r["i"])[11:16], "rule": r["rule"],
+                                                                "style": r["style"], "st": {}})
+            ok, why = status.get(r["cand"], (False, "not reached"))
+            row["st"][name] = {"ok": ok, "why": why, "inst": tl.NAMES[r["instrument"]], "r": r["target_r"],
+                               "pred": round(float(r[col]), 2), "net": round(float(r["net"]))}
+        print(f"  {name}: {len(taken)} trades, net {sum(t['book_net'] for t in books[name]):,.0f}", flush=True)
+    signals = {d: [v for _, v in sorted(rows.items())] for d, rows in signals.items()}
     trades = books["set"]
-    status, status0 = statuses["set"], statuses["zero"]
-    signals = {}
-    for r in best.join(cands, on="cand").sort_values("entry_i").to_dict("records"):
-        ok, why = status.get(r["cand"], (False, "not reached"))
-        ok0, why0 = status0.get(r["cand"], (False, "not reached"))
-        day = pd.Timestamp(mkt.ts[int(r["i"])]).date().isoformat()
-        signals.setdefault(day, []).append({
-            "time": iso(r["i"])[11:16], "rule": r["rule"], "style": r["style"], "inst": tl.NAMES[r["instrument"]],
-            "target_r": r["target_r"], "pred": round(float(r[col]), 2), "net": round(float(r["net"])), "taken": ok,
-            "why": why, "taken0": ok0, "why0": why0})
     hist = pd.read_parquet(folder / "outcomes.parquet", columns=["cand", "instrument", "net", "r"])
     hist = hist.join(cands[["i", "style"]], on="cand")
     hist = hist[mkt.ts[hist["i"].to_numpy()] < np.datetime64(pd.Timestamp(start))]
@@ -278,7 +283,7 @@ def algo_book(lab, start: date, end: date, events, limits, charges) -> dict:
             pm = test[k].to_numpy()
             e["r_mae"] = round(float(np.mean(np.abs(np.clip(test["r"], -3, 6) - pm))), 2)
             errs.append(e)
-    for name, label in (("set", "as set"), ("zero", "at a 0R bar")):
+    for name, label in (("set", "as set"), ("zero", "at a 0R bar"), ("free", "free run"), ("buy", "free run, buying only")):
         tr = books[name]
         if tr:
             errs.append({"model": f"The algo's chosen trades, {label}", "what": "a trade it took makes money after costs",
@@ -289,7 +294,8 @@ def algo_book(lab, start: date, end: date, events, limits, charges) -> dict:
                          "r_real_mean": round(float(np.mean([t["r"] for t in tr])), 2),
                          "note": f"model: {ch['label']}"})
     fit = json.loads((folder / "fit.json").read_text(encoding="utf-8"))
-    return {"trades": trades, "trades_zero": books["zero"], "signals": signals, "errors": errs,
+    return {"trades": trades, "trades_zero": books["zero"], "trades_free": books["free"], "trades_buy": books["buy"],
+            "signals": signals, "errors": errs,
             "design": {"model": ch["label"], "tau": ch["tau"], "valid_net": ch["valid_net"], "valid_trades": ch["valid_trades"],
                        "choices": {v["label"]: {"tau": v["tau"], "net": v["valid_net"], "trades": v["valid_trades"]}
                                    for v in choices.values()},
@@ -418,6 +424,121 @@ def credit_track(start: date, end: date) -> dict:
         x["complete"] = x["expiry"] <= (last_chain or end).isoformat()
     return {"days": days, "last_chain_day": last_chain.isoformat() if last_chain else None,
             "note": "shipped ranker (trained on data up to 10 Dec 2026, so these months are in its training)"}
+
+
+def rr_exit(b, family: str, reward_risk: float = 2.0):
+    """A defined stop and target with reward = reward_risk x risk (rupees, all lots): a debit position risks half
+    what it paid and targets reward_risk times that; a credit position targets half its most profit (half the
+    credit when that is open-ended) and stops at 1/reward_risk of the target. None when the structure cannot
+    reach the target (its most profit is below it) or has nothing at stake."""
+    from optionselling.strategies import extremes
+    prem = b.net_premium()                    # received (+) or paid (-) in rupees, as the desk counts it
+    mp, ml = extremes(b)
+    if abs(prem) < 1.0 * b.multiple:
+        return None
+    if prem < 0:                                # paid
+        loss = 0.5 * -prem
+        tgt = reward_risk * loss
+    else:
+        tgt = 0.5 * (mp if math.isfinite(mp) and mp > 0 else prem)
+        loss = tgt / reward_risk
+    if math.isfinite(mp) and mp < tgt:
+        return None
+    return loss, tgt
+
+
+def registered_track(start: date, end: date) -> dict:
+    """Every registered strategy (the desk's 61) built each close on NSE's closing chain, held to the weekly expiry
+    with a stop and a target at reward : risk 1:2 checked at each close; the ranker's top pick per day."""
+    from optionselling.config import DEFAULT
+    from optionselling.costs import CostModel
+    from optionselling.pricing import price_chain
+    from optionselling.ranker import Ranker, chain_closes, day_feature_table, real_value, replay_day
+    from optionselling.strategies import FULL_LIBRARY, build
+    from optionselling.trained import history_bars, load_model_json
+    from optionselling.training import chain_history
+
+    if not CHAIN_CSV.exists():
+        return {"days": [], "totals": []}
+    bars = history_bars()
+    ev = pd.read_csv(ROOT / "optionselling" / "trained" / "events_history.csv")
+
+    class E:
+        def __init__(self, d, imp):
+            self.day, self.importance = d, imp
+    table = day_feature_table(bars, [E(date.fromisoformat(r.day), int(r.importance)) for r in ev.itertuples()])
+    index = {b["day"]: t for t, b in enumerate(bars)}
+    value_at = real_value(chain_closes(CHAIN_CSV))
+    ranker = Ranker.from_dict(load_model_json("ranker")["model"])
+    costs = CostModel.from_settings(DEFAULT)
+    days_all = [date.fromisoformat(b["day"]) for b in bars]
+    keys = list(FULL_LIBRARY)
+    out, last_chain = [], None
+    for when, frame in chain_history(CHAIN_CSV, bars, cfg=DEFAULT):
+        d = when.date()
+        last_chain = d if last_chain is None or d > last_chain else last_chain
+        if d < start or d > end:
+            continue
+        t = index.get(d.isoformat())
+        if t is None or table[t] is None:
+            continue
+        try:
+            priced = price_chain(frame, DEFAULT, when)
+        except (ValueError, KeyError):
+            continue
+        e = table[t]["_expiry"]
+        expiry = days_all[e]
+        rows = replay_day(bars, t, table[t], DEFAULT, keys, priced=priced, value_at=value_at)
+        if not rows:
+            continue
+        pred = dict(zip([r["key"] for r in rows], ranker.predict(rows)))
+        path = [(days_all[j], float(bars[j]["close"]), float(bars[j]["vix_close"])) for j in range(t + 1, e + 1)]
+        trades = []
+        for key in keys:
+            tpl = FULL_LIBRARY[key]
+            try:
+                b = build(tpl, priced, expiry, cfg=DEFAULT)
+            except (ValueError, KeyError):
+                continue
+            lv = rr_exit(b, tpl.family)
+            if lv is None or key not in pred:
+                continue
+            loss, tgt = lv
+            trip = costs.round_trip(b.legs, b.multiple)
+            res, why, held = None, "expiry", len(path)
+            for j, (day, spot, vix) in enumerate(path, start=1):
+                v = value_at(b, day, spot, vix, None)
+                if v is None:
+                    continue
+                gross = v
+                if day >= expiry:
+                    res, why, held = gross, "expiry", j
+                    break
+                if gross <= -loss:
+                    res, why, held = gross, "stop", j
+                    break
+                if gross >= tgt:
+                    res, why, held = gross, "target", j
+                    break
+                res = gross
+            if res is None:
+                continue
+            trades.append({"key": key, "family": tpl.family, "expected": fnum(pred[key], 5), "risk": fnum(loss, 0),
+                           "target": fnum(tgt, 0), "pnl": fnum(res - trip, 0), "costs": fnum(trip, 0), "exit": why,
+                           "sessions": held, "legs": len(b.legs)})
+        if not trades:
+            continue
+        pick = max(trades, key=lambda x: x["expected"])["key"]
+        out.append({"day": d.isoformat(), "expiry": expiry.isoformat(), "pick": pick,
+                    "complete": expiry <= (last_chain or end), "trades": trades})
+    tot = {}
+    for day in out:
+        for x in day["trades"]:
+            a = tot.setdefault(x["key"], {"key": x["key"], "family": x["family"], "n": 0, "net": 0.0, "won": 0})
+            a["n"] += 1
+            a["net"] += x["pnl"]
+            a["won"] += x["pnl"] > 0
+    return {"days": out, "totals": sorted(tot.values(), key=lambda a: -a["net"])}
 
 
 def auc(y, p):
@@ -603,6 +724,8 @@ def main() -> None:
     print(f"algo: {len(algo['trades'])} trades, net {sum(t['book_net'] for t in algo['trades']):,.0f} "
           f"{time.time() - t0:.0f}s", flush=True)
     credit = credit_track(start, end)
+    registered = registered_track(start, end)
+    print(f"registered strategies: {len(registered['days'])} days {time.time() - t0:.0f}s", flush=True)
     print(f"credit days {len(credit['days'])} {time.time() - t0:.0f}s", flush=True)
     sessions = sorted({d for d in lab.mkt.days if start <= d <= end})
     errors = algo["errors"] + model_errors(start, end, trades, est, credit) + desk_model_errors(start, end, args.server_db)
@@ -622,6 +745,9 @@ def main() -> None:
         "events": ev_days,
         "book": algo["trades"],
         "book_zero": algo["trades_zero"],
+        "book_free": algo["trades_free"],
+        "book_buy": algo["trades_buy"],
+        "registered": registered,
         "signals_by_day": algo["signals"],
         "design": algo["design"],
         "rule_trades": [{k: t.get(k) for k in TRADE_KEYS} for t in trades.to_dict("records")],

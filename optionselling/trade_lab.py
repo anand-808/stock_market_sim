@@ -578,9 +578,10 @@ def best_variants(pred: pd.DataFrame, col: str) -> pd.DataFrame:
     return p.loc[p.groupby("cand")[col].idxmax().to_numpy()]
 
 
-def run_book(best: pd.DataFrame, cands: pd.DataFrame, mkt: Market, limits, events, tau: dict, col: str, charges):
+def run_book(best: pd.DataFrame, cands: pd.DataFrame, mkt: Market, limits, events, tau: dict, col: str, charges,
+             take_all: bool = False):
     """The chosen variants in time order through the risk book. tau: {"intraday": bar, "overnight": bar} in R.
-    Returns (trades taken, [(candidate, taken, why not)])."""
+    take_all: no bar and no expected-profit check (the free run). Returns (trades, [(candidate, taken, why not)])."""
     from .algo_risk import AlgoRiskBook, TradePlan, choose
     df = best.join(cands, on="cand").sort_values(["entry_i", col], ascending=[True, False])
     book = AlgoRiskBook(limits)
@@ -594,7 +595,7 @@ def run_book(best: pd.DataFrame, cands: pd.DataFrame, mkt: Market, limits, event
         for t in g.to_dict("records"):
             cat = "intraday" if t["style"] == "intraday" else "overnight"
             pv = float(t[col])
-            if pv < tau[cat]:
+            if not take_all and pv < tau[cat]:
                 log.append((t["cand"], False, f"model expects {pv:+.2f}R, under the {tau[cat]:.2f}R bar"))
                 continue
             inst = t["instrument"]
@@ -602,7 +603,8 @@ def run_book(best: pd.DataFrame, cands: pd.DataFrame, mkt: Market, limits, event
             plan = TradePlan(source=str(t["cand"]), style="swing" if t["style"] == "neutral" else t["style"],
                              side=int(t["side"]), buying=inst in ("buy", "debit_spread"), premium=float(prem),
                              loss_per_unit=float(t["risk"]) / LOT_SIZE, gain_per_unit=float(t["rr"] * t["risk"]) / LOT_SIZE,
-                             lot_size=LOT_SIZE, margin_per_lot=float(t["margin_lot"]), expected_r=pv,
+                             lot_size=LOT_SIZE, margin_per_lot=float(t["margin_lot"]),
+                             expected_r=max(pv, 1e-6) if take_all else pv,
                              until=pd.Timestamp(mkt.ts[int(t["last_i"])]).to_pydatetime())
             plans[plan.source] = (plan, t)
         remaining = [x[0] for x in plans.values()]
@@ -628,6 +630,11 @@ def run_book(best: pd.DataFrame, cands: pd.DataFrame, mkt: Market, limits, event
             log.append((t["cand"], True, ""))
             remaining = [x for x in remaining if x is not chosen]
     return taken, log
+
+
+FREE_LIMITS = dict(max_intraday_trades=10**6, max_btst_trades=10**6, max_multiday_open=10**6,
+                   max_intraday_open=10**6, max_btst_open=10**6, max_daily_loss=10.0, max_weekly_loss=10.0,
+                   pause_drawdown=10.0, event_min_importance=99)   # the free run: only sizing and margin remain
 
 
 TAU_GRID = (0.0, 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, math.inf)

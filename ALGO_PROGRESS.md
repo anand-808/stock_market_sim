@@ -230,6 +230,16 @@ reward : risk at least 1:2, chosen per trade.
   next to an intraday stop); only the rare multi-day signals were positive (buy +0.24R, sell +0.18R).
 - Not yet in the live engine: algo_auto still runs the old playbook (it gets the new limits).
 
+### 4.5 Free runs and the registered strategies (12 Dec 2026, the user asked: no trade limits, option buying, run the registered strategies, defined 1:2)
+- Free run, every signal (model picks instrument and target among 1:2+ plans, only sizing and margin limit):
+  302 trades, -Rs 74,920 (267 sells -18,067; 35 iron butterflies -56,853); 241 signals skipped for margin.
+- Free run, option buying only: 492 trades, -Rs 87,272 (costs 39,815); intraday buys lose, 2 BTST buys +2,740.
+- Registered strategies (`registered_track` in tools/test_report.py): 60 of the 61 built at every close on NSE
+  closing chains, held to weekly expiry, stop and target at 1:2 checked each close. Buying strategies +Rs 5.6L
+  together (strap +2.09L, long call +1.00L, long guts +0.92L), selling ones -Rs 7.7L; the ranker picked a short
+  straddle on 60 of 81 days (-71,647). The edge in this period was multi-day option buying, which matches the
+  evidence table (multi-day buys +0.24R since 2018). Idea: daily signals -> multi-day buying strategies.
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).

@@ -155,6 +155,7 @@
     pause_drawdown: ["Pause after a fall from the peak (%)", 100],
     max_intraday_trades: ["Trades a day, intraday and multi-day together", 1],
     max_btst_trades: ["BTST trades a day (on top)", 1], max_multiday_open: ["Multi-day positions open at once", 1],
+    max_intraday_open: ["Intraday positions open at once", 1], max_btst_open: ["BTST positions open at once", 1],
     min_reward_risk: ["Minimum reward : risk (every trade)", 1],
     risk_per_trade_overnight: ["Risk per BTST or multi-day trade (% of capital)", 100],
     max_premium_share: ["Premium of one trade, at most (% of capital)", 100],
