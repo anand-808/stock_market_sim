@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Algo test report</title>
-<meta name="claude:search" content="A backtest report of a Nifty options trading algo over August to December 2026. A calendar, which can be minimised to a compact strip or maximised to full screen, colours each trading day green, red or grey by its profit; clicking a day opens every trade with buy and sell prices, lots, margin, costs and the reason for entry and exit. It also compares three ways of trading and lists each model's error over the period, like a trading journal or a P&L calendar.">
+<meta name="claude:search" content="A backtest report of a Nifty options trading algo over August to December 2026. A calendar, which can be minimised to a compact strip or maximised to full screen, colours each trading day green, red or grey by its profit; clicking a day opens every trade with buy and sell prices, lots, margin, costs, the most profit and loss it reached while open, and the reason for entry and exit. It also compares three ways of trading and lists each model's error over the period, like a trading journal or a P&L calendar.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -60,6 +60,17 @@ button:focus-visible,.day:focus-visible{outline:3px solid var(--em);outline-offs
 .kv div span{display:block;font-size:13px;color:var(--mut)}
 .kv div b{font-weight:600}
 .why{margin:6px 0 0;font-size:15px}
+.run{margin:14px 0 4px}
+.run .track{position:relative;height:30px;background:var(--line);margin:30px 0 30px}
+.run .rng{position:absolute;top:8px;bottom:8px;background:linear-gradient(90deg,var(--loss),var(--loss) var(--z),var(--win) var(--z),var(--win))}
+.run .mk{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.run .mk span{position:absolute;left:50%;transform:translateX(-50%);font-size:13px;white-space:nowrap;color:var(--mut)}
+.run .mk.le span{left:0;transform:none}.run .mk.re span{left:auto;right:0;transform:none}
+.run .mk.up span{bottom:100%;margin-bottom:2px}.run .mk.dn span{top:100%;margin-top:2px}
+.run .mk.ex{width:4px;background:var(--em);top:-6px;bottom:-6px}
+.run .mk.ex.l{background:var(--loss)}
+.runrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 16px}
+.runrow div span{display:block;font-size:13px;color:var(--mut)}
 .why em{font-style:normal;font-weight:600}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:15px}
@@ -236,13 +247,33 @@ function tradeCard(t) {
       ["Gross", srs(t.book_gross), cls(t.book_gross)], ["Costs and charges", rs(t.book_costs)], ["Net", srs(t.book_net), cls(t.book_net)],
       ["Margin used", rs(t.margin)], ["Risk at the stop", rs(t.risk_rs)], ["Reward : risk", t.reward_risk ? t.reward_risk + "×" : "open-ended"],
       ["Exits chosen", t.variant], ["Days to expiry", inr(t.days_left, 1)]])}
+    ${runBox(t)}
     <p class="why"><em>Why it entered:</em> ${esc(t.entry_why)}.</p>
     <p class="why"><em>Why it exited:</em> ${esc(t.exit_why)}.${esc(trailNote)}</p></div>`;
 }
+function runBox(t) {
+  if (t.book_mfe == null) return "";
+  const stopRs = -t.risk_rs, tgtRs = t.reward_risk ? t.risk_rs * t.reward_risk : null, ex = t.book_gross;
+  const vals = [t.book_mae, t.book_mfe, stopRs, 0, ex].concat(tgtRs ? [tgtRs] : []);
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1, x = (v) => (100 * (v - lo) / span).toFixed(2);
+  const z = (100 * (0 - t.book_mae) / ((t.book_mfe - t.book_mae) || 1)).toFixed(1);
+  const edge = (v) => x(v) < 12 ? " le" : x(v) > 88 ? " re" : "";
+  const mk = (v, label, c) => `<i class="mk ${c}${edge(v)}" style="left:calc(${x(v)}% - 1px)"><span>${esc(label)}</span></i>`;
+  const when = (ts) => ts && ts.slice(0, 10) !== t.entry_ts.slice(0, 10) ? `${nice(ts.slice(0, 10))} ${hm(ts)}` : hm(ts);
+  const r = (v) => t.risk_rs ? ` (${(v / t.risk_rs).toFixed(2)}R)` : "";
+  return `<div class="run"><h3 style="font-size:16px">During the trade, before costs</h3>
+    <div class="track" role="img" aria-label="Worst ${srs(t.book_mae)}, best ${srs(t.book_mfe)}, exit ${srs(ex)}">
+      <i class="rng" style="left:${x(t.book_mae)}%;width:${(x(t.book_mfe) - x(t.book_mae)).toFixed(2)}%;--z:${z}%"></i>
+      ${mk(stopRs, "stop " + short(stopRs), "dn")}${tgtRs ? mk(tgtRs, "target " + short(tgtRs), "dn") : ""}${mk(0, "entry", "up")}
+      <i class="mk ex up${edge(ex)} ${ex < 0 ? "l" : ""}" style="left:calc(${x(ex)}% - 2px)"><span>exit ${short(ex)}</span></i></div>
+    <div class="runrow"><div><span>Most profit it reached</span><b class="pos">${srs(t.book_mfe)}${r(t.book_mfe)}</b> at ${esc(when(t.mfe_ts))}, option ₹${inr(t.mfe_prem, 2)}, Nifty best ${inr(t.spot_best, 1)}</div>
+    <div><span>Most loss it reached</span><b class="neg">${srs(t.book_mae)}${r(t.book_mae)}</b> at ${esc(when(t.mae_ts))}, option ₹${inr(t.mae_prem, 2)}, Nifty worst ${inr(t.spot_worst, 1)}</div>
+    <div><span>Exit</span><b class="${cls(ex)}">${srs(ex)}${r(ex)}</b>${t.book_mfe > 0 && ex < t.book_mfe ? `, gave back ${rs(t.book_mfe - ex)} from the best` : ""}</div></div></div>`;
+}
 function sigTable(list) {
   if (!list.length) return `<p class="mut">No rule gave a signal.</p>`;
-  return `<div class="scroll"><table class="stack"><thead><tr><th class="l">Time</th><th class="l">Rule</th><th class="l">Trade</th><th class="l">Exit</th><th>1 lot net</th></tr></thead><tbody>${list.map((t) =>
-    `<tr><td class="l">${hm(t.entry_ts)}–${hm(t.exit_ts)}</td><td class="l">${esc(t.rule)}</td><td class="l">${t.trade === "buy" ? "Buy" : "Sell"} ${inr(t.strike)} ${esc(t.kind)}</td><td class="l">${esc(REASON[t.reason] || t.reason)}</td><td class="${cls(t.net)}">${srs(t.net)}</td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="scroll"><table class="stack"><thead><tr><th class="l">Time</th><th class="l">Rule</th><th class="l">Trade</th><th class="l">Exit</th><th>Most profit</th><th>Most loss</th><th>1 lot net</th></tr></thead><tbody>${list.map((t) =>
+    `<tr><td class="l">${hm(t.entry_ts)}–${hm(t.exit_ts)}</td><td class="l">${esc(t.rule)}</td><td class="l">${t.trade === "buy" ? "Buy" : "Sell"} ${inr(t.strike)} ${esc(t.kind)}</td><td class="l">${esc(REASON[t.reason] || t.reason)}</td><td class="pos">${srs(t.mfe)}</td><td class="neg">${srs(t.mae)}</td><td class="${cls(t.net)}">${srs(t.net)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function panel(k) {
   sel = k;

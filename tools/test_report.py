@@ -124,6 +124,41 @@ def exit_reason(t: dict) -> str:
     return r
 
 
+def excursion(lab, t: dict) -> dict:
+    """The best open profit and the worst open loss a trade reached between entry and exit, per option.
+
+    Uses the same option minute prices the backtest filled at (recorded candles, the estimator where none). Every
+    bar from the entry up to the exit bar counts with its high and low; the exit bar counts only at the exit
+    price, since the trade left at the stop, target or exit time inside it. Before costs.
+    """
+    mkt, setup = lab.mkt, lab.real_setup
+    i0, i1 = int(t["signal_i"]) + 1, int(t["exit_i"])
+    buying, side = t["trade"] == "buy", int(t["side"])
+    is_call = t["kind"] == "CE"
+    exp = t["expiry"] if isinstance(t["expiry"], date) else date.fromisoformat(str(t["expiry"])[:10])
+    p_in, p_out = float(t["prem_in"]), float(t["prem_out"])
+    best_v, best_k, worst_v, worst_k = p_out, i1, p_out, i1
+    spot_best, spot_worst = float(t["spot_out"]), float(t["spot_out"])
+    if i1 > i0:
+        path = setup.prices.path(mkt, i0, i1, exp, float(t["strike"]), is_call)
+        fav = path.h if buying else path.l              # the side of the bar that helps the trade
+        adv = path.l if buying else path.h
+        jf = int(np.argmax(fav) if buying else np.argmin(fav))
+        ja = int(np.argmin(adv) if buying else np.argmax(adv))
+        if (fav[jf] > best_v) if buying else (fav[jf] < best_v):
+            best_v, best_k = float(fav[jf]), i0 + jf
+        if (adv[ja] < worst_v) if buying else (adv[ja] > worst_v):
+            worst_v, worst_k = float(adv[ja]), i0 + ja
+        hi, lo = mkt.h[i0:i1], mkt.l[i0:i1]
+        spot_best = max(spot_best, float(hi.max())) if side > 0 else min(spot_best, float(lo.min()))
+        spot_worst = min(spot_worst, float(lo.min())) if side > 0 else max(spot_worst, float(hi.max()))
+    sign = 1 if buying else -1
+    return {"mfe_unit": max(0.0, sign * (best_v - p_in)), "mae_unit": min(0.0, sign * (worst_v - p_in)),
+            "mfe_prem": best_v, "mae_prem": worst_v,
+            "mfe_ts": pd.Timestamp(mkt.ts[best_k]), "mae_ts": pd.Timestamp(mkt.ts[worst_k]),
+            "spot_best": spot_best, "spot_worst": spot_worst}
+
+
 def rule_trades(lab, start: date, end: date, playbook: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     f = lab.mkt.f
     rules = {r.name: r for r in starter_rules()}
@@ -168,6 +203,8 @@ def rule_trades(lab, start: date, end: date, playbook: dict) -> tuple[pd.DataFra
         t["why_values"] = {k: fnum(v, 4 if "width" in k else 2) for k, v in vals.items()}
         t["entry_why"] = entry_reason(t["rule"], side, vals, t["description"])
         t["exit_why"] = exit_reason(t)
+        t.update(excursion(lab, t))
+        t["mfe"], t["mae"] = t["mfe_unit"] * t["qty"], t["mae_unit"] * t["qty"]
         out.append(t)
     return pd.DataFrame(out), pd.concat(est_rows, ignore_index=True)
 
@@ -445,7 +482,9 @@ def jsonable(x):
 
 TRADE_KEYS = ["rule", "style", "trade", "side", "signal_ts", "entry_ts", "exit_ts", "reason", "expiry", "strike", "kind",
               "spot_in", "spot_out", "prem_in", "prem_out", "stop", "target", "atr", "stop_atr", "target_r", "delta",
-              "variant", "entry_why", "exit_why", "why_values", "real_share", "days_left", "net", "gross", "costs"]
+              "variant", "entry_why", "exit_why", "why_values", "real_share", "days_left", "net", "gross", "costs",
+              "mfe", "mae", "mfe_unit", "mae_unit", "mfe_prem", "mae_prem", "mfe_ts", "mae_ts", "spot_best", "spot_worst",
+              "risk"]
 
 
 def main() -> None:
@@ -488,7 +527,8 @@ def main() -> None:
         "events": ev_days,
         "book": [dict({k: t.get(k) for k in TRADE_KEYS}, lots=t["lots"], qty=t["book_qty"], book_net=t["book_net"],
                       book_gross=t["book_gross"], book_costs=t["book_costs"], margin=t["margin"], risk_rs=t["risk_rs"],
-                      reward_risk=t["reward_risk"]) for t in book],
+                      reward_risk=t["reward_risk"], book_mfe=t["mfe_unit"] * t["book_qty"],
+                      book_mae=t["mae_unit"] * t["book_qty"]) for t in book],
         "skipped": skipped,
         "live_book": {"trades": len(live), "why": "only rules that passed the pass gate may trade in the live book; none has"},
         "rule_trades": [{k: t.get(k) for k in TRADE_KEYS} for t in trades.to_dict("records")],
