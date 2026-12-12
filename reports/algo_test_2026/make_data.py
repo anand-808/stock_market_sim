@@ -27,6 +27,8 @@ out["multiday"] = rnd(r.get("multiday", {}))
 _bt = HERE.parent.parent / "data" / "lab" / "btst" / "report.json"
 out["btst"] = json.loads(_bt.read_text(encoding="utf-8")) if _bt.exists() else {}
 out["errors"] = out["btst"].get("errors", []) + out["errors"]
+_be = HERE.parent.parent / "data" / "lab" / "breakeven.json"
+out["breakeven"] = json.loads(_be.read_text(encoding="utf-8")) if _be.exists() else {}
 out["design"] = {k: v for k, v in r["design"].items() if k != "grid"}
 (HERE / "data.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
 print((HERE / "data.json").stat().st_size)

@@ -54,6 +54,8 @@ INSTRUMENTS = ("buy", "sell", "debit_spread", "credit_spread")
 NEUTRALS = {"iron_condor": 150.0, "iron_butterfly": 200.0}     # wing width
 NEUTRAL_EXITS = ((0.5, 2.0), (0.5, 3.0), (0.8, 2.0), (0.8, 3.0))  # (target share of the credit, reward : risk)
 EOD = time(15, 20)
+BE_LEVELS = (0.5, 1.0, 1.5)         # move the stop to cost once the trade is this many R in profit
+BE_TAGS = {0.5: "05", 1.0: "10", 1.5: "15"}
 DEDUPE_BARS = 30
 EOD_STOPS = {"btst": 0.5, "swing": 1.0}    # daily ATRs
 SELL_MARGIN_SHARE = 0.08            # margin of one naked sold option, share of its notional (as algo_auto)
@@ -286,6 +288,15 @@ def _excursion(fav, adv, k, gross, entry, k_exit):
     return max(mfe, 0.0), int(mfe_i), min(mae, 0.0), int(mae_i)
 
 
+def _be_cols(tag: str, reason: str, gross: float, costs: float, k_exit: int, spot_out: float, outs) -> dict:
+    """One stop-to-cost exit version of a row, as extra columns."""
+    out = {f"reason_be{tag}": reason, f"gross_be{tag}": gross, f"costs_be{tag}": costs, f"net_be{tag}": gross - costs,
+           f"exit_i_be{tag}": int(k_exit), f"spot_out_be{tag}": float(spot_out)}
+    for j in range(4):
+        out[f"out{j}_be{tag}"] = outs[j] if j < len(outs) else np.nan
+    return out
+
+
 def _row(c, inst, legs, outs, gross, costs, risk, rr, reason, k_exit, spot_out, margin, mfe, mae, real, **kw):
     r = {"cand": c, "instrument": inst, "reason": reason, "exit_i": int(k_exit), "spot_out": float(spot_out),
          "gross": gross, "costs": costs, "net": gross - costs, "risk": risk, "r": (gross - costs) / risk if risk > 0 else np.nan,
@@ -317,8 +328,7 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
     trail = np.where(side * (best - u) >= TRAIL_AFTER * dist, best - side * TRAIL_ATR * atr, np.nan)
     prev = np.concatenate([[np.nan], trail[:-1]])
     st_tr = np.fmax(stop0, prev) if side > 0 else np.fmin(stop0, prev)
-    hit_tr = (L <= st_tr) if side > 0 else (H >= st_tr)
-    hit_0 = (L <= stop0) if side > 0 else (H >= stop0)
+    st_0 = np.full(n, stop0)
     qty = LOT_SIZE
     cache, rows = {}, []
     for inst in INSTRUMENTS:
@@ -343,6 +353,8 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
             continue
         pnl_h, pnl_l = _pnl_at(legs, O, H, n, qty), _pnl_at(legs, O, L, n, qty)
         fav, adv = np.maximum(pnl_h, pnl_l), np.minimum(pnl_h, pnl_l)
+        pnl_o = sum(g.sign * (g.path.o[:n] - g.fill) * qty for g in legs)
+        best_pnl = np.maximum.accumulate(fav)
         k_prem, prem_lvl = n, None
         if len(legs) == 1:
             g = legs[0]
@@ -354,17 +366,25 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
             target = u + side * R * dist
             k_t = _first((H >= target) if side > 0 else (L <= target))
             rr = min(R * net_delta * dist * qty, max_profit) / risk
-            for trail_on in (False, True):
-                k_s = _first(hit_tr if trail_on else hit_0)
-                k = min(k_s, k_prem, k_t, n)
-                stop_fill = False
+            def exit_with(st, armed=None):
+                """armed: bars on which the stop sits at cost (the position's P and L back to 0, before charges)."""
+                hit = (L <= st) if side > 0 else (H >= st)
+                k_s = _first(hit)
+                k_b = _first(armed & (adv <= 0.0)) if armed is not None else n
+                k = min(k_s, k_b, k_prem, k_t, n)
+                stop_fill, over = False, None
                 if k == n:
                     reason, px, spot_out = "time", [g.path.o[n] for g in legs], mkt.o[last]
+                elif k == k_b:
+                    gap = pnl_o[k] <= 0.0
+                    px = [g.path.o[k] if gap else g.path.c[k] for g in legs]
+                    reason, stop_fill = "breakeven", True
+                    over, spot_out = (float(pnl_o[k]) if gap else 0.0), (O[k] if gap else mkt.c[entry + k])
                 elif k == k_s:
-                    lvl = float(st_tr[k]) if trail_on else stop0
+                    lvl = float(st[k])
                     gap = (O[k] <= lvl) if side > 0 else (O[k] >= lvl)
                     px = [g.path.o[k] if gap else _level(g, k, lvl, O[k]) for g in legs]
-                    reason = "trail" if trail_on and lvl != stop0 else "stop"
+                    reason = "stop" if lvl == stop0 else "trail"
                     spot_out, stop_fill = (O[k] if gap else lvl), True
                 elif k == k_prem:
                     g = legs[0]
@@ -375,13 +395,23 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
                     gap = (O[k] >= target) if side > 0 else (O[k] <= target)
                     px = [g.path.o[k] if gap else _level(g, k, target, O[k]) for g in legs]
                     reason, spot_out = "target", (O[k] if gap else target)
-                outs, gross, costs = _finish(setup, legs, px, stop_fill, qty)
+                outs, gross, costs = _finish(setup, legs, px, stop_fill, qty, over)
+                return k, reason, outs, gross, costs, spot_out
+
+            for trail_on in (False, True):
+                st = st_tr if trail_on else st_0
+                k, reason, outs, gross, costs, spot_out = exit_with(st)
+                extra = {}
+                for lv in BE_LEVELS:
+                    armed = np.concatenate([[False], (best_pnl >= lv * risk)[:-1]])
+                    kb, rb, ob, gb, cb, sb = exit_with(st, armed)
+                    extra.update(_be_cols(BE_TAGS[lv], rb, gb, cb, entry + kb, sb, ob))
                 k_exit = entry + k
                 ex = _excursion(fav, adv, k, gross, entry, k_exit)
                 rows.append(_row(c, inst, legs, outs, gross, costs, risk, rr, reason, k_exit, spot_out, margin,
                                  ex[:2], ex[2:], real,
                                  target_r=R, trail=trail_on, tshare=np.nan, stop=stop0, target=target,
-                                 entry_i=entry, last_i=last, expiry=expiry, spot_in=u, days_left=tau * YEAR_DAYS))
+                                 entry_i=entry, last_i=last, expiry=expiry, spot_in=u, days_left=tau * YEAR_DAYS, **extra))
     return rows
 
 
@@ -415,28 +445,41 @@ def sim_neutral(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> list[d
         fav, adv = np.maximum(pnl_h, pnl_l), np.minimum(pnl_h, pnl_l)
         pnl_o = sum(g.sign * (g.path.o[:n] - g.fill) * qty for g in legs)
         real = float(np.mean([g.path.real.mean() for g in legs]))
+        best_pnl = np.maximum.accumulate(fav)
         for share, R in NEUTRAL_EXITS:
             tgt = share * max_profit
             loss = tgt / R
-            k_s, k_t = _first(adv <= -loss), _first(fav >= tgt)
-            k = min(k_s, k_t, n)
-            if k == n:
-                reason, px, over, stop_fill = "time", [g.path.o[n] for g in legs], None, False
-            elif k == k_s:
-                gap = pnl_o[k] <= -loss
-                reason, px, stop_fill = "stop", [g.path.o[k] if gap else g.path.c[k] for g in legs], True
-                over = float(pnl_o[k]) if gap else -loss
-            else:
-                gap = pnl_o[k] >= tgt
-                reason, px, stop_fill = "target", [g.path.o[k] if gap else g.path.c[k] for g in legs], False
-                over = float(pnl_o[k]) if gap else tgt
-            outs, gross, costs = _finish(setup, legs, px, stop_fill, qty, over)
+
+            def exit_with(floor):   # floor: the stop level in P and L on each bar
+                k_s, k_t = _first(adv <= floor), _first(fav >= tgt)
+                k = min(k_s, k_t, n)
+                if k == n:
+                    reason, px, over, stop_fill = "time", [g.path.o[n] for g in legs], None, False
+                elif k == k_s:
+                    lvl = float(floor[k])
+                    gap = pnl_o[k] <= lvl
+                    reason = "stop" if lvl < 0 else "breakeven"
+                    px, stop_fill = [g.path.o[k] if gap else g.path.c[k] for g in legs], True
+                    over = float(pnl_o[k]) if gap else lvl
+                else:
+                    gap = pnl_o[k] >= tgt
+                    reason, px, stop_fill = "target", [g.path.o[k] if gap else g.path.c[k] for g in legs], False
+                    over = float(pnl_o[k]) if gap else tgt
+                outs, gross, costs = _finish(setup, legs, px, stop_fill, qty, over)
+                return k, reason, outs, gross, costs
+
+            k, reason, outs, gross, costs = exit_with(np.full(n, -loss))
+            extra = {}
+            for lv in BE_LEVELS:
+                armed = np.concatenate([[False], (best_pnl >= lv * loss)[:-1]])
+                kb, rb, ob, gb, cb = exit_with(np.where(armed, 0.0, -loss))
+                extra.update(_be_cols(BE_TAGS[lv], rb, gb, cb, entry + kb, mkt.o[min(entry + kb, len(mkt.o) - 1)], ob))
             k_exit = entry + k
             ex = _excursion(fav, adv, k, gross, entry, k_exit)
             rows.append(_row(c, name, legs, outs, gross, costs, loss, R, reason, k_exit, mkt.o[min(k_exit, len(mkt.o) - 1)],
                              margin, ex[:2], ex[2:], real, target_r=R, trail=False, tshare=share, stop=np.nan,
                              target=np.nan, entry_i=entry, last_i=last, expiry=expiry, spot_in=u,
-                             days_left=tau * YEAR_DAYS, max_loss=max_loss))
+                             days_left=tau * YEAR_DAYS, max_loss=max_loss, **extra))
     return rows
 
 

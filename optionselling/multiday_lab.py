@@ -30,6 +30,7 @@ from .strategies import FULL_LIBRARY, build, extremes
 START = date(2019, 3, 1)           # weekly Nifty options from February 2019
 MIN_RISK_POINTS = 25.0              # the smallest stop, in Nifty points per lot
 GAP_CAP_R = 2.0                     # the main book trades only what cannot lose more than this many R, gap or not
+BE_LEVELS = {"05": 0.5, "10": 1.0, "15": 1.5}   # move the stop to cost once a close shows this many R of profit
 STOP_SLIP = 0.10                    # a stop inside the day fills 10% of the risk past its level
 NEAR_DAYS = 9                       # calendar days of expiries kept per session
 KEYS = list(FULL_LIBRARY)
@@ -208,31 +209,48 @@ def simulate(bars, frames: dict, events=(), cfg=DEFAULT, say=print, start: date 
                 continue
             loss, tgt = lv
             trip = costs.round_trip(b.legs, b.multiple)
-            base = pess = None
+            base = None
             gross_exp = None
+            info = []
             for j, (dj, sp, px) in enumerate(path, start=1):
                 px = px or {}
                 v = _value(b, dj, sp, px, 3)
                 last = dj >= expiry
-                if pess is None:
-                    w = _value(b, dj, sp, px, -1)
-                    if w is not None and w <= -loss:
-                        o = _value(b, dj, sp, px, 0)
-                        pess = ((-loss * (1 + STOP_SLIP) if o is None or o > -loss else o), "stop", j, dj)
+                w = _value(b, dj, sp, px, -1)
+                o = _value(b, dj, sp, px, 0)
+                info.append((j, dj, v, w, o, last))
                 if v is None:
                     continue
                 hit = "expiry" if last else "stop" if v <= -loss else "target" if v >= tgt else None
                 if base is None and hit:
                     base = (v, hit, j, dj)
-                if pess is None and hit in ("expiry", "target"):
-                    pess = (v, hit, j, dj)
                 if last:
                     gross_exp = v
                     break
             if base is None or gross_exp is None:
                 continue
-            if pess is None:
-                pess = base
+
+            def intraday(be=None):
+                """Stops during the day (at the day's extremes; filled STOP_SLIP of the risk past the level, or at the
+                open when it gapped past); target and expiry at a close; with `be`, the stop moves to cost (P and L 0)
+                after a close at least be x risk in profit."""
+                armed = False
+                for j, dj, v, w, o, last in info:
+                    floor = 0.0 if armed else -loss
+                    if w is not None and w <= floor:
+                        fill = o if o is not None and o <= floor else floor - STOP_SLIP * loss
+                        return fill, "breakeven" if armed else "stop", j, dj
+                    if v is None:
+                        continue
+                    if last:
+                        return v, "expiry", j, dj
+                    if v >= tgt:
+                        return v, "target", j, dj
+                    if be is not None and v >= be * loss:
+                        armed = True
+                return base
+            pess = intraday()
+            bes = {tag: intraday(lv) for tag, lv in BE_LEVELS.items()}
             p = profile(b, priced, *holding_view("selling", e - t, feats["rv20"]))
             cap = capital_of(b, spot, tau0, priced.rate, cfg)
             def legs_at(xday):
@@ -251,6 +269,8 @@ def simulate(bars, frames: dict, events=(), cfg=DEFAULT, say=print, start: date 
                    "gross_exp": gross_exp, "spot": spot, "exit_spot": xspot, "legs_json": json.dumps(legs),
                    "exit_spot_pess": xspot_p, "legs_pess_json": json.dumps(legs_p),
                    "max_loss": float(ml_) if math.isfinite(ml_) else -math.inf,
+                   **{f"{c}_be{tag}": x for tag, o_ in bes.items()
+                      for c, x in zip(("gross", "exit", "held", "exit_day"), (o_[0], o_[1], o_[2], o_[3].isoformat()))},
                    "risk_share": loss / max(cap, 1.0), "prem_risk": b.net_premium() / loss}
             row.update({f: feats[f] for f in DAY_FEATURES})
             row.update(strategy_features(b, p, cap, tpl.family, spot))
@@ -265,8 +285,11 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     """No booked loss beyond what the structure can lose at expiry (a same-expiry position is never worth less than
     its worst payoff; worse marks come from bad prices on thinly traded strikes); R columns; the gap cap flag."""
     df = df.copy()
-    for g in ("gross", "gross_pess", "gross_exp"):
+    bes = [f"gross_be{t}" for t in BE_LEVELS if f"gross_be{t}" in df]
+    for g in ["gross", "gross_pess", "gross_exp"] + bes:
         df[g] = np.maximum(df[g], df["max_loss"])
+    for g in bes:
+        df["r" + g[5:]] = (df[g] - df["costs"]) / df["risk"]
     df["gap_ok"] = np.isfinite(df["max_loss"]) & (-df["max_loss"] <= GAP_CAP_R * df["risk"] + 1.0)
     df["r"] = (df["gross"] - df["costs"]) / df["risk"]
     df["r_pess"] = (df["gross_pess"] - df["costs"]) / df["risk"]
@@ -324,7 +347,7 @@ def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool =
     for day, r in best.sort_index().iterrows():
         if not fixed_key and r[col] <= bar:
             continue
-        xd = r["exit_day" + ("_pess" if variant == "_pess" else "")] if variant != "_exp" else r["expiry"]
+        xd = r["expiry"] if variant == "_exp" else r["exit_day" + variant]
         if one_at_a_time and day < free_from:
             continue
         open_until = [(x, m) for x, m in open_until if x > day]
@@ -342,11 +365,11 @@ def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool =
         trades.append({"day": day, "exit_day": xd, "key": r["key"], "family": r["family"], "lots": lots,
                        "pred": None if fixed_key else float(r[col]), "risk": lots * r["risk"], "target": lots * r["target"],
                        "costs": lots * cost_mult * r["costs"], "net": net, "r": net / (lots * r["risk"]),
-                       "exit": r["exit" + ("_pess" if variant == "_pess" else "")] if variant != "_exp" else "expiry",
-                       "margin": margin, "legs": json.loads(r["legs_pess_json" if variant == "_pess" else "legs_json"]),
+                       "exit": "expiry" if variant == "_exp" else r["exit" + variant],
+                       "margin": margin, "legs": json.loads(r["legs_json" if variant == "" else "legs_pess_json"]),
                        "expiry": r["expiry"], "spot": r["spot"],
-                       "exit_spot": r["exit_spot_pess" if variant == "_pess" else "exit_spot"],
-                       "held": int(r["held_pess" if variant == "_pess" else "held"]),
+                       "exit_spot": r["exit_spot" if variant == "" else "exit_spot_pess"],
+                       "held": int(r["held"] if variant in ("", "_exp") else r["held" + variant]),
                        "max_loss": lots * float(r["max_loss"]) if math.isfinite(r["max_loss"]) else None, "choices": int(choices.get(day, 1)),
                        "ctx": {k: round(float(r[k]), 3) for k in ("vix", "ret5_z", "d_rsi14", "d_ema_gap", "d_bb_rank",
                                                                   "d_donchian", "d_ma50_gap")}})

@@ -93,7 +93,7 @@ th:first-child,td:first-child,td.l,th.l{text-align:left}
 .mrow{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:15px;padding:3px 0}
 .mrow .bx{height:16px;background:var(--off);position:relative}.mrow .bx i{position:absolute;inset:0 auto 0 0;background:var(--ink);opacity:.75}
 .mrow b{text-align:right;font-weight:600}
-#bttab td,#mdtab td,#btyears td,#mdyears td{white-space:nowrap}#bttab td.l,#mdtab td.l{white-space:normal;min-width:16em}
+#bttab td,#mdtab td,#btyears td,#mdyears td,.betab td{white-space:nowrap}.betab td.l{white-space:normal;min-width:13em}#bttab td.l,#mdtab td.l{white-space:normal;min-width:16em}
 .legs{margin:10px 0 0}.legs td,.legs th{padding:4px 8px}
 .green{background:var(--em);color:#fff}
 .green p,.green .mut{color:#eafff5}
@@ -151,6 +151,13 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
   <h2 id="eqtitle">Running profit and loss</h2>
   <p class="mut" id="eqnote">After costs and slippage, at the lots the risk book chose.</p>
   <div class="chartbox"><svg id="eq" role="img" aria-label="Cumulative profit and loss over the test"></svg><div class="tip" id="tip"></div></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>Stop moved to cost, on every model</h2>
+  <p class="mut">The same trades each model chose, with one change: once a trade is 0.5, 1 or 1.5 times its risk in profit, its stop moves to cost (the position back to what it paid or received; the exit then pays only slippage and charges). The ratio is chosen per model on the years before the test; the later columns were not looked at.</p>
+  <p><b>Result:</b> it helped the multi-day model (moving at +1R: +₹1,89,604 instead of +₹1,52,911 over 2021–25, and +₹49,418 instead of +₹47,991 in 2026). On the intraday and BTST models it changed little before the test and made the test months worse (BTST at +1.5R: −₹28,846 instead of −₹25,450 in 2026). A move to cost does not stop a gap: the worst trades stay the same.</p>
+  <div id="betabs"></div>
 </div></section>
 
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
@@ -469,7 +476,7 @@ function mix() {
   }).join("");
 }
 function statics() {
-  mdTables(); btTables();
+  mdTables(); btTables(); beTables();
   const d = D.design, ch = Object.entries(d.choices);
   $("regtot").innerHTML = `<thead><tr><th class="l">Strategy</th><th class="l">Side</th><th>Trades</th><th>Won</th><th>Net</th></tr></thead><tbody>${D.registered.totals.map((a) =>
     `<tr><td class="l">${esc(SNAME(a.key))}</td><td class="l">${esc(a.family)}</td><td>${a.n}</td><td>${Math.round(100 * a.won / a.n)}%</td><td class="${cls(a.net)}">${srs(a.net)}</td></tr>`).join("")}</tbody>`;
@@ -529,6 +536,16 @@ function mixBt() {
     const rows = Object.entries(g).sort((a, c) => c[1].n - a[1].n), mx = Math.max(...rows.map(([, v]) => v.n));
     return `<div><h3>${esc(title)}</h3>` + rows.map(([k, v]) => `<div class="mrow"><span>${esc(k)}</span><span class="bx"><i style="width:${(100 * v.n / mx).toFixed(1)}%"></i></span><b class="${cls(v.net)}">${v.n} · ${short(Math.round(v.net))}</b></div>`).join("") + "</div>";
   }).join("");
+}
+function beTables() {
+  const B = D.breakeven;
+  if (!B || !B.models) return;
+  const f = (x) => `<td>${x.n}</td><td>${x.n ? x.won.toFixed(0) + "%" : "—"}</td><td class="${cls(x.net)}">${srs(x.net)}</td><td class="${cls(x.avg_r)}">${x.n ? (x.avg_r >= 0 ? "+" : "") + x.avg_r.toFixed(2) : "—"}</td><td class="${cls(x.worst_r)}">${x.n ? x.worst_r.toFixed(1) + "R" : "—"}</td><td>${x.exits && x.exits.breakeven ? x.exits.breakeven : 0}</td>`;
+  $("betabs").innerHTML = B.models.map((m) => Object.entries(m.books).map(([k, b]) => {
+    const win = b.rows[0].window != null;
+    return `<h3 style="margin-top:22px">${esc(m.model)}: ${esc(b.label)}</h3><div class="scroll"><table class="stack betab"><thead><tr><th class="l">Exit</th><th>Trades ${esc(m.sel)}</th><th>Won</th><th>Net</th><th>Avg R</th><th>Worst</th><th>At cost</th><th>Trades ${esc(m.test)}</th><th>Won</th><th>Net</th><th>Avg R</th><th>Worst</th><th>At cost</th>${win ? "<th>10 Aug–11 Dec</th>" : ""}</tr></thead><tbody>${b.rows.map((r) =>
+      `<tr${r.tag === m.chosen ? ' style="font-weight:600"' : ""}><td class="l">${esc(r.label)}${r.tag === m.chosen && k === m.choose_on ? " (chosen)" : ""}</td>${f(r.sel)}${f(r.test)}${win ? `<td class="${cls(r.window.net)}">${srs(r.window.net)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+  }).join("")).join("");
 }
 function btTables() {
   const m = D.btst;

@@ -270,6 +270,16 @@ reward : risk at least 1:2, chosen per trade.
   structures only: 2 trades (the model expects no profit from them after costs). Close-only checks for reference:
   worst -17R.
 
+### 4.7 Stop moved to cost on every model (12 Dec 2026, the user asked; ratio left to Claude)
+- Rule: once a trade is 0.5 / 1 / 1.5 R in profit, the stop moves to cost = the position's P and L back to 0 (the
+  option's entry price, not Nifty's entry level: that lost ~0.6R a fill to theta and slippage). Intraday/BTST
+  (trade_lab BE_LEVELS, columns *_be05/_be10/_be15): armed on the bar after the profit is reached. Multi-day
+  (multiday_lab BE_LEVELS): armed after a close in that profit, then a dip to 0 during a later day exits.
+- Same trades as each model chose; only the exit changes (`tools/run_breakeven_test.py` -> data/lab/breakeven.json).
+  Ratio chosen per model before the test: intraday +1R (free run valid -1.53L vs -1.57L; test -93k vs -75k),
+  BTST +1.5R (2020-25 +5.60L vs +5.52L; 2026 -28.8k vs -25.5k), multi-day +1R (2021-25 +1.90L vs +1.53L; 2026
+  +49.4k vs +48.0k). It helps only the multi-day model; gaps still decide the worst trades.
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).
