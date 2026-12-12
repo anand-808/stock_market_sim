@@ -18,7 +18,7 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 | 1.4 Pass gate | done: **no rule passes** |
 | 1.5 Trade filter, ML and DL | done: no filtered rule passes |
 | 1.6 Signal model, ML and DL | done: neither passes |
-| 1.7 Exit model, ML and DL | in progress: `optionselling/exit_lab.py` drafted (not committed, not run) |
+| 1.7 Exit model, ML and DL | done: predicts, but closing early loses more than the fixed exits; not used |
 | 1.8 Model scoreboard | partly: gate verdicts and the Algo page scoreboard |
 | 2.1 Chart page | done |
 | 2.2 Algo overlays | done: book and shadow trades, open stops and targets, a rule's backtest trades |
@@ -99,6 +99,19 @@ money have too few trades for the gate and lose on the real prices since Apr 202
   34% base. Best filtered rule: supertrend_15m + LightGBM filter, 74 trades, +Rs 15,186, PF 1.25, but
   under the 100-trade minimum and no recorded-price trades yet. All others lose.
 
+### 1.7 Exit model (done 12 Dec 2026): not used
+- `optionselling/exit_lab.py`, `python tools/run_lab.py exits` (and `exits_gain`). Every 5 minutes inside each
+  intraday rule's out-of-sample trade: the 67 inputs plus the trade's state (minutes held and left, R so far,
+  distance to stop and target in ATRs, trailing). Label: holding to the real exit beats closing now, on the
+  backtest's own option prices. 87,562 checks from 11,906 trades; holding was better 46% of the time.
+- Trained year by year (test 2021-2026). It predicts: AUC 0.63 (LightGBM) and 0.61 (DL), against 0.52 for
+  the entry models. But the policy (close at the first check below a threshold chosen on earlier years) loses
+  more: fixed exits -Rs 9.51 lakh; LightGBM -Rs 11.17 lakh (worse 6/6 years); DL -Rs 10.47 lakh (worse 4/6).
+  Holding wins less often but by more (targets), so closing on the chance alone cuts winners.
+- Also tried once: a LightGBM regression of the expected gain from holding (in R). Correlation with the real
+  gain 0.01; policy -Rs 9.65 lakh (worse 6/6). Verdict: keep the fixed stop, target and trail.
+- Dataset in Downloads\optionselling_training_data\algo_exit (tools/export_algo_training_data.py).
+
 ## Phase 2
 
 ### 2.1-2.3 Charts (done 12 Dec 2026)
@@ -163,9 +176,7 @@ money have too few trades for the gate and lose on the real prices since Apr 202
 - To do: a Telegram command to switch it off (the Algo page switch works from the phone meanwhile).
 
 ## Where to resume (12 Dec 2026, 02:20 IST)
-- 1.7 exit model: `optionselling/exit_lab.py` is written but untested and uncommitted. Next: add a `exits` stage
-  to `tools/run_lab.py` (load each intraday rule's `data/lab/<rule>.pkl`, `exit_dataset` per rule, rule one-hot
-  columns, `sequence_inputs` at meta.row, `walk_forward_models(..., ["hold"], first_test=2021)`, then
-  `policy_report` against the fixed exits), a small test, run it, record the result here.
+- Training data: run `python tools/export_algo_training_data.py` after every lab stage or retrain (the
+  user wants every dataset in Downloads\optionselling_training_data).
 - Then: weekly refresh of expired option candles, estimator intraday calibration, joining the 61 strategies
   (3.1), the overnight plan for swing trades, a Telegram off command, Phase 5 after your compliance check (5.0).
