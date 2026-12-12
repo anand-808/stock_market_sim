@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Algo test report</title>
-<meta name="claude:search" content="A backtest report of a Nifty options trading algo over August to December 2026. A calendar colours each trading day green, red or grey by its profit; clicking a day opens every trade with buy and sell prices, lots, margin, costs and the reason for entry and exit. It also compares three ways of trading and lists each model's error over the period, like a trading journal or a P&L calendar.">
+<meta name="claude:search" content="A backtest report of a Nifty options trading algo over August to December 2026. A calendar, which can be minimised to a compact strip or maximised to full screen, colours each trading day green, red or grey by its profit; clicking a day opens every trade with buy and sell prices, lots, margin, costs and the reason for entry and exit. It also compares three ways of trading and lists each model's error over the period, like a trading journal or a P&L calendar.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -80,6 +80,20 @@ th:first-child,td:first-child,td.l,th.l{text-align:left}
 .grp{margin-top:26px}
 .green{background:var(--em);color:#fff}
 .green p,.green .mut{color:#eafff5}
+.calhead{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.size{display:flex;gap:8px}
+.size button{font:inherit;font-size:15px;min-height:44px;padding:6px 14px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.size button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#cal.min .months{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:14px}
+#cal.min .grid{gap:3px}
+#cal.min .day{aspect-ratio:auto;height:20px;padding:0}
+#cal.min .day .n,#cal.min .day .v,#cal.min .wd,#cal.min .calnote{display:none}
+#cal.min .month h3{font-size:14px;margin-bottom:4px}
+#calband.max{position:fixed;inset:0;z-index:50;overflow:auto;background:var(--bg);padding:16px max(3vw,16px)}
+#calband.max .in{max-width:none}
+#calband.max .months{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px}
+#calband.max .day .n{font-size:15px}#calband.max .day .v{font-size:16px}
+body.lock{overflow:hidden}
 details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 @media(max-width:600px){table{font-size:13px}.err{grid-template-columns:minmax(0,1fr)}.err .meta{grid-column:1}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
@@ -101,9 +115,10 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
   <div class="trackline" id="trackline"></div>
 </div></header>
 
-<section class="band"><div class="in" id="cal">
-  <h2>Day by day</h2>
-  <p class="mut">Green made money after costs, red lost, grey traded nothing. A yellow edge marks an RBI, Fed or Budget day. Click a day for its trades.</p>
+<section class="band" id="calband"><div class="in" id="cal">
+  <div class="calhead"><h2 style="margin:0">Day by day</h2>
+    <div class="size" role="group" aria-label="Calendar size"><button type="button" id="cal-min" aria-pressed="false">Minimise</button><button type="button" id="cal-max" aria-pressed="false">Maximise</button></div></div>
+  <p class="mut calnote">Green made money after costs, red lost, grey traded nothing. A yellow edge marks an RBI, Fed or Budget day. Click a day for its trades.</p>
   <div class="months" id="months"></div>
   <div class="key"><span><i style="background:var(--win)"></i>profit</span><span><i style="background:var(--loss)"></i>loss</span><span><i style="background:var(--none)"></i>no trade</span><span><i style="background:var(--off)"></i>market holiday</span><span><i style="background:var(--none);box-shadow:inset 0 -4px 0 #ffcf33"></i>scheduled event</span></div>
   <div class="panel" id="panel" aria-live="polite"><p class="mut">Pick a day in the calendar to see its trades.</p></div>
@@ -342,6 +357,18 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight" && i < D.sessions.length - 1) panel(D.sessions[i + 1]);
   if (e.key === "ArrowLeft" && i > 0) panel(D.sessions[i - 1]);
 });
+function size(mode) {
+  const cal = $("cal"), band = $("calband"), min = mode === "min", max = mode === "max";
+  cal.classList.toggle("min", min); band.classList.toggle("max", max); document.body.classList.toggle("lock", max);
+  $("cal-min").setAttribute("aria-pressed", String(min)); $("cal-max").setAttribute("aria-pressed", String(max));
+  $("cal-min").textContent = min ? "Restore" : "Minimise"; $("cal-max").textContent = max ? "Close full screen" : "Maximise";
+  if (max) band.scrollTop = 0;
+  try { localStorage.setItem("algo-report-cal", min ? "min" : ""); } catch (e) {}
+}
+$("cal-min").addEventListener("click", () => size($("cal").classList.contains("min") ? "" : "min"));
+$("cal-max").addEventListener("click", () => size($("calband").classList.contains("max") ? "" : "max"));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("calband").classList.contains("max")) size(""); });
+try { if (localStorage.getItem("algo-report-cal") === "min") size("min"); } catch (e) {}
 const eqObs = new ResizeObserver(() => { if (D) equity(); });
 eqObs.observe($("eq"));
 fetch("data.json").then((r) => r.json()).then((data) => {
