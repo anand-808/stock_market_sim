@@ -88,6 +88,7 @@ from .pricing import price_chain
 from .desk_merge import MAX_IMPORT_BYTES, export_bundle, import_bundle
 from .opening_auto import OpeningAuto
 from .algo_auto import AlgoAuto
+from .algo_credit import CreditShadow
 from .option_fetch import OptionMinutesAuto
 from .private_files import broker_file, write_private
 from .session_store import SESSION_ATTRS, restore_session, save_session
@@ -229,6 +230,7 @@ class DeskState:
         self.opening_auto = OpeningAuto(cfg)     # the 9:10 opening-price prediction (server only)
         self.algo_auto = AlgoAuto(cfg)           # the algo's paper trader (server only; never sends orders)
         self.option_minutes = OptionMinutesAuto(cfg)  # expired options' real minutes, after the close
+        self.credit_shadow = CreditShadow(cfg)   # the ranker's credit trades as a shadow challenger (3.1)
         self.db_path = db_path or cfg.sqlite_path
         self.lock = threading.RLock()
         self.market = dict(DEFAULT_MARKET)
@@ -1472,6 +1474,10 @@ class DeskState:
             self.option_minutes.tick(self)
         except Exception:
             log.exception("option minutes timer failed")
+        try:
+            self.credit_shadow.tick(self)
+        except Exception:
+            log.exception("credit shadow timer failed")
         if self.history_auto:
             try:
                 self.history_housekeeping()
@@ -2742,7 +2748,12 @@ class DeskState:
         """GET /data/algo: the paper loop's status, book, trades, today's decisions and the scoreboard."""
         if self.sim is None:
             raise ValueError("the desk is still starting")
-        return jsonable(self.algo_auto.view(self))
+        view = self.algo_auto.view(self)
+        try:
+            view["credit"] = self.credit_shadow.view(self.sim.store, self.lock)
+        except Exception as err:                   # the page still shows the rest
+            view["credit"] = {"error": str(err)[:200]}
+        return jsonable(view)
 
     def algo_action(self, body: dict) -> dict:
         """POST /data/algo: switch the loop on or off, change the risk limits, or approve them."""

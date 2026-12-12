@@ -118,6 +118,37 @@
       }).join("");
   }
 
+  const KEY_NAMES = { short_straddle: "Short straddle", short_strangle: "Short strangle", iron_condor: "Iron condor",
+    iron_butterfly: "Iron butterfly", bull_put_spread: "Bull put spread", bear_call_spread: "Bear call spread" };
+  const keyName = (k) => KEY_NAMES[k] || k;
+
+  function drawCredit(c) {
+    const board = byId("algo-credit-board"), recent = byId("algo-credit-recent"), days = byId("algo-credit-days");
+    if (!board) return;
+    if (!c || c.error) {
+      board.innerHTML = `<tr><td class="left note">${esc(c && c.error ? "Not available: " + c.error : "Not available.")}</td></tr>`;
+      recent.innerHTML = ""; days.innerHTML = ""; return;
+    }
+    const rows = c.table || [];
+    board.innerHTML = "<tr><th class=\"left\">Choice</th><th>Closed</th><th>Won</th><th>Net</th><th>Avg % of capital</th>" +
+      "<th>Open</th><th>Open P&amp;L</th></tr>" + rows.map((r) => `<tr><td class="left">${esc(keyName(r.name))}</td>
+        <td>${num(r.closed)}</td><td>${num(r.wins)}</td><td class="${cls(r.net)}">${signed(r.net)}</td>
+        <td>${r.avg_return_pct === null || r.avg_return_pct === undefined ? "—" : num(r.avg_return_pct, 2)}</td>
+        <td>${num(r.open)}</td><td class="${cls(r.open_gd)}">${r.open ? signed(r.open_gd) : "—"}</td></tr>`).join("");
+    const rec = (c.recent || []).slice().reverse();
+    recent.innerHTML = rec.length ? "<tr><th class=\"left\">Opened</th><th class=\"left\">Trade</th><th>Expected</th>" +
+      "<th class=\"left\">Expiry</th><th class=\"left\">Status</th><th>P&amp;L</th></tr>" + rec.map((r) => {
+        const pnl = r.status === "closed" ? r.pnl : r.last_gd;
+        return `<tr><td class="left">${esc(String(r.day).slice(5))}</td>
+          <td class="left">${esc(keyName(r.key))}${r.pick ? " <b>(pick)</b>" : ""}</td>
+          <td>${r.expected === null || r.expected === undefined ? "—" : num(100 * r.expected, 2) + "%"}</td>
+          <td class="left">${esc(String(r.expiry).slice(5))}</td>
+          <td class="left">${r.status === "closed" ? esc(r.reason) : "open"}</td>
+          <td class="${cls(pnl)}">${pnl === null || pnl === undefined ? "—" : signed(pnl)}</td></tr>`;
+      }).join("") : "<tr><td class=\"left note\">No credit shadows yet: the first comes after a close with NSE's chain stored.</td></tr>";
+    days.innerHTML = (c.days || []).slice().reverse().map((d) => `<li><b>${esc(String(d.day).slice(5))}</b> ${esc(d.note)}</li>`).join("");
+  }
+
   const LIMIT_LABELS = {
     capital: ["Capital (₹)", 1], risk_per_trade: ["Risk per trade (% of capital)", 100],
     max_daily_loss: ["Daily loss limit (%)", 100], max_weekly_loss: ["Weekly loss limit (%)", 100],
@@ -146,7 +177,7 @@
   function draw(d) {
     data = d;
     drawStatus(d); drawOpen(d.open || []); drawClosed(d.closed || []); drawDecisions(d.decisions || []);
-    drawBoard(d.scoreboard || []); drawLimits(d);
+    drawBoard(d.scoreboard || []); drawCredit(d.credit); drawLimits(d);
   }
 
   async function load() {
