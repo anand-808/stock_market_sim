@@ -701,6 +701,17 @@
       </section>
 
       <section class="card" data-page="algo">
+        <div class="h2" role="heading" aria-level="2">Credit trades (shadow challenger)</div>
+        <div class="note">After each close the desk's strategy ranker picks one of its six core credit trades (or none) on
+          NSE's closing chain, held to the next weekly expiry with its stop and target at closes; a plain short straddle is the
+          baseline. 1 lot each, real closing prices, nothing placed: on real prices the ranker beat the straddle in 1 of 3
+          years, so it stays a challenger.</div>
+        <div class="table-wrap"><table class="num" id="algo-credit-board"></table></div>
+        <div class="table-wrap"><table class="num" id="algo-credit-recent"></table></div>
+        <ul class="algo-list" id="algo-credit-days"></ul>
+      </section>
+
+      <section class="card" data-page="algo">
         <div class="h2" role="heading" aria-level="2">Closed trades (30 days)</div>
         <div class="table-wrap"><table class="num" id="algo-closed"></table></div>
       </section>

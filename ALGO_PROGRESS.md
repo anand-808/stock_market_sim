@@ -10,7 +10,7 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 | Step | Status |
 |---|---|
 | 0.1 Nifty 1-minute history | done |
-| 0.2 Option prices for backtests | done; intraday calibration on the real option minutes to do |
+| 0.2 Option prices for backtests | done; checked on real option minutes: ~Rs 22 a trade optimistic, kept |
 | 0.3 Minute recording of ATM ±10 | replaced by INDstocks expired-contract candles (420 days); the server now fetches new days after each close |
 | 1.1 Indicator engine | done (pandas for research, numpy copy for the server) |
 | 1.2 Rule format and starter rules | done: 10 rules (6 intraday, 4 daily swing) |
@@ -23,7 +23,7 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 | 2.1 Chart page | done |
 | 2.2 Algo overlays | done: book and shadow trades, open stops and targets, a rule's backtest trades |
 | 2.3 Open in Groww / TradingView | done |
-| 3.1 One decision engine | partly: passed rules against "no trade"; the 61 strategies not joined yet |
+| 3.1 One decision engine | done: passed rules against "no trade" (book); the ranker's credit trades as a shadow challenger |
 | 3.2 Risk book | done: limits, event blackout; expiry day handled by days-to-expiry minimums |
 | 4.1 Paper loop on the server | done, deployed 12 Dec 2026 (first live session Mon 14 Dec), with pre-open checks |
 | 4.2 Telegram | done: book entry and exit alerts, daily report; kill switch on the Algo page |
@@ -54,6 +54,15 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
   Held-out 2026: median error 7.1% at the close (model alone 18%, flat VIX 51%).
 - `charges.py`: Rs 20 an order, STT 0.15% on sells (from 1 Apr 2026), NSE 0.03553%, SEBI, stamp 0.003%,
   GST 18%; slippage max(0.25, 0.3%) on limit orders, 1.2% on stops.
+
+- Intraday check on real option minutes (12 Dec 2026, `python tools/run_lab.py estimator`, writes
+  data/lab/estimator_check.json): the six intraday rules' 2,287 out-of-sample trades since 1 Apr 2025, priced
+  by the estimator and by the recorded candles. Same exits on every trade (stops and targets are Nifty
+  levels). Entry premium: estimate/real median 1.011, middle half 0.945-1.086. Net: estimator -Rs 3.50 lakh,
+  real -Rs 3.99 lakh, so the estimator is about Rs 22 a trade optimistic, mostly on long holds: it decays
+  sold premium about 0.4 points an hour faster than real (time exits Rs 240 a trade, targets Rs 62).
+  Kept as is: small, always in the optimistic direction, and the gate already re-runs every trade since
+  Apr 2025 on recorded prices. Backtests before Apr 2025 should be read as slightly flattering.
 
 ### 0.3 Real option minutes (decided 12 Dec 2026)
 - INDstocks serves 1-minute candles of expired contracts, so the desk does not need to record them.
@@ -179,10 +188,29 @@ money have too few trades for the gate and lose on the real prices since Apr 202
   and the Algo page. In the session, no fresh bar for 5 minutes sends one alert a day; no entries meanwhile.
 - To do: a Telegram command to switch it off (the Algo page switch works from the phone meanwhile).
 
-## Where to resume (12 Dec 2026, 09:45 IST)
+### 3.1 The 61 strategies join (12 Dec 2026)
+- The desk's ranker (trained/ranker.json) scores the six core credit trades, the ones it was validated on
+  (from the 61 it chased the wildest payoffs). Its record: synthetic history 2014-2026 positive every year
+  (+1.61% of capital a trade, gated), real NSE chains 2024-2026 +0.63% against +0.60% for a plain short straddle,
+  better in 1 of 3 years. That fails the algo's rule (beat the simple baseline), so it is a shadow challenger.
+- `optionselling/algo_credit.py` (CreditShadow, in the server's background beat after 15:45): on each day with
+  NSE's closing chain stored, values the open shadows at that close and closes them at stop, target or expiry
+  (as ranker.manage), then builds the six on the closing chain for the next weekly expiry, records all six
+  with the ranker's expected result and marks its pick (or none). Expiry days are skipped: the stored chain
+  holds only that day's expiry. Algo page: "Credit trades (shadow challenger)", the pick against the short
+  straddle, each trade and no trade, 1 lot each. First run catches up the last 10 days.
+- Dry run on the server's data (7-11 Dec): picks iron butterfly, (8 Dec skipped), straddle x3; the 7 Dec
+  trades all made money at the 8 Dec expiry (pick +Rs 8,723, straddle +Rs 10,614).
+- The ranker is small (11 trees, mostly day inputs): it often scores the six alike and the tie goes to the
+  straddle, so in practice it decides whether to trade more than which.
+- For the book: credit trades tie up Rs 52,000-1,75,000 a lot, and their stops (straddle about Rs 10,000,
+  iron condor Rs 3,700, spreads Rs 2,700-3,300 in the dry run) are above the 1% risk per trade (Rs 2,500 of
+  2.5L). Even a passing ranker would need a higher risk limit, which is your call, before the book could
+  take one.
+
+## Where to resume (12 Dec 2026, 10:30 IST)
 - Training data: run `python tools/export_algo_training_data.py` after every lab stage or retrain (the
   user wants every dataset in Downloads\optionselling_training_data).
 - After a few closes: `python tools/pull_option_minutes.py`, then rerun `tools/run_lab.py gate` with the new days.
 - Fixed 12 Dec: Telegram getUpdates sent `hedge` instead of `offset` (read messages came back again).
-- Then: estimator intraday calibration, joining the 61 strategies
-  (3.1), the overnight plan for swing trades, a Telegram off command, Phase 5 after your compliance check (5.0).
+- Then: the overnight plan for swing trades, a Telegram off command, Phase 5 after your compliance check (5.0).

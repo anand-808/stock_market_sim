@@ -5,6 +5,7 @@
     python tools/run_lab.py filter         # trade filter (LightGBM and DL) on the starter rules
     python tools/run_lab.py gate           # recorded-price check and the pass gate for everything above
     python tools/run_lab.py exits          # exit model (LightGBM and DL) against the fixed exits
+    python tools/run_lab.py estimator      # the same trades on estimated and recorded option prices
 
 Walk-forward results are kept in data/lab/*.pkl so `gate` can run again when new recorded prices arrive.
 """
@@ -164,6 +165,34 @@ def main(stage: str) -> None:
         saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         saved["lgbm_gain"] = dict(rep, correlation=round(corr, 4))
         path.write_text(json.dumps(saved, indent=1, default=str), encoding="utf-8")
+
+    elif stage == "estimator":
+        import json
+
+        from optionselling.strategy_lab import REAL_FROM
+        rows = []
+        for rule in [r for r in starter_rules() if r.style == "intraday"]:
+            with open(LAB / f"{rule.name}.pkl", "rb") as fh:
+                wf = pickle.load(fh)["wf"]
+            est = wf.oos[pd.DatetimeIndex(wf.oos["entry_ts"]) >= pd.Timestamp(REAL_FROM)]
+            real = recorded_check(rule, lab, wf)
+            if real is None or est.empty:
+                continue
+            rows.append(est.merge(real, on="entry_ts", suffixes=("_est", "_real")).assign(rule=rule.name))
+        j = pd.concat(rows, ignore_index=True)
+        j["diff"] = j["net_est"] - j["net_real"]
+        by = {k: {str(n): {"trades": int(len(g)), "est_minus_real": round(float(g["diff"].mean()), 1)}
+                  for n, g in j.groupby(k)} for k in ("rule", "reason_est")}
+        ratio = j["prem_in_est"] / j["prem_in_real"]
+        out = {"trades": int(len(j)), "from": str(REAL_FROM), "net_est": round(float(j["net_est"].sum())),
+               "net_real": round(float(j["net_real"].sum())),
+               "per_trade_est_minus_real": round(float(j["diff"].mean()), 1),
+               "same_exit_reason": round(float((j["reason_est"] == j["reason_real"]).mean()), 4),
+               "entry_premium_ratio": {"median": round(float(ratio.median()), 3),
+                                       "q25": round(float(ratio.quantile(0.25)), 3),
+                                       "q75": round(float(ratio.quantile(0.75)), 3)}, **by}
+        print(json.dumps({k: out[k] for k in list(out)[:7]}, indent=1), flush=True)
+        (LAB / "estimator_check.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
 
     elif stage == "gate":
         rules = {r.name: r for r in starter_rules()}
