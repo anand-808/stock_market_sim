@@ -15,3 +15,5 @@ once_cell.workspace = true
 parking_lot.workspace = true
 log.workspace = true
 ureq.workspace = true
+flate2.workspace = true
+indexmap = "2"

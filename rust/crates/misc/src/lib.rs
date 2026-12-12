@@ -1,1 +1,10 @@
-//! Ported from optionselling/ (see Cargo.toml description).
+//! Desk login, Telegram notifications, the order-flow footprint, the algo risk book and the numpy rule core,
+//! ported from optionselling/ (desk_login.py, notify.py, footprint.py, algo_risk.py, npcore.py, nprules.py).
+
+pub mod algo_risk;
+pub mod desk_login;
+pub mod footprint;
+pub mod notify;
+pub mod npcore;
+pub mod nprules;
+pub mod util;
