@@ -56,6 +56,13 @@ NEUTRAL_EXITS = ((0.5, 2.0), (0.5, 3.0), (0.8, 2.0), (0.8, 3.0))  # (target shar
 EOD = time(15, 20)
 BE_LEVELS = (0.5, 1.0, 1.5)         # move the stop to cost once the trade is this many R in profit
 BE_TAGS = {0.5: "05", 1.0: "10", 1.5: "15"}
+# exits on the option prices instead of Nifty's level (directional trades), as extra columns *_be<tag>: the stop when
+# the position has lost its risk (1R in rupees), the target when it has made target_r x risk, capped at this share of
+# the most it can make (a sold option: the premium; a spread: its width less the debit); None = no cap
+PX_EXITS = {"pxR": None, "px80": 0.8, "px50": 0.5}
+# Nifty's stop kept, the target on the position's P and L at this share of the most it can make (when it is below
+# target_r x risk); a bought option keeps the Nifty target
+HYBRID_EXITS = {"hy30": 0.3, "hy50": 0.5, "hy70": 0.7}
 DEDUPE_BARS = 30
 EOD_STOPS = {"btst": 0.5, "swing": 1.0}    # daily ATRs
 SELL_MARGIN_SHARE = 0.08            # margin of one naked sold option, share of its notional (as algo_auto)
@@ -362,16 +369,42 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
             prem_lvl = mid0 * 0.5 if g.sign > 0 else mid0 * 2.0
             k_prem = _first(g.path.l[:n] <= prem_lvl) if g.sign > 0 else _first(g.path.h[:n] >= prem_lvl)
         real = float(np.mean([g.path.real.mean() for g in legs]))
+        if len(legs) == 1:                   # one option: its own bar high and low
+            g = legs[0]
+            hp, lp = g.path.h[:n], g.path.l[:n]
+            px_fav, px_adv = ((hp - g.fill) * qty, (lp - g.fill) * qty) if g.sign > 0 else \
+                ((g.fill - lp) * qty, (g.fill - hp) * qty)
+        else:
+            px_fav, px_adv = fav, adv
         for R in TARGETS:
+            px_extra = {}
+            for tag, share in PX_EXITS.items():
+                tgt = R * risk if share is None else min(R * risk, share * max_profit)
+                k_s, k_t = _first(px_adv <= -risk), _first(px_fav >= tgt)
+                k = min(k_s, k_t, n)
+                if k == n:
+                    reason, px, over, sf, so = "time", [g.path.o[n] for g in legs], None, False, mkt.o[last]
+                elif k == k_s:                 # the stop first when both fall in one bar
+                    gap = pnl_o[k] <= -risk
+                    reason, px, sf, so = "stop", [g.path.o[k] if gap else g.path.c[k] for g in legs], True, mkt.c[entry + k]
+                    over = float(pnl_o[k]) if gap else -risk
+                else:
+                    gap = pnl_o[k] >= tgt
+                    reason, px, sf, so = "target", [g.path.o[k] if gap else g.path.c[k] for g in legs], False, mkt.c[entry + k]
+                    over = float(pnl_o[k]) if gap else tgt
+                po, pg, pc = _finish(setup, legs, px, sf, qty, over)
+                px_extra.update(_be_cols(tag, reason, pg, pc, entry + k, so, po))
             target = u + side * R * dist
             k_t = _first((H >= target) if side > 0 else (L <= target))
             rr = min(R * net_delta * dist * qty, max_profit) / risk
-            def exit_with(st, armed=None):
-                """armed: bars on which the stop sits at cost (the position's P and L back to 0, before charges)."""
+            def exit_with(st, armed=None, pnl_tgt=None):
+                """armed: bars on which the stop sits at cost (the position's P and L back to 0, before charges);
+                pnl_tgt: the target as the position's P and L in rupees instead of Nifty's level."""
                 hit = (L <= st) if side > 0 else (H >= st)
                 k_s = _first(hit)
                 k_b = _first(armed & (adv <= 0.0)) if armed is not None else n
-                k = min(k_s, k_b, k_prem, k_t, n)
+                kt = k_t if pnl_tgt is None else _first(px_fav >= pnl_tgt)
+                k = min(k_s, k_b, k_prem, kt, n)
                 stop_fill, over = False, None
                 if k == n:
                     reason, px, spot_out = "time", [g.path.o[n] for g in legs], mkt.o[last]
@@ -391,6 +424,11 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
                     gap = (g.path.o[k] <= prem_lvl) if g.sign > 0 else (g.path.o[k] >= prem_lvl)
                     px = [g.path.o[k] if gap else prem_lvl]
                     reason, spot_out, stop_fill = "premium_stop", mkt.c[entry + k], True
+                elif pnl_tgt is not None:
+                    gap = pnl_o[k] >= pnl_tgt
+                    px = [g.path.o[k] if gap else g.path.c[k] for g in legs]
+                    reason, spot_out = "target", mkt.c[entry + k]
+                    over = float(pnl_o[k]) if gap else pnl_tgt
                 else:
                     gap = (O[k] >= target) if side > 0 else (O[k] <= target)
                     px = [g.path.o[k] if gap else _level(g, k, target, O[k]) for g in legs]
@@ -401,7 +439,11 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
             for trail_on in (False, True):
                 st = st_tr if trail_on else st_0
                 k, reason, outs, gross, costs, spot_out = exit_with(st)
-                extra = {}
+                extra = dict(px_extra)
+                for tag, share in HYBRID_EXITS.items():
+                    pt = share * max_profit if np.isfinite(max_profit) and share * max_profit < R * risk else None
+                    kh, rh, oh, gh, ch, sh = exit_with(st, pnl_tgt=pt)
+                    extra.update(_be_cols(tag, rh, gh, ch, entry + kh, sh, oh))
                 for lv in BE_LEVELS:
                     armed = np.concatenate([[False], (best_pnl >= lv * risk)[:-1]])
                     kb, rb, ob, gb, cb, sb = exit_with(st, armed)

@@ -352,6 +352,16 @@ Tasks, in order (status in brackets):
 8. [low] Chart-pattern recognition: the models already see 67 indicator inputs; image / pattern models are unlikely
    to add, try only after 1-4.
 
+### Exits on option prices instead of Nifty's level (12 Dec 2026, the user asked after a BTST sale gave back +2.3k)
+- Intraday and BTST directional trades set stop and target on Nifty (target 2-4 x the stop distance); the 15:20
+  condor / butterfly and the multi-day model already exit on the position's rupee P and L.
+- Test (`tools/run_px_exit_test.py`, outcomes_px.parquet from the labs' simulate_px; same trades the models chose,
+  only the exit changed): BTST (all sales) 2020-25 / 2026 to 7 Aug / test: Nifty level +5.52L / -29k / +3.9k;
+  option-level stop and target +5.17L / -38k / +16.3k; capped at 50% of the premium +5.37L / -49k / +10.2k; Nifty
+  stop + take profit at 50% of the premium +5.61L / -39k / +0.3k (wins more often, 59% vs 57%, but cuts the 647
+  sales that decay to the 15:15 exit). Intraday: no better (free run about the same, worse inside the limits).
+  Not adopted. The 21 Aug sale would have made +1,951 instead of -2,702 with the 50% take-profit.
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).

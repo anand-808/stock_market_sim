@@ -129,13 +129,14 @@ def main(stage: str) -> None:
     lab = load_lab()
     mkt = lab.mkt
     print(f"lab loaded {time.time() - t0:.0f}s", flush=True)
-    if stage == "simulate":
+    if stage in ("simulate", "simulate_px"):     # simulate_px: the same, written beside (with the option-price exits)
         cands = btst_candidates(mkt, FIRST, END)
         print(f"candidates {len(cands):,} on {len(cands) // 2:,} sessions", flush=True)
         out = tl.simulate(mkt, lab.real_setup, cands)
-        cands.to_parquet(OUT / "cands.parquet")
+        if stage == "simulate":
+            cands.to_parquet(OUT / "cands.parquet")
         out["expiry"] = out["expiry"].astype(str)
-        out.to_parquet(OUT / "outcomes.parquet")
+        out.to_parquet(OUT / ("outcomes.parquet" if stage == "simulate" else "outcomes_px.parquet"))
         print(f"outcomes {len(out):,} {time.time() - t0:.0f}s", flush=True)
         print(out.groupby("instrument")["r"].mean().round(3).to_dict(), flush=True)
     elif stage in ("fit", "fit_oi", "fit_oi1"):
