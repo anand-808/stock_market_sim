@@ -1,0 +1,292 @@
+//! Market session clock: local time, trading days, time to expiry, capture grid (clock.py).
+//!
+//! Times are `Dt` = `DateTime<FixedOffset>`. Python code that accepts naive datetimes maps to
+//! [`localize_naive`]; aware ones to [`localize`].
+
+use crate::config::Settings;
+use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike, Utc};
+use std::collections::BTreeSet;
+
+pub type Dt = DateTime<FixedOffset>;
+pub type Holidays = BTreeSet<NaiveDate>;
+
+pub fn market_zone(cfg: &Settings) -> FixedOffset {
+    FixedOffset::east_opt(cfg.utc_shift_minutes * 60).expect("valid offset")
+}
+
+pub fn now_local(cfg: &Settings) -> Dt {
+    Utc::now().with_timezone(&market_zone(cfg))
+}
+
+/// Attach the market zone to a naive datetime.
+pub fn localize_naive(dt: NaiveDateTime, cfg: &Settings) -> Dt {
+    market_zone(cfg).from_local_datetime(&dt).single().expect("fixed offset")
+}
+
+/// Convert an aware datetime to the market zone.
+pub fn localize(dt: Dt, cfg: &Settings) -> Dt {
+    dt.with_timezone(&market_zone(cfg))
+}
+
+/// `datetime.combine(day, t, zone)`.
+pub fn combine(day: NaiveDate, t: NaiveTime, cfg: &Settings) -> Dt {
+    localize_naive(day.and_time(t), cfg)
+}
+
+pub fn session_bounds(day: NaiveDate, cfg: &Settings) -> (Dt, Dt) {
+    (combine(day, cfg.market_open, cfg), combine(day, cfg.market_close, cfg))
+}
+
+pub fn day_bounds(day: NaiveDate, cfg: &Settings) -> (Dt, Dt) {
+    let start = combine(day, NaiveTime::MIN, cfg);
+    (start, start + Duration::days(1))
+}
+
+/// Python's `date.weekday()` (Monday 0).
+pub fn weekday(day: NaiveDate) -> u32 {
+    day.weekday().num_days_from_monday()
+}
+
+pub fn is_operating_day(day: NaiveDate, holidays: &Holidays) -> bool {
+    weekday(day) < 5 && !holidays.contains(&day)
+}
+
+pub fn next_operating_day(day: NaiveDate, holidays: &Holidays) -> NaiveDate {
+    let mut nxt = day + Duration::days(1);
+    while !is_operating_day(nxt, holidays) {
+        nxt += Duration::days(1);
+    }
+    nxt
+}
+
+pub fn previous_operating_day(day: NaiveDate, holidays: &Holidays) -> NaiveDate {
+    let mut prev = day - Duration::days(1);
+    while !is_operating_day(prev, holidays) {
+        prev -= Duration::days(1);
+    }
+    prev
+}
+
+/// 1 on the entry session's day, 2 on the next operating day, and so on.
+pub fn session_index(start: &Dt, now: &Dt, holidays: &Holidays) -> i64 {
+    if now.date_naive() <= start.date_naive() {
+        return 1;
+    }
+    1 + trading_days(start.date_naive() + Duration::days(1), now.date_naive(), holidays).len() as i64
+}
+
+pub fn trading_days(start: NaiveDate, end: NaiveDate, holidays: &Holidays) -> Vec<NaiveDate> {
+    let mut out = vec![];
+    let mut day = start;
+    while day <= end {
+        if is_operating_day(day, holidays) {
+            out.push(day);
+        }
+        day += Duration::days(1);
+    }
+    out
+}
+
+/// The `count` trading days ending at `end` (inclusive), oldest first.
+pub fn previous_trading_days(end: NaiveDate, count: usize, holidays: &Holidays) -> Vec<NaiveDate> {
+    let mut out = vec![];
+    let mut day = end;
+    while out.len() < count {
+        if is_operating_day(day, holidays) {
+            out.push(day);
+        }
+        day -= Duration::days(1);
+    }
+    out.reverse();
+    out
+}
+
+pub fn in_session(dt: &Dt, cfg: &Settings, holidays: &Holidays) -> bool {
+    let dt = localize(*dt, cfg);
+    if !is_operating_day(dt.date_naive(), holidays) {
+        return false;
+    }
+    let (o, c) = session_bounds(dt.date_naive(), cfg);
+    o <= dt && dt <= c
+}
+
+/// Seconds between two datetimes as a float (Python's `timedelta.total_seconds()`).
+pub fn seconds_between(later: &Dt, earlier: &Dt) -> f64 {
+    let d = *later - *earlier;
+    d.num_seconds() as f64 + (d.subsec_nanos() as f64) / 1e9
+}
+
+/// Python `timedelta.total_seconds()` for a chrono Duration.
+pub fn total_seconds(d: Duration) -> f64 {
+    let micros = d.num_microseconds().unwrap_or(i64::MAX);
+    micros as f64 / 1e6
+}
+
+/// Year fraction from `now` to the market close on the expiry date (zero once passed).
+pub fn tau_years(now: &Dt, expiry: NaiveDate, cfg: &Settings) -> f64 {
+    let close = session_bounds(expiry, cfg).1;
+    let seconds = total_seconds(close - localize(*now, cfg));
+    seconds.max(0.0) / (cfg.year_days * 86400.0)
+}
+
+/// Scheduled intraday snapshot times for one session.
+pub fn capture_grid(day: NaiveDate, cfg: &Settings) -> Vec<Dt> {
+    let (o, c) = session_bounds(day, cfg);
+    let step = Duration::minutes(cfg.capture_interval_minutes);
+    let mut out = vec![];
+    let mut slot = o;
+    while slot <= c {
+        out.push(slot);
+        slot += step;
+    }
+    out
+}
+
+/// Start of the capture slot that contains `now`.
+pub fn slot_start(now: &Dt, open_dt: &Dt, interval_minutes: i64) -> Dt {
+    let width = (interval_minutes * 60) as f64;
+    let elapsed = total_seconds(*now - *open_dt).max(0.0);
+    *open_dt + Duration::seconds(((elapsed / width).floor() * width) as i64)
+}
+
+// --------------------------------------------------------------------------------------------
+// Python-compatible text forms of dates and times
+// --------------------------------------------------------------------------------------------
+
+/// `date.isoformat()`.
+pub fn date_iso(d: NaiveDate) -> String {
+    d.format("%Y-%m-%d").to_string()
+}
+
+fn offset_text(off: &FixedOffset) -> String {
+    let secs = off.local_minus_utc();
+    let sign = if secs < 0 { '-' } else { '+' };
+    let a = secs.abs();
+    let (h, m, s) = (a / 3600, (a % 3600) / 60, a % 60);
+    if s != 0 {
+        format!("{sign}{h:02}:{m:02}:{s:02}")
+    } else {
+        format!("{sign}{h:02}:{m:02}")
+    }
+}
+
+/// `datetime.isoformat()` for an aware datetime: `2026-12-12T09:15:00+05:30`, microseconds when not zero.
+pub fn dt_iso(dt: &Dt) -> String {
+    format!("{}{}", naive_iso(&dt.naive_local()), offset_text(dt.offset()))
+}
+
+/// `datetime.isoformat()` for a naive datetime.
+pub fn naive_iso(dt: &NaiveDateTime) -> String {
+    let micros = dt.nanosecond() / 1000;
+    if micros != 0 {
+        format!("{}.{:06}", dt.format("%Y-%m-%dT%H:%M:%S"), micros)
+    } else {
+        dt.format("%Y-%m-%dT%H:%M:%S").to_string()
+    }
+}
+
+/// `datetime.isoformat(timespec="seconds")`.
+pub fn dt_iso_seconds(dt: &Dt) -> String {
+    format!("{}{}", dt.naive_local().format("%Y-%m-%dT%H:%M:%S"), offset_text(dt.offset()))
+}
+
+/// `time.isoformat()` (`09:15:00`).
+pub fn time_iso(t: NaiveTime) -> String {
+    let micros = t.nanosecond() / 1000;
+    if micros != 0 {
+        format!("{}.{:06}", t.format("%H:%M:%S"), micros)
+    } else {
+        t.format("%H:%M:%S").to_string()
+    }
+}
+
+/// `strftime("%H:%M")`.
+pub fn hhmm(dt: &Dt) -> String {
+    dt.format("%H:%M").to_string()
+}
+
+/// `date.fromisoformat(text[:10])`.
+pub fn parse_date(text: &str) -> Option<NaiveDate> {
+    let t = text.trim();
+    let t = if t.len() >= 10 { &t[..10] } else { t };
+    NaiveDate::parse_from_str(t, "%Y-%m-%d").ok()
+}
+
+/// `datetime.fromisoformat(text)`; naive results are attached to the market zone.
+pub fn parse_dt(text: &str, cfg: &Settings) -> Option<Dt> {
+    let t = text.trim();
+    if let Ok(dt) = DateTime::parse_from_rfc3339(t) {
+        return Some(dt);
+    }
+    for fmt in ["%Y-%m-%dT%H:%M:%S%.f%:z", "%Y-%m-%d %H:%M:%S%.f%:z", "%Y-%m-%dT%H:%M%:z", "%Y-%m-%d %H:%M%:z"] {
+        if let Ok(dt) = DateTime::parse_from_str(t, fmt) {
+            return Some(dt);
+        }
+    }
+    parse_naive(t).map(|n| localize_naive(n, cfg))
+}
+
+/// `datetime.fromisoformat(text)` for a naive datetime (or a bare date at midnight).
+pub fn parse_naive(text: &str) -> Option<NaiveDateTime> {
+    let t = text.trim();
+    for fmt in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"] {
+        if let Ok(dt) = NaiveDateTime::parse_from_str(t, fmt) {
+            return Some(dt);
+        }
+    }
+    NaiveDate::parse_from_str(t, "%Y-%m-%d").ok().map(|d| d.and_time(NaiveTime::MIN))
+}
+
+/// `time.fromisoformat` / "HH:MM".
+pub fn parse_time(text: &str) -> Option<NaiveTime> {
+    let t = text.trim();
+    for fmt in ["%H:%M:%S%.f", "%H:%M:%S", "%H:%M"] {
+        if let Ok(x) = NaiveTime::parse_from_str(t, fmt) {
+            return Some(x);
+        }
+    }
+    None
+}
+
+/// `datetime.timestamp()`.
+pub fn timestamp(dt: &Dt) -> f64 {
+    dt.timestamp() as f64 + dt.timestamp_subsec_micros() as f64 / 1e6
+}
+
+/// `datetime.fromtimestamp(ts, zone)`.
+pub fn from_timestamp(ts: f64, cfg: &Settings) -> Dt {
+    let secs = ts.floor();
+    let micros = ((ts - secs) * 1e6).round() as i64;
+    let utc = DateTime::<Utc>::from_timestamp(secs as i64, 0).unwrap() + Duration::microseconds(micros);
+    utc.with_timezone(&market_zone(cfg))
+}
+
+/// Unix wall clock in seconds (`time.time()`).
+pub fn wall_time() -> f64 {
+    let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    d.as_secs_f64()
+}
+
+/// A monotonic clock in seconds (`time.monotonic()`).
+pub fn monotonic() -> f64 {
+    use once_cell::sync::Lazy;
+    static START: Lazy<std::time::Instant> = Lazy::new(std::time::Instant::now);
+    START.elapsed().as_secs_f64() + 1000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iso_forms() {
+        let cfg = Settings::default();
+        let dt = combine(NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(), cfg.market_open, &cfg);
+        assert_eq!(dt_iso(&dt), "2026-12-11T09:15:00+05:30");
+        assert_eq!(parse_dt("2026-12-11T09:15:00+05:30", &cfg), Some(dt));
+        assert_eq!(parse_dt("2026-12-11T09:15:00", &cfg), Some(dt));
+        let t = tau_years(&dt, NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(), &cfg);
+        let py = (4.0 * 86400.0 + 6.25 * 3600.0) / (365.0 * 86400.0);
+        assert!((t - py).abs() < 1e-15);
+    }
+}

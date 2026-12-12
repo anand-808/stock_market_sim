@@ -1,0 +1,15 @@
+[package]
+name = "quant"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Pricing engine, chain analyzer, volatility, regime, fall response and move models (pricing.py, analyzer.py, volatility.py, regime.py, fall_response.py, move.py)."
+
+[dependencies]
+dcore = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+log.workspace = true
