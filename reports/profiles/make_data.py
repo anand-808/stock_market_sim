@@ -1,9 +1,10 @@
-"""Test report pages for Profiles 2 and 3: python reports/profiles/make_data.py [2] [3]
-(after tools/run_profiles.py). Writes reports/profile2/ and reports/profile3/ (index.html from template.html, data.json)."""
+"""Test report pages for the profiles: python reports/profiles/make_data.py [1] [2] [3] [4]
+(after tools/run_profiles.py). Writes reports/profileN/ (index.html from template.html, data.json)."""
 
 from __future__ import annotations
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -13,14 +14,18 @@ sys.path.insert(0, str(ROOT))
 
 from optionselling.algo_profiles import PROFILES  # noqa: E402
 
-SOURCES = {2: "profiles.json", 3: "profile3.json"}
-WHAT = {2: "multi-day strategy model plus BTST model, every instrument",
-        3: "hedged trades only with option buying: spreads, iron condors and butterflies, bought options"}
+SOURCES = {1: "profile1.json", 2: "profiles.json", 3: "profile3.json", 4: "profile4.json"}
+WHAT = {1: "the intraday trade model inside the user's limits",
+        2: "multi-day strategy model plus BTST model, every instrument",
+        3: "hedged trades only with option buying: spreads, iron condors and butterflies, bought options",
+        4: "Profile 2 with intraday trades and more multi-day positions added"}
+FIXED_NOTE = {4: "(Profile 2's multi-day and BTST settings kept; which intraday trades to add, how picky, how many "
+                 "multi-day positions open at once and how many trades a day)"}
 
 
 def rnd(v):
     if isinstance(v, float):
-        return round(v, 2)
+        return round(v, 2) if math.isfinite(v) else None
     if isinstance(v, dict):
         return {k: rnd(x) for k, x in v.items()}
     if isinstance(v, (list, tuple)):
@@ -37,8 +42,10 @@ def main(which) -> None:
         others = [{"name": PROFILES[k]["name"], "net": PROFILES[k]["test"]["net"], "n": PROFILES[k]["test"]["trades"]}
                   for k in sorted(PROFILES) if k != n]
         out = {"name": PROFILES[n]["name"], "profile": PROFILES[n], "profile1": PROFILES[1], "others": others,
-               **{k: P[k] for k in ("chosen", "sel", "test", "periods", "alone", "grid_top", "combos", "trades", "all")},
-               "min_buying": P.get("min_buying", 0), "sessions": R["sessions"], "events": R["events"], "capital": 250000}
+               **{k: P[k] for k in ("chosen", "sel", "test", "periods", "alone", "grid_top", "combos", "trades", "all",
+                                    "years")},
+               "min_buying": P.get("min_buying", 0), "need_intraday": P.get("need_intraday", 0),
+               "fixed_note": FIXED_NOTE.get(n, ""), "base": P.get("base"), "dd_cap": P.get("dd_cap"), "sessions": R["sessions"], "events": R["events"], "capital": 250000}
         folder = ROOT / "reports" / f"profile{n}"
         folder.mkdir(exist_ok=True)
         (folder / "data.json").write_text(json.dumps(rnd(out), separators=(",", ":"), default=str), encoding="utf-8")
@@ -48,4 +55,4 @@ def main(which) -> None:
 
 
 if __name__ == "__main__":
-    main([int(a) for a in sys.argv[1:]] or [2, 3])
+    main([int(a) for a in sys.argv[1:]] or [1, 2, 3, 4])

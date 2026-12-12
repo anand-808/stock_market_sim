@@ -1,21 +1,29 @@
-"""Profile 2: one system built from every model tested, set to make the most before the test, then tested.
+"""The saved profiles, each chosen before the test, then tested; with every trade since 2021 for the year tables.
 
 Pieces (each with its walk-forward predictions; nothing is refitted here):
-  - intraday trade model (trade lab, LightGBM): intraday signals 09:30-14:30, best instrument and target per signal;
-  - BTST model (DL): the best of 48 choices at 15:20, exit by 15:15 next session;
-  - multi-day model (average of LightGBM and MLP): the best registered strategy at 09:20, 11:00, 13:00 or the close, held to the weekly
-    expiry, stops during the day, moved to cost at +1R.
-One book over all of them: capital Rs 2.5 lakh, open margin within capital, at most one intraday and one multi-day
-position open and one BTST a day, at most N trades a day. Every combination of pieces, bars and N is run on
-1 Jan 2025 - 7 Aug 2026 (the period all three have predictions for, before the test); the one that made the most
-with a deepest fall within 25% of capital is Profile 2, then run on 10 Aug - 11 Dec 2026.
+  - intraday trade model (trade lab, LightGBM): the best instrument and target per signal; "intraday" style = the
+    six intraday rules 09:30-14:30, "all" = also the daily rules and the 15:20 iron condor / butterfly (Profile 1);
+  - BTST model (MLP): the best of 48 choices at 15:20, exit by 15:15 next session;
+  - multi-day model (MLP): the best registered strategy at 09:20, 11:00, 13:00 or the close, held to the weekly
+    expiry, stops during the day, moved to cost at +1.5R.
+Each piece is off, or on in one mode (every instrument / hedged only / buying only) at one bar. One book over them:
+capital Rs 2.5 lakh, open margin within capital, one intraday and N multi-day positions open, one BTST a day, at
+most M new trades a day.
 
-Profile 3 is built the same way from hedged trades only (no sold option without a bought one: spreads, iron
-condors and butterflies, and option buying), with at least a fifth of its trades option buying.
+  Profile 1: the intraday model inside the user's limits at a 0R bar (saved by the user, no search). Each year and
+             the test are booked from a fresh start, as the report's test was.
+  Profile 2: every combination on 1 Jan 2025 - 7 Aug 2026, the most profit with a deepest fall within 25% of capital.
+  Profile 3: the same from hedged trades only, with at least a fifth of them option buying.
+  Profile 4: Profile 2's multi-day and BTST settings kept, with intraday trades added (at least one a month) and up to
+             3 multi-day positions open; the additions chosen on 1 Jan 2021 - 7 Aug 2026 (every year all three
+             models have walk-forward predictions for), the most profit with a deepest fall at most 10% deeper than
+             Profile 2's settings alone over the same years (Rs 62,235: just inside 25% of capital, and every
+             setting with an intraday trade a month falls further).
+Predictions: intraday 2021-2024 from tools/run_trade_lab.py years, 2025 on from its fit stage; BTST from 2020;
+multi-day from 2021.
 
-Profile 1 is the algo with the user's limits at a 0R bar (12 trades, +Rs 8,560 in the test), as reported.
-  python tools/run_profiles.py [2] [3]
-Writes data/lab/profiles.json (Profile 2) and data/lab/profile3.json.
+  python tools/run_profiles.py [1] [2] [3] [4]
+Writes data/lab/profile1.json, profiles.json (Profile 2), profile3.json, profile4.json.
 """
 
 from __future__ import annotations
@@ -23,7 +31,7 @@ from __future__ import annotations
 import itertools
 import json
 import sys
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,12 +43,16 @@ import pandas as pd  # noqa: E402
 
 LAB = ROOT / "data" / "lab"
 CAPITAL = 250_000.0
+EARLY = "2021-01-01"
 SEL = ("2025-01-01", "2026-08-07")
+SEL4 = (EARLY, "2026-08-07")
 TEST = ("2026-08-10", "2026-12-11")
 MAX_DD_SHARE = 0.25
 MIN_BUYING_P3 = 0.20         # Profile 3: at least a fifth of its trades before the test are option buying
+MIN_INTRADAY_P4 = 1.0        # Profile 4: at least one intraday trade a month on average before the test
+BASE_DD_SLACK = 1.10         # Profile 4: its deepest fall at most 10% deeper than Profile 2's settings alone
 CLOSE = time(15, 29)
-
+OUTFILE = {1: "profile1.json", 2: "profiles.json", 3: "profile3.json", 4: "profile4.json"}
 
 BUY_INST = ["buy", "debit_spread"]
 MODES = {   # instruments a piece may trade: every one, hedged only (no sold option without a bought one), buying only
@@ -50,17 +62,24 @@ MODES = {   # instruments a piece may trade: every one, hedged only (no sold opt
 }
 
 
-def intraday_pieces(lab, events, modes):
-    """{(mode, bar): [trade]} from the intraday trade model, intraday signals only, over both periods."""
+def trade_lab_preds():
+    folder = LAB / "trade_lab"
+    cands = pd.read_parquet(folder / "cands.parquet")
+    pred = pd.concat([pd.read_parquet(folder / "predicted_years.parquet"), pd.read_parquet(folder / "predicted.parquet")],
+                     ignore_index=True)
+    pred["day"] = pd.to_datetime(pred["day"]).dt.date.astype(str)
+    return cands, pred
+
+
+def intraday_pieces(lab, events, modes, styles=("intraday", "all")):
+    """{(mode, bar, style): [trade]} from the intraday trade model with only sizing and margin as limits."""
     from optionselling import trade_lab as tl
     from optionselling.algo_risk import RiskLimits
     from test_report import fmt_algo_trade
 
     mkt = lab.mkt
-    folder = LAB / "trade_lab"
-    cands = pd.read_parquet(folder / "cands.parquet")
-    pred = pd.read_parquet(folder / "predicted.parquet")
-    pred = pred[cands.loc[pred["cand"], "style"].to_numpy() == "intraday"]
+    cands, pred = trade_lab_preds()
+    pred = pred[pred["day"] >= EARLY]
     free = RiskLimits(**tl.FREE_LIMITS)
     col, daily, f = "p_lgbm", tl.eod_daily(mkt), mkt.f
     n_var = pred.groupby("cand").size()
@@ -68,26 +87,31 @@ def intraday_pieces(lab, events, modes):
     def iso(i):
         return pd.Timestamp(mkt.ts[int(i)]).isoformat(timespec="minutes")
     out = {}
-    for mode in modes:
-        pm = pred if MODES[mode] is None else pred[pred["instrument"].isin(MODES[mode])]
-        for bar in (0.0, 0.1, 0.2, 0.3):
-            tau = {"intraday": bar, "overnight": bar}
-            taken, _ = tl.run_book(tl.best_variants(pm, col), cands, mkt, free, events, tau, col, lab.real_setup.charges)
-            out[(mode, bar)] = [{"piece": "intraday", "entry": pd.Timestamp(mkt.ts[int(t["entry_i"])]).to_pydatetime(),
-                                 "exit": t["exit_dt"], "margin": float(t["book_margin"]), "net": float(t["book_net"]),
-                                 "r": float(t["book_net"] / t["risk_rs"]), "buying": t["instrument"] in BUY_INST,
-                                 "card": fmt_algo_trade(t, cands, f, daily, mkt, tau, n_var, col, iso)} for t in taken]
-            print(f"  intraday {mode} bar {bar}: {len(out[(mode, bar)])} trades", flush=True)
+    for style in styles:
+        ps = pred[cands.loc[pred["cand"], "style"].to_numpy() == "intraday"] if style == "intraday" else pred
+        for mode in modes:
+            pm = ps if MODES[mode] is None else ps[ps["instrument"].isin(MODES[mode])]
+            for bar in (0.0, 0.1, 0.2, 0.3):
+                tau = {"intraday": bar, "overnight": bar}
+                taken, _ = tl.run_book(tl.best_variants(pm, col), cands, mkt, free, events, tau, col, lab.real_setup.charges)
+                out[(mode, bar, style)] = [lab_trade(t, fmt_algo_trade(t, cands, f, daily, mkt, tau, n_var, col, iso), mkt)
+                                           for t in taken]
+                print(f"  intraday {style} {mode} bar {bar}: {len(out[(mode, bar, style)])} trades", flush=True)
     return out
+
+
+def lab_trade(t, card, mkt) -> dict:
+    return {"piece": "intraday", "entry": pd.Timestamp(mkt.ts[int(t["entry_i"])]).to_pydatetime(),
+            "exit": t["exit_dt"], "margin": float(t["book_margin"]), "net": float(t["book_net"]),
+            "r": float(t["book_net"] / t["risk_rs"]), "buying": t["instrument"] in BUY_INST, "card": card}
 
 
 def btst_pieces(lab, modes):
     import run_btst_lab as bt
     df = pd.read_parquet(LAB / "btst" / "predicted.parquet")
     df["day"] = df["day"].astype(str)
-    df = df[df["day"] >= SEL[0]]
-    rep = json.loads((LAB / "btst" / "report.json").read_text(encoding="utf-8"))
-    col = rep["col"]
+    df = df[df["day"] >= EARLY]
+    col = json.loads((LAB / "btst" / "report.json").read_text(encoding="utf-8"))["col"]
     out = {}
     for mode in modes:
         for bar in (0.0, 0.1, 0.2, 0.3):
@@ -104,7 +128,7 @@ def btst_pieces(lab, modes):
 def multiday_pieces(modes):
     from optionselling import multiday_lab as ml
     df = pd.read_parquet(LAB / "multiday" / "predicted.parquet")
-    df = df[np.isfinite(df["p_lgbm"]) & (df["day"] >= SEL[0])]
+    df = df[np.isfinite(df["p_lgbm"]) & (df["day"] >= EARLY)]
     col = json.loads((LAB / "test_report.json").read_text(encoding="utf-8"))["multiday"]["col"]
     defined = np.isfinite(df["max_loss"])
     sets = {"all": df, "hedged": df[defined], "buying": df[defined & (df["family"] == "buying")]}
@@ -120,9 +144,9 @@ def multiday_pieces(modes):
     return out
 
 
-def combine(trades: list[dict], per_day: int, lo: str, hi: str) -> list[dict]:
-    """One book: time order; open margin within capital; one intraday and one multi-day open; one BTST a day;
-    at most per_day new trades a day."""
+def combine(trades: list[dict], per_day: int, lo: str, hi: str, md_open: int = 1) -> list[dict]:
+    """One book: time order; open margin within capital; one intraday and md_open multi-day positions open; one BTST
+    a day; at most per_day new trades a day."""
     taken, open_ = [], []
     day_count: dict[str, int] = {}
     btst_days = set()
@@ -131,7 +155,9 @@ def combine(trades: list[dict], per_day: int, lo: str, hi: str) -> list[dict]:
         d = t["entry"].date().isoformat()
         if day_count.get(d, 0) >= per_day:
             continue
-        if t["piece"] in ("intraday", "multiday") and any(q["piece"] == t["piece"] for q in open_):
+        if t["piece"] == "intraday" and any(q["piece"] == "intraday" for q in open_):
+            continue
+        if t["piece"] == "multiday" and sum(q["piece"] == "multiday" for q in open_) >= md_open:
             continue
         if t["piece"] == "btst" and d in btst_days:
             continue
@@ -168,66 +194,157 @@ def what(t) -> str:
         return f"{c['name']} {'up' if c['side'] > 0 else 'down'}"
     if t["piece"] == "multiday":
         return c["key"].replace("_", " ")
-    return str(c.get("name") or c.get("instrument") or "intraday")
+    return f"{c.get('name') or c.get('instrument')} {'up' if c.get('side', 1) > 0 else 'down'} ({c.get('rule', '')})"
 
 
-def build_profile(pieces: dict, modes: list[str], min_buying: float) -> dict:
-    """Every combination of the pieces (each off or in one of `modes` at one of its bars) and trades a day on the
-    selection period; the most profit with a deepest fall within MAX_DD_SHARE of capital and at least `min_buying`
-    of its trades buying, then the test."""
-    opts = {k: [None] + [mb for mb in v if mb[0] in modes] for k, v in pieces.items()}
+def report(trades_by_chunk: list[list[dict]], sel: tuple[str, str]) -> dict:
+    """Every trade since 2021 in one list (each chunk booked on its own), the test's cards, and the year table."""
+    every = [t for ch in trades_by_chunk for t in ch]
+    test_tr = [t for t in every if t["entry"].date().isoformat() >= TEST[0]]
+    sel_tr = [t for t in every if sel[0] <= t["entry"].date().isoformat() <= sel[1]]
+    years = []
+    for y in range(int(EARLY[:4]), int(TEST[1][:4]) + 1):
+        ty = [t for t in every if t["entry"].year == y]
+        s = summary(ty)
+        years.append({"year": y, "used_to_choose": sel[0][:4] <= str(y) <= sel[1][:4], **{k: v for k, v in s.items()}})
+    return {
+        "sel": summary(sel_tr), "test": summary(test_tr), "years": years,
+        "trades": [{"piece": t["piece"], "day": t["entry"].date().isoformat(), "net": round(t["net"]), "buying": t["buying"],
+                    "card": t["card"]} for t in test_tr],
+        "all": [{"piece": t["piece"], "day": t["entry"].date().isoformat(), "exit": t["exit"].date().isoformat(),
+                 "net": round(t["net"]), "r": round(t["r"], 2), "what": what(t), "buying": t["buying"]} for t in every],
+        "periods": {"sel": sel, "test": TEST, "early": EARLY}}
+
+
+def chunks(sel: tuple[str, str]) -> list[tuple[str, str]]:
+    """The periods booked one after another: before the selection period (if any), the selection period, the test."""
+    out = []
+    if sel[0] > EARLY:
+        out.append((EARLY, (date.fromisoformat(sel[0]) - timedelta(days=1)).isoformat()))
+    return out + [sel, TEST]
+
+
+def build_profile(pieces: dict, modes: list[str], min_buying: float = 0.0, sel=SEL, styles=("intraday",),
+                  fixed: dict | None = None, need_intraday: float = 0.0, md_opens=(1,), per_days=(1, 2, 3, 4, 6),
+                  base: dict | None = None) -> dict:
+    """Every combination of the pieces (each off or in one of `modes`; `fixed` pins some) and trades a day on `sel`;
+    the most profit with a deepest fall within MAX_DD_SHARE of capital (or, with `base`, no deeper than the base
+    settings' own), at least `min_buying` of its trades buying and at least `need_intraday` intraday trades a month."""
+    opts = {
+        "intraday": [None] + [k for k in pieces["intraday"] if k[0] in modes and k[2] in styles],
+        "btst": [None] + [k for k in pieces["btst"] if k[0] in modes],
+        "multiday": [None] + [k for k in pieces["multiday"] if k[0] in modes],
+    }
+    if fixed:
+        opts.update({k: [v] for k, v in fixed.items()})
+    if need_intraday:
+        opts["intraday"] = [k for k in opts["intraday"] if k is not None]
+    months = (date.fromisoformat(sel[1]) - date.fromisoformat(sel[0])).days / 30.44
 
     def trades_of(g):
         return [t for k in ("intraday", "btst", "multiday") if g[k] is not None for t in pieces[k][tuple(g[k])]]
     grid = []
-    for ib, bb, mb, n in itertools.product(opts["intraday"], opts["btst"], opts["multiday"], (1, 2, 3, 4, 6)):
+    for ib, bb, mb, n, mo in itertools.product(opts["intraday"], opts["btst"], opts["multiday"], per_days, md_opens):
         if ib is None and bb is None and mb is None:
             continue
-        g = {"intraday": ib, "btst": bb, "multiday": mb, "per_day": n}
-        tr = combine(trades_of(g), n, *SEL)
+        g = {"intraday": ib, "btst": bb, "multiday": mb, "per_day": n, "md_open": mo}
+        tr = combine(trades_of(g), n, *sel, md_open=mo)
         s = summary(tr)
-        g.update({k: s[k] for k in ("n", "net", "won", "dd", "worst_r")}, buying=round(100 * s["buying_share"], 1))
+        g.update({k: s[k] for k in ("n", "net", "won", "dd", "worst_r")}, buying=round(100 * s["buying_share"], 1),
+                 intraday_n=s["by_piece"].get("intraday", {}).get("n", 0))
         grid.append(g)
-    ok = [g for g in grid if -g["dd"] <= MAX_DD_SHARE * CAPITAL and g["buying"] >= 100 * min_buying and g["n"] >= 20] or grid
+    base_s = None
+    if base:
+        base_s = summary(combine(trades_of(base), base["per_day"], *sel, md_open=base.get("md_open", 1)))
+        print("base", {k: base_s[k] for k in ("n", "net", "dd")}, flush=True)
+    dd_cap = -base_s["dd"] * BASE_DD_SLACK if base_s else MAX_DD_SHARE * CAPITAL
+    ok = [g for g in grid if -g["dd"] <= dd_cap and g["buying"] >= 100 * min_buying and g["n"] >= 20
+          and g["intraday_n"] >= need_intraday * months]
+    if not ok:
+        print("  no combination within the limits: the most profit of all", flush=True)
+        ok = grid
     best = max(ok, key=lambda g: g["net"])
     print("chosen", best, flush=True)
     trades = trades_of(best)
-    sel_tr, test_tr = combine(trades, best["per_day"], *SEL), combine(trades, best["per_day"], *TEST)
+    rep = report([combine(trades, best["per_day"], lo, hi, md_open=best["md_open"]) for lo, hi in chunks(sel)], sel)
     alone = {}
     for k in pieces:
-        for (mode, b), tr in pieces[k].items():
-            if mode in modes:
-                alone[f"{k}:{mode}:{b}"] = {"piece": k, "mode": mode, "bar": b, "sel": summary(combine(tr, 99, *SEL)),
-                                            "test": summary(combine(tr, 99, *TEST))}
+        for key, tr in pieces[k].items():
+            if key[0] in modes and (k != "intraday" or key[2] in styles):
+                alone[f"{k}:{':'.join(map(str, key))}"] = {"piece": k, "mode": key[0], "bar": key[1],
+                                                          "style": key[2] if k == "intraday" else None,
+                                                          "sel": summary(combine(tr, 99, *sel, md_open=99)),
+                                                          "test": summary(combine(tr, 99, *TEST, md_open=99))}
     top = sorted(ok, key=lambda g: -g["net"])[:8]
     for g in top:
-        g["test"] = {k: v for k, v in summary(combine(trades_of(g), g["per_day"], *TEST)).items() if k != "by_piece"}
-    s_sel, s_test = summary(sel_tr), summary(test_tr)
-    print("selection", s_sel, "\ntest", s_test, flush=True)
-    cards = [{"piece": t["piece"], "day": t["entry"].date().isoformat(), "net": round(t["net"]), "buying": t["buying"],
-              "card": t["card"]} for t in test_tr]
-    every = [{"piece": t["piece"], "day": t["entry"].date().isoformat(), "exit": t["exit"].date().isoformat(),
-              "net": round(t["net"]), "r": round(t["r"], 2), "what": what(t), "buying": t["buying"]} for t in sel_tr + test_tr]
-    return {"chosen": best, "sel": s_sel, "test": s_test, "grid_top": top, "alone": alone, "trades": cards, "all": every,
-            "periods": {"sel": SEL, "test": TEST}, "max_dd_share": MAX_DD_SHARE, "min_buying": min_buying,
-            "modes": modes, "combos": len(grid)}
+        g["test"] = {k: v for k, v in summary(combine(trades_of(g), g["per_day"], *TEST, md_open=g["md_open"])).items()
+                     if k != "by_piece"}
+    print("selection", rep["sel"], "\ntest", rep["test"], flush=True)
+    base_out = None
+    if base_s:
+        base_rep = report([combine(trades_of(base), base["per_day"], lo, hi, md_open=base.get("md_open", 1))
+                           for lo, hi in chunks(sel)], sel)
+        base_out = {"sel": {k: v for k, v in base_s.items()}, "test": base_rep["test"], "years": base_rep["years"]}
+    return {"chosen": best, "grid_top": top, "alone": alone, "max_dd_share": MAX_DD_SHARE, "min_buying": min_buying,
+            "base": base_out, "dd_cap": round(dd_cap), "grid": grid if base_s else [],
+            "need_intraday": need_intraday, "modes": modes, "combos": len(grid), **rep}
+
+
+def profile1(lab, events) -> dict:
+    """The intraday model inside the user's limits at a 0R bar, every signal style; each year, the part of 2026
+    before the test and the test booked from a fresh start (as the report's test was)."""
+    from optionselling import trade_lab as tl
+    from optionselling.algo_risk import RiskLimits
+    from test_report import fmt_algo_trade
+
+    mkt = lab.mkt
+    cands, pred = trade_lab_preds()
+    col, daily, f = "p_lgbm", tl.eod_daily(mkt), mkt.f
+    tau = {"intraday": 0.0, "overnight": 0.0}
+    parts = [(f"{y}-01-01", f"{y}-12-31") for y in range(2021, 2026)] + [("2026-01-01", SEL[1]), TEST]
+    out = []
+    for lo, hi in parts:
+        p = pred[(pred["day"] >= lo) & (pred["day"] <= hi)]
+        n_var = p.groupby("cand").size()
+
+        def iso(i):
+            return pd.Timestamp(mkt.ts[int(i)]).isoformat(timespec="minutes")
+        taken, _ = tl.run_book(tl.best_variants(p, col), cands, mkt, RiskLimits(), events, tau, col, lab.real_setup.charges)
+        out.append([lab_trade(t, fmt_algo_trade(t, cands, f, daily, mkt, tau, n_var, col, iso), mkt) for t in taken])
+        print(f"  profile 1 {lo}..{hi}: {len(taken)} trades, {round(sum(t['book_net'] for t in taken)):,}", flush=True)
+    rep = report(out, SEL)
+    print("profile 1 test", rep["test"], flush=True)
+    return {"chosen": None, "grid_top": [], "alone": {}, "combos": 0, "min_buying": 0, **rep}
 
 
 def main() -> None:
     from optionselling.strategy_lab import load_lab
     from test_report import load_events
+    which = [int(a) for a in sys.argv[1:]] or [1, 2, 3, 4]
     lab = load_lab()
-    events = load_events(date(2025, 1, 1), date(2026, 12, 11))
+    events = load_events(date(2020, 12, 1), date(2026, 12, 11))
+    if 1 in which:
+        (LAB / OUTFILE[1]).write_text(json.dumps(profile1(lab, events), default=str), encoding="utf-8")
+    if not set(which) & {2, 3, 4}:
+        return
     modes = list(MODES)
     pieces = {"intraday": intraday_pieces(lab, events, modes), "btst": btst_pieces(lab, modes),
               "multiday": multiday_pieces(modes)}
-    which = sys.argv[1:] or ["2", "3"]
-    if "2" in which:
-        out = build_profile(pieces, ["all"], 0.0)
-        (LAB / "profiles.json").write_text(json.dumps(out, default=str), encoding="utf-8")
-    if "3" in which:
-        out = build_profile(pieces, ["hedged", "buying"], MIN_BUYING_P3)
-        (LAB / "profile3.json").write_text(json.dumps(out, default=str), encoding="utf-8")
+    built = {}
+    if 2 in which or 4 in which:
+        built[2] = build_profile(pieces, ["all"])
+    if 3 in which:
+        built[3] = build_profile(pieces, ["hedged", "buying"], MIN_BUYING_P3)
+    if 4 in which:
+        c2 = built[2]["chosen"]
+        built[4] = build_profile(pieces, ["all", "hedged", "buying"], sel=SEL4, styles=("intraday", "all"),
+                                 fixed={"btst": tuple(c2["btst"]), "multiday": tuple(c2["multiday"])},
+                                 need_intraday=MIN_INTRADAY_P4, md_opens=(1, 2, 3), per_days=(2, 3, 4, 6),
+                                 base={"intraday": None, "btst": tuple(c2["btst"]), "multiday": tuple(c2["multiday"]),
+                                       "per_day": c2["per_day"], "md_open": 1})
+    for n, out in built.items():
+        if n in which:
+            (LAB / OUTFILE[n]).write_text(json.dumps(out, default=str), encoding="utf-8")
     print("written", flush=True)
 
 

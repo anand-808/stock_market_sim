@@ -147,17 +147,24 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 </div></section>
 
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
-  <h2>Money over time, Jan 2025 to Dec 2026</h2>
-  <p class="mut">Running total of closed trades. The shaded part is the test; everything before it is where Profile 2 was chosen.</p>
+  <h2>Money over time, Jan 2021 to Dec 2026</h2>
+  <p class="mut" id="eqnote"></p>
   <div class="chartbox"><svg id="eqsvg" viewBox="0 0 1000 300" role="img" aria-label="Running total of Profile 2 trades" style="width:100%;height:auto;display:block"></svg><div class="tip" id="tip"></div></div>
 </div></section>
 
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
-  <h2>Month by month</h2>
-  <div class="scroll"><table class="stack" id="months_t"></table></div>
+  <h2>Year by year, since 2021</h2>
+  <p class="mut" id="yearnote"></p>
+  <div class="scroll"><table class="stack" id="years_t"></table></div>
 </div></section>
 
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>Month by month</h2>
+  <p class="mut">By the month each trade closed. Open a year to see its months.</p>
+  <div id="months_t"></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)" id="choosesec"><div class="in">
   <h2>How Profile 2 was chosen</h2>
   <p class="mut" id="howp"></p>
   <div class="scroll"><table class="stack" id="choose"></table></div>
@@ -180,7 +187,8 @@ function header() {
   const T = D.test, S = D.sel, tr = D.trades;
   const best = tr.reduce((a, b) => b.net > a.net ? b : a), worst = tr.reduce((a, b) => b.net < a.net ? b : a);
   $("headline").textContent = `${D.name} made ${srs(T.net)} on ${T.n} trades from 10 Aug to 11 Dec 2026`;
-  $("sub").innerHTML = `${esc(D.profile.summary)} Chosen on 1 Jan 2025 – 7 Aug 2026, where the same settings made <b class="${cls(S.net)}">${srs(S.net)}</b> on ${S.n} trades (deepest fall ${srs(S.dd)}), then run on the test months without changes. Over the same test: ${D.others.map((o) => `${esc(o.name)} ${srs(o.net)} on ${o.n} trades`).join(", ")}.`;
+  const selp = `${fd(D.periods.sel[0])} ${D.periods.sel[0].slice(0, 4)} – ${fd(D.periods.sel[1])} ${D.periods.sel[1].slice(0, 4)}`;
+  $("sub").innerHTML = !D.chosen ? `${esc(D.profile.summary)} Saved as you asked; no search was run. From ${selp} it made <b class="${cls(S.net)}">${srs(S.net)}</b> on ${S.n} trades (deepest fall ${srs(S.dd)}). Over the same test: ${D.others.map((o) => `${esc(o.name)} ${srs(o.net)} on ${o.n} trades`).join(", ")}.` : `${esc(D.profile.summary)} Chosen on ${selp}, where the same settings made <b class="${cls(S.net)}">${srs(S.net)}</b> on ${S.n} trades (deepest fall ${srs(S.dd)}), then run on the test months without changes. Over the same test: ${D.others.map((o) => `${esc(o.name)} ${srs(o.net)} on ${o.n} trades`).join(", ")}.`;
   const bp = T.by_piece;
   const nb = tr.filter((t) => t.buying).length;
   const figs = [[srs(T.net), "Net after costs", cls(T.net)], [T.n, "Trades"], [T.won.toFixed(0) + "%", "Won"], [srs(T.dd), "Deepest fall", "neg"],
@@ -194,9 +202,9 @@ function setup() {
   const p = D.profile, L = p.limits;
   const pieces = [["multiday", "Multi-day model"], ["btst", "BTST model"], ["intraday", "Intraday model"]].filter(([x]) => p.pieces[x]).map(([x, n]) => {
     const v = p.pieces[x];
-    return `<div class="pcard" style="padding:14px 16px"><h3>${n}</h3><p class="mut" style="margin:0 0 6px">${esc(v.model)} · takes a trade when its expected R is above ${v.bar_r}R${v.trades ? " · trades: " + esc(v.trades) : ""}</p><p style="margin:0 0 6px">${esc(v.what || "")}</p>${v.exits ? `<p class="mut" style="margin:0">Exits: ${esc(v.exits)}</p>` : ""}</div>`;
+    return `<div class="pcard" style="padding:14px 16px"><h3>${n}</h3><p class="mut" style="margin:0 0 6px">${esc(v.model)} · takes a trade when its expected R is above ${typeof v.bar_r === "object" ? v.bar_r.intraday : v.bar_r}R${v.trades ? " · trades: " + esc(v.trades) : ""}</p><p style="margin:0 0 6px">${esc(v.what || v.signals || "")}</p>${v.exits || p.exits ? `<p class="mut" style="margin:0">Exits: ${esc(v.exits || p.exits)}</p>` : ""}</div>`;
   }).join("");
-  const parts = [`At most ${L.trades_a_day} new trade${L.trades_a_day > 1 ? "s" : ""} a day`, "1 multi-day position open", "1 BTST a day",
+  const parts = [`At most ${L.trades_a_day} new trade${L.trades_a_day > 1 ? "s" : ""} a day`, `${L.multiday_open || 1} multi-day position${(L.multiday_open || 1) > 1 ? "s" : ""} open`, "1 BTST a day",
     L.intraday_open ? "1 intraday open" : null, `reward:risk at least 1:${L.min_reward_risk}`,
     L.risk_intraday ? `risk ${L.risk_intraday * 100}% of capital intraday` : null, `${L.risk_overnight * 100}% overnight`,
     L.naked_selling === "never" ? "never a sold option without a bought one" : null, "open margin within capital"].filter(Boolean);
@@ -287,7 +295,8 @@ function trades() {
 
 function equity() {
   const all = D.all.slice().sort((a, b) => a.exit < b.exit ? -1 : 1);
-  const t0 = Date.parse("2025-01-01"), t1 = Date.parse(D.periods.test[1]), ts0 = Date.parse(D.periods.test[0]);
+  const t0 = Date.parse(D.periods.early), t1 = Date.parse(D.periods.test[1]), ts0 = Date.parse(D.periods.test[0]);
+  const s0 = Date.parse(D.periods.sel[0]);
   let c = 0; const pts = [{t: t0, v: 0}];
   for (const t of all) { c += t.net; pts.push({t: Date.parse(t.exit), v: c, tr: t}); }
   const lo = Math.min(0, ...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v));
@@ -296,8 +305,10 @@ function equity() {
   for (let i = 1; i < pts.length; i++) d += `H${X(pts[i].t).toFixed(1)}V${Y(pts[i].v).toFixed(1)}`;
   const ticks = [];
   for (let v = Math.ceil(lo / 50000) * 50000; v <= hi; v += 50000) ticks.push(`<line x1="60" x2="980" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="54" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${v / 100000}L</text>`);
-  const mts = ["2025-01-01", "2025-04-01", "2025-07-01", "2025-10-01", "2026-01-01", "2026-04-01", "2026-07-01", "2026-10-01"].map((m) => `<text x="${X(Date.parse(m))}" y="292" font-size="12" fill="var(--mut)">${MON[+m.slice(5, 7) - 1]} ${m.slice(2, 4)}</text>`);
-  $("eqsvg").innerHTML = `<rect x="${X(ts0)}" y="10" width="${X(t1) - X(ts0)}" height="262" fill="var(--pink)"/><text x="${X(ts0) + 6}" y="26" font-size="12" fill="var(--mut)">Test</text>${ticks.join("")}${mts.join("")}<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2"/><circle id="dot" r="4" fill="var(--em)" style="display:none"/>`;
+  const mts = [];
+  for (let y = +D.periods.early.slice(0, 4); y <= +D.periods.test[1].slice(0, 4); y++) for (const mm of ["01", "07"]) { const m = `${y}-${mm}-01`; if (Date.parse(m) < t1) mts.push(`<text x="${X(Date.parse(m))}" y="292" font-size="12" fill="var(--mut)">${MON[+mm - 1]} ${String(y).slice(2)}</text>`); }
+  const selBand = D.chosen ? `<rect x="${X(s0)}" y="10" width="${X(ts0) - X(s0)}" height="262" fill="var(--off)"/><text x="${X(s0) + 6}" y="26" font-size="12" fill="var(--mut)">Chosen here</text>` : "";
+  $("eqsvg").innerHTML = `${selBand}<rect x="${X(ts0)}" y="10" width="${X(t1) - X(ts0)}" height="262" fill="var(--pink)"/><text x="${X(ts0) + 6}" y="${D.chosen ? 42 : 26}" font-size="12" fill="var(--mut)">Test</text>${ticks.join("")}${mts.join("")}<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2"/><circle id="dot" r="4" fill="var(--em)" style="display:none"/>`;
   const svg = $("eqsvg"), tip = $("tip"), dot = $("dot");
   svg.onmousemove = (e) => {
     const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 1000;
@@ -307,6 +318,18 @@ function equity() {
     tip.innerHTML = best.tr ? `${fd(best.tr.exit)} · ${PN[best.tr.piece]} ${esc(best.tr.what)} ${srs(best.tr.net)}<br>Total ${srs(best.v)}` : "Start";
   };
   svg.onmouseleave = () => { tip.style.display = "none"; dot.style.display = "none"; };
+  $("eqnote").textContent = D.chosen && D.periods.sel[0] <= D.periods.early ? `Running total of closed trades. Grey: the period ${D.name} was chosen on (every year before the test); pink: the test. The models' predictions are walk-forward in every year.` : D.chosen ? `Running total of closed trades. Grey: the period ${D.name} was chosen on; pink: the test. The years before the grey part were not used to choose, so they are a check on the choice (the models' predictions are walk-forward in every year).` : "Running total of closed trades; pink: the test. Each year (and the test) is booked from a fresh start with your limits.";
+}
+
+function yearsTable() {
+  PCOLS = ["intraday", "btst", "multiday"].filter((x) => D.all.some((t) => t.piece === x));
+  const rows = D.years.map((y) => { const bp = y.by_piece || {};
+    const tag = y.year === 2026 ? " (test from 10 Aug)" : y.used_to_choose && D.chosen ? " (used to choose)" : "";
+    return `<tr${y.year === 2026 ? ' style="background:var(--pink)"' : y.used_to_choose && D.chosen ? ' style="background:var(--off)"' : ""}><td class="l"><b>${y.year}</b>${tag}</td><td>${y.n}</td><td>${y.n ? y.won.toFixed(0) + "%" : "—"}</td>${PCOLS.map((x) => `<td class="${cls(bp[x]?.net || 0)}">${bp[x] ? srs(bp[x].net) + ` <span class="mut">(${bp[x].n})</span>` : "—"}</td>`).join("")}<td class="${cls(y.net)}"><b>${srs(y.net)}</b></td><td class="neg">${srs(y.dd)}</td><td class="${cls(y.worst_r)}">${y.n ? y.worst_r.toFixed(1) + "R" : "—"}</td></tr>`; }).join("");
+  const tot = D.years.reduce((a, y) => a + y.net, 0), n = D.years.reduce((a, y) => a + y.n, 0);
+  $("years_t").innerHTML = `<thead><tr><th class="l">Year (by entry)</th><th>Trades</th><th>Won</th>${PCOLS.map((x) => `<th>${PN[x]} (trades)</th>`).join("")}<th>Net</th><th>Deepest fall</th><th>Worst trade</th></tr></thead><tbody>${rows}<tr style="font-weight:600"><td class="l">2021 – 2026</td><td>${n}</td><td></td>${PCOLS.map(() => "<td></td>").join("")}<td class="${cls(tot)}">${srs(tot)}</td><td></td><td></td></tr></tbody>`;
+  const intra = D.all.some((t) => t.piece === "intraday");
+  $("yearnote").textContent = `Every model's prediction in every year was made by a model fitted only on the years before it.${intra ? " The intraday model's option prices are estimated before April 2025 and recorded after." : ""} The BTST model's option prices are estimated before April 2025; the multi-day model uses NSE's real closing prices (entries inside the day are estimated).`;
 }
 
 function monthsTable() {
@@ -314,23 +337,30 @@ function monthsTable() {
   PCOLS = ["intraday", "btst", "multiday"].filter((x) => D.all.some((t) => t.piece === x));
   for (const t of D.all) { const k2 = t.exit.slice(0, 7), a = (m[k2] ||= {n: 0, won: 0, btst: 0, multiday: 0, intraday: 0, net: 0}); a.n++; a.won += t.net > 0; a[t.piece] += t.net; a.net += t.net; }
   let run = 0;
-  const rows = Object.keys(m).sort().map((k2) => { const a = m[k2]; run += a.net; const test = k2 >= D.periods.test[0].slice(0, 7);
-    return `<tr${test ? ' style="background:var(--pink)"' : ""}><td class="l">${MON[+k2.slice(5) - 1]} ${k2.slice(0, 4)}${test ? " (test)" : ""}</td><td>${a.n}</td><td>${(a.won / a.n * 100).toFixed(0)}%</td>${PCOLS.map((x) => `<td class="${cls(a[x])}">${srs(a[x])}</td>`).join("")}<td class="${cls(a.net)}"><b>${srs(a.net)}</b></td><td class="${cls(run)}">${srs(run)}</td></tr>`; }).join("");
-  $("months_t").innerHTML = `<thead><tr><th class="l">Month (by close date)</th><th>Trades</th><th>Won</th>${PCOLS.map((x) => `<th>${PN[x]}</th>`).join("")}<th>Net</th><th>Running total</th></tr></thead><tbody>${rows}</tbody>`;
+  const head = `<thead><tr><th class="l">Month (by close date)</th><th>Trades</th><th>Won</th>${PCOLS.map((x) => `<th>${PN[x]}</th>`).join("")}<th>Net</th><th>Running total</th></tr></thead>`;
+  const byYear = {};
+  for (const k2 of Object.keys(m).sort()) { const a = m[k2]; run += a.net; const test = k2 >= D.periods.test[0].slice(0, 7);
+    (byYear[k2.slice(0, 4)] ||= []).push({net: a.net, html: `<tr${test ? ' style="background:var(--pink)"' : ""}><td class="l">${MON[+k2.slice(5) - 1]} ${k2.slice(0, 4)}${test ? " (test)" : ""}</td><td>${a.n}</td><td>${(a.won / a.n * 100).toFixed(0)}%</td>${PCOLS.map((x) => `<td class="${cls(a[x])}">${srs(a[x])}</td>`).join("")}<td class="${cls(a.net)}"><b>${srs(a.net)}</b></td><td class="${cls(run)}">${srs(run)}</td></tr>`}); }
+  $("months_t").innerHTML = Object.entries(byYear).map(([y, rs_]) => { const net = rs_.reduce((a, r) => a + r.net, 0);
+    return `<details${y >= "2025" ? " open" : ""}><summary>${y}: <span class="${cls(net)}" style="margin-left:6px">${srs(net)}</span><span class="mut" style="margin-left:8px">${rs_.length} months</span></summary><div class="scroll"><table class="stack">${head}<tbody>${rs_.map((r) => r.html).join("")}</tbody></table></div></details>`; }).join("");
 }
 
 function choose() {
-  $("howp").textContent = `${D.combos} combinations (which models, how picky each is, and up to 1–6 trades a day) were run on 1 Jan 2025 – 7 Aug 2026. The one that made the most without falling more than 25% of capital from its high${D.min_buying ? `, with at least ${Math.round(D.min_buying * 100)}% of its trades option buying,` : ""} is ${D.name}. The test columns were not used to choose.`;
+  if (!D.chosen) { $("choosesec").style.display = "none"; return; }
+  const selp = `${fd(D.periods.sel[0])} ${D.periods.sel[0].slice(0, 4)} – ${fd(D.periods.sel[1])} ${D.periods.sel[1].slice(0, 4)}`;
+  $("howp").textContent = `${D.combos} combinations were run on ${selp}${D.fixed_note ? " " + D.fixed_note : " (which models, how picky each is, and how many trades a day)"}. The one that made the most ${D.base ? `while falling at most 10% deeper than Profile 2's settings alone over the same years (${srs(D.base.sel.dd)}, so at most ${rs(D.dd_cap)}; no setting with intraday trades stays within 25% of capital there)` : "without falling more than 25% of capital from its high"}${D.min_buying ? `, with at least ${Math.round(D.min_buying * 100)}% of its trades option buying,` : ""}${D.need_intraday ? `, with at least ${D.need_intraday} intraday trade a month,` : ""} is ${D.name}. The test columns were not used to choose.`;
   const row = (l, a, b, bold) => `<tr${bold ? ' style="font-weight:600"' : ""}><td class="l">${l}</td><td>${a.n}</td><td class="${cls(a.net)}">${srs(a.net)}</td><td class="neg">${srs(a.dd)}</td><td>${b.n}</td><td class="${cls(b.net)}">${srs(b.net)}</td><td class="neg">${srs(b.dd)}</td></tr>`;
   const MN = {all: "", hedged: " hedged", buying: " buying only"};
-  const nm = (g) => ["intraday", "btst", "multiday"].filter((x) => g[x] != null).map((x) => `${PN[x]}${MN[g[x][0]]} ${g[x][1]}R`).join(" + ") + `, up to ${g.per_day} a day`;
+  const ST = (x, k) => x === "intraday" && k[2] === "all" ? " (every signal)" : "";
+  const nm = (g) => ["intraday", "btst", "multiday"].filter((x) => g[x] != null).map((x) => `${PN[x]}${MN[g[x][0]]}${ST(x, g[x])} ${g[x][1]}R`).join(" + ") + `, up to ${g.per_day} a day${g.md_open > 1 ? `, ${g.md_open} multi-day open` : ""}`;
   const g = D.grid_top[0];
-  const alone = Object.values(D.alone).filter((a) => a.bar === 0 || (g[a.piece] && g[a.piece][0] === a.mode && g[a.piece][1] === a.bar))
-    .map((a) => row(`${PN[a.piece]}${MN[a.mode]} alone, bar ${a.bar}R`, a.sel, a.test)).join("");
-  $("choose").innerHTML = `<thead><tr><th class="l">Run</th><th>Trades before</th><th>Net before</th><th>Deepest fall</th><th>Trades in test</th><th>Net in test</th><th>Deepest fall</th></tr></thead><tbody>${row(esc(D.name) + ": " + esc(nm(g)), g, g.test, true)}${alone}</tbody>`;
+  const isChosen = (a) => g[a.piece] && g[a.piece][0] === a.mode && g[a.piece][1] === a.bar && (a.piece !== "intraday" || g[a.piece][2] === a.style);
+  const alone = Object.values(D.alone).filter((a) => isChosen(a) || (a.bar === 0 && (a.piece !== "intraday" || a.style === (g.intraday ? g.intraday[2] : "intraday"))))
+    .map((a) => row(`${PN[a.piece]}${MN[a.mode]}${a.piece === "intraday" && a.style === "all" ? " (every signal)" : ""} alone, bar ${a.bar}R${isChosen(a) ? " (in " + esc(D.name) + ")" : ""}`, a.sel, a.test)).join("");
+  $("choose").innerHTML = `<thead><tr><th class="l">Run</th><th>Trades before</th><th>Net before</th><th>Deepest fall</th><th>Trades in test</th><th>Net in test</th><th>Deepest fall</th></tr></thead><tbody>${row(esc(D.name) + ": " + esc(nm(g)), g, g.test, true)}${D.base ? row("Profile 2's settings alone, same years", D.base.sel, D.base.test) : ""}${alone}</tbody>`;
 }
 
-fetch("data.json").then((r) => r.json()).then((d) => { D = d; header(); setup(); calendar(); trades(); equity(); monthsTable(); choose();
+fetch("data.json").then((r) => r.json()).then((d) => { D = d; header(); setup(); calendar(); trades(); equity(); yearsTable(); monthsTable(); choose();
   for (const b of document.querySelectorAll("#filt button")) b.onclick = () => { filt = b.dataset.f; for (const x of document.querySelectorAll("#filt button")) x.setAttribute("aria-pressed", x === b); trades(); };
 });
 </script>

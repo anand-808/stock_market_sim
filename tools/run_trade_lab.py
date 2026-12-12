@@ -2,6 +2,7 @@
 
     python tools/run_trade_lab.py simulate     # candidates and outcomes -> data/lab/trade_lab/{cands,outcomes}.parquet
     python tools/run_trade_lab.py fit          # LightGBM and network predictions for the validation and test periods
+    python tools/run_trade_lab.py years        # the same, walk-forward for each of 2021-2024 (predicted_years.parquet)
 
 Validation: models fitted on data before 2025 predict 2025-01-01 to 2026-08-07; the thresholds are chosen there.
 Test: models fitted on data before 2026-08-10 predict 10 Aug to 11 Dec 2026, which nothing above has seen.
@@ -26,6 +27,7 @@ OUT = ROOT / "data" / "lab" / "trade_lab"
 FIRST = date(2018, 1, 1)
 VALID = (date(2025, 1, 1), date(2026, 8, 7))
 TEST = (date(2026, 8, 10), date(2026, 12, 11))
+YEARS = (2021, 2022, 2023, 2024)        # walk-forward years before the validation period (each fitted on the years before)
 
 
 def main(stage: str) -> None:
@@ -43,7 +45,7 @@ def main(stage: str) -> None:
         out["expiry"] = out["expiry"].astype(str)
         out.to_parquet(OUT / "outcomes.parquet")
         print(f"outcomes {len(out):,} {time.time() - t0:.0f}s", flush=True)
-    elif stage == "fit":
+    elif stage in ("fit", "years"):
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
         inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
@@ -56,7 +58,9 @@ def main(stage: str) -> None:
         X, y, ts, day, out = X[ok].reset_index(drop=True), y[ok], ts[ok].reset_index(drop=True), day[ok], \
             out[ok].reset_index(drop=True)
         report = {}
-        for name, (lo, hi), train_end in (("valid", VALID, VALID[0]), ("test", TEST, TEST[0])):
+        periods = (("valid", VALID, VALID[0]), ("test", TEST, TEST[0])) if stage == "fit" else \
+            tuple((str(y), (date(y, 1, 1), date(y, 12, 31)), date(y, 1, 1)) for y in YEARS)
+        for name, (lo, hi), train_end in periods:
             mask = (day >= lo) & (day <= hi)
             pr = tl.fit_predict(X, y, ts, train_end, 365, mask)
             for kind in ("lgbm", "dl"):
@@ -68,8 +72,10 @@ def main(stage: str) -> None:
             report[name] = {"importance": pr["importance"]}
             print(f"{name}: fitted {time.time() - t0:.0f}s", flush=True)
         out["day"] = day
-        out[out["period"].notna()].to_parquet(OUT / "predicted.parquet")
-        (OUT / "fit.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+        name = "predicted.parquet" if stage == "fit" else "predicted_years.parquet"
+        out[out["period"].notna()].to_parquet(OUT / name)
+        (OUT / ("fit.json" if stage == "fit" else "fit_years.json")).write_text(json.dumps(report, indent=1, default=str),
+                                                                             encoding="utf-8")
         print(f"done {time.time() - t0:.0f}s", flush=True)
 
 

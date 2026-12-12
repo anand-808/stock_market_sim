@@ -13,6 +13,11 @@ trades only (no sold option without a bought one), with at least a fifth of its 
 only (a bought option or a debit spread) and multi-day hedged strategies, at most 2 trades a day. Test: 8 trades,
 +Rs 23,321.
 
+Profile 4 (12 Dec 2026, the user asked for Profile 2 with intraday trades and any other strategy that performs
+well): Profile 2's multi-day and BTST settings kept; the intraday model on every signal (intraday rules, daily rules,
+the 15:20 iron condor / butterfly) above 0.1R and up to 3 trades a day added, chosen on 2021 - 7 Aug 2026 (up to 3
+multi-day positions open was tried; 1 stayed best). Test: 48 trades, +Rs 11,360.
+
 Paper only: no profile places orders. The models behind them run on the laptop (the server cannot hold them).
 """
 
@@ -71,6 +76,28 @@ PROFILES: dict[int, dict] = {
         "test": {"period": "2026-08-10..2026-12-11", "trades": 8, "net": 23321, "won_pct": 50.0},
         "selection": {"period": "2025-01-01..2026-08-07", "trades": 85, "net": 76186, "deepest_fall": -28383,
                       "buying_pct": 85.9},
+    },
+    4: {
+        "name": "Profile 4",
+        "summary": "Profile 2 with the intraday model's trades added, chosen on 2021 to Aug 2026 for the most profit.",
+        "capital": 250_000,
+        "pieces": {
+            "multiday": dict({
+                "model": "multi-day strategy model, MLP", "bar_r": 0.25,
+                "what": "the best of the 61 registered strategies at 09:20, 11:00, 13:00 or the close, held to the weekly expiry",
+                "exits": "stop 1R (checked during the day), target 2R, stop moved to cost after a close at +1.5R"}),
+            "btst": {"model": "BTST model, MLP", "bar_r": 0.0,
+                     "what": "the best of 48 choices at 15:20 (up or down x buy, sell, spreads x 2-4R x trailing)",
+                     "exits": "stop half a daily ATR on Nifty, target 2-4R, exit by 15:15 next session"},
+            "intraday": {"model": "trade lab, LightGBM", "bar_r": 0.1, "trades": "every instrument",
+                         "what": "every signal: 6 intraday rules 09:30-14:30, 4 daily rules and the iron condor / "
+                                 "butterfly at 15:20; the best instrument and target for each",
+                         "exits": "stop on Nifty, target 2-4R picked by the model, trailing or not"},
+        },
+        "limits": {"trades_a_day": 3, "multiday_open": 1, "btst_a_day": 1, "intraday_open": 1,
+                   "min_reward_risk": 2.0, "risk_intraday": 0.01, "risk_overnight": 0.02, "open_margin_share": 1.0},
+        "test": {"period": "2026-08-10..2026-12-11", "trades": 48, "net": 11360, "won_pct": 50.0},
+        "selection": {"period": "2021-01-01..2026-08-07", "trades": 1209, "net": 681496, "deepest_fall": -66143},
     },
 }
 

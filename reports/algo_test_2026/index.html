@@ -121,7 +121,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 <body>
 <header class="band hero"><div class="in">
   <p class="mut">Nifty options algo · test run 10 Aug to 11 Dec 2026 · 85 trading days · capital ₹2,50,000</p>
-  <h1>Three saved profiles: in the test, Profile 1 (intraday inside your limits) made +₹8,560, Profile 2 (multi-day + BTST, every instrument) +₹7,711, Profile 3 (hedged, mostly option buying) +₹23,321 on 8 trades</h1>
+  <h1>Four saved profiles, each with its own report: in the test Profile 1 made +₹8,560, Profile 2 +₹7,711, Profile 3 +₹23,321 (8 trades) and Profile 4 +₹11,360; since 2021 Profiles 2 and 4 made money in every year to 2025</h1>
   <p>Two walk-forward tests (every year predicted by a model fitted only on the years before it), every trade sized at 2% risk with a stop and a target twice as far. <b>Multi-day:</b> every registered strategy opened at every close since 2019 on NSE's real closing prices and held to the weekly expiry; stops are now checked against the day's high and low, not only the close (the earlier version let a short strangle lose ₹42,276 on a ₹3,512 risk). The model took 240 trades in 2021–25 for +₹1,52,911 and 47 in 2026 for +₹47,991; its worst trade was −8R, on an overnight gap through an unhedged sale. Keeping only structures that cannot lose more than 2R even on a gap left almost nothing it expected to profit from (2 trades). <b>BTST:</b> 48 choices weighed at 15:20 every day since 2020; +₹5.5 lakh over 2020–25 (estimated option prices before April 2025) but −₹25,450 in 2026 on recorded prices.</p>
   <div class="figs" id="figs"><div class="fig"><b>…</b><span id="load">loading the test results</span></div></div>
   <div class="seg" role="group" aria-label="Which way of trading colours the calendar">
@@ -155,7 +155,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
   <h2>Saved profiles</h2>
-  <p class="mut">Profile 1 is the intraday algo inside your limits (its trades are the "Your limits, 0R bar" view). Profile 3 is built like Profile 2 from hedged trades only, at least a fifth of them option buying; each of Profiles 2 and 3 has its own report. Profile 2 is one system built from every model tested: each combination of models, bars and trades a day was run on 1 Jan 2025 – 7 Aug 2026, the one that made the most with a deepest fall within 25% of capital was kept, then run on 10 Aug – 11 Dec 2026 without changes.</p>
+  <p class="mut">Profile 1 is the intraday algo inside your limits (its trades are the "Your limits, 0R bar" view). Profile 3 is built like Profile 2 from hedged trades only, at least a fifth of them option buying. Profile 4 is Profile 2 with the intraday model's trades added, chosen on 2021 to Aug 2026. Each profile has its own report with every year since 2021. Profile 2 is one system built from every model tested: each combination of models, bars and trades a day was run on 1 Jan 2025 – 7 Aug 2026, the one that made the most with a deepest fall within 25% of capital was kept, then run on 10 Aug – 11 Dec 2026 without changes.</p>
   <div id="profcards" class="grid2"></div>
   <h3 style="margin-top:22px">Each model alone, and the best combinations, before and in the test</h3>
   <div id="proftab"></div>

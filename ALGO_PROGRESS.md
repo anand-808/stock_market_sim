@@ -304,6 +304,18 @@ reward : risk at least 1:2, chosen per trade.
   multi-day hedged 0R, <= 2 a day: before 85 trades +76,186 (deepest fall -28k, worst -2R, 86% buying), test
   8 trades +23,321 (two winners of +10k and +15.7k carry it). Reports: reports/profiles/make_data.py -> profile2/, profile3/.
 
+### 4.10 Profiles 1-4 with every year since 2021 (12 Dec 2026)
+- Intraday trade model now has walk-forward predictions for 2021-2024 too (`run_trade_lab.py years` ->
+  predicted_years.parquet, AUC 0.58-0.61), so every profile is booked from 2021 (`run_profiles.py`, years table).
+- Profile 1 (own report): each year booked fresh with the user's limits: 2021 +15.2k, 2022 -0.9k, 2023 +22.4k,
+  2024 +1.9k, 2025 +1.5k, 2026 -10.7k (test +8,560).
+- Profile 2 settings (chosen on 2025-Aug 2026) made money every year 2021-2025 (+1.76L, +94k, +1.18L, +82k, +1.56L);
+  2026 +13k. Profile 3 lost 2021-2024 (-37k): its test is probably luck.
+- Profile 4: Profile 2 + intraday model on every signal above 0.1R, <= 3 a day, chosen on 2021-Aug 2026 with a
+  deepest fall at most 10% deeper than Profile 2 alone (no intraday addition stays within 25% of capital):
+  +6.81L vs +6.20L, fall -66k vs -62k; 2026 -1.5k; test 48 trades +11,360. 2-3 multi-day positions open did not help.
+- Reports: reports/profiles/template.html + make_data.py -> reports/profile1..4 (artifacts in memory).
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).
