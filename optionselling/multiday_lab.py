@@ -29,6 +29,7 @@ from .strategies import FULL_LIBRARY, build, extremes
 
 START = date(2019, 3, 1)           # weekly Nifty options from February 2019
 MIN_RISK_POINTS = 25.0              # the smallest stop, in Nifty points per lot
+GAP_CAP_R = 2.0                     # the main book trades only what cannot lose more than this many R, gap or not
 STOP_SLIP = 0.10                    # a stop inside the day fills 10% of the risk past its level
 NEAR_DAYS = 9                       # calendar days of expiries kept per session
 KEYS = list(FULL_LIBRARY)
@@ -234,16 +235,22 @@ def simulate(bars, frames: dict, events=(), cfg=DEFAULT, say=print, start: date 
                 pess = base
             p = profile(b, priced, *holding_view("selling", e - t, feats["rv20"]))
             cap = capital_of(b, spot, tau0, priced.rate, cfg)
-            xday = base[3]
-            xspot = float(bars[at[xday]]["close"])
-            legs = [{"s": c.side * c.units, "k": "CE" if c.kind is Kind.UPPER else "PE", "x": c.strike,
-                     "in": round(c.entry, 2), "out": None if q is None else round(q, 2)}
-                    for c, q in zip(b.legs, _leg_prices(b, xday, xspot, frames.get(xday.isoformat(), (None, {}))[1] or {}))]
+            def legs_at(xday):
+                xspot = float(bars[at[xday]]["close"])
+                return xspot, [{"s": c.side * c.units, "k": "CE" if c.kind is Kind.UPPER else "PE", "x": c.strike,
+                                "in": round(c.entry, 2), "out": None if q is None else round(q, 2)}
+                               for c, q in zip(b.legs, _leg_prices(b, xday, xspot,
+                                                                   frames.get(xday.isoformat(), (None, {}))[1] or {}))]
+            xspot, legs = legs_at(base[3])
+            xspot_p, legs_p = legs_at(pess[3])
+            _, ml_ = extremes(b)
             row = {"day": day, "expiry": expiry.isoformat(), "key": key, "key_code": k, "family": tpl.family,
                    "risk": loss, "target": tgt, "costs": trip, "capital": cap,
-                   "gross": base[0], "exit": base[1], "held": base[2], "exit_day": xday.isoformat(),
+                   "gross": base[0], "exit": base[1], "held": base[2], "exit_day": base[3].isoformat(),
                    "gross_pess": pess[0], "exit_pess": pess[1], "held_pess": pess[2], "exit_day_pess": pess[3].isoformat(),
                    "gross_exp": gross_exp, "spot": spot, "exit_spot": xspot, "legs_json": json.dumps(legs),
+                   "exit_spot_pess": xspot_p, "legs_pess_json": json.dumps(legs_p),
+                   "max_loss": float(ml_) if math.isfinite(ml_) else -math.inf,
                    "risk_share": loss / max(cap, 1.0), "prem_risk": b.net_premium() / loss}
             row.update({f: feats[f] for f in DAY_FEATURES})
             row.update(strategy_features(b, p, cap, tpl.family, spot))
@@ -251,7 +258,16 @@ def simulate(bars, frames: dict, events=(), cfg=DEFAULT, say=print, start: date 
             rows.append(row)
         if t % 100 == 0:
             say(f"  {day}: {len(rows):,} cases", flush=True)
-    df = pd.DataFrame(rows)
+    return clean(pd.DataFrame(rows))
+
+
+def clean(df: pd.DataFrame) -> pd.DataFrame:
+    """No booked loss beyond what the structure can lose at expiry (a same-expiry position is never worth less than
+    its worst payoff; worse marks come from bad prices on thinly traded strikes); R columns; the gap cap flag."""
+    df = df.copy()
+    for g in ("gross", "gross_pess", "gross_exp"):
+        df[g] = np.maximum(df[g], df["max_loss"])
+    df["gap_ok"] = np.isfinite(df["max_loss"]) & (-df["max_loss"] <= GAP_CAP_R * df["risk"] + 1.0)
     df["r"] = (df["gross"] - df["costs"]) / df["risk"]
     df["r_pess"] = (df["gross_pess"] - df["costs"]) / df["risk"]
     df["r_exp"] = (df["gross_exp"] - df["costs"]) / df["risk"]
@@ -260,7 +276,7 @@ def simulate(bars, frames: dict, events=(), cfg=DEFAULT, say=print, start: date 
 
 # ---- models ----------------------------------------------------------------------------------------------
 
-def walk_forward(df: pd.DataFrame, years=range(2021, 2027), say=print) -> pd.DataFrame:
+def walk_forward(df: pd.DataFrame, years=range(2021, 2027), say=print, target: str = "r_pess") -> pd.DataFrame:
     """Out-of-sample predictions year by year: fit on every case that ended before 1 Jan of the year."""
     from .trade_lab import fit_predict
 
@@ -275,7 +291,7 @@ def walk_forward(df: pd.DataFrame, years=range(2021, 2027), say=print) -> pd.Dat
             continue
         keep = ended.to_numpy() | test
         sub = df[keep]
-        res = fit_predict(X[keep], sub["r"].to_numpy(), sub["day"], start, 250, test[keep], say=say)
+        res = fit_predict(X[keep], sub[target].to_numpy(), sub["day"], start, 250, test[keep], say=say)
         out[0][df.index[test]] = res["lgbm"]
         out[1][df.index[test]] = res["dl"]
         imp[y] = res["importance"]
@@ -289,11 +305,12 @@ def walk_forward(df: pd.DataFrame, years=range(2021, 2027), say=print) -> pd.Dat
 # ---- the book --------------------------------------------------------------------------------------------
 
 def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool = True, family: str | None = None,
-             capital: float = 250_000.0, risk_share: float = 0.02, variant: str = "", cost_mult: float = 1.0,
+             capital: float = 250_000.0, risk_share: float = 0.02, variant: str = "_pess", cost_mult: float = 1.0,
              fixed_key: str | None = None) -> list[dict]:
     """Each close the best strategy by `col` (or always `fixed_key`) if its prediction clears `bar`; one position at
     a time or a new one every close; lots so the risk is at most risk_share of capital (at least 1 lot within it),
-    margin within capital. variant "" (close checks), "_pess" (intraday stops) or "_exp" (no exits)."""
+    margin within capital. variant "_pess" (stops during the day, the default), "" (stops only at a close) or
+    "_exp" (no exits)."""
     d = df if family is None else df[df["family"] == family]
     if fixed_key:
         d = d[d["key"] == fixed_key]
@@ -326,8 +343,11 @@ def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool =
                        "pred": None if fixed_key else float(r[col]), "risk": lots * r["risk"], "target": lots * r["target"],
                        "costs": lots * cost_mult * r["costs"], "net": net, "r": net / (lots * r["risk"]),
                        "exit": r["exit" + ("_pess" if variant == "_pess" else "")] if variant != "_exp" else "expiry",
-                       "margin": margin, "legs": json.loads(r["legs_json"]), "expiry": r["expiry"], "spot": r["spot"],
-                       "exit_spot": r["exit_spot"], "held": int(r["held"]), "choices": int(choices.get(day, 1)),
+                       "margin": margin, "legs": json.loads(r["legs_pess_json" if variant == "_pess" else "legs_json"]),
+                       "expiry": r["expiry"], "spot": r["spot"],
+                       "exit_spot": r["exit_spot_pess" if variant == "_pess" else "exit_spot"],
+                       "held": int(r["held_pess" if variant == "_pess" else "held"]),
+                       "max_loss": lots * float(r["max_loss"]) if math.isfinite(r["max_loss"]) else None, "choices": int(choices.get(day, 1)),
                        "ctx": {k: round(float(r[k]), 3) for k in ("vix", "ret5_z", "d_rsi14", "d_ema_gap", "d_bb_rank",
                                                                   "d_donchian", "d_ma50_gap")}})
         free_from = xd
@@ -337,12 +357,12 @@ def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool =
 
 def summary(trades: list[dict]) -> dict:
     if not trades:
-        return {"n": 0, "net": 0.0, "won": 0.0, "avg_r": 0.0, "dd": 0.0}
+        return {"n": 0, "net": 0.0, "won": 0.0, "avg_r": 0.0, "dd": 0.0, "worst_r": 0.0}
     net = np.array([t["net"] for t in trades])
     eq = np.cumsum(net)
     dd = float(np.min(eq - np.maximum.accumulate(np.concatenate([[0.0], eq]))[1:]))
     return {"n": len(trades), "net": float(net.sum()), "won": float(np.mean(net > 0) * 100),
-            "avg_r": float(np.mean([t["r"] for t in trades])), "dd": dd}
+            "avg_r": float(np.mean([t["r"] for t in trades])), "dd": dd, "worst_r": float(min(t["r"] for t in trades))}
 
 
 def bootstrap(trades: list[dict], n: int = 2000, seed: int = 1) -> tuple[float, float, float]:

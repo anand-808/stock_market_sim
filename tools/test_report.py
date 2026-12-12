@@ -433,6 +433,7 @@ def rr_exit(b, family: str = "", reward_risk: float = 2.0):
 
 MD = LAB / "multiday"
 MD_BARS = (0.0, 0.25, 0.5, 1.0)
+MD_TARGET = "r_pess"     # the model learns, and the books book, stops that fire during the day
 
 
 def multiday_section(start: date, end: date) -> dict:
@@ -467,22 +468,23 @@ def multiday_section(start: date, end: date) -> dict:
 
     rng = np.random.default_rng(3)
     df = df.assign(p_random=rng.random(len(df)))
+    gap = df[df["gap_ok"]]
     runs = {
-        "main": ("Multi-day model (one position at a time)", dict(col=col, bar=bar)),
-        "buy": ("Multi-day model, buying strategies only", dict(col=col, bar=bar, family="buying")),
-        "sell": ("Multi-day model, selling strategies only", dict(col=col, bar=bar, family="selling")),
-        "free": ("Multi-day model, a new position every close (margin allowing)", dict(col=col, bar=bar, one_at_a_time=False)),
-        "zero": ("Multi-day model at a 0R bar", dict(col=col, bar=0.0)),
-        "pess": ("Stress: stops also fire inside the day", dict(col=col, bar=bar, variant="_pess")),
-        "cost2": ("Stress: costs and slippage doubled", dict(col=col, bar=bar, cost_mult=2.0)),
-        "noexit": ("Stress: no stop or target, held to expiry", dict(col=col, bar=bar, variant="_exp")),
-        "random": ("Baseline: a random strategy every time", dict(col="p_random", bar=-1.0)),
+        "main": ("Multi-day model (stops during the day, one position at a time)", df, dict(col=col, bar=bar)),
+        "gapcap": ("Only structures that cannot lose more than 2R even on a gap", gap, dict(col=col, bar=bar)),
+        "buy": ("Multi-day model, buying strategies only", df, dict(col=col, bar=bar, family="buying")),
+        "sell": ("Multi-day model, selling strategies only", df, dict(col=col, bar=bar, family="selling")),
+        "free": ("Multi-day model, a new position every close (margin allowing)", df, dict(col=col, bar=bar, one_at_a_time=False)),
+        "close": ("The earlier test: stops checked only at a close", df, dict(col=col, bar=bar, variant="")),
+        "cost2": ("Stress: costs and slippage doubled", df, dict(col=col, bar=bar, cost_mult=2.0)),
+        "noexit": ("Stress: no stop or target, held to expiry", df, dict(col=col, bar=bar, variant="_exp")),
+        "random": ("Baseline: a random strategy every time", df, dict(col="p_random", bar=-1.0)),
     }
-    for key in ("strap", "long_straddle", "long_call", "long_put", "short_straddle", "iron_condor"):
-        runs[f"k_{key}"] = (f"Baseline: always {key.replace('_', ' ')}", dict(col=col, fixed_key=key))
+    for key in ("long_straddle", "long_call", "long_put", "bull_call_spread", "short_straddle", "iron_condor"):
+        runs[f"k_{key}"] = (f"Baseline: always {key.replace('_', ' ')}", df, dict(col=col, fixed_key=key))
     books, table = {}, []
-    for name, (label, kw) in runs.items():
-        tr = ml.run_book(df, **kw)
+    for name, (label, data, kw) in runs.items():
+        tr = ml.run_book(data, **kw)
         books[name] = tr
         s_all = ml.summary([t for t in tr if t["day"] < "2026-01-01"])
         s_26 = ml.summary([t for t in tr if t["day"] >= "2026-01-01"])
@@ -493,22 +495,23 @@ def multiday_section(start: date, end: date) -> dict:
         print(f"  multi-day {name}: {s_all['n']} trades {s_all['net']:,.0f} (2021-25); 2026 {s_26['n']} {s_26['net']:,.0f}",
               flush=True)
     boot = {k: [round(x) for x in ml.bootstrap([t for t in books[k] if t["day"] < "2026-01-01"])] for k in ("main", "buy")}
+    gap_share = round(100 * float(df["gap_ok"].mean()), 1)
     win = lambda tr: [t for t in tr if start.isoformat() <= t["day"] <= end.isoformat()]  # noqa: E731
     errs = []
     w = hold[(hold["day"] >= start.isoformat()) & (hold["day"] <= end.isoformat())]
     for k, label in (("p_lgbm", "LightGBM"), ("p_dl", "DL")):
         e = classif(f"Multi-day trade model ({label})", "a registered strategy opened at the close makes money by its exit",
-                    (w["r"] > 0).astype(float).to_numpy(), w[k].to_numpy(),
+                    (w[MD_TARGET] > 0).astype(float).to_numpy(), w[k].to_numpy(),
                     note="walk-forward: fitted on cases that ended before 1 Jan 2026")
         if e:
-            e["r_mae"] = round(float(np.mean(np.abs(np.clip(w["r"], -3, 6) - w[k]))), 2)
+            e["r_mae"] = round(float(np.mean(np.abs(np.clip(w[MD_TARGET], -3, 6) - w[k]))), 2)
             errs.append(e)
     imp = json.loads((MD / "importance.json").read_text(encoding="utf-8")) if (MD / "importance.json").exists() else {}
     fam = df.groupby("family")[["r", "r_pess", "r_exp"]].mean().round(3).to_dict("index")
-    keys = df.groupby(["key", "family"])["r"].agg(["mean", "count"]).reset_index().sort_values("mean", ascending=False)
+    keys = df.groupby(["key", "family"])[MD_TARGET].agg(["mean", "count"]).reset_index().sort_values("mean", ascending=False)
     return {"model": best["label"], "col": col, "bar": bar, "choices": choices, "table": table, "bootstrap": boot,
             "trades": win(books["main"]), "trades_buy": win(books["buy"]), "errors": errs, "family_r": fam,
-            "sessions": int(df["day"].nunique()), "cases": int(len(df)), "first_day": df["day"].min(),
+            "sessions": int(df["day"].nunique()), "cases": int(len(df)), "first_day": df["day"].min(), "gap_share": gap_share,
             "importance": imp.get("2026"),
             "keys": [{"key": r.key, "family": r.family, "avg_r": round(r.mean, 3), "n": int(r.count)} for r in keys.itertuples()]}
 

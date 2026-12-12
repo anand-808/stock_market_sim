@@ -258,6 +258,18 @@ reward : risk at least 1:2, chosen per trade.
   Buying every day -1.21L (2020-25), -40.7k (2026). Spreads lose (charges).
 - Report: views "Multi-day model", "Multi-day, buying only", "BTST model", "BTST every day" + their tables.
 
+### 4.6b Stops checked during the day (12 Dec 2026, the user saw a -45k multi-day loss on a 3.5k risk)
+- Cause: the multi-day test checked stops only at each close (end-of-day chains) and not on expiry day; a short
+  strangle (3 Nov, risk 3,512) lost 42,276 (-12R). Bad open/high/low prices on thin strikes also gave impossible
+  marks (-66R on a hedged structure).
+- Fix (multiday_lab): the model and the books now use the intraday-stop outcome (r_pess: stop judged at Nifty's day
+  extremes, filled 10% past it or at a gapped open); every booked loss is clamped at the structure's maximum loss
+  at expiry; gap_ok flags structures that cannot lose more than 2R even on a gap.
+- Result (average of LightGBM+MLP, bar 0R): 2021-25 240 trades +1,52,911 (worst -8R), 2026 47 trades +47,991
+  (worst -5R: the 3 Nov strangle, gapped through at the 5 Nov open). Bootstrap 5-95%: +19k to +2.85L. Gap-capped
+  structures only: 2 trades (the model expects no profit from them after costs). Close-only checks for reference:
+  worst -17R.
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).

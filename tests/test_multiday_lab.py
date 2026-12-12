@@ -41,7 +41,8 @@ def cases():
         rows.append({"day": day, "exit_day": xd, "exit_day_pess": xd, "expiry": xd, "key": "long_call", "family": "buying",
                      "p": p, "risk": 2000.0, "target": 4000.0, "costs": 100.0, "capital": 4000.0, "gross": gross,
                      "gross_pess": gross, "gross_exp": gross, "exit": "target", "exit_pess": "target", "held": 2,
-                     "legs_json": json.dumps([]), "spot": 1.0, "exit_spot": 1.0, "vix": 12.0, "ret5_z": 0.0, "d_rsi14": 50.0,
+                     "legs_json": json.dumps([]), "legs_pess_json": json.dumps([]), "spot": 1.0, "exit_spot": 1.0,
+                     "exit_spot_pess": 1.0, "held_pess": 2, "max_loss": -4000.0, "vix": 12.0, "ret5_z": 0.0, "d_rsi14": 50.0,
                      "d_ema_gap": 0.0, "d_bb_rank": 0.5, "d_donchian": 0.5, "d_ma50_gap": 0.0})
     return pd.DataFrame(rows)
 
@@ -57,3 +58,12 @@ def test_book_one_position_at_a_time_and_bar():
     assert s["n"] == 2 and np.isclose(s["net"], 7800 - 4200) and s["dd"] == -4200
     lo, mid, hi = ml.bootstrap(tr)
     assert lo <= mid <= hi
+
+
+def test_losses_stop_at_the_most_the_structure_can_lose_and_the_gap_cap():
+    df = cases().assign(gross_exp=-9000.0, gross_pess=-12000.0, max_loss=[-4000.0, -4000.0, -9000.0, -np.inf])
+    c = ml.clean(df)
+    assert c["gross_pess"].tolist()[:3] == [-4000.0, -4000.0, -9000.0]
+    assert c["gross_pess"].iloc[3] == -12000.0                          # open-ended: nothing to clamp at
+    assert c["gap_ok"].tolist() == [True, True, False, False]          # 2,000 risk: at most 2R = 4,000
+    assert np.isclose(c["r_pess"].iloc[0], (-4000 - 100) / 2000)
