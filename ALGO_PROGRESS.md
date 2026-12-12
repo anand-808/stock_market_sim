@@ -240,6 +240,24 @@ reward : risk at least 1:2, chosen per trade.
   straddle on 60 of 81 days (-71,647). The edge in this period was multi-day option buying, which matches the
   evidence table (multi-day buys +0.24R since 2018). Idea: daily signals -> multi-day buying strategies.
 
+### 4.6 Multi-day strategy model and a BTST every day (12 Dec 2026, the user asked for both, and "any other test")
+- Why the old ranker always sold: ranker.manage() closes every buying strategy at the next close, so it never saw a
+  buy held for days. `optionselling/multiday_lab.py` holds every strategy (buying and selling) to the weekly expiry
+  with a 1:2 stop and target (risk floor 25 points a lot), on NSE closing chains since March 2019 (both F&O files in
+  Downloads\optionselling_training_data\premium): 91,983 cases over 1,894 sessions (`tools/run_multiday_lab.py
+  simulate|fit`, 2.5 min + 25 s). Walk-forward LightGBM/MLP by year 2021-2026.
+- Model (LightGBM, bar 0R, picked on 2021-25): 406 trades +Rs 2,93,056 in 2021-25 (4 of 5 years up, 2023 -12k),
+  2026 84 trades +24,920 (test window -25,937). 90% of picks selling (short strangle/guts/straddle). Buying only:
+  +42,070 then -2,883. Tests: intraday stops +3.49L / 2026 -10.9k; costs doubled +2.01L; no exits +33k; random
+  strategy -1.94L; always strap/straddle/call/put/short straddle/condor all negative over 2021-25. Bootstrap 5-95%
+  of the 2021-25 total: -16k to +5.6L. Model AUC 0.62 (LightGBM), 0.64 (DL) in the test window.
+- BTST every day (`tools/run_btst_lab.py simulate|fit|report` -> data/lab/btst/report.json, read by make_data):
+  both directions x 4 instruments x 3 targets x trailing at 15:20 on 2,200 sessions, exit by 15:15 next day.
+  DL model bar 0R (picked on 2020-25): +5.52L over 2020-25 (1,131 trades, all sells) but option prices before April
+  2025 are the estimator; 2025 +78.6k, 2026 -25,450 on recorded prices. Forced every day: +4.42L then -46.7k.
+  Buying every day -1.21L (2020-25), -40.7k (2026). Spreads lose (charges).
+- Report: views "Multi-day model", "Multi-day, buying only", "BTST model", "BTST every day" + their tables.
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).

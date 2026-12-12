@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Algo test report</title>
-<meta name="claude:search" content="A backtest report of a Nifty options trading algo over August to December 2026 that chooses between option buying, selling, spreads, iron condors and butterflies, with free runs without trade limits, an option-buying-only run and all 61 registered strategies at reward to risk 1:2. A calendar, which can be minimised or maximised, colours each trading day green, red or grey by its profit; clicking a day opens every trade with its legs, prices, lots, margin, costs, the most profit and loss it reached while open, the reason for entry and exit, and every signal it weighed. It also compares five ways of trading and lists each model's error over the period, like a trading journal or a P&L calendar.">
+<meta name="claude:search" content="A backtest report of a Nifty options trading algo over August to December 2026 that chooses between option buying, selling, spreads, iron condors and butterflies, with free runs without trade limits, an option-buying-only run and all 61 registered strategies at reward to risk 1:2. A calendar, which can be minimised or maximised, colours each trading day green, red or grey by its profit; clicking a day opens every trade with its legs, prices, lots, margin, costs, the most profit and loss it reached while open, the reason for entry and exit, and every signal it weighed. It also compares many ways of trading and lists each model's error over the period, like a trading journal or a P&L calendar.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -93,6 +93,7 @@ th:first-child,td:first-child,td.l,th.l{text-align:left}
 .mrow{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:15px;padding:3px 0}
 .mrow .bx{height:16px;background:var(--off);position:relative}.mrow .bx i{position:absolute;inset:0 auto 0 0;background:var(--ink);opacity:.75}
 .mrow b{text-align:right;font-weight:600}
+#bttab td,#mdtab td,#btyears td,#mdyears td{white-space:nowrap}#bttab td.l,#mdtab td.l{white-space:normal;min-width:16em}
 .legs{margin:10px 0 0}.legs td,.legs th{padding:4px 8px}
 .green{background:var(--em);color:#fff}
 .green p,.green .mut{color:#eafff5}
@@ -120,11 +121,15 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 <body>
 <header class="band hero"><div class="in">
   <p class="mut">Nifty options algo · test run 10 Aug to 11 Dec 2026 · 85 trading days · capital ₹2,50,000</p>
-  <h1>Free to trade everything, the algo lost money; the profit in these four months was in buying options for several days</h1>
-  <p>Three free runs, no limit on trades, every one planned at reward:risk 1:2 or better. Every signal traded with the instrument the model picked: 302 trades, −₹74,920. Every signal bought as a call or put: 492 trades, −₹87,272, ₹39,815 of it costs. All 61 registered strategies at every close, held to expiry with a 1:2 stop and target: the buying strategies made +₹5.6 lakh together (strap +₹2.09 lakh, long call +₹1.00 lakh) and the selling ones lost ₹7.7 lakh, but the ranker picked a short straddle nearly every day (−₹71,647). Your limited algo (last two buttons) took 0 trades as set, 12 at a 0R bar.</p>
+  <h1>Picking among all 61 strategies held for days, a model made +₹2.93 lakh over 2021–25 and +₹24,920 in 2026; a daily BTST made money until 2025 and lost in 2026</h1>
+  <p>Two new tests, each walk-forward (every year predicted by a model fitted only on the years before it), every trade sized at 2% risk with a defined stop and target. <b>Multi-day:</b> every registered strategy, buying and selling, opened at every close since 2019 on NSE's real closing prices and held to the weekly expiry with a 1:2 stop and target; the model took 406 trades in 2021–25 for +₹2,93,056 and 84 in 2026 for +₹24,920 (−₹25,937 in 10 Aug–11 Dec), almost all selling strategies. Buying strategies alone made +₹42,070 and then −₹2,883. <b>BTST:</b> 48 choices weighed at 15:20 every day since 2020; +₹5.5 lakh over 2020–25 (estimated option prices before April 2025) but −₹25,450 in 2026 on recorded prices, and buying every day lost in both. The earlier views (free runs, registered strategies, your limits) are still here.</p>
   <div class="figs" id="figs"><div class="fig"><b>…</b><span id="load">loading the test results</span></div></div>
   <div class="seg" role="group" aria-label="Which way of trading colours the calendar">
-    <button type="button" id="t-free" data-t="free" aria-pressed="true">Free run: every signal</button>
+    <button type="button" id="t-md" data-t="md" aria-pressed="true">Multi-day model</button>
+    <button type="button" id="t-mdb" data-t="mdb" aria-pressed="false">Multi-day, buying only</button>
+    <button type="button" id="t-bt" data-t="bt" aria-pressed="false">BTST model</button>
+    <button type="button" id="t-bf" data-t="bf" aria-pressed="false">BTST every day</button>
+    <button type="button" id="t-free" data-t="free" aria-pressed="false">Free run: every signal</button>
     <button type="button" id="t-buy" data-t="buy" aria-pressed="false">Free run: option buying</button>
     <button type="button" id="t-reg" data-t="reg" aria-pressed="false">Registered strategies</button>
     <button type="button" id="t-zero" data-t="zero" aria-pressed="false">With limits, bar at 0R</button>
@@ -146,6 +151,33 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
   <h2 id="eqtitle">Running profit and loss</h2>
   <p class="mut" id="eqnote">After costs and slippage, at the lots the risk book chose.</p>
   <div class="chartbox"><svg id="eq" role="img" aria-label="Cumulative profit and loss over the test"></svg><div class="tip" id="tip"></div></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>BTST every day, tested year by year since 2020</h2>
+  <p class="mut" id="btnote"></p>
+  <div class="scroll"><table id="bttab" class="stack"></table></div>
+  <h3 style="margin-top:26px">Year by year</h3>
+  <p class="mut">Each year predicted by a model fitted only on the years before it.</p>
+  <div class="scroll"><table id="btyears" class="stack"></table></div>
+  <h3 style="margin-top:26px">How it chose the model and the bar</h3>
+  <p class="mut">Picked on 2020–2025 only; 2026 was not looked at.</p>
+  <div class="scroll"><table id="btchoose" class="stack"></table></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in">
+  <h2>Multi-day model, tested year by year since 2021</h2>
+  <p class="mut" id="mdnote"></p>
+  <div class="scroll"><table id="mdtab" class="stack"></table></div>
+  <h3 style="margin-top:26px">Year by year</h3>
+  <p class="mut">Each year predicted by a model fitted only on cases that ended before that year began.</p>
+  <div class="scroll"><table id="mdyears" class="stack"></table></div>
+  <h3 style="margin-top:26px">The strategies on average, every close since March 2019</h3>
+  <p class="mut">Average result in R (1R = the risk at the stop) of opening each strategy at every close, after costs, with no model choosing. Best ten and worst five of those with at least 200 cases.</p>
+  <div class="scroll"><table id="mdkeys" class="stack"></table></div>
+  <h3 style="margin-top:26px">How it chose the model and the bar</h3>
+  <p class="mut">Picked on 2021–2025 only (one position at a time); 2026 was not looked at.</p>
+  <div class="scroll"><table id="mdchoose" class="stack"></table></div>
 </div></section>
 
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
@@ -192,8 +224,11 @@ const nice = (s) => { const d = dmy(s); return `${["Sun","Mon","Tue","Wed","Thu"
 const KEYS = {short_straddle:"Short straddle",short_strangle:"Short strangle",iron_condor:"Iron condor",iron_butterfly:"Iron butterfly",bull_put_spread:"Bull put spread",bear_call_spread:"Bear call spread"};
 const REASON = {stop:"stop",target:"target",trail:"trailing stop",time:"time exit",premium_stop:"premium stop",expiry:"expiry","next close":"next close"};
 const STYLE = {intraday:"Intraday",btst:"BTST",swing:"Multi-day",neutral:"Multi-day, to expiry"};
-let D = null, track = "free", sel = null;
-const byDay = {book: {}, zero: {}, free: {}, buy: {}, reg: {}};
+let D = null, track = "md", sel = null;
+const byDay = {book: {}, zero: {}, free: {}, buy: {}, reg: {}, md: {}, mdb: {}};
+const MDT = {md: "trades", mdb: "trades_buy"};
+const BTT = {bt: "trades", bf: "trades_forced"};
+byDay.bt = {}; byDay.bf = {};
 const LIST = {book: "book", zero: "book_zero", free: "book_free", buy: "book_buy"};
 const SNAME = (k) => k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
@@ -207,6 +242,8 @@ function stats(t) {
 }
 function dayNet(t, d) {
   if (LIST[t]) { const x = byDay[t][d]; return x ? x.reduce((a, b) => a + b.book_net, 0) : null; }
+  if (BTT[t]) { const x = byDay[t][d]; return x ? x.reduce((a, b) => a + b.net, 0) : null; }
+  if (MDT[t]) { const x = byDay[t][d]; return x ? x.reduce((a, b) => a + b.net, 0) : null; }
   if (t === "reg") { const c = byDay.reg[d]; if (!c || !c.pick) return null; return c.trades.find((x) => x.key === c.pick).pnl; }
   return null;
 }
@@ -218,6 +255,18 @@ function figs() {
     items = [[srs(s.net), "net after costs", cls(s.net)], [inr(b.length), `trades, ${b.length ? Math.round(100 * wins / b.length) : 0}% won`],
       [`${s.win} / ${s.loss} / ${s.none}`, "green / red / grey days"], [rs(s.dd), "deepest fall from a peak", "neg"],
       [rs(costs), "costs and charges paid"], [rs(Math.max(0, ...b.map((t) => t.margin))), "most margin for one trade"]];
+  } else if (BTT[track]) {
+    const b = D.btst[BTT[track]], wins = b.filter((t) => t.net > 0).length, costs = b.reduce((a, t) => a + t.costs, 0);
+    const m = D.btst.table.find((x) => x.key === (track === "bt" ? "main" : "forced"));
+    items = [[srs(s.net), "net after costs in these months", cls(s.net)], [inr(b.length), `trades, ${b.length ? Math.round(100 * wins / b.length) : 0}% won`],
+      [srs(m.sel.net), `2020–2025, ${m.sel.n} trades`, cls(m.sel.net)], [srs(m.y2026.net), `all of 2026, ${m.y2026.n} trades`, cls(m.y2026.net)],
+      [rs(s.dd), "deepest fall in these months", "neg"], [rs(costs), "costs and charges paid"]];
+  } else if (MDT[track]) {
+    const b = D.multiday[MDT[track]], wins = b.filter((t) => t.net > 0).length, costs = b.reduce((a, t) => a + t.costs, 0);
+    const m = D.multiday.table.find((x) => x.key === (track === "md" ? "main" : "buy"));
+    items = [[srs(s.net), "net after costs in these months", cls(s.net)], [inr(b.length), `trades, ${b.length ? Math.round(100 * wins / b.length) : 0}% won`],
+      [srs(m.sel.net), `2021–2025, ${m.sel.n} trades`, cls(m.sel.net)], [srs(m.y2026.net), `all of 2026, ${m.y2026.n} trades`, cls(m.y2026.net)],
+      [rs(s.dd), "deepest fall in these months", "neg"], [rs(costs), "costs and charges paid"]];
   } else {
     const days = D.registered.days, picks = days.map((d) => d.trades.find((x) => x.key === d.pick));
     const buys = picks.filter((x) => x.family === "buying").length, top = D.registered.totals[0];
@@ -230,6 +279,10 @@ function figs() {
     zero: `With your limits, bar at 0R: every trade the model expects to make money after costs (it never takes one it expects to lose). ${D.design.positive} of ${D.design.candidates} signals in the test had such a choice.`,
     free: "Free run: every signal is traded, with no limit on how many or how many at once and no bar. The trade model only picks each one's instrument and target among choices planned at reward:risk 1:2 or better; sizing at 1% risk (2% overnight) and margin within capital stay.",
     buy: "Free run, option buying only: every signal bought as a call (Nifty up) or a put (Nifty down), target 2 to 4 times the risk picked by the model, stop on Nifty; no limits beyond sizing and margin.",
+    bt: `BTST model: every day at 15:20 it weighs 48 trades (Nifty up or down × buy, sell, debit or credit spread × target 2, 3 or 4 times a stop of half a daily ATR × trailing or not), exits by 15:15 next session, and takes the best when it expects more than ${D.btst.bar}R (${D.btst.model}, fitted only on earlier years). Risk at most 2% of capital.`,
+    bf: "BTST every day: the same model forced to take its best choice every single day, even when it expects a loss, to show what a daily BTST does.",
+    md: `Multi-day model: at each close a trade model (${D.multiday.model}, fitted only on earlier years) rates every registered strategy, buying and selling, held to the weekly expiry with a stop and a target twice as far; it opens the best one if it expects more than ${D.multiday.bar}R, one position at a time, risking at most 2% of capital.`,
+    mdb: `Multi-day, buying only: the same model choosing among the buying strategies only (long calls and puts, straddles, straps, spreads, butterflies and the rest), one position at a time, bar ${D.multiday.bar}R.`,
     reg: "Registered strategies: all 61 of the desk's strategies built at every close on NSE's closing prices and held to the weekly expiry, each with a stop and a target twice as far (1:2), checked at each close. The colour is the ranker's pick that day; the table below has every strategy.",
   }[track];
 }
@@ -297,6 +350,38 @@ function runBox(t) {
     <div><span>Most loss it reached</span><b class="neg">${srs(t.book_mae)}${r(t.book_mae)}</b> at ${esc(when(t.mae_ts))}</div>
     <div><span>Exit</span><b class="${cls(ex)}">${srs(ex)}${r(ex)}</b>${t.book_mfe > 0 && ex < t.book_mfe ? `, gave back ${rs(t.book_mfe - ex)} from the best` : ""}</div></div></div>`;
 }
+const BTEXIT = {stop: "Nifty reached the stop", target: "Nifty reached the target", trail: "the trailing stop (1 ATR behind, after 1.5R) was hit", time: "time exit at 15:15 next session"};
+function btCard(t) {
+  const legs = `<div class="scroll"><table class="legs"><thead><tr><th class="l">Leg</th><th>Entry</th><th>Exit</th><th>Per option</th></tr></thead><tbody>${t.legs.map((l) => {
+    const pl = (l.leg[0] === "+" ? 1 : -1) * (l.out - l.in);
+    return `<tr><td class="l">${esc(legName(l))}</td><td>₹${inr(l.in, 2)}</td><td>₹${inr(l.out, 2)}</td><td class="${cls(pl)}">${pl >= 0 ? "+" : "−"}₹${inr(Math.abs(pl), 2)}</td></tr>`; }).join("")}</tbody></table></div>`;
+  const real = t.real_share >= 0.99 ? "recorded option prices" : t.real_share > 0 ? `${Math.round(100 * t.real_share)}% recorded, rest estimated` : "estimated option prices";
+  const exp = `${dmy(t.expiry).getDate()} ${MON[dmy(t.expiry).getMonth()]}`;
+  const why = t.pred == null ? "" : t.pred > D.btst.bar ? `the model expected ${t.pred >= 0 ? "+" : ""}${t.pred}R` : `the model expected ${t.pred}R, below the bar; taken only because this view trades every day`;
+  return `<div class="trade"><div class="top"><b>${hm(t.entry_ts)} → ${nice(t.exit_ts.slice(0, 10))} ${hm(t.exit_ts)}</b>
+    <span class="tag ${["buy", "debit_spread"].includes(t.instrument) ? "buy" : "sell"}">${esc(t.name)} · ${esc(exp)} expiry</span><span class="tag">Nifty ${t.side > 0 ? "up" : "down"}</span>
+    <span class="tag">target ${t.target_r}R${t.trail ? ", trailing" : ""}</span><span class="tag">${esc(REASON[t.reason] || t.reason)}</span>
+    <b class="${cls(t.net)}" style="margin-left:auto">${srs(t.net)}</b></div>
+    <p class="mut" style="margin:6px 0 0">${t.lots} lot${t.lots > 1 ? "s" : ""} (${t.qty} options per leg) · ${esc(real)}</p>
+    ${legs}
+    ${kv([["Nifty in → out", `${inr(t.spot_in, 1)} → ${inr(t.spot_out, 1)}`], ["Stop / target (Nifty)", `${inr(t.stop, 1)} / ${inr(t.target, 1)}`], ["Reward : risk planned", `${Number(t.target_r).toFixed(1)} : 1`],
+      ["Gross", srs(t.gross), cls(t.gross)], ["Costs and charges", rs(t.costs)], ["Net", srs(t.net), cls(t.net)], ["Margin used", rs(t.margin)], ["Risk at the stop", rs(t.risk)],
+      ["Most profit while open", srs(t.mfe), cls(t.mfe)], ["Most loss while open", srs(t.mae), cls(t.mae)], ["Expected / actual", `${t.pred == null ? "—" : (t.pred >= 0 ? "+" : "") + t.pred + "R"} / ${t.r >= 0 ? "+" : ""}${t.r}R`]])}
+    <p class="why"><em>Why it entered:</em> at 15:20 ${esc(why)} for a ${esc(t.name.toLowerCase())} with Nifty ${t.side > 0 ? "up" : "down"} (the day had moved ${t.day_move >= 0 ? "+" : ""}${t.day_move}% from the open), the best of its 48 choices; stop at half a daily ATR on Nifty.</p>
+    <p class="why"><em>Why it exited:</em> ${esc(BTEXIT[t.reason] || t.reason)}.</p></div>`;
+}
+function mdLeg(l) { const n = Math.abs(l.s); return `${l.s > 0 ? "Buy" : "Sell"} ${n > 1 ? n + " × " : ""}${inr(l.x)} ${l.k}`; }
+const MDEXIT = {target: "a close at or past the target, twice the risk", stop: "a close at or past the stop", expiry: "held to expiry: the legs settled at their value on the day"};
+function mdCard(t) {
+  const c = t.ctx, legs = t.legs.map((l) => `<tr><td class="l">${esc(mdLeg(l))}</td><td>₹${inr(l.in, 2)}</td><td>${l.out == null ? "—" : "₹" + inr(l.out, 2)}</td><td class="${cls(l.out == null ? 0 : Math.sign(l.s) * (l.out - l.in))}">${l.out == null ? "—" : (Math.sign(l.s) * (l.out - l.in) >= 0 ? "+" : "−") + "₹" + inr(Math.abs(l.out - l.in), 2)}</td></tr>`).join("");
+  return `<div class="trade"><div class="top"><b>Close ${nice(t.day)} → ${nice(t.exit_day)}</b><span class="tag ${t.family === "buying" ? "buy" : "sell"}">${esc(SNAME(t.key))} · ${esc(t.family)}</span><span class="tag">${esc(REASON[t.exit] || t.exit)}</span><b class="${cls(t.net)}" style="margin-left:auto">${srs(t.net)}</b></div>
+  <p class="mut" style="margin:6px 0 0">${t.lots} lot${t.lots > 1 ? "s" : ""} (65 options a lot) · held ${t.held} session${t.held > 1 ? "s" : ""} · ${nice(t.expiry)} expiry · real NSE closing prices</p>
+  <div class="scroll"><table class="legs"><thead><tr><th class="l">Leg</th><th>Entry</th><th>Exit</th><th>Per option</th></tr></thead><tbody>${legs}</tbody></table></div>
+  ${kv([["Nifty in → out", `${inr(t.spot, 1)} → ${inr(t.exit_spot, 1)}`], ["Risk at the stop", rs(t.risk)], ["Target", srs(t.target)], ["Reward : risk planned", "2.0 : 1"],
+    ["Costs and charges", rs(t.costs)], ["Net", srs(t.net), cls(t.net)], ["Margin used", rs(t.margin)], ["Expected / actual", `${t.pred >= 0 ? "+" : ""}${Number(t.pred).toFixed(2)}R / ${t.r >= 0 ? "+" : ""}${Number(t.r).toFixed(2)}R`]])}
+  <p class="why"><em>Why it entered:</em> at the close the trade model expected ${t.pred >= 0 ? "+" : ""}${Number(t.pred).toFixed(2)}R for ${esc(SNAME(t.key))}, the best of ${t.choices} strategies it could build (the bar was ${D.multiday.bar}R). Daily picture: RSI(14) ${inr(c.d_rsi14, 1)}, EMA 9–21 gap ${Number(c.d_ema_gap).toFixed(2)} ATR, Nifty ${(100 * c.d_ma50_gap).toFixed(1)}% from its 50-day average, at ${Math.round(100 * c.d_donchian)}% of its 20-day range, Bollinger width in the ${Math.round(100 * c.d_bb_rank)}th percentile of 120 days, VIX ${inr(c.vix, 1)}.</p>
+  <p class="why"><em>Why it exited:</em> ${esc(MDEXIT[t.exit] || t.exit)}.</p></div>`;
+}
 function sigTable(list, tk) {
   if (!list.length) return `<p class="mut">No signal this day.</p>`;
   return `<div class="scroll"><table class="stack"><thead><tr><th class="l">Time</th><th class="l">Signal</th><th class="l">Choice</th><th>Expected</th><th>Result, 1 lot</th><th class="l">Decision</th></tr></thead><tbody>${list.filter((x) => x.st[tk]).map((x) => { const v = x.st[tk];
@@ -312,7 +397,14 @@ function panel(k) {
     <div class="nav"><button type="button" id="prev" ${i <= 0 ? "disabled" : ""}>← Previous day</button> <button type="button" id="next" ${i >= D.sessions.length - 1 ? "disabled" : ""}>Next day →</button></div></div>
     <p class="mut">Nifty opened ${inr(n.open, 1)}, high ${inr(n.high, 1)}, low ${inr(n.low, 1)}, closed ${inr(n.close, 1)} (${n.open ? ((n.close / n.open - 1) * 100).toFixed(2) : "—"}% on the day).${ev.length ? " Events: " + ev.map(esc).join("; ") + "." : ""}</p>`;
   const sigs = D.signals_by_day[k] || [];
-  if (LIST[track]) {
+  if (BTT[track]) {
+    const tr = byDay[track][k] || [];
+    body += tr.length ? tr.map(btCard).join("") : `<p>No BTST: ${track === "bt" ? "no choice cleared the bar at 15:20" : "no choice could be sized within 2% risk"}, or no session followed.</p>`;
+  } else if (MDT[track]) {
+    const tr = byDay[track][k] || [];
+    const open = D.multiday[MDT[track]].filter((t) => t.day < k && t.exit_day > k);
+    body += tr.length ? tr.map(mdCard).join("") : `<p>${open.length ? `No new trade: the ${esc(SNAME(open[0].key))} opened ${nice(open[0].day)} is still open (one multi-day position at a time).` : "No trade: no strategy cleared the bar at this close, or it is an expiry day."}</p>`;
+  } else if (LIST[track]) {
     const tr = byDay[track][k] || [];
     body += tr.length ? tr.map(tradeCard).join("") : `<p>The book took no trade this day.</p>`;
     body += `<details${tr.length ? "" : " open"}><summary>Every signal the algo weighed this day (${sigs.length})</summary>${sigTable(sigs, track === "book" ? "set" : track)}</details>`;
@@ -361,6 +453,8 @@ function equity() {
   svg.onmouseleave = () => { $("tip").style.display = "none"; const d = svg.querySelector("#dot"); if (d) d.style.display = "none"; };
 }
 function mix() {
+  if (MDT[track]) return mixMd();
+  if (BTT[track]) return mixBt();
   const b = D[LIST[track]] || D.book_free, groups = [
     ["Instrument", (t) => t.name], ["Holding", (t) => STYLE[t.style]], ["Entry time", (t) => { const h = Number(t.entry_ts.slice(11, 13)), m = Number(t.entry_ts.slice(14, 16)); return h < 10 ? "09:15–10:00" : h < 12 ? "10:00–12:00" : h < 14 ? "12:00–14:00" : (h === 15 && m >= 20) ? "At the close, 15:21" : "14:00–15:20"; }],
     ["Target", (t) => `${t.rr >= 2.95 ? Math.round(t.rr) : Number(t.rr).toFixed(1)} : 1 planned`], ["Signal", (t) => t.rule === "neutral" ? "range sale" : t.rule]];
@@ -371,6 +465,9 @@ function mix() {
     const rows = Object.entries(g).sort((a, c) => c[1].n - a[1].n), mx = Math.max(...rows.map((r) => r[1].n));
     return `<div><h3>${esc(title)}</h3>${rows.map(([k, v]) => `<div class="mrow"><span>${esc(k)}</span><span class="bx"><i style="width:${(100 * v.n / mx).toFixed(1)}%"></i></span><b class="${cls(v.net)}">${v.n} · ${short(Math.round(v.net))}</b></div>`).join("")}</div>`;
   }).join("");
+}
+function statics() {
+  mdTables(); btTables();
   const d = D.design, ch = Object.entries(d.choices);
   $("regtot").innerHTML = `<thead><tr><th class="l">Strategy</th><th class="l">Side</th><th>Trades</th><th>Won</th><th>Net</th></tr></thead><tbody>${D.registered.totals.map((a) =>
     `<tr><td class="l">${esc(SNAME(a.key))}</td><td class="l">${esc(a.family)}</td><td>${a.n}</td><td>${Math.round(100 * a.won / a.n)}%</td><td class="${cls(a.net)}">${srs(a.net)}</td></tr>`).join("")}</tbody>`;
@@ -382,7 +479,7 @@ function mix() {
     `<tr><td class="l">${esc(k)}${k === d.model ? " <b>(used)</b>" : ""}</td><td>${v.tau.intraday}R</td><td>${v.tau.overnight}R</td><td>${inr(v.trades)}</td><td class="${cls(v.net)}">${srs(v.net)}</td></tr>`).join("")}</tbody>`;
 }
 function errors() {
-  const groups = [["The trade model and the algo's picks", (e) => /Trade model|chosen trades/.test(e.model)],
+  const groups = [["The trade model and the algo's picks", (e) => /rade model|chosen trades/.test(e.model)],
     ["Earlier models", (e) => /Signal|filter|Exit|estimator|ranker/i.test(e.model)], ["Each rule on its own", (e) => e.model.startsWith("Rule:")],
     ["The desk's daily models", (e) => /Gap|Volatility|Fall|Opening/.test(e.model)]];
   const lowerBetter = (e) => true;
@@ -410,6 +507,58 @@ function errors() {
         <div class="meta">${esc([`${inr(e.n)} cases`, ...extra, e.note].filter(Boolean).join(" · "))}</div></div>`;
     }).join("")}</div></div>`;
   }).join("");
+}
+function mixMd() {
+  const b = D.multiday[MDT[track]], groups = [["Strategy", (t) => SNAME(t.key)], ["Side", (t) => t.family], ["Exit", (t) => REASON[t.exit] || t.exit], ["Sessions held", (t) => `${t.held}`]];
+  $("mixnote").textContent = `${track === "md" ? "Multi-day model" : "Multi-day, buying only"} in these months: count and net after costs.`;
+  if (!b.length) { $("mix").innerHTML = "<p>No trades.</p>"; return; }
+  $("mix").innerHTML = groups.map(([title, f]) => {
+    const g = {}; for (const t of b) { const k = f(t); (g[k] ||= {n: 0, net: 0}); g[k].n++; g[k].net += t.net; }
+    const rows = Object.entries(g).sort((a, c) => c[1].n - a[1].n), mx = Math.max(...rows.map(([, v]) => v.n));
+    return `<div><h3>${esc(title)}</h3>` + rows.map(([k, v]) => `<div class="mrow"><span>${esc(k)}</span><span class="bx"><i style="width:${(100 * v.n / mx).toFixed(1)}%"></i></span><b class="${cls(v.net)}">${v.n} · ${short(Math.round(v.net))}</b></div>`).join("") + "</div>";
+  }).join("");
+}
+function mixBt() {
+  const b = D.btst[BTT[track]], groups = [["Instrument", (t) => t.name], ["Direction", (t) => t.side > 0 ? "Nifty up" : "Nifty down"], ["Target", (t) => `${t.target_r}R${t.trail ? " trailing" : ""}`], ["Exit", (t) => REASON[t.reason] || t.reason]];
+  $("mixnote").textContent = `${track === "bt" ? "BTST model" : "BTST every day"} in these months: count and net after costs.`;
+  if (!b.length) { $("mix").innerHTML = "<p>No trades.</p>"; return; }
+  $("mix").innerHTML = groups.map(([title, f]) => {
+    const g = {}; for (const t of b) { const k = f(t); (g[k] ||= {n: 0, net: 0}); g[k].n++; g[k].net += t.net; }
+    const rows = Object.entries(g).sort((a, c) => c[1].n - a[1].n), mx = Math.max(...rows.map(([, v]) => v.n));
+    return `<div><h3>${esc(title)}</h3>` + rows.map(([k, v]) => `<div class="mrow"><span>${esc(k)}</span><span class="bx"><i style="width:${(100 * v.n / mx).toFixed(1)}%"></i></span><b class="${cls(v.net)}">${v.n} · ${short(Math.round(v.net))}</b></div>`).join("") + "</div>";
+  }).join("");
+}
+function btTables() {
+  const m = D.btst;
+  if (!m || !m.table) return;
+  $("btnote").textContent = `A BTST weighed on every one of ${inr(m.sessions)} sessions since 2020 (${inr(m.cases)} simulated choices with walk-forward predictions), on recorded option candles where they exist and the estimator before. Chosen on 2020–2025: ${m.model}, bar ${m.bar}R.`;
+  const f = (x) => `<td>${x.n}</td><td>${x.n ? x.won.toFixed(0) + "%" : "—"}</td><td class="${cls(x.net)}">${srs(x.net)}</td><td class="${cls(x.avg_r)}">${x.n ? (x.avg_r >= 0 ? "+" : "") + x.avg_r.toFixed(2) : "—"}</td>`;
+  $("bttab").innerHTML = `<thead><tr><th class="l">Run (sized at 2% risk)</th><th>Trades 2020–25</th><th>Won</th><th>Net</th><th>Avg R</th><th>Deepest fall</th><th>Trades 2026</th><th>Won</th><th>Net 2026</th><th>Avg R</th><th>10 Aug–11 Dec</th></tr></thead><tbody>${m.table.map((r) =>
+    `<tr${r.key === "main" ? ' style="font-weight:600"' : ""}><td class="l">${esc(r.label)}</td>${f(r.sel)}<td class="neg">${rs(r.sel.dd)}</td>${f(r.y2026)}<td class="${cls(r.window.net)}">${srs(r.window.net)}</td></tr>`).join("")}</tbody>`;
+  const pick = ["main", "forced", "buy_forced", "sell", "random", "follow"].map((k) => m.table.find((r) => r.key === k)).filter(Boolean);
+  const yrs = [...new Set(pick.flatMap((r) => Object.keys(r.years)))].sort();
+  $("btyears").innerHTML = `<thead><tr><th class="l">Year</th>${pick.map((r) => `<th>${esc(r.label.replace("BTST model, ", "").replace("Baseline: ", ""))}</th>`).join("")}</tr></thead><tbody>${yrs.map((y) =>
+    `<tr><td class="l">${y}</td>${pick.map((r) => { const x = r.years[y]; return x ? `<td class="${cls(x.net)}">${srs(x.net)} <span class="mut">(${x.n})</span></td>` : "<td>—</td>"; }).join("")}</tr>`).join("")}</tbody>`;
+  $("btchoose").innerHTML = `<thead><tr><th class="l">Model</th><th>Bar</th><th>Trades</th><th>Won</th><th>Net 2020–25</th></tr></thead><tbody>${m.choices.map((c) =>
+    `<tr${c.col === m.col && c.bar === m.bar ? ' style="font-weight:600"' : ""}><td class="l">${esc(c.label)}</td><td>${c.bar}R</td><td>${c.n}</td><td>${c.n ? c.won.toFixed(0) + "%" : "—"}</td><td class="${cls(c.net)}">${srs(c.net)}</td></tr>`).join("")}</tbody>`;
+}
+function mdTables() {
+  const m = D.multiday;
+  if (!m || !m.table) return;
+  const bt = m.bootstrap.main, bb = m.bootstrap.buy;
+  $("mdnote").textContent = `Every registered strategy was opened at every close from ${m.first_day} on NSE's real closing prices (${inr(m.cases)} cases over ${inr(m.sessions)} sessions; walk-forward predictions from 2021) and held to the weekly expiry with a stop and a target twice as far. Chosen: ${m.model}, bar ${m.bar}R. Drawing the 2021–2025 trades again at random 2,000 times, the total lands between ${srs(bt[0])} and ${srs(bt[2])} nine times in ten (buying only: ${srs(bb[0])} to ${srs(bb[2])}).`;
+  const f = (x) => `<td>${x.n}</td><td>${x.n ? x.won.toFixed(0) + "%" : "—"}</td><td class="${cls(x.net)}">${srs(x.net)}</td><td class="${cls(x.avg_r)}">${x.n ? (x.avg_r >= 0 ? "+" : "") + x.avg_r.toFixed(2) : "—"}</td>`;
+  $("mdtab").innerHTML = `<thead><tr><th class="l">Run (sized at 2% risk, 65 a lot)</th><th>Trades 2021–25</th><th>Won</th><th>Net</th><th>Avg R</th><th>Deepest fall</th><th>Trades 2026</th><th>Won</th><th>Net 2026</th><th>Avg R</th><th>10 Aug–11 Dec</th></tr></thead><tbody>${m.table.map((r) =>
+    `<tr${r.key === "main" ? ' style="font-weight:600"' : ""}><td class="l">${esc(r.label)}</td>${f(r.sel)}<td class="neg">${rs(r.sel.dd)}</td>${f(r.y2026)}<td class="${cls(r.window.net)}">${srs(r.window.net)}</td></tr>`).join("")}</tbody>`;
+  const yrs = [...new Set(m.table.flatMap((r) => r.years.map((y) => y.year)))].sort();
+  const pick = ["main", "buy", "sell", "random", "k_long_straddle", "k_short_straddle"].map((k) => m.table.find((r) => r.key === k)).filter(Boolean);
+  $("mdyears").innerHTML = `<thead><tr><th class="l">Year</th>${pick.map((r) => `<th>${esc(r.label.replace("Multi-day model, ", "").replace("Multi-day model (one position at a time)", "Model").replace("Baseline: ", ""))}</th>`).join("")}</tr></thead><tbody>${yrs.map((y) =>
+    `<tr><td class="l">${y}</td>${pick.map((r) => { const x = r.years.find((z) => z.year === y); return x ? `<td class="${cls(x.net)}">${srs(x.net)} <span class="mut">(${x.n})</span></td>` : "<td>—</td>"; }).join("")}</tr>`).join("")}</tbody>`;
+  const kk = m.keys.filter((k) => k.n >= 200), ks = [...kk.slice(0, 10), ...kk.slice(-5)];
+  $("mdkeys").innerHTML = `<thead><tr><th class="l">Strategy</th><th class="l">Side</th><th>Cases</th><th>Average R</th></tr></thead><tbody>${ks.map((k) =>
+    `<tr><td class="l">${esc(SNAME(k.key))}</td><td class="l">${esc(k.family)}</td><td>${inr(k.n)}</td><td class="${cls(k.avg_r)}">${k.avg_r >= 0 ? "+" : ""}${k.avg_r.toFixed(3)}</td></tr>`).join("")}</tbody>`;
+  $("mdchoose").innerHTML = `<thead><tr><th class="l">Model</th><th>Bar</th><th>Trades</th><th>Won</th><th>Net 2021–25</th></tr></thead><tbody>${m.choices.map((c) =>
+    `<tr${c.col === m.col && c.bar === m.bar ? ' style="font-weight:600"' : ""}><td class="l">${esc(c.label)}</td><td>${c.bar}R</td><td>${c.n}</td><td>${c.n ? c.won.toFixed(0) + "%" : "—"}</td><td class="${cls(c.net)}">${srs(c.net)}</td></tr>`).join("")}</tbody>`;
 }
 function draw() { figs(); calendar(); equity(); mix(); if (sel) panel(sel); }
 document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
@@ -443,10 +592,14 @@ fetch("data.json").then((r) => r.json()).then((data) => {
   for (const t of D.book) (byDay.book[t.entry_ts.slice(0, 10)] ||= []).push(t);
   for (const t of D.book_zero) (byDay.zero[t.entry_ts.slice(0, 10)] ||= []).push(t);
   for (const c of D.registered.days) byDay.reg[c.day] = c;
+  for (const t of D.multiday.trades) (byDay.md[t.day] ||= []).push(t);
+  for (const t of (D.btst.trades || [])) (byDay.bt[t.day] ||= []).push(t);
+  for (const t of (D.btst.trades_forced || [])) (byDay.bf[t.day] ||= []).push(t);
+  for (const t of D.multiday.trades_buy) (byDay.mdb[t.day] ||= []).push(t);
   for (const t of D.book_free) (byDay.free[t.entry_ts.slice(0, 10)] ||= []).push(t);
   for (const t of D.book_buy) (byDay.buy[t.entry_ts.slice(0, 10)] ||= []).push(t);
-  draw(); errors();
-  const firstGreen = D.sessions.find((d) => (dayNet("free", d) || 0) > 0);
+  draw(); statics(); errors();
+  const firstGreen = D.sessions.find((d) => (dayNet("md", d) || 0) > 0);
   if (firstGreen) panel(firstGreen);
 }).catch((err) => { $("load").textContent = "Could not load the results: " + err; });
 }

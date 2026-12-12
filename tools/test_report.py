@@ -426,25 +426,91 @@ def credit_track(start: date, end: date) -> dict:
             "note": "shipped ranker (trained on data up to 10 Dec 2026, so these months are in its training)"}
 
 
-def rr_exit(b, family: str, reward_risk: float = 2.0):
-    """A defined stop and target with reward = reward_risk x risk (rupees, all lots): a debit position risks half
-    what it paid and targets reward_risk times that; a credit position targets half its most profit (half the
-    credit when that is open-ended) and stops at 1/reward_risk of the target. None when the structure cannot
-    reach the target (its most profit is below it) or has nothing at stake."""
-    from optionselling.strategies import extremes
-    prem = b.net_premium()                    # received (+) or paid (-) in rupees, as the desk counts it
-    mp, ml = extremes(b)
-    if abs(prem) < 1.0 * b.multiple:
-        return None
-    if prem < 0:                                # paid
-        loss = 0.5 * -prem
-        tgt = reward_risk * loss
-    else:
-        tgt = 0.5 * (mp if math.isfinite(mp) and mp > 0 else prem)
-        loss = tgt / reward_risk
-    if math.isfinite(mp) and mp < tgt:
-        return None
-    return loss, tgt
+def rr_exit(b, family: str = "", reward_risk: float = 2.0):
+    from optionselling.multiday_lab import rr_exit as rr
+    return rr(b, reward_risk)
+
+
+MD = LAB / "multiday"
+MD_BARS = (0.0, 0.25, 0.5, 1.0)
+
+
+def multiday_section(start: date, end: date) -> dict:
+    """Phase 4.6: the walk-forward multi-day model over 2021-2026; model and bar chosen on 2021-2025."""
+    from optionselling import multiday_lab as ml
+    path = MD / "predicted.parquet"
+    if not path.exists():
+        return {}
+    df = pd.read_parquet(path)
+    df = df[np.isfinite(df["p_lgbm"])]
+    yr = pd.to_datetime(df["day"]).dt.year
+    sel, hold = df[yr <= 2025], df[yr == 2026]
+    choices = []
+    for col, label in (("p_lgbm", "LightGBM"), ("p_dl", "DL"), ("p_mean", "average of both")):
+        for bar in MD_BARS:
+            s_ = ml.summary(ml.run_book(sel, col, bar))
+            choices.append({"col": col, "label": label, "bar": bar, **{k: fnum(v, 2) for k, v in s_.items()}})
+    best = max(choices, key=lambda c: c["net"])
+    col, bar = best["col"], best["bar"]
+
+    def per_year(tr):
+        out = {}
+        for t in tr:
+            y = t["day"][:4]
+            a = out.setdefault(y, {"year": y, "n": 0, "net": 0.0, "won": 0, "r": 0.0})
+            a["n"] += 1
+            a["net"] += t["net"]
+            a["won"] += t["net"] > 0
+            a["r"] += t["r"]
+        return [{**a, "net": round(a["net"]), "won": round(100 * a["won"] / a["n"], 1), "avg_r": round(a["r"] / a["n"], 2)}
+                for a in sorted(out.values(), key=lambda a: a["year"])]
+
+    rng = np.random.default_rng(3)
+    df = df.assign(p_random=rng.random(len(df)))
+    runs = {
+        "main": ("Multi-day model (one position at a time)", dict(col=col, bar=bar)),
+        "buy": ("Multi-day model, buying strategies only", dict(col=col, bar=bar, family="buying")),
+        "sell": ("Multi-day model, selling strategies only", dict(col=col, bar=bar, family="selling")),
+        "free": ("Multi-day model, a new position every close (margin allowing)", dict(col=col, bar=bar, one_at_a_time=False)),
+        "zero": ("Multi-day model at a 0R bar", dict(col=col, bar=0.0)),
+        "pess": ("Stress: stops also fire inside the day", dict(col=col, bar=bar, variant="_pess")),
+        "cost2": ("Stress: costs and slippage doubled", dict(col=col, bar=bar, cost_mult=2.0)),
+        "noexit": ("Stress: no stop or target, held to expiry", dict(col=col, bar=bar, variant="_exp")),
+        "random": ("Baseline: a random strategy every time", dict(col="p_random", bar=-1.0)),
+    }
+    for key in ("strap", "long_straddle", "long_call", "long_put", "short_straddle", "iron_condor"):
+        runs[f"k_{key}"] = (f"Baseline: always {key.replace('_', ' ')}", dict(col=col, fixed_key=key))
+    books, table = {}, []
+    for name, (label, kw) in runs.items():
+        tr = ml.run_book(df, **kw)
+        books[name] = tr
+        s_all = ml.summary([t for t in tr if t["day"] < "2026-01-01"])
+        s_26 = ml.summary([t for t in tr if t["day"] >= "2026-01-01"])
+        s_w = ml.summary([t for t in tr if start.isoformat() <= t["day"] <= end.isoformat()])
+        table.append({"key": name, "label": label, "sel": {k: fnum(v, 2) for k, v in s_all.items()},
+                      "y2026": {k: fnum(v, 2) for k, v in s_26.items()}, "window": {k: fnum(v, 2) for k, v in s_w.items()},
+                      "years": per_year(tr)})
+        print(f"  multi-day {name}: {s_all['n']} trades {s_all['net']:,.0f} (2021-25); 2026 {s_26['n']} {s_26['net']:,.0f}",
+              flush=True)
+    boot = {k: [round(x) for x in ml.bootstrap([t for t in books[k] if t["day"] < "2026-01-01"])] for k in ("main", "buy")}
+    win = lambda tr: [t for t in tr if start.isoformat() <= t["day"] <= end.isoformat()]  # noqa: E731
+    errs = []
+    w = hold[(hold["day"] >= start.isoformat()) & (hold["day"] <= end.isoformat())]
+    for k, label in (("p_lgbm", "LightGBM"), ("p_dl", "DL")):
+        e = classif(f"Multi-day trade model ({label})", "a registered strategy opened at the close makes money by its exit",
+                    (w["r"] > 0).astype(float).to_numpy(), w[k].to_numpy(),
+                    note="walk-forward: fitted on cases that ended before 1 Jan 2026")
+        if e:
+            e["r_mae"] = round(float(np.mean(np.abs(np.clip(w["r"], -3, 6) - w[k]))), 2)
+            errs.append(e)
+    imp = json.loads((MD / "importance.json").read_text(encoding="utf-8")) if (MD / "importance.json").exists() else {}
+    fam = df.groupby("family")[["r", "r_pess", "r_exp"]].mean().round(3).to_dict("index")
+    keys = df.groupby(["key", "family"])["r"].agg(["mean", "count"]).reset_index().sort_values("mean", ascending=False)
+    return {"model": best["label"], "col": col, "bar": bar, "choices": choices, "table": table, "bootstrap": boot,
+            "trades": win(books["main"]), "trades_buy": win(books["buy"]), "errors": errs, "family_r": fam,
+            "sessions": int(df["day"].nunique()), "cases": int(len(df)), "first_day": df["day"].min(),
+            "importance": imp.get("2026"),
+            "keys": [{"key": r.key, "family": r.family, "avg_r": round(r.mean, 3), "n": int(r.count)} for r in keys.itertuples()]}
 
 
 def registered_track(start: date, end: date) -> dict:
@@ -725,10 +791,11 @@ def main() -> None:
           f"{time.time() - t0:.0f}s", flush=True)
     credit = credit_track(start, end)
     registered = registered_track(start, end)
+    multiday = multiday_section(start, end)
     print(f"registered strategies: {len(registered['days'])} days {time.time() - t0:.0f}s", flush=True)
     print(f"credit days {len(credit['days'])} {time.time() - t0:.0f}s", flush=True)
     sessions = sorted({d for d in lab.mkt.days if start <= d <= end})
-    errors = algo["errors"] + model_errors(start, end, trades, est, credit) + desk_model_errors(start, end, args.server_db)
+    errors = multiday.get("errors", []) + algo["errors"] + model_errors(start, end, trades, est, credit) + desk_model_errors(start, end, args.server_db)
     ev_days = {}
     for e in events:
         if start <= e.at.date() <= end and e.importance >= 3:
@@ -748,6 +815,7 @@ def main() -> None:
         "book_free": algo["trades_free"],
         "book_buy": algo["trades_buy"],
         "registered": registered,
+        "multiday": multiday,
         "signals_by_day": algo["signals"],
         "design": algo["design"],
         "rule_trades": [{k: t.get(k) for k in TRADE_KEYS} for t in trades.to_dict("records")],

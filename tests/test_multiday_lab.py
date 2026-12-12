@@ -1,0 +1,59 @@
+import json
+from datetime import date
+from types import SimpleNamespace as NS
+
+import numpy as np
+import pandas as pd
+
+from optionselling import multiday_lab as ml
+from optionselling.model import Kind
+
+EXP = date(2026, 8, 13)
+
+
+def straddle(side=1):
+    legs = [NS(kind=Kind.UPPER, strike=24000.0, expiry=EXP, side=side, units=1, entry=100.0),
+            NS(kind=Kind.LOWER, strike=24000.0, expiry=EXP, side=side, units=1, entry=100.0)]
+    return NS(legs=legs, multiple=65)
+
+
+def test_intraday_extremes_pair_calls_and_puts_with_the_same_move():
+    # (open, high, low, close) per leg; a long straddle's worst moment is not both legs at their lows
+    px = {("2026-08-12", 24000.0, "CE"): (100.0, 160.0, 60.0, 120.0),
+          ("2026-08-12", 24000.0, "PE"): (100.0, 150.0, 50.0, 80.0)}
+    px = {(EXP.isoformat(), k[1], k[2]): v for k, v in px.items()}
+    b = straddle(+1)
+    day = date(2026, 8, 12)
+    assert ml._value(b, day, 24000.0, px, 3) == 65 * (20 - 20)
+    # Nifty up: call 160, put 50 -> +10; Nifty down: call 60, put 150 -> +10; never 60 + 50
+    assert ml._value(b, day, 24000.0, px, -1) == 65 * 10
+    s = straddle(-1)
+    assert ml._value(s, day, 24000.0, px, -1) == -65 * 10
+    assert ml._value(b, day, 24000.0, {}, 3) is None
+    # on expiry day the close is the intrinsic value
+    assert ml._value(b, EXP, 24100.0, {}, 3) == 65 * (100 - 200)
+
+
+def cases():
+    rows = []
+    for i, (day, xd, p, gross) in enumerate([("2026-01-01", "2026-01-05", 0.5, 4000.0), ("2026-01-02", "2026-01-06", 0.9, 9000.0),
+                                             ("2026-01-05", "2026-01-08", 0.3, -2000.0), ("2026-01-07", "2026-01-09", -0.2, 1.0)]):
+        rows.append({"day": day, "exit_day": xd, "exit_day_pess": xd, "expiry": xd, "key": "long_call", "family": "buying",
+                     "p": p, "risk": 2000.0, "target": 4000.0, "costs": 100.0, "capital": 4000.0, "gross": gross,
+                     "gross_pess": gross, "gross_exp": gross, "exit": "target", "exit_pess": "target", "held": 2,
+                     "legs_json": json.dumps([]), "spot": 1.0, "exit_spot": 1.0, "vix": 12.0, "ret5_z": 0.0, "d_rsi14": 50.0,
+                     "d_ema_gap": 0.0, "d_bb_rank": 0.5, "d_donchian": 0.5, "d_ma50_gap": 0.0})
+    return pd.DataFrame(rows)
+
+
+def test_book_one_position_at_a_time_and_bar():
+    tr = ml.run_book(cases(), "p", bar=0.0)
+    assert [t["day"] for t in tr] == ["2026-01-01", "2026-01-05"]      # 2 Jan skipped: 1 Jan still open; 7 Jan below bar
+    assert tr[0]["lots"] == 2                                            # 2% of 2.5L / 2,000 risk
+    assert tr[0]["net"] == 2 * (4000 - 100)
+    free = ml.run_book(cases(), "p", bar=0.0, one_at_a_time=False)
+    assert [t["day"] for t in free] == ["2026-01-01", "2026-01-02", "2026-01-05"]
+    s = ml.summary(tr)
+    assert s["n"] == 2 and np.isclose(s["net"], 7800 - 4200) and s["dd"] == -4200
+    lo, mid, hi = ml.bootstrap(tr)
+    assert lo <= mid <= hi

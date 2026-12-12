@@ -23,6 +23,10 @@ out["book_zero"] = rnd(r["book_zero"])
 out["book_free"] = rnd(r["book_free"])
 out["book_buy"] = rnd(r["book_buy"])
 out["registered"] = rnd(r["registered"])
+out["multiday"] = rnd(r.get("multiday", {}))
+_bt = HERE.parent.parent / "data" / "lab" / "btst" / "report.json"
+out["btst"] = json.loads(_bt.read_text(encoding="utf-8")) if _bt.exists() else {}
+out["errors"] = out["btst"].get("errors", []) + out["errors"]
 out["design"] = {k: v for k, v in r["design"].items() if k != "grid"}
 (HERE / "data.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
 print((HERE / "data.json").stat().st_size)
