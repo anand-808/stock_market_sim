@@ -10,7 +10,7 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 | Step | Status |
 |---|---|
 | 0.1 Nifty 1-minute history | done |
-| 0.2 Option prices for backtests | done; intraday calibration on the real option minutes to do |
+| 0.2 Option prices for backtests | done; checked on real option minutes: ~Rs 22 a trade optimistic, kept |
 | 0.3 Minute recording of ATM ±10 | replaced by INDstocks expired-contract candles (420 days); the server now fetches new days after each close |
 | 1.1 Indicator engine | done (pandas for research, numpy copy for the server) |
 | 1.2 Rule format and starter rules | done: 10 rules (6 intraday, 4 daily swing) |
@@ -54,6 +54,15 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
   Held-out 2026: median error 7.1% at the close (model alone 18%, flat VIX 51%).
 - `charges.py`: Rs 20 an order, STT 0.15% on sells (from 1 Apr 2026), NSE 0.03553%, SEBI, stamp 0.003%,
   GST 18%; slippage max(0.25, 0.3%) on limit orders, 1.2% on stops.
+
+- Intraday check on real option minutes (12 Dec 2026, `python tools/run_lab.py estimator`, writes
+  data/lab/estimator_check.json): the six intraday rules' 2,287 out-of-sample trades since 1 Apr 2025, priced
+  by the estimator and by the recorded candles. Same exits on every trade (stops and targets are Nifty
+  levels). Entry premium: estimate/real median 1.011, middle half 0.945-1.086. Net: estimator -Rs 3.50 lakh,
+  real -Rs 3.99 lakh, so the estimator is about Rs 22 a trade optimistic, mostly on long holds: it decays
+  sold premium about 0.4 points an hour faster than real (time exits Rs 240 a trade, targets Rs 62).
+  Kept as is: small, always in the optimistic direction, and the gate already re-runs every trade since
+  Apr 2025 on recorded prices. Backtests before Apr 2025 should be read as slightly flattering.
 
 ### 0.3 Real option minutes (decided 12 Dec 2026)
 - INDstocks serves 1-minute candles of expired contracts, so the desk does not need to record them.
@@ -184,5 +193,5 @@ money have too few trades for the gate and lose on the real prices since Apr 202
   user wants every dataset in Downloads\optionselling_training_data).
 - After a few closes: `python tools/pull_option_minutes.py`, then rerun `tools/run_lab.py gate` with the new days.
 - Fixed 12 Dec: Telegram getUpdates sent `hedge` instead of `offset` (read messages came back again).
-- Then: estimator intraday calibration, joining the 61 strategies
+- Then: joining the 61 strategies
   (3.1), the overnight plan for swing trades, a Telegram off command, Phase 5 after your compliance check (5.0).
