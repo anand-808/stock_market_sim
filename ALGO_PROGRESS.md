@@ -11,7 +11,7 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
 |---|---|
 | 0.1 Nifty 1-minute history | done |
 | 0.2 Option prices for backtests | done; intraday calibration on the real option minutes to do |
-| 0.3 Minute recording of ATM ±10 | replaced by INDstocks expired-contract candles (420 days fetched); weekly refresh to do |
+| 0.3 Minute recording of ATM ±10 | replaced by INDstocks expired-contract candles (420 days); the server now fetches new days after each close |
 | 1.1 Indicator engine | done (pandas for research, numpy copy for the server) |
 | 1.2 Rule format and starter rules | done: 10 rules (6 intraday, 4 daily swing) |
 | 1.3 Single-leg minute backtester | done, with walk-forward |
@@ -60,7 +60,11 @@ ML (LightGBM) and DL (PyTorch) for every model step, champion and challengers de
   Fetched 420 days (24 Mar 2025 to 8 Dec 2026): 21,232,948 candles in `data/options_1m/` (22 monthly
   Parquet files); raw copies in `Downloads\optionselling_training_data\options_1m_raw`. Some candles are
   flat with volume 0 (filled forward by the source).
-- To do: `tools/fetch_expired_options.py` and a weekly job for newly expired contracts.
+- Done 12 Dec: `optionselling/option_fetch.py` runs on the server after 16:05 each day (with the desk's INDstocks
+  token): it fetches every day whose two nearest expiries have now expired, 25 days a run at most, into
+  /opt/optionselling/data/expired_1m/days (index.json records each day's expiries; a day written short, as
+  the last 8 were, is fetched again once complete). On the laptop `python tools/pull_option_minutes.py` copies
+  the new files to Downloads\optionselling_training_data\options_1m_raw and merges them into data/options_1m.
 
 ## Phase 1
 
@@ -175,8 +179,10 @@ money have too few trades for the gate and lose on the real prices since Apr 202
   and the Algo page. In the session, no fresh bar for 5 minutes sends one alert a day; no entries meanwhile.
 - To do: a Telegram command to switch it off (the Algo page switch works from the phone meanwhile).
 
-## Where to resume (12 Dec 2026, 02:20 IST)
+## Where to resume (12 Dec 2026, 09:45 IST)
 - Training data: run `python tools/export_algo_training_data.py` after every lab stage or retrain (the
   user wants every dataset in Downloads\optionselling_training_data).
-- Then: weekly refresh of expired option candles, estimator intraday calibration, joining the 61 strategies
+- After a few closes: `python tools/pull_option_minutes.py`, then rerun `tools/run_lab.py gate` with the new days.
+- Fixed 12 Dec: Telegram getUpdates sent `hedge` instead of `offset` (read messages came back again).
+- Then: estimator intraday calibration, joining the 61 strategies
   (3.1), the overnight plan for swing trades, a Telegram off command, Phase 5 after your compliance check (5.0).

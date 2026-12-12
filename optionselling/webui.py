@@ -88,6 +88,7 @@ from .pricing import price_chain
 from .desk_merge import MAX_IMPORT_BYTES, export_bundle, import_bundle
 from .opening_auto import OpeningAuto
 from .algo_auto import AlgoAuto
+from .option_fetch import OptionMinutesAuto
 from .private_files import broker_file, write_private
 from .session_store import SESSION_ATTRS, restore_session, save_session
 from .simlab import SimulationSession
@@ -227,6 +228,7 @@ class DeskState:
         self.session_path: Path | None = None   # where the session is saved (set by serve / the phone build)
         self.opening_auto = OpeningAuto(cfg)     # the 9:10 opening-price prediction (server only)
         self.algo_auto = AlgoAuto(cfg)           # the algo's paper trader (server only; never sends orders)
+        self.option_minutes = OptionMinutesAuto(cfg)  # expired options' real minutes, after the close
         self.db_path = db_path or cfg.sqlite_path
         self.lock = threading.RLock()
         self.market = dict(DEFAULT_MARKET)
@@ -1466,6 +1468,10 @@ class DeskState:
             self.algo_auto.tick(self)
         except Exception:
             log.exception("algo paper loop timer failed")
+        try:
+            self.option_minutes.tick(self)
+        except Exception:
+            log.exception("option minutes timer failed")
         if self.history_auto:
             try:
                 self.history_housekeeping()
