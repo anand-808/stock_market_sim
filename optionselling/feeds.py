@@ -505,9 +505,14 @@ class IndstocksFeed(_APIFeed):
             if self._http_get is not None:
                 resp = self._http_get(self.BASE_URL + path, headers={"Authorization": token}, params=params, timeout=timeout)
             else:
-                import requests
+                # One kept-open HTTPS connection to the broker: a new TCP and TLS handshake for every call costs a
+                # round trip or three and noticeable CPU on a small cloud server.
+                session = getattr(self, "_http_session", None)
+                if session is None:
+                    import requests
 
-                resp = requests.get(
+                    session = self._http_session = requests.Session()
+                resp = session.get(
                     self.BASE_URL + path,
                     headers={"Authorization": token},
                     params=params,

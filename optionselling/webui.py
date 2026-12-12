@@ -1820,7 +1820,9 @@ class DeskState:
         view = desk_view(frame, cfg or self.cfg, prev=prev, now=clock, templates=templates, custom=custom,
                          after_days=after_days, volatility_bars=bars, edge_window_days=edge_window_days,
                          carry_context=carry_ctx, evaluation_context=eval_ctx, pick_context=pick_ctx, events=events,
-                         chain_expiry=chain_expiry)
+                         chain_expiry=chain_expiry,
+                         # A step, reset or adjust puts in a new frame; until then the slow sections are reused.
+                         heavy_key=("synthetic", id(frame), frame.ts, frame.spot, frame.vix, clock, seed))
         view["news"] = news_panel
         # Spot and VIX as the market stands now (they move with every step), so editing starts from there.
         market.update(spot=round(frame.spot, 2), vix=round(frame.vix, 2))
@@ -1993,6 +1995,9 @@ class DeskState:
             with self.lock:
                 frame = self._overlay_live_ticks(self.live_frame, feed)
                 prev = self.live_prev
+                # The broker's chain snapshot (refreshed every LIVE_CHAIN_TTL_SECONDS): the strategy library, picks
+                # and models are worked out once per snapshot; the chain table and spot still follow every tick.
+                heavy_key = ("live", id(self.live_frame), self.live_frame.ts, self.live_last_fetch_wall)
                 if finite(frame.spot):
                     self.live_day_spots.setdefault(frame.ts.date(), []).append(frame.spot)
         except TokenExpiredError as err:
@@ -2070,6 +2075,7 @@ class DeskState:
             evaluation_context=eval_ctx,
             pick_context={"bars": bars, "rank": bool((picker or {}).get("rank")), "suggest": bool((picker or {}).get("suggest")), "news": news_items},
             chain_expiry=chain_expiry,
+            heavy_key=heavy_key,
         )
         try:
             later = feed.available_expiries(now) if hasattr(feed, "available_expiries") else []
