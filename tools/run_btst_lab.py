@@ -138,13 +138,19 @@ def main(stage: str) -> None:
         out.to_parquet(OUT / "outcomes.parquet")
         print(f"outcomes {len(out):,} {time.time() - t0:.0f}s", flush=True)
         print(out.groupby("instrument")["r"].mean().round(3).to_dict(), flush=True)
-    elif stage == "fit":
+    elif stage in ("fit", "fit_oi", "fit_oi1"):
+        oi_lag = {"fit": None, "fit_oi": 0, "fit_oi1": 1}[stage]     # 15:20: the session's own OI (live) or the one before
+        sfx = {"fit": "", "fit_oi": "_oi", "fit_oi1": "_oi1"}[stage]
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
         inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
         X = tl.design(out, cands, inputs, mkt)
         X["day_move"] = cands.loc[out["cand"].to_numpy(), "day_move"].to_numpy(dtype="float32")
         ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
+        if oi_lag is not None:
+            from optionselling import oi_features as oif
+            oi = pd.read_parquet(ROOT / "data" / "lab" / "oi_features.parquet")
+            X = pd.concat([X, oif.attach(ts.dt.date, oi, oi_lag).astype("float32")], axis=1)
         y = out["r"].to_numpy(dtype=float)
         ok = np.isfinite(y)
         X, y, ts, out = X[ok].reset_index(drop=True), y[ok], ts[ok].reset_index(drop=True), out[ok].reset_index(drop=True)
@@ -161,8 +167,8 @@ def main(stage: str) -> None:
             imp[yr] = pr["importance"]
         out["day"] = day
         out = out.join(cands[["side", "day_move"]], on="cand")
-        out[np.isfinite(out["p_lgbm"])].to_parquet(OUT / "predicted.parquet")
-        (OUT / "importance.json").write_text(json.dumps({str(k): v for k, v in imp.items()}, default=str), encoding="utf-8")
+        out[np.isfinite(out["p_lgbm"])].to_parquet(OUT / f"predicted{sfx}.parquet")
+        (OUT / f"importance{sfx}.json").write_text(json.dumps({str(k): v for k, v in imp.items()}, default=str), encoding="utf-8")
         print(f"fit done {time.time() - t0:.0f}s", flush=True)
     elif stage == "report":
         df = pd.read_parquet(OUT / "predicted.parquet")

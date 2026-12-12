@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import sys
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -52,7 +53,16 @@ MIN_BUYING_P3 = 0.20         # Profile 3: at least a fifth of its trades before 
 MIN_INTRADAY_P4 = 1.0        # Profile 4: at least one intraday trade a month on average before the test
 BASE_DD_SLACK = 1.10         # Profile 4: its deepest fall at most 10% deeper than Profile 2's settings alone
 CLOSE = time(15, 29)
-OUTFILE = {1: "profile1.json", 2: "profiles.json", 3: "profile3.json", 4: "profile4.json"}
+# OI=multiday,btst,intraday (any of them): use those models' predictions with the open interest inputs
+# (predicted_oi.parquet, from the labs' fit_oi stages) and write profileN_oi.json beside the current files
+OI_MODELS = {m for m in os.environ.get("OI", "").split(",") if m}
+OI_SFX = "_oi" if OI_MODELS else ""
+OUTFILE = {n: f.replace(".json", OI_SFX + ".json") for n, f in
+           {1: "profile1.json", 2: "profiles.json", 3: "profile3.json", 4: "profile4.json"}.items()}
+
+
+def sfx(model: str) -> str:
+    return "_oi" if model in OI_MODELS else ""
 
 BUY_INST = ["buy", "debit_spread"]
 MODES = {   # instruments a piece may trade: every one, hedged only (no sold option without a bought one), buying only
@@ -65,7 +75,8 @@ MODES = {   # instruments a piece may trade: every one, hedged only (no sold opt
 def trade_lab_preds():
     folder = LAB / "trade_lab"
     cands = pd.read_parquet(folder / "cands.parquet")
-    pred = pd.concat([pd.read_parquet(folder / "predicted_years.parquet"), pd.read_parquet(folder / "predicted.parquet")],
+    pred = pd.concat([pd.read_parquet(folder / f"predicted_years{sfx('intraday')}.parquet"),
+                      pd.read_parquet(folder / f"predicted{sfx('intraday')}.parquet")],
                      ignore_index=True)
     pred["day"] = pd.to_datetime(pred["day"]).dt.date.astype(str)
     return cands, pred
@@ -108,7 +119,7 @@ def lab_trade(t, card, mkt) -> dict:
 
 def btst_pieces(lab, modes):
     import run_btst_lab as bt
-    df = pd.read_parquet(LAB / "btst" / "predicted.parquet")
+    df = pd.read_parquet(LAB / "btst" / f"predicted{sfx('btst')}.parquet")
     df["day"] = df["day"].astype(str)
     df = df[df["day"] >= EARLY]
     col = json.loads((LAB / "btst" / "report.json").read_text(encoding="utf-8"))["col"]
@@ -127,7 +138,7 @@ def btst_pieces(lab, modes):
 
 def multiday_pieces(modes):
     from optionselling import multiday_lab as ml
-    df = pd.read_parquet(LAB / "multiday" / "predicted.parquet")
+    df = pd.read_parquet(LAB / "multiday" / f"predicted{sfx('multiday')}.parquet")
     df = df[np.isfinite(df["p_lgbm"]) & (df["day"] >= EARLY)]
     col = json.loads((LAB / "test_report.json").read_text(encoding="utf-8"))["multiday"]["col"]
     defined = np.isfinite(df["max_loss"])

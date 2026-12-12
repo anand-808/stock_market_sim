@@ -415,11 +415,13 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
 
 # ---- models ----------------------------------------------------------------------------------------------
 
-def walk_forward(df: pd.DataFrame, years=range(2021, 2027), say=print, target: str = "r_pess") -> pd.DataFrame:
-    """Out-of-sample predictions year by year: fit on every case that ended before 1 Jan of the year."""
+def walk_forward(df: pd.DataFrame, years=range(2021, 2027), say=print, target: str = "r_pess",
+                 extra: tuple = (), dl_seeds=(7,)) -> pd.DataFrame:
+    """Out-of-sample predictions year by year: fit on every case that ended before 1 Jan of the year.
+    `extra`: more input columns already in df (e.g. the open interest features)."""
     from .trade_lab import fit_predict
 
-    X = df[list(FEATURES)].astype(float)
+    X = df[list(FEATURES) + list(extra)].astype(float)
     out = pd.Series(np.nan, index=df.index), pd.Series(np.nan, index=df.index)
     imp = {}
     for y in years:
@@ -430,7 +432,7 @@ def walk_forward(df: pd.DataFrame, years=range(2021, 2027), say=print, target: s
             continue
         keep = ended.to_numpy() | test
         sub = df[keep]
-        res = fit_predict(X[keep], sub[target].to_numpy(), sub["day"], start, 250, test[keep], say=say)
+        res = fit_predict(X[keep], sub[target].to_numpy(), sub["day"], start, 250, test[keep], say=say, dl_seeds=dl_seeds)
         out[0][df.index[test]] = res["lgbm"]
         out[1][df.index[test]] = res["dl"]
         imp[y] = res["importance"]

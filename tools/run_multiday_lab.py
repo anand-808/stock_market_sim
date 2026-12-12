@@ -60,6 +60,18 @@ def main(stage: str) -> None:
         pred.to_parquet(OUT / "predicted.parquet")
         pd.Series({str(k): v for k, v in pred.attrs["importance"].items()}).to_json(OUT / "importance.json")
         print(f"fit done {time.time() - t0:.0f}s", flush=True)
+    elif stage == "fit_oi":                  # the same with the open interest features (optionselling/oi_features.py)
+        from optionselling import oi_features as oif
+        cases = pd.read_parquet(OUT / "cases.parquet")
+        oi = pd.read_parquet(ROOT / "data" / "lab" / "oi_features.parquet")
+        lag = (cases["slot"] != "close").astype(int).to_numpy()     # before the close: the previous session's OI
+        add = oif.attach(cases["day"], oi, lag)
+        add.index = cases.index
+        cases = pd.concat([cases, add], axis=1)
+        pred = ml.walk_forward(cases, extra=oif.OI_FEATURES)
+        pred.to_parquet(OUT / "predicted_oi.parquet")
+        pd.Series({str(k): v for k, v in pred.attrs["importance"].items()}).to_json(OUT / "importance_oi.json")
+        print(f"fit_oi done {time.time() - t0:.0f}s", flush=True)
 
 
 if __name__ == "__main__":

@@ -45,13 +45,20 @@ def main(stage: str) -> None:
         out["expiry"] = out["expiry"].astype(str)
         out.to_parquet(OUT / "outcomes.parquet")
         print(f"outcomes {len(out):,} {time.time() - t0:.0f}s", flush=True)
-    elif stage in ("fit", "years"):
+    elif stage in ("fit", "years", "fit_oi", "years_oi"):
+        with_oi = stage.endswith("_oi")
+        stage = stage.removesuffix("_oi")
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
         inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
         assert len(inputs) == len(mkt.f) and inputs.index[0] == mkt.f.index[0], "inputs do not match the panel"
         X = tl.design(out, cands, inputs, mkt)
         ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
+        if with_oi:                          # open interest: the previous session's, the session's own from 15:15
+            from optionselling import oi_features as oif
+            oi = pd.read_parquet(ROOT / "data" / "lab" / "oi_features.parquet")
+            lag = ((ts.dt.hour * 60 + ts.dt.minute) < 15 * 60 + 15).astype(int).to_numpy()
+            X = pd.concat([X, oif.attach(ts.dt.date, oi, lag).astype("float32")], axis=1)
         day = ts.dt.date.to_numpy()
         y = out["r"].to_numpy(dtype=float)
         ok = np.isfinite(y)
@@ -72,9 +79,10 @@ def main(stage: str) -> None:
             report[name] = {"importance": pr["importance"]}
             print(f"{name}: fitted {time.time() - t0:.0f}s", flush=True)
         out["day"] = day
-        name = "predicted.parquet" if stage == "fit" else "predicted_years.parquet"
+        sfx = "_oi" if with_oi else ""
+        name = ("predicted" if stage == "fit" else "predicted_years") + sfx + ".parquet"
         out[out["period"].notna()].to_parquet(OUT / name)
-        (OUT / ("fit.json" if stage == "fit" else "fit_years.json")).write_text(json.dumps(report, indent=1, default=str),
+        (OUT / (("fit" if stage == "fit" else "fit_years") + sfx + ".json")).write_text(json.dumps(report, indent=1, default=str),
                                                                              encoding="utf-8")
         print(f"done {time.time() - t0:.0f}s", flush=True)
 

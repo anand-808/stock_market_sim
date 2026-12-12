@@ -316,6 +316,42 @@ reward : risk at least 1:2, chosen per trade.
   +6.81L vs +6.20L, fall -66k vs -62k; 2026 -1.5k; test 48 trades +11,360. 2-3 multi-day positions open did not help.
 - Reports: reports/profiles/template.html + make_data.py -> reports/profile1..4 (artifacts in memory).
 
+## Roadmap after the model review (12 Dec 2026, the user asked to record every task)
+Review findings (out-of-sample, tools in this session): the intraday model has no edge (its best-scored tenth
+still -0.04R after costs; about 0 before costs; spreads cost 0.3-0.5R a trade intraday). BTST made +0.18R a trade
+on estimated option prices before April 2025 and -0.04R on real prices since: doubtful. The multi-day model ranks
+well on real closing prices: selling +0.38R a trade (best-scored fifth) but a gap cost 24R once; buying -0.16R.
+"Almost 0 loss" is not reachable; the aim is no single loss past 1-2R, capped bad stretches, and trading only where
+a model is proven.
+
+Tasks, in order (status in brackets):
+1. [done, not adopted] Open interest features from NSE's daily F&O files (optionselling/oi_features.py ->
+   data/lab/oi_features.parquet, 14 inputs: PCR, OI flow / build, call / put walls, fresh writing, max pain, wall
+   room, futures OI build-up; the close's OI for close / 15:20 entries, the session before's otherwise). Added to all
+   three models (fit_oi stages; tools/compare_oi.py). Result: no reliable edge. Multi-day with OI was no better than
+   the same OI shuffled across days (a placebo) once the network averaged 5 seeds; BTST got worse (5.2L -> 2.7L
+   before the test, the session before's OI no better, so not a leak); intraday unchanged. Simple rules agree: sold
+   strikes beyond the OI walls lose big less often (3.4% vs 5.0% of trades past -1.5R) but average less; PCR and
+   futures build-up move R by under 0.05R. Profiles 1-4 rerun with OI (OI=... run_profiles.py -> profile*_oi.json):
+   all worse (2021-25 P2 6.24L -> 2.92L, P4 6.94L -> 3.28L; test P1 -9.1k, P2 +4.9k, P3 1 trade, P4 +1.6k).
+   The saved profiles stay on the models without OI.
+   Found on the way: the multi-day book swings a lot with tiny input changes (the placebo alone moved its 2021-25 net
+   from 1.5L to 3.1L): its results carry much luck. fit_predict(dl_seeds=...) averages the network over seeds;
+   using it for every model and re-choosing the profiles on the steadier predictions is a candidate next task.
+2. [todo] Multi-day selling as the core, always hedged (strangle -> iron condor, straddle -> iron butterfly; test
+   wing widths), no entry the session before expiry.
+3. [todo] Nifty 50 breadth and heavyweight features (advances / declines, HDFC Bank, Reliance, ICICI, Infosys,
+   TCS moves); daily history from Kite.
+4. [todo] Volatility shape: IV skew across strikes, term structure across expiries, futures basis.
+5. [todo] Re-test BTST on real-price months only (April 2025 on) before trusting it; intraday model kept as research,
+   not traded.
+6. [todo] Risk guards: daily and monthly loss limits per profile, a kill-switch when the last 20-30 trades fall
+   below the tested range, regime gating.
+7. [todo] Shadow the chosen profile on the server (paper only) for 2-3 months; keep recording intraday option
+   prices and OI (the desk's recorder) so later tests run on real data.
+8. [low] Chart-pattern recognition: the models already see 67 indicator inputs; image / pattern models are unlikely
+   to add, try only after 1-4.
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).

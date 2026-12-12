@@ -595,9 +595,10 @@ def _mlp(X, y, Xv, yv, Xall, yall, seed=7):
 
 
 def fit_predict(X: pd.DataFrame, y: np.ndarray, ts: pd.Series, train_end: date, valid_days: int, predict_mask: np.ndarray,
-                say=print) -> dict[str, np.ndarray]:
+                say=print, dl_seeds=(7,)) -> dict[str, np.ndarray]:
     """Fit LightGBM and the network on rows before train_end (early-stopped on the last `valid_days`, then refitted
-    on all of them) and predict the rows in predict_mask. Returns {"lgbm": preds, "dl": preds}."""
+    on all of them) and predict the rows in predict_mask. Returns {"lgbm": preds, "dl": preds}. With several
+    `dl_seeds` the network is trained once per seed and its predictions averaged (steadier from one fit to the next)."""
     yc = np.clip(y, -3.0, 6.0)
     t = pd.to_datetime(ts).dt.date.to_numpy()
     cut = train_end - pd.Timedelta(days=valid_days).to_pytimedelta()
@@ -606,8 +607,10 @@ def fit_predict(X: pd.DataFrame, y: np.ndarray, ts: pd.Series, train_end: date, 
     say(f"  fit until {train_end}: {tr.sum():,} train, {va.sum():,} early-stop, {predict_mask.sum():,} to predict", flush=True)
     m, rounds = _lgbm(X[tr], yc[tr], X[va], yc[va], X[al], yc[al])
     p_lgbm = m.predict(X[predict_mask])
-    pred_dl, eps = _mlp(Xn[tr], yc[tr], Xn[va], yc[va], Xn[al], yc[al])
-    p_dl = pred_dl(Xn[predict_mask])
+    p_dl, eps = 0.0, 0
+    for sd in dl_seeds:
+        pred_dl, eps = _mlp(Xn[tr], yc[tr], Xn[va], yc[va], Xn[al], yc[al], seed=sd)
+        p_dl = p_dl + pred_dl(Xn[predict_mask]) / len(dl_seeds)
     say(f"  LightGBM {rounds} rounds, network {eps} epochs", flush=True)
     imp = pd.Series(m.feature_importance("gain"), index=X.columns).sort_values(ascending=False)
     return {"lgbm": p_lgbm, "dl": p_dl, "importance": imp.head(15).round(0).to_dict()}
