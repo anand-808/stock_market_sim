@@ -2,6 +2,7 @@
 
     python tools/run_trade_lab.py simulate     # candidates and outcomes -> data/lab/trade_lab/{cands,outcomes}.parquet
     python tools/run_trade_lab.py fit          # LightGBM and network predictions for the validation and test periods
+    python tools/run_trade_lab.py years        # the same, walk-forward for each of 2021-2024 (predicted_years.parquet)
 
 Validation: models fitted on data before 2025 predict 2025-01-01 to 2026-08-07; the thresholds are chosen there.
 Test: models fitted on data before 2026-08-10 predict 10 Aug to 11 Dec 2026, which nothing above has seen.
@@ -26,6 +27,7 @@ OUT = ROOT / "data" / "lab" / "trade_lab"
 FIRST = date(2018, 1, 1)
 VALID = (date(2025, 1, 1), date(2026, 8, 7))
 TEST = (date(2026, 8, 10), date(2026, 12, 11))
+YEARS = (2021, 2022, 2023, 2024)        # walk-forward years before the validation period (each fitted on the years before)
 
 
 def main(stage: str) -> None:
@@ -34,29 +36,59 @@ def main(stage: str) -> None:
     lab = load_lab()
     mkt = lab.mkt
     print(f"lab loaded {time.time() - t0:.0f}s", flush=True)
-    if stage == "simulate":
+    if stage in ("simulate", "simulate_px"):     # simulate_px: the same, written beside (with the option-price exits)
         stops = tl.walk_forward_stops(ROOT / "data" / "lab")
         cands = tl.candidates(mkt, FIRST, TEST[1], stops)
         print(f"candidates {len(cands):,}: {cands.groupby('style').size().to_dict()}", flush=True)
         out = tl.simulate(mkt, lab.real_setup, cands)
-        cands.to_parquet(OUT / "cands.parquet")
+        if stage == "simulate":
+            cands.to_parquet(OUT / "cands.parquet")
         out["expiry"] = out["expiry"].astype(str)
-        out.to_parquet(OUT / "outcomes.parquet")
+        out.to_parquet(OUT / ("outcomes.parquet" if stage == "simulate" else "outcomes_px.parquet"))
         print(f"outcomes {len(out):,} {time.time() - t0:.0f}s", flush=True)
-    elif stage == "fit":
+    elif stage == "final":                   # the live desk's model: fitted on everything, exported for numpy
+        from optionselling import live_models as lm
+        cands = pd.read_parquet(OUT / "cands.parquet")
+        out = pd.read_parquet(OUT / "outcomes.parquet")
+        inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
+        X = tl.design(out, cands, inputs, mkt)
+        ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
+        y = out["r"].to_numpy(dtype=float)
+        ok = np.isfinite(y)
+        X, y, ts = X[ok].reset_index(drop=True), y[ok], ts[ok].reset_index(drop=True)
+        train_end = date(2026, 12, 12)
+        fit = tl.fit_final(X, y, ts, train_end, 365, lgbm=True)
+        stops = {k: v.get(max(v)) for k, v in tl.walk_forward_stops(ROOT / "data" / "lab").items()}
+        model = lm.export_tree(fit["lgbm"], list(X.columns), "intraday", {
+            "model": "trade lab LightGBM (p_lgbm)", "trained_until": str(train_end), "rows": int(len(X)),
+            "rounds": fit["rounds"], "stops": stops})
+        sample = X.sample(min(5000, len(X)), random_state=1)
+        diff = np.abs(model.predict(sample.to_numpy()) - fit["lgbm"].predict(sample))
+        print(f"intraday exported: {model.meta['trees']} trees, numpy vs LightGBM max diff {diff.max():.2e}", flush=True)
+        assert diff.max() < 1e-6
+    elif stage in ("fit", "years", "fit_oi", "years_oi"):
+        with_oi = stage.endswith("_oi")
+        stage = stage.removesuffix("_oi")
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
         inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
         assert len(inputs) == len(mkt.f) and inputs.index[0] == mkt.f.index[0], "inputs do not match the panel"
         X = tl.design(out, cands, inputs, mkt)
         ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
+        if with_oi:                          # open interest: the previous session's, the session's own from 15:15
+            from optionselling import oi_features as oif
+            oi = pd.read_parquet(ROOT / "data" / "lab" / "oi_features.parquet")
+            lag = ((ts.dt.hour * 60 + ts.dt.minute) < 15 * 60 + 15).astype(int).to_numpy()
+            X = pd.concat([X, oif.attach(ts.dt.date, oi, lag).astype("float32")], axis=1)
         day = ts.dt.date.to_numpy()
         y = out["r"].to_numpy(dtype=float)
         ok = np.isfinite(y)
         X, y, ts, day, out = X[ok].reset_index(drop=True), y[ok], ts[ok].reset_index(drop=True), day[ok], \
             out[ok].reset_index(drop=True)
         report = {}
-        for name, (lo, hi), train_end in (("valid", VALID, VALID[0]), ("test", TEST, TEST[0])):
+        periods = (("valid", VALID, VALID[0]), ("test", TEST, TEST[0])) if stage == "fit" else \
+            tuple((str(y), (date(y, 1, 1), date(y, 12, 31)), date(y, 1, 1)) for y in YEARS)
+        for name, (lo, hi), train_end in periods:
             mask = (day >= lo) & (day <= hi)
             pr = tl.fit_predict(X, y, ts, train_end, 365, mask)
             for kind in ("lgbm", "dl"):
@@ -68,8 +100,11 @@ def main(stage: str) -> None:
             report[name] = {"importance": pr["importance"]}
             print(f"{name}: fitted {time.time() - t0:.0f}s", flush=True)
         out["day"] = day
-        out[out["period"].notna()].to_parquet(OUT / "predicted.parquet")
-        (OUT / "fit.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+        sfx = "_oi" if with_oi else ""
+        name = ("predicted" if stage == "fit" else "predicted_years") + sfx + ".parquet"
+        out[out["period"].notna()].to_parquet(OUT / name)
+        (OUT / (("fit" if stage == "fit" else "fit_years") + sfx + ".json")).write_text(json.dumps(report, indent=1, default=str),
+                                                                             encoding="utf-8")
         print(f"done {time.time() - t0:.0f}s", flush=True)
 
 

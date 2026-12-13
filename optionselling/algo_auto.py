@@ -553,6 +553,10 @@ class AlgoAuto:
         self._stale_told: date | None = None
         self._nifty = None
         self._vix = None
+        self.live = None                      # the profiles' live simulators (algo_live)
+        self.live_status: dict = {"state": "waiting", "message": "runs on trading days from 09:16"}
+        self._frame = None
+        self._drows: tuple[date, list[dict], list] | None = None
 
     # settings kept in the desk database
     def settings(self, conn, lock) -> dict:
@@ -712,6 +716,7 @@ class AlgoAuto:
             frame = state._ensure_live_frame_for_simlab()
         except Exception as err:
             log.info("algo: no live chain (%s)", err)
+        self._frame = frame
         if frame is None:
             return (lambda e, k, c: None), None
         from .model import Kind
@@ -787,16 +792,18 @@ class AlgoAuto:
             try:
                 conf = self.settings(state.sim.store.conn, state.lock)
                 eng = self._engine(state)
-                if not conf["enabled"] and not eng.rows("status = 'open'"):
-                    self.status = {"state": "off", "message": "switched off on the Algo page"}
-                    return
                 m1, vx, daily, sources = self._bars(state, now)
                 if m1 is None or not len(m1):
                     self.status = {"state": "no data", "at": now.isoformat(timespec="seconds"),
                                    "message": "no Nifty minute bars: the INDstocks token is needed (Settings)"}
+                    self.live_status = dict(self.status)
                     self._watch_stale(state, now, None)
                     return
                 quote, expiries = self._quote_fn(state)
+                self._live_step(state, now, m1, vx, daily, quote, expiries)     # every day, whether or not the loop is on
+                if not conf["enabled"] and not eng.rows("status = 'open'"):
+                    self.status = {"state": "off", "message": "switched off on the Algo page"}
+                    return
                 out = eng.step(now, m1, vx, daily, quote, expiries, self._option_bars_fn(state, now),
                                self._events(state, now), entries=conf["enabled"])
                 self.status = {"state": "running" if conf["enabled"] else "off",
@@ -818,6 +825,54 @@ class AlgoAuto:
                 self._tell(state, f"Algo paper loop: a step failed ({type(err).__name__}: {err}). No new entries "
                                   f"until it works again.", f"algo-fail-{now:%Y%m%d%H}")
 
+    # ---- the profiles' live simulators (paper; trades are taken directly, nothing to approve)
+
+    def _live(self, state):
+        if self.live is None:
+            from .algo_live import LiveSims
+            eng = self._engine(state)
+            self.live = LiveSims(state.sim.store.conn, state.lock, self.cfg, eng.holidays)
+        return self.live
+
+    def _live_step(self, state, now: datetime, m1, vx, daily, quote, expiries) -> None:
+        from .algo_live import live_step
+        try:
+            store = state.sim.store
+            if self._drows is None or self._drows[0] != now.date():
+                with state.lock:
+                    drows = store.daily_bars(start=now.date() - timedelta(days=520), end=now.date() - timedelta(days=1))
+                    cal = store.events_between(now.date() - timedelta(days=7), now.date() + timedelta(days=40))
+                self._drows = (now.date(), drows, cal)
+            eng = self._engine(state)
+            out = live_step(self._live(state), now, m1, vx, daily, self._frame, quote, expiries, eng.est, eng.clock,
+                            self._drows[1], self._events(state, now), self._drows[2], eng.holidays, self.cfg)
+            self.live_status = {"state": "running", "at": now.isoformat(timespec="seconds"),
+                                "message": out.get("skipped") or ("" if self._frame is not None else
+                                                                  "no live option chain this minute: no entries")}
+        except Exception as err:
+            self.live_status = {"state": "error", "at": now.isoformat(timespec="seconds"),
+                                "message": f"{type(err).__name__}: {err}"}
+            log.exception("live simulators step failed")
+
+    def live_view(self, state) -> dict:
+        view = self._live(state).view(localize(self.clock(), self.cfg).date())
+        view["status"] = self.live_status
+        return view
+
+    def _live_report_lines(self, state, now: datetime) -> list[str]:
+        try:
+            view = self._live(state).view(now.date())
+        except Exception:
+            log.exception("live simulators report failed")
+            return []
+        lo = int(localize(datetime.combine(now.date(), time(0, 0)), self.cfg).timestamp())
+        lines = ["Profile simulators (paper):"]
+        for s in view["sims"]:
+            opened = sum(1 for r in s["closed"] + s["positions"] if (r["entry_ts"] or 0) >= lo)
+            lines.append(f"{s['name']}: {opened} opened today, today Rs {s['today']:+,}, open {s['open']}"
+                         f" (Rs {s['open_pnl']:+,}), total Rs {s['net']:+,}")
+        return lines
+
     def _report(self, state, now: datetime) -> None:
         if self._busy.locked():
             return
@@ -837,6 +892,7 @@ class AlgoAuto:
                     lines.append(", ".join(f"{k} {v:+,}" for k, v in sh["by_source"].items()))
                 if s["open"]:
                     lines.append(f"{s['open']} book position(s) held overnight")
+                lines += self._live_report_lines(state, now)
                 self._tell(state, "\n".join(lines), f"algo-report-{now.date()}")
             except Exception:
                 log.exception("algo report failed")
