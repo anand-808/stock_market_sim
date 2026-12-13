@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use chrono::NaiveDate;
 use serde_json::{json, Value};
-use server::pystd::{PyDateTime, Query};
+use server::pystd::Query;
 use server::{Desk, DeskError, DeskHttpServer, DeskResult, ServerOptions};
 
 pub fn big_payload() -> Value {
@@ -29,6 +29,12 @@ pub fn rows_payload(n: i64) -> Value {
     json!({"m": "big", "rows": rows})
 }
 
+/// About 300 KB of JSON, built once (each answer clones it, as a desk would build its view).
+pub fn huge_payload() -> Value {
+    static HUGE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    HUGE.get_or_init(|| rows_payload(4300)).clone()
+}
+
 #[derive(Default)]
 pub struct FakeDesk {
     pub seed: AtomicI64,
@@ -42,6 +48,8 @@ pub struct FakeDesk {
     pub notes: Mutex<Vec<(String, String, Option<f64>)>>,
     pub saves: Mutex<Vec<PathBuf>>,
     pub ticks: AtomicI64,
+    /// trade_history raises (a session that cannot drive the desk)
+    pub broken_trades: bool,
     pub closes: AtomicI64,
 }
 
@@ -65,7 +73,7 @@ impl FakeDesk {
             "token" => Err(DeskError::TokenExpired("token expired; paste today's token".into())),
             "cfg" => Err(DeskError::bad("no broker set up")),
             "big" => Ok(big_payload()),
-            "huge" => Ok(rows_payload(4300)), // about 300 KB of JSON
+            "huge" => Ok(huge_payload()), // about 300 KB of JSON
             _ => return None,
         })
     }
@@ -118,8 +126,11 @@ impl Desk for FakeDesk {
     fn track_record_page(&self) -> DeskResult {
         Self::echo("track_record_page", vec![])
     }
-    fn stored_view(&self, at: Option<PyDateTime>) -> DeskResult {
-        let at = at.map(|p| dcore::clock::dt_iso(&p.localize(dcore::config::default_settings())));
+    fn cfg(&self) -> &dcore::Settings {
+        dcore::config::default_settings()
+    }
+    fn stored_view(&self, at: Option<dcore::Dt>) -> DeskResult {
+        let at = at.map(|d| dcore::clock::dt_iso(&d));
         Self::echo("stored_view", vec![opt(at)])
     }
     fn notify_status(&self) -> DeskResult {
@@ -148,6 +159,9 @@ impl Desk for FakeDesk {
         Self::echo("export_bundle", vec![source.into()])
     }
     fn trade_history(&self, limit: i64) -> DeskResult {
+        if self.broken_trades {
+            return Err(DeskError::internal("AttributeError", "'NoneType' object has no attribute 'rows'"));
+        }
         Self::echo("trade_history", vec![limit.into()])
     }
     fn coverage(&self, start: Option<NaiveDate>, end: Option<NaiveDate>) -> DeskResult {

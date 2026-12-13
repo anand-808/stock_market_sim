@@ -8,3 +8,4 @@ pub mod suggest;
 pub mod training;
 pub mod algo_credit;
 pub mod desk;
+pub mod generator;

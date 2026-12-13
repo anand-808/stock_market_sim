@@ -22,7 +22,7 @@ use serde_json::{json, Map, Value};
 use store::telemetry::TelemetryStore;
 use strat::strategies::{build, exit_levels, FULL_LIBRARY};
 
-use crate::ranker::{capital_of, live_features, strategy_features, FeatureRow, Ranker, TodayBar, CORE};
+use crate::ranker::{capital_of, live_features, strategy_features, FeatureRow, RankModel, Ranker, TodayBar, CORE};
 use crate::suggest::{holding_view, profile};
 
 pub fn run_after() -> NaiveTime {
@@ -207,7 +207,7 @@ pub fn decide(
     bars: &[Bar],
     events: &[Event],
     holidays: &Holidays,
-    ranker: Option<&Ranker>,
+    ranker: Option<&dyn RankModel>,
     cfg: &Settings,
 ) -> DbResult<Decision> {
     let done = |pick: Option<String>, note: String| -> DbResult<Decision> {
@@ -256,7 +256,7 @@ pub fn decide(
             best = i;
         }
     }
-    let pick = if pred[best] > ranker.min_edge { Some(built[best].0.to_string()) } else { None };
+    let pick = if pred[best] > ranker.min_edge() { Some(built[best].0.to_string()) } else { None };
     for ((key, b, capital), exp) in built.iter().zip(&pred) {
         let lv = exit_levels(b, cfg)?;
         let legs: Vec<Value> = b
@@ -275,7 +275,7 @@ pub fn decide(
                 key,
                 (pick.as_deref() == Some(*key)) as i64,
                 exp,
-                ranker.min_edge,
+                ranker.min_edge(),
                 date_iso(expiry),
                 py_dumps(&Value::Array(legs), None),
                 b.multiple,
@@ -508,7 +508,7 @@ impl CreditShadow {
                         let upto: Vec<Bar> = bars.iter().filter(|b| day10(&b.day) <= iso.as_str()).cloned().collect();
                         let conn = store.conn();
                         closed += score_open(&conn, d, &frame)?;
-                        let res = decide(&conn, d, &frame, &upto, &events, &holidays, ranker.as_deref(), &self.cfg)?;
+                        let res = decide(&conn, d, &frame, &upto, &events, &holidays, ranker.as_deref().map(|r| r as &dyn RankModel), &self.cfg)?;
                         done.push(iso);
                         picks.push(res.pick.clone());
                         log::info!("credit shadow {d}: {}", res.note);

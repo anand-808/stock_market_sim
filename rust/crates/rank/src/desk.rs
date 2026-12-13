@@ -30,7 +30,7 @@ use parking_lot::Mutex;
 use quant::analyzer::{analyze, summary_text, AnalyzeOptions, ChainFeatures, StrikeActivity, CAUTION};
 use quant::fall_response::{fall_table_cached, FallResponseTable};
 use quant::pricing::{atm_iv, black_76_value, implied_move, percentile_rank, price_chain, PricedChain};
-use quant::regime::regime_view;
+use quant::regime::{regime_view, RegimeView};
 use quant::util::{fmt_g, Bar};
 use quant::volatility::{fit_cached, forecast_report};
 use serde_json::{json, Map, Value};
@@ -38,8 +38,8 @@ use store::news::{calendar_features, is_major, news_features, NewsItem, NewsRule
 use strat::carry::{carry_decision, gap_model_cached, CarryInputs, CarryRules};
 use strat::edge::{edges_json, scan_edges_default, EdgeOpts};
 use strat::strategies::{
-    build, describe, extremes, payoff_after, payoff_at_expiry, payoff_today, pick_expiry, side_of, strategy_info,
-    template_from_dict, template_to_dict, with_holding, ExitRules, Leg, PayoffOpts, StrategyBuild, StrategyTemplate,
+    build, describe, extremes, payoff_at_expiry, pick_expiry, side_of, strategy_info,
+    template_from_dict, template_to_dict, with_holding, ExitRules, Leg, StrategyBuild, StrategyTemplate,
     DIRECT, FULL_LIBRARY, INVERSE, LIBRARY,
 };
 
@@ -241,12 +241,46 @@ pub fn parse_template_overrides(raw: Option<&Value>) -> Result<Templates, String
         data.entry("defined_risk").or_insert_with(|| json!(default.defined_risk));
         data.entry("family").or_insert_with(|| json!(default.family));
         let exit_raw = data.get("exit").cloned();
+        check_spec_kinds(key, &data)?;
         let mut template =
             template_from_dict(&Value::Object(data)).map_err(|e| format!("strategy {key} is malformed: {e}"))?;
         template.exit = exit_from(exit_raw.as_ref(), default.exit)?;
         out.insert(key.clone(), (template, units));
     }
     Ok(out)
+}
+
+/// Python's `template_from_dict` reads each spec's kind first: a missing one is a KeyError (reported as
+/// malformed), an unknown one a ValueError that reaches the page as it is.
+fn check_spec_kinds(key: &str, data: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let Some(specs) = data.get("specs") else { return Err(format!("strategy {key} is malformed: 'specs'")) };
+    let Some(specs) = specs.as_array() else { return Ok(()) };
+    for s in specs {
+        let Some(kind) = s.get("kind") else {
+            if s.is_object() {
+                return Err(format!("strategy {key} is malformed: 'kind'"));
+            }
+            return Ok(());
+        };
+        let text = match kind {
+            Value::String(t) => t.clone(),
+            other => other.to_string(),
+        };
+        if Kind::parse(&text).is_err() {
+            return Err(match kind {
+                Value::String(t) => format!("unknown kind: '{t}'"),
+                other => format!("unknown kind: {other}"),
+            });
+        }
+        let side_ok = matches!(s.get("side"), Some(Value::String(_)) | Some(Value::Number(_)));
+        if s.get("side").is_none() {
+            return Err(format!("strategy {key} is malformed: 'side'"));
+        }
+        if !side_ok {
+            return Ok(());
+        }
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -273,6 +307,54 @@ fn nums(values: &[f64]) -> Value {
     Value::Array(values.iter().map(|&v| fnum(v)).collect())
 }
 
+/// Black-76 values of single legs along a fixed grid of spot prices, shared by the strategies of one desk view
+/// (most of the 61 library strategies reuse a few strikes). Each entry is exactly what `payoff_today` computes
+/// for that leg, so the summed payoffs are bit for bit the same.
+pub struct LegCurves {
+    grid: Vec<f64>,
+    values: std::collections::HashMap<(u64, bool, u64, u64, u64, u64), Arc<Vec<f64>>>,
+}
+
+impl LegCurves {
+    pub fn new(grid: Vec<f64>) -> LegCurves {
+        LegCurves { grid, values: Default::default() }
+    }
+
+    /// `payoff_today(b, grid, tau, rate, iv_for=iv_for, futures_ratio=ratio, days_ahead=days_ahead)` (IV shift 0,
+    /// IV floor 1e-4, 365-day year).
+    fn payoff(&mut self, b: &StrategyBuild, tau: f64, rate: f64, iv_for: &dyn Fn(&Leg) -> f64, ratio: f64, days_ahead: f64) -> Vec<f64> {
+        let ratio = if ratio != 0.0 { ratio } else { b.futures_at_build / b.spot_at_build };
+        let tau = py_max(tau - days_ahead / 365.0, 0.0);
+        let mut total = vec![0.0; self.grid.len()];
+        for c in &b.legs {
+            let mut base = iv_for(c);
+            if !finite(base) {
+                base = c.entry_iv;
+            }
+            let iv = py_max(base + 0.0, 1e-4);
+            let key = (c.strike.to_bits(), c.kind == Kind::Upper, iv.to_bits(), tau.to_bits(), ratio.to_bits(), rate.to_bits());
+            let grid = &self.grid;
+            let v = self
+                .values
+                .entry(key)
+                .or_insert_with(|| Arc::new(grid.iter().map(|&x| black_76_value(x * ratio, c.strike, tau, iv, rate, c.kind)).collect()))
+                .clone();
+            let qty = (c.side * c.units * b.multiple) as f64;
+            for (t, &v) in total.iter_mut().zip(v.iter()) {
+                *t += qty * (v - c.entry);
+            }
+        }
+        total
+    }
+}
+
+/// Grids of `strategy_view`: the curve (spot +-span_pct in `points` steps) and the payoff table.
+fn view_grids(spot: f64, span_pct: f64, points: usize) -> (Vec<f64>, Vec<f64>) {
+    let grid: Vec<f64> = np_linspace(-span_pct, span_pct, points).into_iter().map(|x| spot * (1.0 + x)).collect();
+    let table_grid: Vec<f64> = TABLE_MOVES_PCT.iter().map(|&m| spot * (1.0 + m as f64 / 100.0)).collect();
+    (grid, table_grid)
+}
+
 /// describe() plus the payoff curves (at expiry, today, after N days) and the payoff table (Python defaults:
 /// span_pct 0.04, points 121, after_days 1.0).
 pub fn strategy_view(
@@ -283,37 +365,48 @@ pub fn strategy_view(
     points: usize,
     after_days: f64,
 ) -> Result<Value, String> {
+    let (grid, table_grid) = view_grids(priced.frame.spot, span_pct, points);
+    strategy_view_with(b, priced, cfg, after_days, &mut LegCurves::new(grid), &mut LegCurves::new(table_grid))
+}
+
+/// `strategy_view` with the leg values shared through `curve` and `table` (grids from `view_grids`).
+fn strategy_view_with(
+    b: &StrategyBuild,
+    priced: &PricedChain,
+    cfg: &Settings,
+    after_days: f64,
+    curve: &mut LegCurves,
+    table: &mut LegCurves,
+) -> Result<Value, String> {
     let expiry = b.expiry()?;
     let spot = priced.frame.spot;
     let ratio = priced.futures[&expiry] / spot;
     let tau = *priced.taus.get(&expiry).ok_or_else(|| date_iso(expiry))?;
     let iv_for = iv_now(priced);
     let mut desc = describe(b, priced, cfg)?;
-    let grid: Vec<f64> = np_linspace(-span_pct, span_pct, points).into_iter().map(|x| spot * (1.0 + x)).collect();
-    let table_grid: Vec<f64> = TABLE_MOVES_PCT.iter().map(|&m| spot * (1.0 + m as f64 / 100.0)).collect();
-    let opts = PayoffOpts { iv_for: Some(&iv_for), futures_ratio: Some(ratio), ..Default::default() };
-    let after = |prices: &[f64]| payoff_after(b, prices, after_days, tau, priced.rate, Some(&iv_for), Some(ratio), 365.0);
     let m = desc.as_object_mut().expect("describe gives an object");
+    let today = curve.payoff(b, tau, priced.rate, &iv_for, ratio, 0.0);
+    let after = curve.payoff(b, tau, priced.rate, &iv_for, ratio, after_days);
     m.insert(
         "curve".into(),
         json!({
-            "prices": rounded(&grid, 2),
-            "at_expiry": rounded(&payoff_at_expiry(b, &grid), 2),
-            "today": rounded(&payoff_today(b, &grid, tau, priced.rate, &opts), 2),
-            "after": rounded(&after(&grid), 2),
+            "prices": rounded(&curve.grid, 2),
+            "at_expiry": rounded(&payoff_at_expiry(b, &curve.grid), 2),
+            "today": rounded(&today, 2),
+            "after": rounded(&after, 2),
             "after_days": fnum(after_days),
         }),
     );
-    let h = payoff_at_expiry(b, &table_grid);
-    let t = payoff_today(b, &table_grid, tau, priced.rate, &opts);
-    let a = after(&table_grid);
-    let table: Vec<Value> = (0..TABLE_MOVES_PCT.len())
+    let h = payoff_at_expiry(b, &table.grid);
+    let t = table.payoff(b, tau, priced.rate, &iv_for, ratio, 0.0);
+    let a = table.payoff(b, tau, priced.rate, &iv_for, ratio, after_days);
+    let rows: Vec<Value> = (0..TABLE_MOVES_PCT.len())
         .map(|i| {
-            json!({"move_pct": TABLE_MOVES_PCT[i], "price": fnum(table_grid[i]), "at_expiry": fnum(h[i]),
+            json!({"move_pct": TABLE_MOVES_PCT[i], "price": fnum(table.grid[i]), "at_expiry": fnum(h[i]),
                    "today": fnum(t[i]), "after": fnum(a[i])})
         })
         .collect();
-    m.insert("table".into(), Value::Array(table));
+    m.insert("table".into(), Value::Array(rows));
     Ok(desc)
 }
 
@@ -343,18 +436,19 @@ fn library_view(
     cfg: &Settings,
     edited: bool,
     after_days: f64,
+    memo: &mut (LegCurves, LegCurves),
 ) -> Value {
-    let built = (|| -> Result<Value, String> {
+    let mut built = || -> Result<Value, String> {
         let mut expiry = expiry;
         if template.expiry_rule.is_some() {
             expiry = pick_expiry(priced, template.expiry_rule.as_ref()).unwrap_or(expiry);
         }
         let b = build(template, priced, Some(expiry), units, None, "mid", cfg)?;
-        let mut view = strategy_view(&b, priced, cfg, 0.04, 121, after_days)?;
+        let mut view = strategy_view_with(&b, priced, cfg, after_days, &mut memo.0, &mut memo.1)?;
         view.as_object_mut().unwrap().insert("icon".into(), payoff_icon(&b, priced.frame.spot, 41));
         Ok(view)
-    })();
-    let mut view = match built {
+    };
+    let mut view = match built() {
         Ok(v) => v,
         Err(err) => json!({"key": key, "title": template.title, "error": err}),
     };
@@ -478,7 +572,8 @@ fn custom_view(spec: &Value, priced: &PricedChain, expiry: NaiveDate, cfg: &Sett
 // Caches
 // ------------------------------------------------------------------------------------------------
 
-/// A 128-bit fingerprint of the Debug text of everything fed in (two independently keyed SipHash streams).
+/// A 128-bit fingerprint of everything fed in (two independently keyed SipHash streams). Small inputs go in as
+/// their Debug text; the big ones (frames, daily bars, headlines) field by field, which is much cheaper.
 struct Fingerprint {
     a: DefaultHasher,
     b: DefaultHasher,
@@ -497,6 +592,68 @@ impl Fingerprint {
         self
     }
 
+    fn bytes(&mut self, v: &[u8]) -> &mut Self {
+        self.a.write(v);
+        self.b.write(v);
+        self.a.write_u8(0x1f);
+        self.b.write_u8(0x1f);
+        self
+    }
+
+    fn u64(&mut self, v: u64) -> &mut Self {
+        self.a.write_u64(v);
+        self.b.write_u64(v);
+        self
+    }
+
+    fn f64(&mut self, v: f64) -> &mut Self {
+        self.u64(v.to_bits())
+    }
+
+    fn opt_f64(&mut self, v: Option<f64>) -> &mut Self {
+        match v {
+            None => self.u64(0x6e6f6e65),
+            Some(x) => self.u64(1).f64(x),
+        }
+    }
+
+    fn dt(&mut self, v: &Dt) -> &mut Self {
+        self.u64(v.timestamp() as u64).u64(v.timestamp_subsec_nanos() as u64).u64(v.offset().local_minus_utc() as u64)
+    }
+
+    fn day(&mut self, d: NaiveDate) -> &mut Self {
+        self.u64(chrono::Datelike::num_days_from_ce(&d) as u64)
+    }
+
+    fn frame(&mut self, f: &ChainFrame) -> &mut Self {
+        self.dt(&f.ts).f64(f.spot).f64(f.futures).f64(f.vix).bytes(f.source.as_bytes()).u64(f.rows.len() as u64);
+        for r in &f.rows {
+            self.day(r.expiry).f64(r.strike).u64(r.kind as u64);
+            for x in [r.ltp, r.bid, r.ask, r.bid_qty, r.ask_qty, r.volume, r.oi, r.iv] {
+                self.f64(x);
+            }
+        }
+        self
+    }
+
+    fn bars(&mut self, bars: &[Bar]) -> &mut Self {
+        self.u64(bars.len() as u64);
+        for b in bars {
+            self.bytes(b.day.as_bytes()).f64(b.open).f64(b.high).f64(b.low).f64(b.close).opt_f64(b.vix_close);
+            self.bytes(b.source.as_bytes());
+        }
+        self
+    }
+
+    fn news(&mut self, items: &[NewsItem]) -> &mut Self {
+        self.u64(items.len() as u64);
+        for i in items {
+            self.dt(&i.ts).bytes(i.headline.as_bytes()).bytes(i.source.as_bytes()).bytes(i.topic.as_bytes());
+            self.u64(i.importance as u64).f64(i.sentiment).add(&i.tags);
+        }
+        self
+    }
+
     fn finish(&self) -> u128 {
         ((self.a.finish() as u128) << 64) | self.b.finish() as u128
     }
@@ -507,6 +664,23 @@ impl fmt::Write for Fingerprint {
         self.a.write(s.as_bytes());
         self.b.write(s.as_bytes());
         Ok(())
+    }
+}
+
+/// Fingerprints of the daily bar slices seen during one desk view (the same history usually comes in four
+/// times: volatility, carry, evaluation and picks), so each is hashed once.
+#[derive(Default)]
+struct BarKeys(Vec<(usize, usize, u128)>);
+
+impl BarKeys {
+    fn of(&mut self, bars: &[Bar]) -> u128 {
+        let id = (bars.as_ptr() as usize, bars.len());
+        if let Some(&(_, _, k)) = self.0.iter().find(|(p, n, _)| (*p, *n) == id) {
+            return k;
+        }
+        let k = Fingerprint::new("bars").bars(bars).finish();
+        self.0.push((id.0, id.1, k));
+        k
     }
 }
 
@@ -552,6 +726,7 @@ type Base = (Arc<PricedChain>, Arc<ChainFeatures>);
 static BASE_CACHE: Lazy<Recent<Base>> = Lazy::new(|| Recent::new(8));
 static LIBRARY_CACHE: Lazy<Recent<Arc<Vec<Value>>>> = Lazy::new(|| Recent::new(8));
 static VIEW_CACHE: Lazy<Recent<Arc<Value>>> = Lazy::new(|| Recent::new(32));
+static REGIME_CACHE: Lazy<Recent<Arc<Option<RegimeView>>>> = Lazy::new(|| Recent::new(4));
 static TEMPLATE_DICTS: Lazy<Value> = Lazy::new(|| Value::Array(FULL_LIBRARY.values().map(template_to_dict).collect()));
 
 /// Drop every cached desk result (tests, or to free memory).
@@ -559,6 +734,7 @@ pub fn clear_caches() {
     BASE_CACHE.items.lock().clear();
     LIBRARY_CACHE.items.lock().clear();
     VIEW_CACHE.items.lock().clear();
+    REGIME_CACHE.items.lock().clear();
 }
 
 fn cached_view(key: u128, make: impl FnOnce() -> Result<Value, String>) -> Result<Value, String> {
@@ -977,9 +1153,12 @@ fn near_strikes(frame: &ChainFrame, expiry: NaiveDate, center: f64, each_side: i
 /// option chain's expiry (default: the nearest, as the rest of the page).
 pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<Value, String> {
     let mut fp = Fingerprint::new("frame");
-    fp.add(frame).add(cfg).add(&o.now);
+    fp.frame(frame).add(cfg).add(&o.now);
     let frame_key = fp.finish();
-    fp.add(&o.prev);
+    match o.prev {
+        Some(p) => fp.u64(1).frame(p),
+        None => fp.u64(0),
+    };
     let (priced, feats) = base(frame, cfg, o, fp.finish())?;
     let priced: &PricedChain = &priced;
     let expiry = priced.nearest_expiry().ok_or("frame has no live expiry")?;
@@ -1031,6 +1210,8 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
     let mut lib_fp = Fingerprint::new("library");
     lib_fp.add(&frame_key).add(templates).add(&after_days.to_bits());
     let library = LIBRARY_CACHE.get_or(lib_fp.finish(), || -> Result<_, String> {
+        let (grid, table_grid) = view_grids(priced.frame.spot, 0.04, 121);
+        let mut memo = (LegCurves::new(grid), LegCurves::new(table_grid));
         Ok(Arc::new(
             FULL_LIBRARY
                 .iter()
@@ -1039,7 +1220,7 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                         Some((t, u)) => (t, *u),
                         None => (default, 1),
                     };
-                    library_view(key, template, units, priced, expiry, cfg, templates.contains_key(key), after_days)
+                    library_view(key, template, units, priced, expiry, cfg, templates.contains_key(key), after_days, &mut memo)
                 })
                 .collect(),
         ))
@@ -1050,14 +1231,18 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
     }
 
     let bars = o.volatility_bars.filter(|b| !b.is_empty());
-    let mut bars_fp = Fingerprint::new("bars");
-    bars_fp.add(&bars);
-    let bars_key = bars_fp.finish();
+    let mut bar_keys = BarKeys::default();
+    let bars_key = bars.map(|b| bar_keys.of(b));
     let events_key = Fingerprint::new("events").add(o.events).finish();
 
     let volatility = match bars {
         Some(b) if b.len() >= 60 => {
-            let key = Fingerprint::new("volatility").add(&frame_key).add(&bars_key).add(&o.edge_window_days).add(&events_key).finish();
+            let key = Fingerprint::new("volatility")
+                .add(&frame_key)
+                .add(&bars_key)
+                .add(&o.edge_window_days)
+                .add(&events_key)
+                .finish();
             Some(cached_view(key, || {
                 volatility_view(priced, expiry, Some(b), &o.edge_window_days, cfg, o.events).map(|v| v.unwrap_or(Value::Null))
             })?)
@@ -1067,29 +1252,37 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
 
     let carry = match o.carry_context {
         Some(ctx) if ctx.today.is_some() && ctx.bars.len() >= 30 => {
-            let key = Fingerprint::new("carry").add(&frame_key).add(ctx).add(&events_key).finish();
+            let key = Fingerprint::new("carry")
+                .add(&frame_key)
+                .add(&bar_keys.of(ctx.bars))
+                .add(&ctx.today)
+                .add(&ctx.sessions)
+                .add(&ctx.holidays)
+                .add(&events_key)
+                .finish();
             Some(cached_view(key, || carry_view(priced, Some(ctx), cfg, o.events).map(|v| v.unwrap_or(Value::Null)))?)
         }
         _ => None,
     };
 
-    let regime = match bars {
-        Some(b) => regime_view(b)?,
-        None => None,
+    // The regime depends on the daily bars only (the model fit itself is cached in quant::regime).
+    let regime = match (bars, bars_key) {
+        (Some(b), Some(k)) => REGIME_CACHE.get_or(k, || regime_view(b).map(Arc::new))?,
+        _ => Arc::new(None),
     };
-    let regime_name = regime.as_ref().map(|r| r.regime);
+    let regime_name = regime.as_ref().as_ref().map(|r| r.regime);
 
     let evaluation = match o.evaluation_context {
         Some(ctx) if ctx.fall_table.is_none() && ctx.premium_model.is_none() => {
             let mut f = Fingerprint::new("evaluation");
             f.add(&frame_key)
                 .add(&ctx.key)
-                .add(ctx.bars)
+                .add(&bar_keys.of(ctx.bars))
                 .add(&ctx.holding)
                 .add(&ctx.paths)
                 .add(&ctx.hard)
                 .add(&ctx.book)
-                .add(ctx.news)
+                .news(ctx.news)
                 .add(templates)
                 .add(&custom)
                 .add(&events_key)
@@ -1106,7 +1299,17 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
 
     let picks = match o.pick_context {
         Some(ctx) => {
-            let key = Fingerprint::new("picks").add(&frame_key).add(ctx).add(&events_key).add(templates).finish();
+            let key = Fingerprint::new("picks")
+                .add(&frame_key)
+                .add(&bar_keys.of(ctx.bars))
+                .add(&ctx.rank)
+                .add(&ctx.book)
+                .news(ctx.news)
+                .add(&ctx.suggest)
+                .add(&ctx.today)
+                .add(&events_key)
+                .add(templates)
+                .finish();
             let v = cached_view(key, || {
                 picks_view(priced, Some(ctx), cfg, o.events, Some(templates)).map(|v| v.unwrap_or(Value::Null))
             })?;
@@ -1118,7 +1321,7 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
     let mut m = Map::new();
     m.insert("volatility".into(), volatility.unwrap_or(Value::Null));
     m.insert("carry".into(), carry.unwrap_or(Value::Null));
-    m.insert("regime".into(), regime.map(|r| r.to_json()).unwrap_or(Value::Null));
+    m.insert("regime".into(), regime.as_ref().as_ref().map(|r| r.to_json()).unwrap_or(Value::Null));
     m.insert("evaluation".into(), evaluation.unwrap_or(Value::Null));
     m.insert("picks".into(), picks.unwrap_or(Value::Null));
     m.insert("ts".into(), json!(dt_iso(&frame.ts)));

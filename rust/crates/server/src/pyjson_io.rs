@@ -4,7 +4,6 @@
 //! and fails with Python's error text (`JSONDecodeError`, `UnicodeDecodeError`, `RecursionError`).
 
 use serde_json::{Map, Number, Value};
-use std::fmt::Write as _;
 
 // ---- encoder -----------------------------------------------------------------------------------------------
 
@@ -56,37 +55,19 @@ pub fn dumps(v: &Value) -> Vec<u8> {
     out
 }
 
-struct StackBuf {
-    buf: [u8; 48],
-    len: usize,
-}
-
-impl std::fmt::Write for StackBuf {
-    fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        let b = s.as_bytes();
-        if self.len + b.len() > self.buf.len() {
-            return Err(std::fmt::Error);
-        }
-        self.buf[self.len..self.len + b.len()].copy_from_slice(b);
-        self.len += b.len();
-        Ok(())
-    }
-}
-
 fn write_number(n: &Number, out: &mut Vec<u8>) {
-    let mut sb = StackBuf { buf: [0; 48], len: 0 };
     if let Some(i) = n.as_i64() {
-        let _ = write!(sb, "{i}");
-        out.extend_from_slice(&sb.buf[..sb.len]);
+        out.extend_from_slice(itoa::Buffer::new().format(i).as_bytes());
     } else if let Some(u) = n.as_u64() {
-        let _ = write!(sb, "{u}");
-        out.extend_from_slice(&sb.buf[..sb.len]);
+        out.extend_from_slice(itoa::Buffer::new().format(u).as_bytes());
     } else {
         float_repr_into(n.as_f64().unwrap_or(0.0), out);
     }
 }
 
-/// `repr(x)` of a finite float: shortest round-trip digits, positional between 1e-4 and 1e16.
+/// `repr(x)` of a finite float: shortest round-trip digits (Schubfach, as zmij computes them; an exact tie
+/// between two shortest candidates goes to the even digit, as in Python's dtoa), written positionally
+/// for exponents -4..16 and as d.ddde±XX otherwise.
 pub fn float_repr_into(x: f64, out: &mut Vec<u8>) {
     if x == 0.0 {
         out.extend_from_slice(if x.is_sign_negative() { b"-0.0" } else { b"0.0" });
@@ -97,21 +78,32 @@ pub fn float_repr_into(x: f64, out: &mut Vec<u8>) {
         out.extend_from_slice(if x.is_nan() { b"NaN" } else if x > 0.0 { b"Infinity" } else { b"-Infinity" });
         return;
     }
-    let mut sb = StackBuf { buf: [0; 48], len: 0 };
-    let _ = write!(sb, "{:e}", x.abs()); // "d.ddde±x"
-    let text = &sb.buf[..sb.len];
-    let epos = text.iter().position(|&c| c == b'e').unwrap_or(text.len());
-    let mant = &text[..epos];
-    let exp: i32 = std::str::from_utf8(&text[epos + 1..]).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let mut digits = [0u8; 24];
+    let mut zb = zmij::Buffer::new();
+    let text = zb.format_finite(x.abs()).as_bytes();
+    // zmij writes "123.45", "0.000123", "1.5e+20" or "5e-324": take its digits and decimal exponent
+    let (mant, e) = match text.iter().position(|&c| c == b'e') {
+        Some(i) => (&text[..i], parse_exp(&text[i + 1..])),
+        None => (text, 0),
+    };
+    let point = mant.iter().position(|&c| c == b'.').unwrap_or(mant.len()) as i32;
+    let mut digits = [0u8; 32];
     let mut nd = 0;
+    let mut lead = 0i32;
     for &c in mant {
-        if c.is_ascii_digit() {
-            digits[nd] = c;
-            nd += 1;
+        if c == b'.' {
+            continue;
         }
+        if nd == 0 && c == b'0' {
+            lead += 1;
+            continue;
+        }
+        digits[nd] = c;
+        nd += 1;
     }
-    half_even_tie(x.abs(), exp, &mut digits[..nd]);
+    while nd > 1 && digits[nd - 1] == b'0' {
+        nd -= 1;
+    }
+    let exp = point - 1 - lead + e;
     let digits = &digits[..nd];
     if x < 0.0 {
         out.push(b'-');
@@ -148,44 +140,21 @@ pub fn float_repr_into(x: f64, out: &mut Vec<u8>) {
         if a < 10 {
             out.push(b'0');
         }
-        let mut sb = StackBuf { buf: [0; 48], len: 0 };
-        let _ = write!(sb, "{a}");
-        out.extend_from_slice(&sb.buf[..sb.len]);
+        out.extend_from_slice(itoa::Buffer::new().format(a).as_bytes());
     }
 }
 
-/// Python's dtoa breaks an exact tie between two shortest candidates to the even last digit; Rust's
-/// formatter rounds it up (584158728725928.25 prints as ...928.2 in Python, ...928.3 in Rust).
-fn half_even_tie(x: f64, exp: i32, digits: &mut [u8]) {
-    let nd = digits.len();
-    let last = digits[nd - 1];
-    if (last - b'0') % 2 == 0 {
-        return; // Rust's pick is already even
-    }
-    // one more digit, correctly rounded: a tie shows as a trailing 5 with nothing after it
-    let mut sb = StackBuf { buf: [0; 48], len: 0 };
-    if write!(sb, "{:.*e}", nd, x).is_err() {
-        return;
-    }
-    let text = &sb.buf[..sb.len];
-    let epos = text.iter().position(|&c| c == b'e').unwrap_or(text.len());
-    let more: Vec<u8> = text[..epos].iter().copied().filter(u8::is_ascii_digit).collect();
-    if more.len() != nd + 1 || more[nd] != b'5' {
-        return;
-    }
-    let exact = format!("{:.*e}", nd + 800, x); // a double has at most 767 significant digits
-    let tail = &exact.as_bytes()[nd + 2..exact.find('e').unwrap_or(exact.len())];
-    if tail.iter().any(|&c| c != b'0') {
-        return;
-    }
-    let base = &more[..nd];
-    if (base[nd - 1] - b'0') % 2 != 0 {
-        return;
-    }
-    // the even candidate must read back as the same float
-    let candidate = format!("{}.{}e{}", base[0] as char, std::str::from_utf8(&base[1..]).unwrap_or(""), exp);
-    if candidate.parse::<f64>().ok() == Some(x) && digits[..nd - 1] == base[..nd - 1] {
-        digits.copy_from_slice(base);
+fn parse_exp(t: &[u8]) -> i32 {
+    let (neg, t) = match t.first() {
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
+    };
+    let v = t.iter().fold(0i32, |acc, &c| acc * 10 + i32::from(c - b'0'));
+    if neg {
+        -v
+    } else {
+        v
     }
 }
 
@@ -732,6 +701,7 @@ mod tests {
             r#"{"a": [1, 2.0, -0.0, 1e-05, 1e+16, 123.456, "\u00e9\ud83d\ude00\"\n\u007f"], "b": null, "c": {}}"#
         );
         // exact ties between two shortest digit strings go to the even digit, as in Python's repr
+        #[allow(clippy::excessive_precision)]
         let ties = json!([584158728725928.25, -1465184862826889.25, 0.5, 2.5e-300]);
         assert_eq!(String::from_utf8(dumps(&ties)).unwrap(), "[584158728725928.2, -1465184862826889.2, 0.5, 2.5e-300]");
     }

@@ -1,7 +1,7 @@
 //! The page's static files (webui.py `STATIC_FILES` from optionselling/ui_static): embedded in the binary at
 //! build time, or read from a folder on every request (as Python does) when serving from disk. Each answer
 //! carries an ETag and Last-Modified so a browser revalidates with a 304, and goes out gzipped (level 9,
-//! compressed once) when the browser accepts it.
+//! compressed at build time for embedded files, once per file version from disk) when the browser accepts it.
 
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -12,6 +12,8 @@ use std::sync::{Arc, OnceLock};
 pub struct Embedded {
     pub name: &'static str,
     pub bytes: &'static [u8],
+    /// gzip copy (level 9) made by build.rs
+    pub gz: &'static [u8],
     pub mtime: u64,
     pub hash: &'static str,
 }
@@ -19,7 +21,7 @@ pub struct Embedded {
 include!(concat!(env!("OUT_DIR"), "/assets_gen.rs"));
 
 /// URL path -> file name in ui_static (webui.py `STATIC_FILES`).
-pub const STATIC_FILES: [(&str, &str); 13] = [
+pub const STATIC_FILES: [(&str, &str); 12] = [
     ("/", "index.html"),
     ("/index.html", "index.html"),
     ("/app.js", "app.js"),
@@ -32,7 +34,6 @@ pub const STATIC_FILES: [(&str, &str); 13] = [
     ("/login", "login.html"),
     ("/login.html", "login.html"),
     ("/login.js", "login.js"),
-    ("/style.css", "style.css"),
 ];
 
 /// The file name served at `path`, if any.
@@ -99,8 +100,11 @@ pub struct Assets {
     pub source: StaticSource,
     embedded: Vec<OnceLock<Arc<Asset>>>,
     /// disk files: name -> (len, mtime nanos, asset)
-    disk: Mutex<HashMap<String, (u64, u128, Arc<Asset>)>>,
+    disk: Mutex<HashMap<String, DiskEntry>>,
 }
+
+/// A file read from disk: (length, mtime in nanoseconds, the answer made from it).
+type DiskEntry = (u64, u128, Arc<Asset>);
 
 fn gzip9(bytes: &[u8], mtime: i64) -> Vec<u8> {
     let mut out = Vec::new();
@@ -134,7 +138,7 @@ impl Assets {
                     Arc::new(Asset {
                         content_type: content_type(name),
                         bytes: Bytes::Static(e.bytes),
-                        gz: Bytes::Shared(Arc::new(gzip9(e.bytes, e.mtime as i64))),
+                        gz: Bytes::Static(e.gz),
                         etag: format!("\"{}\"", e.hash),
                         etag_gz: format!("\"{}-gz\"", e.hash),
                         mtime: e.mtime as i64,
@@ -143,10 +147,10 @@ impl Assets {
                 return Ok(asset.clone());
             }
         }
-        self.from_disk(name)
+        self.load_disk(name)
     }
 
-    fn from_disk(&self, name: &str) -> Result<Arc<Asset>, String> {
+    fn load_disk(&self, name: &str) -> Result<Arc<Asset>, String> {
         let path = self.dir().join(name);
         let meta = std::fs::metadata(&path).map_err(|_| missing(&path))?;
         let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default();

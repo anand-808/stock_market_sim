@@ -349,3 +349,42 @@ fn http_errors_have_a_status_line_and_extra_headers_are_sent() {
     let text = String::from_utf8_lossy(&raw);
     assert!(text.starts_with("HTTP/1.1 501 Unsupported method ('HEAD')\r\n") && text.ends_with("\r\n\r\n"), "{text}");
 }
+
+// ---- test_desk.py / test_background.py (the HTTP-layer parts) -----------------------------------------
+
+#[test]
+fn server_reports_bad_input() {
+    let d = Running::start(FakeDesk::new(), None, ServerOptions::default());
+    let a = get(d.port, "/data/stored?at=not-a-time", None);
+    assert_eq!(a.code, 400);
+    assert_eq!(a.json(), json!({"error": "Invalid isoformat string: 'not-a-time'"}));
+}
+
+#[test]
+fn session_works_checks_the_main_reads() {
+    assert_eq!(server::session_works(&FakeDesk::new()), Ok(()));
+    let broken = FakeDesk { broken_trades: true, ..FakeDesk::new() };
+    assert_eq!(
+        server::session_works(&broken),
+        Err("GET /data/trades failed after restore: {'error': \"AttributeError: 'NoneType' object has no attribute 'rows'\"}".into())
+    );
+}
+
+#[test]
+fn serve_refuses_an_open_host_without_a_login() {
+    let opts = server::ServeOptions { host: "0.0.0.0".into(), port: 0, handle_signals: false, ..Default::default() };
+    let err = server::serve(Arc::new(FakeDesk::new()), opts).unwrap_err();
+    assert!(err.starts_with("Refusing to listen on 0.0.0.0 without a login: this desk can place real broker orders.\n"));
+}
+
+#[test]
+fn offline_build_answers_broker_paths_with_an_explanation() {
+    let desk = FakeDesk::new();
+    let (status, payload) = server::handle_request(&desk, "GET", "/data/quote?code=NIFTY", b"", true);
+    assert_eq!(status, 501);
+    assert!(payload.json().unwrap()["error"].as_str().unwrap().contains("offline phone version"));
+    let (status, payload) = server::handle_request(&desk, "GET", "/data/captures", b"", true);
+    assert_eq!((status, payload.json().unwrap()["can_fetch"].clone()), (200, json!(false)));
+    let (_, payload) = server::handle_request(&desk, "POST", "/data/history", b"{}", true);
+    assert_eq!(payload.json().unwrap()["args"][1], json!(true));
+}

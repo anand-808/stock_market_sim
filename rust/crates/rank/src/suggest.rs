@@ -28,7 +28,7 @@ use strat::strategies::{
 };
 
 use crate::premium_model::trained_premium_model;
-use crate::ranker::{capital_of, live_features, model_info, strategy_features, trained_ranker, FeatureRow, Ranker, TodayBar};
+use crate::ranker::{capital_of, live_features, model_info, strategy_features, trained_ranker, FeatureRow, RankModel, TodayBar};
 
 pub const TOP: usize = 3;
 pub const EVALUATE: usize = 10;
@@ -287,11 +287,15 @@ impl Suggestion {
 pub fn same_payoff(b1: &StrategyBuild, b2: &StrategyBuild, spot: f64) -> bool {
     let grid = np_linspace(spot * 0.85, spot * 1.15, 61);
     let (a, c) = (payoff_at_expiry(b1, &grid), payoff_at_expiry(b2, &grid));
-    let amax = quant::util::np_max(&a.iter().map(|x| x.abs()).collect::<Vec<_>>());
-    let cmax = quant::util::np_max(&c.iter().map(|x| x.abs()).collect::<Vec<_>>());
+    let (amax, cmax) = (abs_max(&a), abs_max(&c));
     let tol = 0.02 * py_max(py_max(amax, cmax), 1.0);
     let diff = quant::util::np_max(&a.iter().zip(&c).map(|(x, y)| (x - y).abs()).collect::<Vec<_>>());
     diff <= tol
+}
+
+/// `float(np.max(np.abs(a)))`.
+fn abs_max(a: &[f64]) -> f64 {
+    quant::util::np_max(&a.iter().map(|x| x.abs()).collect::<Vec<_>>())
 }
 
 /// Which ranker `suggest` uses (Python: None loads the trained one, False turns it off, or a Ranker).
@@ -299,7 +303,7 @@ pub fn same_payoff(b1: &StrategyBuild, b2: &StrategyBuild, spot: f64) -> bool {
 pub enum RankerChoice<'a> {
     Trained,
     Off,
-    Given(&'a Ranker),
+    Given(&'a dyn RankModel),
 }
 
 /// Keyword arguments of `suggest` (Python's defaults).
@@ -415,10 +419,26 @@ pub fn suggest(priced: &PricedChain, bars: &[Bar], cfg: &Settings, o: &SuggestOp
     rows.sort_by(|a, b| sort_f(-a.fit.score, -b.fit.score));
 
     // One of each payoff: the best-fitting name keeps the place, the others are listed with it.
+    // (same_payoff with each row's payoff on the grid worked out once)
+    let grid = np_linspace(priced.frame.spot * 0.85, priced.frame.spot * 1.15, 61);
+    let ends: Vec<(Vec<f64>, f64)> = rows
+        .iter()
+        .map(|r| {
+            let a = payoff_at_expiry(&r.build, &grid);
+            let amax = abs_max(&a);
+            (a, amax)
+        })
+        .collect();
+    let same_end = |i: usize, j: usize| {
+        let ((a, amax), (c, cmax)) = (&ends[i], &ends[j]);
+        let tol = 0.02 * py_max(py_max(*amax, *cmax), 1.0);
+        let diff = quant::util::np_max(&a.iter().zip(c).map(|(x, y)| (x - y).abs()).collect::<Vec<_>>());
+        diff <= tol
+    };
     let mut kept: Vec<usize> = vec![];
     let mut same: IndexMap<String, Vec<String>> = IndexMap::new();
     for (i, r) in rows.iter().enumerate() {
-        match kept.iter().find(|&&k| same_payoff(&rows[k].build, &r.build, priced.frame.spot)) {
+        match kept.iter().find(|&&k| same_end(k, i)) {
             None => {
                 kept.push(i);
                 same.insert(r.key.clone(), vec![]);
@@ -653,7 +673,7 @@ fn model_expectations(
     today: Option<&TodayBar>,
 ) -> Result<Option<Expectations>, String> {
     let owned;
-    let ranker: &Ranker = match ranker {
+    let ranker: &dyn RankModel = match ranker {
         RankerChoice::Off => return Ok(None),
         _ if bars.is_empty() => return Ok(None),
         RankerChoice::Given(r) => r,
@@ -664,7 +684,7 @@ fn model_expectations(
             match trained_ranker() {
                 Some(r) => {
                     owned = r;
-                    &owned
+                    &*owned
                 }
                 None => return Ok(None),
             }
@@ -678,12 +698,12 @@ fn model_expectations(
     else {
         return Ok(None);
     };
-    let pos = |k: &str| ranker.keys.iter().position(|x| x == k).unwrap_or(99);
+    let pos = |k: &str| ranker.keys().iter().position(|x| x == k).unwrap_or(99);
     let mut order: Vec<&Row> = rows.iter().collect();
     order.sort_by_key(|r| pos(&r.key));
     let mut model_rows: Vec<FeatureRow> = vec![];
     for r in order {
-        if !ranker.keys.contains(&r.key) || r.build.expiry()? != expiry {
+        if !ranker.keys().contains(&r.key) || r.build.expiry()? != expiry {
             continue;
         }
         let (mv, days) = holding_view(&r.template.family, sessions_left, feats.get("rv20"));
@@ -703,5 +723,5 @@ fn model_expectations(
     if out.is_empty() {
         return Ok(None);
     }
-    Ok(Some(Expectations { order: out, min_edge: ranker.min_edge }))
+    Ok(Some(Expectations { order: out, min_edge: ranker.min_edge() }))
 }

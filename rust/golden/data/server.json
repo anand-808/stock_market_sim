@@ -4110,7 +4110,7 @@
      }
     },
     {
-     "request": "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.HP0k-OQfDKPTaxa96XJozjg4UgQmeTB-VRj5zVRS-TY\r\n\r\n",
+     "request": "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.dczAIeTI08mHR2C8c9bs3l58PFnZ0oJwiWRu_twCsNA\r\n\r\n",
      "response": {
       "code": 200,
       "reason": "OK",
@@ -4136,7 +4136,7 @@
      }
     },
     {
-     "request": "GET /login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: a=1; desk_session=desk_user.HP0k-OQfDKPTaxa96XJozjg4UgQmeTB-VRj5zVRS-TY; b=2\r\n\r\n",
+     "request": "GET /login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: a=1; desk_session=desk_user.dczAIeTI08mHR2C8c9bs3l58PFnZ0oJwiWRu_twCsNA; b=2\r\n\r\n",
      "response": {
       "code": 303,
       "reason": "See Other",
@@ -4161,7 +4161,7 @@
      }
     },
     {
-     "request": "GET /data/synthetic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.HP0k-OQfDKPTaxa96XJozjg4UgQmeTB-VRj5zVRS-TY\r\n\r\n",
+     "request": "GET /data/synthetic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.dczAIeTI08mHR2C8c9bs3l58PFnZ0oJwiWRu_twCsNA\r\n\r\n",
      "response": {
       "code": 200,
       "reason": "OK",
@@ -4186,7 +4186,7 @@
      }
     },
     {
-     "request": "GET /auth/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.HP0k-OQfDKPTaxa96XJozjg4UgQmeTB-VRj5zVRS-TY\r\n\r\n",
+     "request": "GET /auth/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.dczAIeTI08mHR2C8c9bs3l58PFnZ0oJwiWRu_twCsNA\r\n\r\n",
      "response": {
       "code": 200,
       "reason": "OK",
@@ -4236,7 +4236,7 @@
      }
     },
     {
-     "request": "POST /auth/logout HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.HP0k-OQfDKPTaxa96XJozjg4UgQmeTB-VRj5zVRS-TY\r\nContent-Length: 2\r\n\r\n{}",
+     "request": "POST /auth/logout HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.dczAIeTI08mHR2C8c9bs3l58PFnZ0oJwiWRu_twCsNA\r\nContent-Length: 2\r\n\r\n{}",
      "response": {
       "code": 200,
       "reason": "OK",
@@ -4265,7 +4265,7 @@
      }
     },
     {
-     "request": "GET /data/synthetic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.HP0k-OQfDKPTaxa96XJozjg4UgQmeTB-VRj5zVRS-TY\r\n\r\n",
+     "request": "GET /data/synthetic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.dczAIeTI08mHR2C8c9bs3l58PFnZ0oJwiWRu_twCsNA\r\n\r\n",
      "response": {
       "code": 401,
       "reason": "Unauthorized",
@@ -4498,6 +4498,512 @@
      }
     }
    ]
+  }
+ ],
+ "direct": [
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/broker",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"broker_status\", \"args\": []}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/groww?sync=1",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"groww_action\", \"args\": [{\"action\": \"sync\", \"segment\": \"FNO\"}]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/search?q=x",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"search\", \"args\": [\"x\", 25]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/quote?code=A",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"lookup_quote\", \"args\": [\"A\"]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/stream",
+   "body_len": 0,
+   "body": "",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/watch",
+   "body_len": 2,
+   "body": "{}",
+   "status": 200,
+   "payload": "{\"m\": \"watch_action\", \"args\": [{}]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/broker",
+   "body_len": 2,
+   "body": "{}",
+   "status": 200,
+   "payload": "{\"m\": \"configure_broker\", \"args\": [{}]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/groww",
+   "body_len": 2,
+   "body": "{}",
+   "status": 200,
+   "payload": "{\"m\": \"groww_action\", \"args\": [{}]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/captures",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"captures\", \"args\": [null]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/captures?day=2026-12-01",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"captures\", \"args\": [\"2026-12-01\"]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/history",
+   "body_len": 21,
+   "body": "{\"day\": \"2026-12-01\"}",
+   "status": 200,
+   "payload": "{\"m\": \"history_action\", \"args\": [{\"day\": \"2026-12-01\"}, false]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/trades",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"trade_history\", \"args\": [200]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/simlab",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"simlab_state\", \"args\": [null]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/indices",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"simlab_index_strip\", \"args\": []}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/search?q=nan",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "ValueError: Out of range float values are not JSON compliant: nan"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 13,
+   "body": "{\"do\": \"inf\"}",
+   "status": 200,
+   "payload": "ValueError: Out of range float values are not JSON compliant: -inf"
+  },
+  {
+   "offline": false,
+   "method": "PUT",
+   "path": "/data/view",
+   "body_len": 2,
+   "body": "{}",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "data/broker",
+   "body_len": 0,
+   "body": "",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "http://host/data/broker?x=1",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"broker_status\", \"args\": []}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/broker#frag",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"broker_status\", \"args\": []}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 1000001,
+   "body": null,
+   "status": 400,
+   "payload": "{\"error\": \"request too large\"}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/import",
+   "body_len": 1000003,
+   "body": null,
+   "status": 200,
+   "payload": "{\"m\": \"import_bundle\", \"args\": [{}, \"P-\"]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/import",
+   "body_len": 3,
+   "body": "[1]",
+   "status": 500,
+   "payload": "{\"error\": \"AttributeError: 'list' object has no attribute 'get'\"}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 3,
+   "body": "[1]",
+   "status": 200,
+   "payload": "{\"m\": \"view\", \"args\": [[1]]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/stored?at=2026-12-01T11:07",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"stored_view\", \"args\": [\"2026-12-01T11:07:00+05:30\"]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/autorun?since=-4",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"autorun_status\", \"args\": [-4]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/search?limit=-9",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"search\", \"args\": [\"\", 1]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/fill-demo?days=7",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"fill_demo\", \"args\": [7]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/broker",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/groww?sync=1",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/search?q=x",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/quote?code=A",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/stream",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/watch",
+   "body_len": 2,
+   "body": "{}",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/broker",
+   "body_len": 2,
+   "body": "{}",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/groww",
+   "body_len": 2,
+   "body": "{}",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/captures",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"captures\", \"args\": [null], \"can_fetch\": false}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/captures?day=2026-12-01",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"captures\", \"args\": [\"2026-12-01\"], \"can_fetch\": false}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/history",
+   "body_len": 21,
+   "body": "{\"day\": \"2026-12-01\"}",
+   "status": 200,
+   "payload": "{\"m\": \"history_action\", \"args\": [{\"day\": \"2026-12-01\"}, true]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/trades",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"trade_history\", \"args\": [200]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/simlab",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"simlab_state\", \"args\": [null]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/indices",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"simlab_index_strip\", \"args\": []}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/search?q=nan",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 13,
+   "body": "{\"do\": \"inf\"}",
+   "status": 200,
+   "payload": "ValueError: Out of range float values are not JSON compliant: -inf"
+  },
+  {
+   "offline": true,
+   "method": "PUT",
+   "path": "/data/view",
+   "body_len": 2,
+   "body": "{}",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "data/broker",
+   "body_len": 0,
+   "body": "",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "http://host/data/broker?x=1",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/broker#frag",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 1000001,
+   "body": null,
+   "status": 400,
+   "payload": "{\"error\": \"request too large\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/import",
+   "body_len": 1000003,
+   "body": null,
+   "status": 200,
+   "payload": "{\"m\": \"import_bundle\", \"args\": [{}, \"P-\"]}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/import",
+   "body_len": 3,
+   "body": "[1]",
+   "status": 500,
+   "payload": "{\"error\": \"AttributeError: 'list' object has no attribute 'get'\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 3,
+   "body": "[1]",
+   "status": 200,
+   "payload": "{\"m\": \"view\", \"args\": [[1]]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/stored?at=2026-12-01T11:07",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"stored_view\", \"args\": [\"2026-12-01T11:07:00+05:30\"]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/autorun?since=-4",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"autorun_status\", \"args\": [-4]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/search?limit=-9",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/fill-demo?days=7",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"fill_demo\", \"args\": [7]}"
   }
  ],
  "int": [

@@ -741,11 +741,16 @@ impl Default for Ranker {
 }
 
 impl Ranker {
-    pub fn fit(mut self, rows: &[FeatureRow]) -> Result<Ranker, String> {
+    pub fn fit(self, rows: &[FeatureRow]) -> Result<Ranker, String> {
+        self.fit_with(rows, tree_params())
+    }
+
+    /// `fit` with other tree settings (Python tests patch the module's TREE_PARAMS).
+    pub fn fit_with(mut self, rows: &[FeatureRow], params: TreeParams) -> Result<Ranker, String> {
         let rows: Vec<FeatureRow> = rows.iter().filter(|r| self.keys.contains(&r.key)).cloned().collect();
         let y: Vec<f64> = rows.iter().map(|r| py_min(py_max(r.ret, -LABEL_CLIP), LABEL_CLIP)).collect();
         let y: Vec<f64> = rows.iter().zip(y).map(|(r, v)| if r.ret.is_nan() { f64::NAN } else { v }).collect();
-        self.trees = Some(StagedTrees::new(tree_params()).fit(&matrix(&rows, &self.features), &y, None)?);
+        self.trees = Some(StagedTrees::new(params).fit(&matrix(&rows, &self.features), &y, None)?);
         Ok(self)
     }
 
@@ -771,6 +776,29 @@ impl Ranker {
             features: strs("features"),
             min_edge: raw.get("min_edge").and_then(Value::as_f64).unwrap_or(0.0),
         })
+    }
+}
+
+/// What `suggest`, `day_picks` and the credit shadow need of a ranker (Python duck-types it: tests pass fixed
+/// stand-ins).
+pub trait RankModel {
+    /// the strategies it ranks
+    fn keys(&self) -> &[String];
+    /// stand aside unless the best expectation is above this
+    fn min_edge(&self) -> f64;
+    /// expected result of each row
+    fn predict(&self, rows: &[FeatureRow]) -> Vec<f64>;
+}
+
+impl RankModel for Ranker {
+    fn keys(&self) -> &[String] {
+        &self.keys
+    }
+    fn min_edge(&self) -> f64 {
+        self.min_edge
+    }
+    fn predict(&self, rows: &[FeatureRow]) -> Vec<f64> {
+        Ranker::predict(self, rows)
     }
 }
 
@@ -830,7 +858,7 @@ fn first_max_by<'a>(rows: impl Iterator<Item = &'a FeatureRow>) -> Option<&'a Fe
 
 /// Per day, the model's best core trade (and with stand-aside), the short straddle, the rules' best of all and of
 /// the core six, and the average of all. `models(day)` gives the Ranker for that day.
-pub fn day_picks<'m>(rows: &[FeatureRow], models: &dyn Fn(&str) -> &'m Ranker) -> Picks {
+pub fn day_picks<'m>(rows: &[FeatureRow], models: &dyn Fn(&str) -> &'m dyn RankModel) -> Picks {
     let mut by: BTreeMap<&str, indexmap::IndexMap<&str, &FeatureRow>> = BTreeMap::new();
     for r in rows {
         by.entry(r.day.as_str()).or_default().insert(r.key.as_str(), r);
@@ -853,9 +881,9 @@ pub fn day_picks<'m>(rows: &[FeatureRow], models: &dyn Fn(&str) -> &'m Ranker) -
         }
         let best = core[j];
         out.day.push(day.to_string());
-        out.pick.push(if pmax > m.min_edge { best.key.clone() } else { String::new() });
+        out.pick.push(if pmax > m.min_edge() { best.key.clone() } else { String::new() });
         out.model.push(best.ret);
-        out.model_gate.push(if pmax > m.min_edge { best.ret } else { 0.0 });
+        out.model_gate.push(if pmax > m.min_edge() { best.ret } else { 0.0 });
         out.short_straddle.push(rs["short_straddle"].ret);
         out.rules.push(first_max_by(rs.values().copied()).expect("rows").ret);
         out.rules_core.push(first_max_by(core.iter().copied()).expect("rows").ret);
@@ -907,7 +935,7 @@ pub fn walk_forward(rows: &[FeatureRow], first_year: i32, say: &mut dyn FnMut(&s
         models.insert(y, m);
     }
     let test: Vec<FeatureRow> = rows.iter().filter(|r| year(r) >= first_year).cloned().collect();
-    let picks = day_picks(&test, &|d: &str| &models[&d[..4].parse::<i32>().unwrap_or(0)]);
+    let picks = day_picks(&test, &|d: &str| &models[&d[..4].parse::<i32>().unwrap_or(0)] as &dyn RankModel);
     let cmp = compare(&picks);
     Ok((picks, cmp))
 }

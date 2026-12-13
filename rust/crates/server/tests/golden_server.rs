@@ -188,3 +188,42 @@ fn golden_stdlib_pieces_match_python() {
     check("floats", &json!("dumps"), &floats["dumps"], json!(dumped));
     assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
 }
+
+/// `handle_request` called directly (offline phone build and `session_works`): status and encoded payload.
+#[test]
+fn golden_handle_request_direct_calls_match_python() {
+    let g = golden();
+    let calls = g["direct"].as_array().unwrap();
+    let mut failures = Vec::new();
+    let desks = [FakeDesk::new(), FakeDesk::new()];
+    for c in calls {
+        let offline = c["offline"].as_bool().unwrap();
+        let path = c["path"].as_str().unwrap();
+        let body: Vec<u8> = match c["body"].as_str() {
+            Some(b) => unlatin1(b),
+            None => match path {
+                "/data/view" => vec![b'x'; c["body_len"].as_u64().unwrap() as usize],
+                _ => {
+                    let mut b = vec![b'{'];
+                    b.resize(c["body_len"].as_u64().unwrap() as usize - 1, b' ');
+                    b.push(b'}');
+                    b
+                }
+            },
+        };
+        assert_eq!(body.len() as u64, c["body_len"].as_u64().unwrap());
+        let desk = &desks[usize::from(offline)];
+        let (status, payload) = server::handle_request(desk, c["method"].as_str().unwrap(), path, &body, offline);
+        let text = match &payload {
+            server::Payload::Json(v) => String::from_utf8(pyjson_io::dumps(v)).unwrap(),
+            server::Payload::NonFinite(x) => format!("ValueError: {}", server::webui::nonfinite_text(*x)),
+        };
+        let got = json!({"status": status, "payload": text});
+        let want = json!({"status": c["status"], "payload": c["payload"]});
+        if got != want {
+            failures.push(format!("{offline} {} {path}: want {want}, got {got}", c["method"]));
+        }
+    }
+    assert!(calls.len() >= 50);
+    assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
+}

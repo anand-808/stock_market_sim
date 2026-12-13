@@ -836,6 +836,7 @@ dependencies = [
  "chrono",
  "dcore",
  "flate2",
+ "itoa",
  "libc",
  "log",
  "misc",
@@ -844,6 +845,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "zmij",
 ]
 
 [[package]]

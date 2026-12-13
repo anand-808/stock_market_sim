@@ -317,6 +317,38 @@ def run_scenario(name, login, requests):
     return {"name": name, "login": login, "exchanges": out}
 
 
+# ---- handle_request called directly (as the in-browser build does, offline=True, and as session_works does) ----
+
+DIRECT_CALLS = [
+    ("GET", "/data/broker", b""), ("GET", "/data/groww?sync=1", b""), ("GET", "/data/search?q=x", b""),
+    ("GET", "/data/quote?code=A", b""), ("GET", "/data/stream", b""), ("POST", "/data/watch", b"{}"),
+    ("POST", "/data/broker", b"{}"), ("POST", "/data/groww", b"{}"), ("GET", "/data/captures", b""),
+    ("GET", "/data/captures?day=2026-12-01", b""), ("POST", "/data/history", b"{\"day\": \"2026-12-01\"}"),
+    ("GET", "/data/trades", b""), ("GET", "/data/simlab", b""), ("GET", "/data/indices", b""),
+    ("GET", "/data/search?q=nan", b""), ("POST", "/data/view", b"{\"do\": \"inf\"}"), ("PUT", "/data/view", b"{}"),
+    ("GET", "data/broker", b""), ("GET", "http://host/data/broker?x=1", b""), ("GET", "/data/broker#frag", b""),
+    ("POST", "/data/view", b"x" * 1_000_001), ("POST", "/data/import", b"{" + b" " * 1_000_001 + b"}"),
+    ("POST", "/data/import", b"[1]"), ("POST", "/data/view", b"[1]"), ("GET", "/data/stored?at=2026-12-01T11:07", b""),
+    ("GET", "/data/autorun?since=-4", b""), ("GET", "/data/search?limit=-9", b""), ("POST", "/data/fill-demo?days=7", b""),
+]
+
+
+def direct_calls():
+    out = []
+    for offline in (False, True):
+        state = StubState()
+        for method, path, body in DIRECT_CALLS:
+            status, payload = webui.handle_request(state, method, path, body, offline=offline)
+            try:
+                text = json.dumps(payload, allow_nan=False)
+            except ValueError as err:
+                text = f"ValueError: {err}"
+            out.append({"offline": offline, "method": method, "path": path, "body_len": len(body),
+                        "body": body.decode("latin-1") if len(body) < 200 else None,
+                        "status": int(status), "payload": text})
+    return out
+
+
 # ---- standard library pieces ----------------------------------------------------------------------------
 
 def outcome(fn, arg):
@@ -370,6 +402,7 @@ def float_cases():
 
 def main(path):
     out = {"scenarios": [run_scenario("open", False, OPEN_REQUESTS), run_scenario("login", True, LOGIN_REQUESTS)]}
+    out["direct"] = direct_calls()
     out["int"] = [[c, outcome(int, c)] for c in INT_CASES]
     out["date"] = [[c, outcome(lambda s: date.fromisoformat(s).isoformat(), c)] for c in DATE_CASES]
     out["datetime"] = [[c, outcome(lambda s: dt_text(datetime.fromisoformat(s)), c)] for c in DATETIME_CASES]

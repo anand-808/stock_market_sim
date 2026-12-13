@@ -26,7 +26,8 @@ use serde_json::{json, Map, Value};
 use crate::assets::{not_modified, static_name, Assets, StaticSource};
 use crate::http1::{self, BodyFraming, ReadHead, Request, Responder};
 use crate::pyjson_io;
-use crate::pystd::{date_fromisoformat, datetime_fromisoformat, py_int, urlparse, PyDateTime, Query};
+use crate::pystd::{date_fromisoformat, datetime_fromisoformat, py_int, urlparse, Query};
+use dcore::{Dt, Settings};
 
 /// Paths open without a login.
 pub const OPEN_PATHS: [&str; 7] = ["/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"];
@@ -117,8 +118,10 @@ pub trait Desk: Send + Sync + 'static {
     fn synthetic_view(&self) -> DeskResult;
     fn models_page(&self) -> DeskResult;
     fn track_record_page(&self) -> DeskResult;
-    /// `stored_view(localize(datetime.fromisoformat(at), state.cfg))`: localize with [`PyDateTime::localize`].
-    fn stored_view(&self, at: Option<PyDateTime>) -> DeskResult;
+    /// `state.cfg` (the router localizes `?at=` times with it).
+    fn cfg(&self) -> &Settings;
+    /// `stored_view(localize(datetime.fromisoformat(at), state.cfg))`: the router parses and localizes.
+    fn stored_view(&self, at: Option<Dt>) -> DeskResult;
     fn notify_status(&self) -> DeskResult;
     fn captures(&self, day: Option<NaiveDate>) -> DeskResult;
     fn opening_runs(&self) -> DeskResult;
@@ -298,7 +301,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
                     Some(s) => int_arg(s)?,
                     None => 25,
                 };
-                return Ok((200, state.search(q, limit.min(60).max(1))?));
+                return Ok((200, state.search(q, limit.clamp(1, 60))?));
             }
             "/data/indices" => {
                 if first("for").unwrap_or("simlab") != "simlab" {
@@ -330,7 +333,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             "/data/track_record" => return Ok((200, state.track_record_page()?)),
             "/data/stored" => {
                 let at = match first("at") {
-                    Some(a) => Some(datetime_fromisoformat(a).map_err(DeskError::BadRequest)?),
+                    Some(a) => Some(datetime_fromisoformat(a).map_err(DeskError::BadRequest)?.localize(state.cfg())),
                     None => None,
                 };
                 return Ok((200, state.stored_view(at)?));
@@ -417,7 +420,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
                     Some(s) => int_arg(s)?,
                     None => 3,
                 };
-                return Ok((200, state.fill_demo(days.min(20).max(1))?));
+                return Ok((200, state.fill_demo(days.clamp(1, 20))?));
             }
             _ => {}
         }
@@ -439,7 +442,8 @@ pub struct ServerOptions {
     pub max_connections: usize,
     /// Requests working in the desk at once; more wait their turn (bounds memory on a small machine).
     pub max_active: usize,
-    /// How long an idle keep-alive connection is kept.
+    /// How long an idle keep-alive connection is kept. Longer than Caddy's own upstream keep-alive (2 min), so
+    /// Caddy always drops an idle connection first and never sends a request on one this server is closing.
     pub idle_timeout: Duration,
     /// Read/write timeout inside a request.
     pub io_timeout: Duration,
@@ -454,7 +458,7 @@ impl Default for ServerOptions {
             static_caching: true,
             max_connections: 128,
             max_active: 4,
-            idle_timeout: Duration::from_secs(75),
+            idle_timeout: Duration::from_secs(150),
             io_timeout: Duration::from_secs(30),
             extra_headers: Vec::new(),
         }
@@ -492,7 +496,7 @@ impl Drop for PermitGuard<'_> {
 /// faulted in on every view.
 static BUFFERS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 const BUFFERS_KEEP: usize = 4;
-const BUFFER_MAX_KEEP: usize = 4 << 20;
+const BUFFER_MAX_KEEP: usize = 2 << 20;
 
 fn take_buf() -> Vec<u8> {
     BUFFERS.lock().pop().unwrap_or_default()
