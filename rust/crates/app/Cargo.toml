@@ -1,0 +1,30 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+description = "The desk (DeskState from webui.py) wired to the HTTP server, and the optionselling-rs binary."
+
+[[bin]]
+name = "optionselling-rs"
+path = "src/main.rs"
+
+[dependencies]
+dcore = { path = "../core" }
+quant = { path = "../quant" }
+store = { path = "../store" }
+misc = { path = "../misc" }
+strat = { path = "../strat" }
+feeds = { path = "../feeds" }
+opening = { path = "../opening" }
+sim = { path = "../sim" }
+decide = { path = "../decide" }
+rank = { path = "../rank" }
+server = { path = "../server" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+once_cell = { workspace = true }
+parking_lot = { workspace = true }
+log = { workspace = true }
+rusqlite = { workspace = true }
+indexmap = "2"

@@ -18,6 +18,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "app"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dcore",
+ "decide",
+ "feeds",
+ "indexmap",
+ "log",
+ "misc",
+ "once_cell",
+ "opening",
+ "parking_lot",
+ "quant",
+ "rank",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "store",
+ "strat",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
