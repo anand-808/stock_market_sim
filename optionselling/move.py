@@ -154,7 +154,10 @@ def build_samples(history, decision_time: time = time(15, 10), window_sessions: 
         counts = feats_m.buildup_counts
         pcr_prev = math.nan
         if prev_frame is not None:
-            pcr_prev = analyze(prev_frame, expiry=expiry, cfg=cfg).pcr_oi
+            try:
+                pcr_prev = analyze(prev_frame, expiry=expiry, cfg=cfg).pcr_oi
+            except ValueError:          # the expiry had no traded rows the session before (a new contract)
+                pass
         cue = (cues or {}).get(day.isoformat(), {})
         prev_cue = (cues or {}).get(past[-1]["day"], {}) if past else {}
         event_next, event_in = _event_flags(events, day, window_end)

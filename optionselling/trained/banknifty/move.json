@@ -1,0 +1,232 @@
+{
+ "kind": "move_model",
+ "version": 1,
+ "trained_at": "2026-12-13T22:32:40+00:00",
+ "history": {
+  "first_day": "2008-01-01",
+  "last_day": "2026-12-11",
+  "days": 4680,
+  "days_with_vix": 4393,
+  "source": "optionselling/trained/nifty_vix_daily.csv",
+  "csv_sha256": "9bc66be78a16978d"
+ },
+ "samples": {
+  "count": 719,
+  "first_day": "2024-01-09",
+  "last_day": "2026-12-10",
+  "decision": "at the close, from the end-of-day chain",
+  "label": "log move to the next close"
+ },
+ "backend": "lightgbm",
+ "features": [
+  "ret_1d",
+  "ret_5d",
+  "ret_20d",
+  "ma_gap_5",
+  "ma_gap_20",
+  "atr_14",
+  "dist_high_20",
+  "dist_low_20",
+  "close_strength",
+  "intraday_ret",
+  "wall_dist",
+  "trough_dist",
+  "pcr_oi",
+  "pcr_change",
+  "net_buildup",
+  "oi_change_upper",
+  "oi_change_lower",
+  "iv",
+  "iv_change",
+  "vix",
+  "vix_change",
+  "regime",
+  "remote_gap",
+  "us_ret",
+  "day_of_week",
+  "days_to_expiry",
+  "event_next",
+  "event_in_window"
+ ],
+ "validation": {
+  "backend": "lightgbm",
+  "folds": [
+   {
+    "fold": 1,
+    "model": {
+     "samples": 117,
+     "brier": 0.2354641,
+     "calls": 12,
+     "hit_rate": 0.33333333,
+     "avg_move_after_costs": -246.1
+    },
+    "baseline": {
+     "samples": 117,
+     "brier": 0.23350278,
+     "calls": 117,
+     "hit_rate": 0.47008547,
+     "avg_move_after_costs": 18.57692308
+    },
+    "beats": false
+   },
+   {
+    "fold": 2,
+    "model": {
+     "samples": 117,
+     "brier": 0.21681363,
+     "calls": 34,
+     "hit_rate": 0.52941176,
+     "avg_move_after_costs": -5.77647059
+    },
+    "baseline": {
+     "samples": 117,
+     "brier": 0.20687996,
+     "calls": 117,
+     "hit_rate": 0.56410256,
+     "avg_move_after_costs": 11.47307692
+    },
+    "beats": false
+   },
+   {
+    "fold": 3,
+    "model": {
+     "samples": 117,
+     "brier": 0.24631838,
+     "calls": 0,
+     "hit_rate": null,
+     "avg_move_after_costs": null
+    },
+    "baseline": {
+     "samples": 117,
+     "brier": 0.23488363,
+     "calls": 117,
+     "hit_rate": 0.4957265,
+     "avg_move_after_costs": 22.15598291
+    },
+    "beats": false
+   },
+   {
+    "fold": 4,
+    "model": {
+     "samples": 118,
+     "brier": 0.23717155,
+     "calls": 0,
+     "hit_rate": null,
+     "avg_move_after_costs": null
+    },
+    "baseline": {
+     "samples": 118,
+     "brier": 0.24169436,
+     "calls": 118,
+     "hit_rate": 0.38983051,
+     "avg_move_after_costs": -90.47457627
+    },
+    "beats": true
+   }
+  ],
+  "overall": {
+   "model": {
+    "samples": 469,
+    "brier": 0.2339488,
+    "calls": 46,
+    "hit_rate": 0.47826087,
+    "avg_move_after_costs": -68.46956522
+   },
+   "baseline": {
+    "samples": 469,
+    "brier": 0.22926674,
+    "calls": 469,
+    "hit_rate": 0.47974414,
+    "avg_move_after_costs": -9.73965885
+   }
+  },
+  "by_regime": {
+   "calm": {
+    "model": {
+     "samples": 360,
+     "brier": 0.22824906,
+     "calls": 44,
+     "hit_rate": 0.5,
+     "avg_move_after_costs": -20.47840909
+    },
+    "baseline": {
+     "samples": 360,
+     "brier": 0.22456088,
+     "calls": 360,
+     "hit_rate": 0.49166667,
+     "avg_move_after_costs": -7.22611111
+    }
+   },
+   "trending": {
+    "model": {
+     "samples": 105,
+     "brier": 0.25757296,
+     "calls": 2,
+     "hit_rate": 0.0,
+     "avg_move_after_costs": -1124.275
+    },
+    "baseline": {
+     "samples": 105,
+     "brier": 0.24844067,
+     "calls": 105,
+     "hit_rate": 0.44761905,
+     "avg_move_after_costs": -21.7952381
+    }
+   },
+   "stressed": {
+    "model": {
+     "samples": 4,
+     "brier": 0.12679144,
+     "calls": 0,
+     "hit_rate": null,
+     "avg_move_after_costs": null
+    },
+    "baseline": {
+     "samples": 4,
+     "brier": 0.14947783,
+     "calls": 4,
+     "hit_rate": 0.25,
+     "avg_move_after_costs": 80.5
+    }
+   }
+  },
+  "by_day_type": {
+   "weekday": {
+    "model": {
+     "samples": 377,
+     "brier": 0.23176537,
+     "calls": 38,
+     "hit_rate": 0.44736842,
+     "avg_move_after_costs": -27.76315789
+    },
+    "baseline": {
+     "samples": 377,
+     "brier": 0.22865431,
+     "calls": 377,
+     "hit_rate": 0.47214854,
+     "avg_move_after_costs": -18.48289125
+    }
+   },
+   "pre-weekend": {
+    "model": {
+     "samples": 92,
+     "brier": 0.24289614,
+     "calls": 8,
+     "hit_rate": 0.625,
+     "avg_move_after_costs": -261.825
+    },
+    "baseline": {
+     "samples": 92,
+     "brier": 0.23177634,
+     "calls": 92,
+     "hit_rate": 0.51086957,
+     "avg_move_after_costs": 26.08858696
+    }
+   }
+  },
+  "folds_won": 1,
+  "verdict": "rules"
+ },
+ "verdict": "rules",
+ "use": "not used: it did not beat the rule-based signal consistently after costs, so buyer direction stays on the rules (move.BaselineSignal)"
+}
