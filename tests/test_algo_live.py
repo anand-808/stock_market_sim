@@ -175,3 +175,14 @@ def test_report_has_every_trade_detail(market):
             assert t["why_out"] and all(g["out"] is not None for g in t["legs"]) and t["mae"] <= min(t["gross"], 0) + 1e-6
     with pytest.raises(ValueError):
         sims.report("nope")
+
+
+def test_every_book_uses_the_current_lot(market):
+    sims = al.LiveSims(sqlite3.connect(":memory:", check_same_thread=False))
+    for hm in (time(9, 21), time(15, 21), time(15, 28)):
+        _step(market, sims, datetime.combine(DAY, hm))
+    rows = sims.rows()
+    assert rows
+    for r in rows:
+        for g in __import__("json").loads(r["legs"]):
+            assert abs(g["q"]) % al.LOT == 0, (r["name"], g)
