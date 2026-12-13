@@ -60,6 +60,8 @@ def load_lab(start: str | None = None, with_recorded: bool = True) -> Lab:
         ostore = OptionStore()
         if ostore.months():
             real = Setup(est=est, clock=clock, calendar=cal, prices=PriceSource(est, surfaces, ostore))
+    if real is None and not _U.is_nifty:   # no recorded candles: the labs' "real" prices are the estimator's
+        real = setup
     return Lab(mkt, setup, real)
 
 

@@ -424,3 +424,24 @@ the bhavcopy, then last Tuesday of the month), lab folder (`data/lab/banknifty`)
 - Expiries: 490 near expiries (weekly May 2016 to 13 Nov 2024, then monthly) in `trained/banknifty/expiries.csv`
   (tools/build_banknifty_data.py drops long-dated contracts listed under older weekday rules).
 - Recorded option minute candles: none for Bank Nifty (INDstocks history is Nifty only here); labs use the estimator.
+
+### Phase C: daily models on Bank Nifty (trained/banknifty/, retrained from scratch)
+| model | result (walk-forward, unseen days) | used |
+|---|---|---|
+| volatility | GJR-GARCH beats 20-day realised in all 3 periods (QLIKE +0.77%); HAR-RV does not (-0.20%) | yes (GARCH) |
+| regime | explains 25.4% of next-5-session volatility vs 5.6% for the rules (Nifty: 12.8%) | yes |
+| fall | 77-83% inside the 10-90% range on 540 falls since 2019; quantile loss 5-11% better than any day | yes |
+| gap | +4.0% vs all past gaps (last 1,250 nights, VIX-scaled); events / US cue add nothing | yes |
+| option estimator | 2026 held out: anchored median error 7.1% (Nifty 7.1%), day-change corr 0.989, model alone 16.5% | yes (labs) |
+| premium | IV change +11.6% but premium 15.1% worse than "IV unchanged" | no |
+| move | 4 folds, no edge after costs vs "follow yesterday" | no |
+| ranker | credit trades lose on Bank Nifty (synthetic -1.29%/trade, straddle -2.24%); real chains only 126 sessions | no |
+
+### Phase C: labs on Bank Nifty (estimated option prices everywhere: no recorded Bank Nifty candles)
+- Starter rules (walk-forward 2018-2026): every intraday rule loses (pf 0.66-0.82) except bb_squeeze_15m (flat);
+  daily ema_cross_d 91 trades +2.37 lakh, pf 1.62, 7 of 9 years up; supertrend_d 12 trades +26.8k; bb_squeeze_d +19.2k.
+- BTST (48 choices a day at 15:20, LightGBM + MLP walk-forward by year 2020-2026): main book 483 trades +3.11 lakh,
+  58.6% won, 0.15R, deepest fall -56.9k, but 2026 -78.0k (28 trades, 25% won). Nearly all sold options; random
+  choice -16.4 lakh. Fine-tuning the Nifty network (pretrain on Nifty's 105k BTST rows before each year, then
+  Bank Nifty at lr 3e-4) did not beat the network trained on Bank Nifty alone (daily best above 0: 0.016R vs 0.056R
+  a trade; rank correlation the same 0.238): not adopted.

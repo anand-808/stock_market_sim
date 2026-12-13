@@ -163,6 +163,15 @@ def main(stage: str) -> None:
         diff = np.abs(model.predict(sample) - ref)
         print(f"btst exported: numpy vs PyTorch max diff {diff.max():.2e}", flush=True)
         assert diff.max() < 1e-3
+    elif stage == "export_xy":               # this index's training rows, for another index's fine-tuning
+        cands = pd.read_parquet(OUT / "cands.parquet")
+        out = pd.read_parquet(OUT / "outcomes.parquet")
+        X = tl.design(out, cands, pd.read_parquet(MODEL_DIR / "inputs_full.parquet"), mkt)
+        X["day_move"] = cands.loc[out["cand"].to_numpy(), "day_move"].to_numpy(dtype="float32")
+        X["y"] = out["r"].to_numpy(dtype=float)
+        X["ts"] = mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()]
+        X[np.isfinite(X["y"])].reset_index(drop=True).to_parquet(OUT / "xy.parquet")
+        print(f"xy written: {len(X):,} rows", flush=True)
     elif stage in ("fit", "fit_oi", "fit_oi1"):
         oi_lag = {"fit": None, "fit_oi": 0, "fit_oi1": 1}[stage]     # 15:20: the session's own OI (live) or the one before
         sfx = {"fit": "", "fit_oi": "_oi", "fit_oi1": "_oi1"}[stage]
@@ -182,13 +191,21 @@ def main(stage: str) -> None:
         day = ts.dt.date.to_numpy()
         years = ts.dt.year.to_numpy()
         out["p_lgbm"], out["p_dl"] = np.nan, np.nan
+        pre = None                           # Bank Nifty: also a network pretrained on Nifty's rows (p_dl_ft)
+        nifty_xy = ROOT / "data" / "lab" / "btst" / "xy.parquet"
+        if not _UNDERLYING.is_nifty and oi_lag is None and nifty_xy.exists():
+            n = pd.read_parquet(nifty_xy)
+            pre = (n[list(X.columns)], n["y"].to_numpy(dtype=float), pd.Series(pd.to_datetime(n["ts"])))
+            out["p_dl_ft"] = np.nan
         imp = {}
         for yr in YEARS:
             mask = years == yr
             if not mask.any():
                 continue
-            pr = tl.fit_predict(X, y, ts, date(yr, 1, 1), 365, mask)
+            pr = tl.fit_predict(X, y, ts, date(yr, 1, 1), 365, mask, pretrain=pre)
             out.loc[mask, "p_lgbm"], out.loc[mask, "p_dl"] = pr["lgbm"], pr["dl"]
+            if pre is not None:
+                out.loc[mask, "p_dl_ft"] = pr["dl_ft"]
             imp[yr] = pr["importance"]
         out["day"] = day
         out = out.join(cands[["side", "day_move"]], on="cand")

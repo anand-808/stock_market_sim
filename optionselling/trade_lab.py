@@ -638,8 +638,65 @@ def _mlp(X, y, Xv, yv, Xall, yall, seed=7):
     return predict, eps
 
 
+def _mlp_finetune(Xp, yp, X, y, Xv, yv, Xall, yall, seed=7):
+    """Transfer from another index: the network is first fitted on `Xp, yp` (Nifty rows, early-stopped on their
+    last tenth), then trained on on this index's rows at a lower learning rate, early-stopped on `Xv, yv`, and
+    refitted on `Xall, yall` for the same number of epochs from the same pretrained weights. The input scaler
+    is the pretraining one, so the weights see inputs on the scale they learnt."""
+    import torch
+    from torch import nn
+
+    from .models import Scaler
+    torch.manual_seed(seed)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    sc = Scaler.fit(Xp)
+    lossf = nn.HuberLoss(delta=1.5)
+
+    def run(net, Xt, yt, epochs, lr, Xval=None, yval=None):
+        opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
+        xt, ytt = torch.from_numpy(sc(Xt)).to(dev), torch.from_numpy(yt.astype(np.float32)).to(dev)
+        best, best_ep, best_state = math.inf, 0, None
+        for ep in range(epochs):
+            net.train()
+            perm = torch.randperm(len(xt), device=dev)
+            for k in range(0, len(xt), 4096):
+                idx = perm[k:k + 4096]
+                opt.zero_grad()
+                lossf(net(xt[idx]).squeeze(1), ytt[idx]).backward()
+                opt.step()
+            if Xval is not None:
+                net.eval()
+                with torch.no_grad():
+                    v = float(lossf(net(torch.from_numpy(sc(Xval)).to(dev)).squeeze(1),
+                                    torch.from_numpy(yval.astype(np.float32)).to(dev)))
+                if v < best - 1e-5:
+                    best, best_ep, best_state = v, ep + 1, {k: t.detach().clone() for k, t in net.state_dict().items()}
+                elif ep + 1 - best_ep >= 4:
+                    break
+        if best_state is not None:
+            net.load_state_dict(best_state)
+        net.eval()
+        return best_ep
+
+    net = nn.Sequential(nn.Linear(X.shape[1], 128), nn.ReLU(), nn.Dropout(0.2), nn.Linear(128, 64), nn.ReLU(),
+                        nn.Dropout(0.2), nn.Linear(64, 1)).to(dev)
+    cut = int(len(Xp) * 0.9)
+    run(net, Xp[:cut], yp[:cut], 40, 1e-3, Xp[cut:], yp[cut:])
+    base = {k: t.detach().clone() for k, t in net.state_dict().items()}
+    eps = run(net, X, y, 30, 3e-4, Xv, yv)
+    net.load_state_dict(base)
+    run(net, Xall, yall, max(eps, 1), 3e-4)
+
+    def predict(Z):
+        with torch.no_grad():
+            return np.concatenate([net(torch.from_numpy(sc(Z[k:k + 65536])).to(dev)).squeeze(1).cpu().numpy()
+                                   for k in range(0, len(Z), 65536)])
+    predict.net, predict.scaler = net, sc
+    return predict, eps
+
+
 def fit_predict(X: pd.DataFrame, y: np.ndarray, ts: pd.Series, train_end: date, valid_days: int, predict_mask: np.ndarray,
-                say=print, dl_seeds=(7,)) -> dict[str, np.ndarray]:
+                say=print, dl_seeds=(7,), pretrain: tuple | None = None) -> dict[str, np.ndarray]:
     """Fit LightGBM and the network on rows before train_end (early-stopped on the last `valid_days`, then refitted
     on all of them) and predict the rows in predict_mask. Returns {"lgbm": preds, "dl": preds}. With several
     `dl_seeds` the network is trained once per seed and its predictions averaged (steadier from one fit to the next)."""
@@ -657,7 +714,18 @@ def fit_predict(X: pd.DataFrame, y: np.ndarray, ts: pd.Series, train_end: date, 
         p_dl = p_dl + pred_dl(Xn[predict_mask]) / len(dl_seeds)
     say(f"  LightGBM {rounds} rounds, network {eps} epochs", flush=True)
     imp = pd.Series(m.feature_importance("gain"), index=X.columns).sort_values(ascending=False)
-    return {"lgbm": p_lgbm, "dl": p_dl, "importance": imp.head(15).round(0).to_dict()}
+    out = {"lgbm": p_lgbm, "dl": p_dl, "importance": imp.head(15).round(0).to_dict()}
+    if pretrain is not None:            # (X, y, ts) of another index: its rows before train_end pretrain the network
+        Xp, yp, tp = pretrain
+        keep = pd.to_datetime(tp).dt.date.to_numpy() < train_end
+        Xpn, ypc = Xp[list(X.columns)].to_numpy(dtype=np.float32)[keep], np.clip(yp, -3.0, 6.0)[keep]
+        p_ft = 0.0
+        for sd in dl_seeds:
+            pred_ft, eps_ft = _mlp_finetune(Xpn, ypc, Xn[tr], yc[tr], Xn[va], yc[va], Xn[al], yc[al], seed=sd)
+            p_ft = p_ft + pred_ft(Xn[predict_mask]) / len(dl_seeds)
+        say(f"  fine-tuned network: {keep.sum():,} pretraining rows, {eps_ft} epochs on this index", flush=True)
+        out["dl_ft"] = p_ft
+    return out
 
 
 def fit_final(X: pd.DataFrame, y: np.ndarray, ts: pd.Series, train_end: date, valid_days: int, lgbm: bool = True,
