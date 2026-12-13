@@ -117,6 +117,14 @@ fn describe_or(b: &StrategyBuild, p: &PricedChain, c: &Settings) -> Value {
     describe(b, p, c).unwrap_or_else(err_json)
 }
 
+/// gen_strat.py `other_margins`: the margin at the build's own expiry under two more settings.
+fn other_margins(b: &StrategyBuild, p: &PricedChain, c: &Settings, c2: &Settings) -> Value {
+    let expiry = b.expiry().unwrap();
+    let (tau, spot) = (p.taus[&expiry], p.frame.spot);
+    json!([margin_estimate(b, spot * 1.02, tau * 0.7, p.rate, c, None).to_json(),
+           margin_estimate(b, spot * 0.98, tau * 1.5, p.rate, c2, None).to_json()])
+}
+
 #[test]
 fn golden_builds_describe_margins_and_payoffs() {
     let g = &golden()["builds"];
@@ -167,7 +175,17 @@ fn golden_builds_describe_margins_and_payoffs() {
                             .collect();
                         out.insert("margins".into(), Value::Array(margins));
                         out.insert("cost_estimate_cfg2".into(), cost_estimate(&b, Some(&CostModel::from_settings(&c2))).to_json());
+                    } else {
+                        let expiry = b.expiry().unwrap();
+                        let (tau, fwd) = (p.taus[&expiry], p.futures[&expiry]);
+                        let grid: Vec<f64> = [0.9, 0.98, 1.0, 1.02, 1.12].iter().map(|x| fwd * x).collect();
+                        out.insert("grid".into(), floats(&grid));
+                        out.insert("payoff_expiry".into(), floats(&payoff_at_expiry(&b, &grid)));
+                        out.insert("payoff_today".into(), floats(&payoff_today(&b, &grid, tau, p.rate, &PayoffOpts::default())));
+                        out.insert("margins".into(), other_margins(&b, &p, &c, &c2));
                     }
+                } else {
+                    out.insert("margins".into(), other_margins(&b, &p, &c, &c2));
                 }
             }
         }

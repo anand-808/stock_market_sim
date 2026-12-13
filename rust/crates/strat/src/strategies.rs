@@ -1209,6 +1209,7 @@ pub fn payoff_today(b: &StrategyBuild, prices: &[f64], tau: f64, rate: f64, o: &
 }
 
 /// Payoff curve after holding `days` calendar days (spot moves, IV unchanged).
+#[allow(clippy::too_many_arguments)]
 pub fn payoff_after(
     b: &StrategyBuild,
     prices: &[f64],

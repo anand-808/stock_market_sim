@@ -187,6 +187,7 @@ fn exit_manager_fall_rule() {
 }
 
 #[test]
+/// Not in the Python tests: checks `_seen` trims to the last 10 days once more than 12 are kept (Python ends at 12 here).
 fn remembered_closes_are_trimmed_to_ten_days() {
     let (pos, p0) = (placed(), p0());
     let mut m = mgr(None);
@@ -195,5 +196,5 @@ fn remembered_closes_are_trimmed_to_ten_days() {
         eval(&mut m, &pos, &mark(&pos), &p0, when, &[]);
         assert!(m.last_spots().len() <= 12);
     }
-    assert_eq!(m.last_spots().len(), 11);
+    assert_eq!(m.last_spots().len(), 12);
 }

@@ -1159,6 +1159,7 @@ pub fn carry_decision(
 
 /// What a harness builder returns: a reason to skip, or a trade to place.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum BuilderOutcome {
     Skip(String),
     Trade { build: StrategyBuild, holding: String, buyer_rules: BuyerExitRules },

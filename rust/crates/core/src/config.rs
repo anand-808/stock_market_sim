@@ -106,10 +106,15 @@ impl Default for Settings {
 
 pub fn parse_clock(text: &str) -> Result<NaiveTime, String> {
     let t = text.trim();
-    let (h, m) = t.split_once(':').ok_or_else(|| format!("bad clock time {t:?}"))?;
-    let h: u32 = h.trim().parse().map_err(|_| format!("bad clock time {t:?}"))?;
-    let m: u32 = m.trim().parse().map_err(|_| format!("bad clock time {t:?}"))?;
-    NaiveTime::from_hms_opt(h, m, 0).ok_or_else(|| format!("bad clock time {t:?}"))
+    // Python writes "HH:MM" in settings files but str(time) ("HH:MM:SS") in saved
+    // sessions; accept both (seconds must be whole).
+    let bad = || format!("bad clock time {t:?}");
+    let mut parts = t.split(':');
+    let h: u32 = parts.next().ok_or_else(bad)?.trim().parse().map_err(|_| bad())?;
+    let m: u32 = parts.next().ok_or_else(bad)?.trim().parse().map_err(|_| bad())?;
+    let s: u32 = match parts.next() { Some(x) => x.trim().parse().map_err(|_| bad())?, None => 0 };
+    if parts.next().is_some() { return Err(bad()); }
+    NaiveTime::from_hms_opt(h, m, s).ok_or_else(bad)
 }
 
 impl Settings {

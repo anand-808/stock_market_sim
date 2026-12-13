@@ -419,9 +419,14 @@ impl OptionEstimator {
 
     // -- storage --
 
+    /// The stored form. The day edges and smile groups are whole numbers (Python keeps them as the ints of
+    /// DTE_EDGES / SMILE_GROUPS or of the file), so whole values are written as ints.
     pub fn to_json(&self) -> Value {
+        let whole = |v: &[f64]| -> Vec<Value> {
+            v.iter().map(|x| if x.fract() == 0.0 && x.abs() < 1e15 { json!(*x as i64) } else { json!(x) }).collect()
+        };
         json!({
-            "dte_edges": self.dte_edges, "atm_a": self.atm_a, "atm_b": self.atm_b, "smile_groups": self.smile_groups,
+            "dte_edges": whole(&self.dte_edges), "atm_a": self.atm_a, "atm_b": self.atm_b, "smile_groups": whole(&self.smile_groups),
             "x_grid": self.x_grid, "smile": self.smile, "carry": self.carry, "rate": self.rate,
             "trained_on": self.trained_on, "validation": self.validation,
         })

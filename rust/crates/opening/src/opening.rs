@@ -240,6 +240,11 @@ fn ushape(a: f64, b: f64, t1: f64, t2: f64) -> Vec<f64> {
 
 static CUM: Lazy<Vec<f64>> = Lazy::new(|| ushape(1.0, 0.6, 0.06, 0.08));
 
+/// `_CUM`: the cumulative intraday variance share at each minute of a session (0..=375).
+pub fn ushape_cum() -> &'static [f64] {
+    &CUM
+}
+
 /// Market-local wall time without a zone from an ISO text (an offset is converted to the market zone first).
 pub fn naive_text(text: &str) -> PyResult<NaiveDateTime> {
     if let Some((wall, off)) = misc::util::parse_iso_wall(text) {

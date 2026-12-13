@@ -213,6 +213,13 @@ def build_case(t, p, expiry=None, units=1, multiple=None, fill="mid", c=cfg):
     return {"build": b.to_dict()}, b
 
 
+def other_margins(b, p):
+    """Margin at the build's own expiry under two more settings (spot and time to expiry moved)."""
+    tau, spot = p.taus[b.expiry], p.frame.spot
+    return [clean(st.margin_estimate(b, spot * 1.02, tau * 0.7, p.rate, cfg)),
+            clean(st.margin_estimate(b, spot * 0.98, tau * 1.5, p.rate, cfg2))]
+
+
 builds = {}
 for name, p in STRAT_CHAINS.items():
     live = [h for h in p.expiries() if p.taus[h] > 0]
@@ -238,16 +245,26 @@ for name, p in STRAT_CHAINS.items():
                     margins.append(clean(st.margin_estimate(b, spot * s_mult, tau * t_mult, p.rate, c_)))
                 case["margins"] = margins
                 case["cost_estimate_cfg2"] = clean(st.cost_estimate(b, CostModel.from_settings(cfg2)))
+            else:
+                expiry = b.expiry
+                tau, fwd = p.taus[expiry], p.futures[expiry]
+                grid = [fwd * x for x in GRID_FRACTIONS[::2]]
+                case["grid"] = grid
+                case["payoff_expiry"] = clean(st.payoff_at_expiry(b, grid))
+                case["payoff_today"] = clean(st.payoff_today(b, grid, tau, p.rate))
+                case["margins"] = other_margins(b, p)
         builds[f"{name}|{key}|first"] = case
         if len(live) > 1 and name in ("frame", "fri"):
             case, b = build_case(t, p, live[1], units=2, fill="touch")
             if b is not None:
                 case["describe"] = clean(st.describe(b, p, cfg))
+                case["margins"] = other_margins(b, p)
             builds[f"{name}|{key}|second_touch_2"] = case
         if name == "high":
             case, b = build_case(t, p, None, units=3, multiple=None, fill="ltp", c=cfg2)
             if b is not None:
                 case["describe"] = clean(st.describe(b, p, cfg2))
+                case["margins"] = other_margins(b, p)
             builds[f"{name}|{key}|ltp_cfg2"] = case
 G["builds"] = builds
 

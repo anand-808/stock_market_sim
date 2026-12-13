@@ -259,8 +259,11 @@ pub fn load_playbook_from(path: &Path) -> PyResult<Vec<Source>> {
     if !path.exists() {
         return Ok(vec![]);
     }
-    let text = std::fs::read_to_string(path)?;
-    let raw = store::util::py_loads(&text).map_err(PyErr::value)?;
+    playbook_from_text(&std::fs::read_to_string(path)?)
+}
+
+fn playbook_from_text(text: &str) -> PyResult<Vec<Source>> {
+    let raw = store::util::py_loads(text).map_err(PyErr::value)?;
     let names: BTreeSet<&str> = misc::nprules::signals().into_iter().map(|(n, _)| n).collect();
     let mut out = vec![];
     if let Some(Value::Array(items)) = raw.get("sources") {
@@ -273,10 +276,11 @@ pub fn load_playbook_from(path: &Path) -> PyResult<Vec<Source>> {
     Ok(out)
 }
 
-/// `load_playbook()`: the shipped playbook (none when it is missing).
+/// `load_playbook()`: the shipped playbook, from the trained folder on disk when there is one, else the copy built
+/// into the binary (Python reads the file next to the package); none when a trained folder lacks it.
 pub fn load_playbook() -> PyResult<Vec<Source>> {
-    match playbook_path() {
-        Some(p) => load_playbook_from(&p),
+    match dcore::trained::read_file("algo_playbook.json") {
+        Some(text) => playbook_from_text(&text),
         None => Ok(vec![]),
     }
 }
