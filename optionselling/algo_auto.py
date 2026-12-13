@@ -50,6 +50,7 @@ HISTORY_SESSIONS = 30              # 1-minute sessions read for the intraday ind
 DAILY_DAYS = 420                   # calendar days of daily bars (the 200-day averages need ~290)
 REPORT_AT = time(15, 35)
 STEP_AFTER_SECONDS = 4
+HALF_MINUTE_AT = 30                 # the live simulators' exit check halfway through each minute
 PREOPEN_AT = time(9, 0)            # checks before the first step: token, bars, playbook, disk and memory
 STALE_MINUTES = 5                  # no fresh Nifty bar for this long in the session: alert once a day
 MIN_FREE_DISK = 1 << 30            # bytes
@@ -546,6 +547,7 @@ class AlgoAuto:
         self.engine: AlgoEngine | None = None
         self._busy = threading.Lock()
         self._last_minute: datetime | None = None
+        self._last_half: datetime | None = None
         self._reported: date | None = None
         self.preopen: dict | None = None
         self._preopen_day: date | None = None
@@ -636,6 +638,9 @@ class AlgoAuto:
             return
         minute = now.replace(second=0, microsecond=0)
         if self._last_minute == minute:
+            if now.second >= HALF_MINUTE_AT and self._last_half != minute and self.live is not None:
+                self._last_half = minute
+                threading.Thread(target=self._half_check, args=(state, now), name="algo-half", daemon=True).start()
             return
         self._last_minute = minute
         threading.Thread(target=self._run, args=(state, now), name="algo-step", daemon=True).start()
@@ -853,6 +858,23 @@ class AlgoAuto:
             self.live_status = {"state": "error", "at": now.isoformat(timespec="seconds"),
                                 "message": f"{type(err).__name__}: {err}"}
             log.exception("live simulators step failed")
+
+    def _half_check(self, state, now: datetime) -> None:
+        """Open trades of the profile simulators against the live Nifty price and chain, halfway through the minute."""
+        if not self._busy.acquire(blocking=False):
+            return                                  # the minute's step is still running: it checks them itself
+        try:
+            from .algo_live import exit_check
+            quote, _ = self._quote_fn(state)
+            if self._frame is None:
+                return
+            eng = self._engine(state)
+            exit_check(self._live(state), now, float(self._frame.spot), self._frame, quote, eng.est, eng.clock,
+                       eng.holidays, self.cfg)
+        except Exception:
+            log.exception("live simulators half-minute check failed")
+        finally:
+            self._busy.release()
 
     def live_view(self, state) -> dict:
         view = self._live(state).view(localize(self.clock(), self.cfg).date())

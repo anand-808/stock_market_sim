@@ -924,6 +924,11 @@ class LiveSims:
             with self.lock, self.conn:
                 self.conn.execute(f"UPDATE live_trades SET {sets} WHERE id = ?", (*upd.values(), pos["id"]))
             return None
+        return self._close(pos, legs, v, reason, why, ctx)
+
+    def _close(self, pos: dict, legs: list[dict], v: float, reason: str, why: str, ctx: Ctx) -> dict:
+        kind = pos["kind"]
+        now_ts = int(ctx.now.timestamp())
         stop_fill = reason in ("stop", "trail", "premium_stop", "breakeven")
         if kind == "strategy":
             v_exit = self._value(legs, ctx, at_expiry=reason == "expiry") or v
@@ -940,13 +945,64 @@ class LiveSims:
         net = gross - costs
         r = net / pos["risk"] if pos["risk"] else None
         with self.lock, self.conn:
-            why += f" Filled at the {ctx.now:%H:%M} mid{' with stop slippage' if stop_fill else ''}; Nifty {ctx.spot:,.1f}."
+            why += f" Filled at the {ctx.now:%H:%M:%S} mid{' with stop slippage' if stop_fill else ''}; Nifty {ctx.spot:,.1f}."
             self.conn.execute("UPDATE live_trades SET status = 'closed', exit_ts = ?, spot_out = ?, reason = ?, gross = ?, "
                               "costs = ?, net = ?, r = ?, mark = ?, legs = ?, why_out = ?, mfe = ?, mae = ? WHERE id = ?",
                               (now_ts, ctx.spot, reason, gross, costs, net, r, gross, json.dumps(legs), why.strip(),
                                max(float(pos.get("mfe") or 0.0), gross), min(float(pos.get("mae") or 0.0), gross),
                                pos["id"]))
         return dict(pos, status="closed", reason=reason, net=net, r=r)
+
+    # -- the exit check halfway through each minute (live Nifty price and live chain; no new candle, no entries)
+    def check_exits(self, ctx: Ctx) -> list[dict]:
+        closed = []
+        for pos in self.rows("status = 'open'"):
+            try:
+                got = self._quick(pos, ctx)
+            except Exception:
+                log.exception("live sims: half-minute exit check failed for trade %s", pos["id"])
+                continue
+            if got:
+                closed.append(got)
+        return closed
+
+    def _quick(self, pos: dict, ctx: Ctx) -> dict | None:
+        legs = json.loads(pos["legs"])
+        kind = pos["kind"]
+        v = self._value(legs, ctx)
+        if v is None:
+            return None
+        hms = f"{ctx.now:%H:%M:%S}"
+        reason, why = None, ""
+        if kind == "directional":
+            side, stop, target, u = int(pos["side"]), float(pos["stop"]), float(pos["target"]), ctx.spot
+            if (u <= stop) if side > 0 else (u >= stop):
+                reason = "trail" if pos["moved"] else "stop"
+                why = f"Nifty {u:,.1f} at {hms} crossed the {'trailing ' if pos['moved'] else ''}stop {stop:,.1f}."
+            elif (u >= target) if side > 0 else (u <= target):
+                reason, why = "target", f"Nifty {u:,.1f} at {hms} reached the target {target:,.1f}."
+            elif pos["prem_stop"] is not None and len(legs) == 1:
+                px = legs[0]["now"]
+                if (legs[0]["q"] > 0 and px <= pos["prem_stop"]) or (legs[0]["q"] < 0 and px >= pos["prem_stop"]):
+                    reason = "premium_stop"
+                    why = f"The option's mid {px:.2f} at {hms} reached the premium stop {pos['prem_stop']:.2f}."
+        elif kind == "neutral":
+            if v <= pos["pnl_stop"] or v >= pos["pnl_target"]:
+                reason = "stop" if v <= pos["pnl_stop"] else "target"
+                lvl = pos["pnl_stop"] if reason == "stop" else pos["pnl_target"]
+                why = f"The position's P and L at the mid, Rs {v:,.0f}, at {hms} reached its {reason} of Rs {lvl:,.0f}."
+        elif kind == "strategy":                    # stops during the day; the target and expiry wait for the close
+            floor = 0.0 if pos["armed"] else pos["pnl_stop"]
+            if v <= floor:
+                reason = "breakeven" if pos["armed"] else "stop"
+                why = f"The position's P and L at the mid, Rs {v:,.0f}, at {hms} fell to its stop of Rs {floor:,.0f}."
+        if reason is None:
+            with self.lock, self.conn:
+                self.conn.execute("UPDATE live_trades SET mark = ?, mfe = ?, mae = ? WHERE id = ?",
+                                  (v, max(float(pos.get("mfe") or 0.0), v), min(float(pos.get("mae") or 0.0), v), pos["id"]))
+            return None
+        pos = dict(pos, mfe=max(float(pos.get("mfe") or 0.0), v), mae=min(float(pos.get("mae") or 0.0), v))
+        return self._close(pos, legs, v, reason, why + " (half-minute check)", ctx)
 
     # -- the book's full report (the Algo page's report view)
     def report(self, sim_id: str, events: dict[str, list[str]] | None = None, today: date | None = None) -> dict:
@@ -1067,3 +1123,13 @@ def live_step(sims_: LiveSims, now: datetime, m1: Bars, vix: Bars | None, daily:
     sims_.status = {"at": now.isoformat(timespec="seconds"), "bar": str(m1.ts[-1]), "opened": len(out["opened"]),
                     "closed": len(out["closed"])}
     return out
+
+
+def exit_check(sims_: LiveSims, now: datetime, spot: float, frame, quote, est, clock, holidays,
+               cfg: Settings = DEFAULT) -> list[dict]:
+    """The half-minute exit check: open trades against the live Nifty price and the live chain."""
+    now = localize(now, cfg)
+    if not sims_.rows("status = 'open'") or not (spot and math.isfinite(spot)):
+        return []
+    ctx = Ctx(now, None, {}, 0, float(spot), quote, [], frame, est, clock, None, [], [], holidays, cfg)
+    return sims_.check_exits(ctx)
