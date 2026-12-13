@@ -166,6 +166,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
+name = "feeds"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "dcore",
+ "flate2",
+ "indexmap",
+ "log",
+ "misc",
+ "once_cell",
+ "parking_lot",
+ "quant",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "store",
+ "ureq",
+ "webpki-roots 0.26.11",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -523,6 +547,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "opening"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dcore",
+ "indexmap",
+ "libc",
+ "log",
+ "misc",
+ "once_cell",
+ "parking_lot",
+ "quant",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "store",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -799,6 +843,23 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "strat"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dcore",
+ "indexmap",
+ "log",
+ "misc",
+ "once_cell",
+ "parking_lot",
+ "quant",
+ "serde",
+ "serde_json",
+ "store",
 ]
 
 [[package]]

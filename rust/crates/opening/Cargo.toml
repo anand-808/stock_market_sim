@@ -1,0 +1,21 @@
+[package]
+name = "opening"
+version = "0.1.0"
+edition = "2021"
+description = "Opening-price model, its 9:10 auto run, the option price estimator and the algo paper trader (opening.py, opening_auto.py, option_estimator.py, algo_auto.py)."
+
+[dependencies]
+dcore = { path = "../core" }
+quant = { path = "../quant" }
+store = { path = "../store" }
+misc = { path = "../misc" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+once_cell = { workspace = true }
+parking_lot = { workspace = true }
+log = { workspace = true }
+rusqlite = { workspace = true }
+indexmap = "2"
+sha2 = { version = "0.10", default-features = false }
+libc = "0.2"
