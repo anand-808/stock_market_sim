@@ -104,6 +104,7 @@ STATIC_DIR = Path(__file__).parent / "ui_static"
 STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
                 "/shell.js": "shell.js", "/footprint.js": "footprint.js", "/charts.js": "charts.js",
                 "/lightweight-charts.js": "lightweight-charts.js", "/algo.js": "algo.js",
+                "/algo-report": "algo_report.html",
                 "/login": "login.html", "/login.html": "login.html", "/login.js": "login.js"}
 OPEN_PATHS = {"/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"}
 MAX_BODY_BYTES = 1_000_000
@@ -2759,6 +2760,20 @@ class DeskState:
             view["live"] = {"error": str(err)[:200]}
         return jsonable(view)
 
+    def algo_report(self, sim_id: str) -> dict:
+        """GET /data/algo/report?sim=p5m: one profile book's full report (calendar, every trade, decisions)."""
+        if self.sim is None:
+            raise ValueError("the desk is still starting")
+        events: dict[str, list[str]] = {}
+        try:
+            with self.lock:
+                for e in self.sim.store.events_between(date(2026, 12, 1), date.today() + timedelta(days=7)):
+                    if int(e.importance) >= 3:
+                        events.setdefault(str(e.day)[:10], []).append(e.title)
+        except Exception:
+            log.exception("algo report: events not read")
+        return jsonable(self.algo_auto._live(self).report(sim_id[:16], events))
+
     def algo_action(self, body: dict) -> dict:
         """POST /data/algo: switch the loop on or off, change the risk limits, or approve them."""
         if self.sim is None:
@@ -3087,6 +3102,8 @@ def handle_request(state: "DeskState", method: str, raw_path: str, body: bytes =
                                                        (_first(query, "rule", "") or "")[:64] or None)
             if path == "/data/algo":
                 return HTTPStatus.OK, state.algo_view()
+            if path == "/data/algo/report":
+                return HTTPStatus.OK, state.algo_report(_first(query, "sim", "") or "")
             if path == "/data/footprint":
                 return HTTPStatus.OK, state.footprint_view(query)
             if path == "/data/health":

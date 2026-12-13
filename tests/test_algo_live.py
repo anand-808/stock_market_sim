@@ -160,3 +160,18 @@ def test_directional_stop_and_time_exit(market):
     assert got is not None and got["reason"] == "stop"
     row = sims.rows("id = ?", (pos["id"],))[0]
     assert row["status"] == "closed" and row["costs"] > 0
+
+
+def test_report_has_every_trade_detail(market):
+    sims = al.LiveSims(sqlite3.connect(":memory:", check_same_thread=False))
+    for hm in (time(9, 21), time(11, 1), time(13, 1), time(14, 30), time(15, 21), time(15, 28), time(15, 29)):
+        _step(market, sims, datetime.combine(DAY, hm))
+    rep = sims.report("p5m", {DAY.isoformat(): ["Test event"]}, DAY)
+    assert rep["sessions"] == [DAY.isoformat()] and rep["events"] == {DAY.isoformat(): ["Test event"]}
+    assert rep["decisions"][DAY.isoformat()] and len(rep["books"]) == 9
+    for t in rep["trades"]:
+        assert t["why_in"] and t["legs"] and t["choices"] >= 1 and t["day"] == DAY.isoformat()
+        if t["status"] == "closed":
+            assert t["why_out"] and all(g["out"] is not None for g in t["legs"]) and t["mae"] <= min(t["gross"], 0) + 1e-6
+    with pytest.raises(ValueError):
+        sims.report("nope")

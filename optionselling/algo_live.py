@@ -73,6 +73,9 @@ NAMES = {"buy": "Buy option", "sell": "Sell option", "debit_spread": "Debit spre
 PIECE_NAMES = {"intraday": "Intraday model", "btst": "BTST model", "multiday": "Multi-day model"}
 NAKED_BOOKS = {"naked_sell": ("s", "Naked selling"), "naked_buy": ("n", "Naked buying")}
 
+REPORT_COLUMNS = {"mfe": "REAL", "mae": "REAL", "why_in": "TEXT", "why_out": "TEXT", "choices": "INTEGER",
+                  "vix_in": "REAL", "gross_at_best": "REAL"}
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS live_trades (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -85,6 +88,7 @@ CREATE TABLE IF NOT EXISTS live_trades (
     status TEXT NOT NULL DEFAULT 'open'
 );
 CREATE INDEX IF NOT EXISTS live_trades_sim ON live_trades (sim, status);
+CREATE TABLE IF NOT EXISTS live_days (day TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS live_decisions (ts INTEGER NOT NULL, sim TEXT, piece TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS live_state (key TEXT PRIMARY KEY, value TEXT);
 """
@@ -595,6 +599,10 @@ class LiveSims:
         self.status: dict = {}
         with self.lock, self.conn:
             self.conn.executescript(SCHEMA)
+            have = {r[1] for r in self.conn.execute("PRAGMA table_info(live_trades)").fetchall()}
+            for col, kind in REPORT_COLUMNS.items():
+                if col not in have:
+                    self.conn.execute(f"ALTER TABLE live_trades ADD COLUMN {col} {kind}")
 
     # -- storage
     def rows(self, where: str = "1=1", args=()) -> list[dict]:
@@ -631,6 +639,8 @@ class LiveSims:
         self.state("last_bar", bar)
         if str(ctx.m1.day[ctx.i]) != ctx.today.isoformat():
             return out
+        with self.lock, self.conn:
+            self.conn.execute("INSERT OR IGNORE INTO live_days (day) VALUES (?)", (ctx.today.isoformat(),))
         hm = str(ctx.m1.ts[ctx.i])[11:16]
         cands: list[dict] = []
         eod = None
@@ -728,7 +738,13 @@ class LiveSims:
             if lots < 1:
                 self.decide(ctx, s["id"], c["piece"], f"{label}: {what} expects {v['pred']:+.2f}R, not taken: {why}")
                 continue
-            row = self._open(s, c, v, lots, ctx)
+            model = {"intraday": "intraday trade model", "btst": "BTST model", "multiday": "multi-day model"}[c["piece"]]
+            why = (f"{label} at {ctx.m1.ts[ctx.i].astype(object):%H:%M}: the {model} compared {len(vs)} choice"
+                   f"{'s' if len(vs) != 1 else ''} this book may take and expected {v['pred']:+.2f}R from {what} "
+                   f"(bar {bar:g}R); {lots} lot{'s' if lots > 1 else ''} so the loss at the stop, Rs "
+                   f"{v['risk'] * lots:,.0f}, stays within the risk per trade and the margin, Rs "
+                   f"{v['margin'] * lots:,.0f}, within the capital left. Nifty {ctx.spot:,.1f}, VIX {ctx.vix:.1f}.")
+            row = self._open(s, c, v, lots, ctx, why=why, choices=len(vs))
             opened.append(row)
             self.decide(ctx, s["id"], c["piece"], f"{label}: opened {what}, {lots} lot{'s' if lots > 1 else ''}, "
                                                   f"expects {v['pred']:+.2f}R")
@@ -789,7 +805,7 @@ class LiveSims:
                          expected_r=float(v["pred"]),
                          until=_ist(c["last_ts"]))
 
-    def _open(self, s: dict, c: dict, v: dict, lots: int, ctx: Ctx) -> dict:
+    def _open(self, s: dict, c: dict, v: dict, lots: int, ctx: Ctx, why: str = "", choices: int = 0) -> dict:
         u = ctx.spot
         side = int(c["side"])
         kind = "strategy" if c["piece"] == "multiday" else "neutral" if c["style"] == "neutral" else "directional"
@@ -799,7 +815,8 @@ class LiveSims:
                "spot_in": u, "risk": v["risk"] * lots, "margin": v["margin"] * lots, "pred": v["pred"],
                "target_r": v.get("target_r"), "trail": int(bool(v.get("trail"))), "tshare": v.get("tshare"),
                "expiry": v["expiry"].isoformat(), "last_ts": c["last_ts"], "checked_ts": int(ctx.now.timestamp()) - 60,
-               "mark": 0.0, "status": "open", "best": u, "atr": c["atr"]}
+               "mark": 0.0, "status": "open", "best": u, "atr": c["atr"], "mfe": 0.0, "mae": 0.0, "why_in": why,
+               "choices": choices, "vix_in": ctx.vix}
         if kind == "directional":
             dist = c["stop_atr"] * c["atr"]
             row.update(stop=u - side * dist, target=u + side * v["target_r"] * dist, stop_dist=dist)
@@ -838,22 +855,31 @@ class LiveSims:
         kind = pos["kind"]
         now_ts = int(ctx.now.timestamp())
         v = self._value(legs, ctx)
-        reason = None
+        reason, why = None, ""
         upd = {"mark": v if v is not None else pos["mark"]}
+        if v is not None:
+            upd["mfe"] = max(float(pos.get("mfe") or 0.0), v)
+            upd["mae"] = min(float(pos.get("mae") or 0.0), v)
         if kind == "directional":
             side, stop, target = int(pos["side"]), float(pos["stop"]), float(pos["target"])
             best, moved = float(pos["best"]), bool(pos["moved"])
             m1 = ctx.m1
             utc = m1.ts.astype("datetime64[s]").astype(np.int64) - IST
             for k in np.flatnonzero((utc > int(pos["checked_ts"] or 0)) & (utc >= int(pos["entry_ts"]) // 60 * 60)):
+                hm = m1.ts[k].astype(object).strftime("%d %b %H:%M")
                 if utc[k] >= int(pos["last_ts"]):
-                    reason = "time"
+                    reason, why = "time", f"Time exit at {hm}: the planned holding time ended."
                     break
                 if (m1.l[k] <= stop) if side > 0 else (m1.h[k] >= stop):
                     reason = "trail" if moved else "stop"
+                    lvl = m1.l[k] if side > 0 else m1.h[k]
+                    why = (f"Nifty's {'low' if side > 0 else 'high'} {lvl:,.1f} in the {hm} minute crossed the "
+                           f"{'trailing ' if moved else ''}stop {stop:,.1f}.")
                     break
                 if (m1.h[k] >= target) if side > 0 else (m1.l[k] <= target):
                     reason = "target"
+                    lvl = m1.h[k] if side > 0 else m1.l[k]
+                    why = f"Nifty's {'high' if side > 0 else 'low'} {lvl:,.1f} in the {hm} minute reached the target {target:,.1f}."
                     break
                 if pos["trail"]:                   # trail from the next bar on, as the backtest's previous-bar stop
                     best = max(best, m1.h[k]) if side > 0 else min(best, m1.l[k])
@@ -867,21 +893,30 @@ class LiveSims:
                 px = legs[0]["now"]
                 if (legs[0]["q"] > 0 and px <= pos["prem_stop"]) or (legs[0]["q"] < 0 and px >= pos["prem_stop"]):
                     reason = "premium_stop"
+                    why = (f"The option's mid {px:.2f} reached the premium stop {pos['prem_stop']:.2f} "
+                           f"({'half' if legs[0]['q'] > 0 else 'twice'} its entry mid).")
         elif kind == "neutral" and v is not None:
             reason = "stop" if v <= pos["pnl_stop"] else "target" if v >= pos["pnl_target"] else None
+            if reason:
+                lvl = pos["pnl_stop"] if reason == "stop" else pos["pnl_target"]
+                why = f"The position's P and L at the mid, Rs {v:,.0f}, reached its {reason} of Rs {lvl:,.0f}."
         elif kind == "strategy" and v is not None:
             floor = 0.0 if pos["armed"] else pos["pnl_stop"]
             if v <= floor:
                 reason = "breakeven" if pos["armed"] else "stop"
+                why = (f"The position's P and L at the mid, Rs {v:,.0f}, fell to its "
+                       f"{'stop at cost (moved there after a close at +1.5R)' if pos['armed'] else f'stop of Rs {floor:,.0f}'}.")
             elif ctx.now.time() >= CLOSE_STEP and int(pos["entry_ts"]) < ctx.at(ctx.today, CLOSE_STEP):
                 if ctx.today >= date.fromisoformat(pos["expiry"]):
-                    reason = "expiry"
+                    reason, why = "expiry", "Expiry day: closed at the close."
                 elif v >= pos["pnl_target"]:
                     reason = "target"
+                    why = f"At the close the P and L, Rs {v:,.0f}, was at or above the target of Rs {pos['pnl_target']:,.0f}."
                 elif v >= MD_BE * pos["risk"]:
                     upd["armed"] = 1
         if reason is None and now_ts >= int(pos["last_ts"]):
             reason = "expiry" if kind == "strategy" else "time"
+            why = "The planned holding time ended." if kind != "strategy" else "Expiry: closed at the close."
         if reason is not None and v is None:
             upd = {"mark": pos["mark"]}            # no price for a leg: try the same bars again next minute
         if reason is None or v is None:
@@ -893,19 +928,49 @@ class LiveSims:
         if kind == "strategy":
             v_exit = self._value(legs, ctx, at_expiry=reason == "expiry") or v
             gross, costs = v_exit, float(pos["costs_in"] or 0)
+            for g in legs:
+                g["out"] = g.get("now")
         else:
             gross, costs = 0.0, 0.0
             for g in legs:
                 out = DEFAULT_SLIPPAGE.fill(max(g["now"], 0.05), buying=g["q"] < 0, stop=stop_fill)
+                g["out"] = out
                 gross += g["q"] * (out - g["in"])
                 costs += DEFAULT_CHARGES.round_trip(g["in"], out, abs(g["q"]), long=g["q"] > 0)
         net = gross - costs
         r = net / pos["risk"] if pos["risk"] else None
         with self.lock, self.conn:
+            why += f" Filled at the {ctx.now:%H:%M} mid{' with stop slippage' if stop_fill else ''}; Nifty {ctx.spot:,.1f}."
             self.conn.execute("UPDATE live_trades SET status = 'closed', exit_ts = ?, spot_out = ?, reason = ?, gross = ?, "
-                              "costs = ?, net = ?, r = ?, mark = ?, legs = ? WHERE id = ?",
-                              (now_ts, ctx.spot, reason, gross, costs, net, r, gross, json.dumps(legs), pos["id"]))
+                              "costs = ?, net = ?, r = ?, mark = ?, legs = ?, why_out = ?, mfe = ?, mae = ? WHERE id = ?",
+                              (now_ts, ctx.spot, reason, gross, costs, net, r, gross, json.dumps(legs), why.strip(),
+                               max(float(pos.get("mfe") or 0.0), gross), min(float(pos.get("mae") or 0.0), gross),
+                               pos["id"]))
         return dict(pos, status="closed", reason=reason, net=net, r=r)
+
+    # -- the book's full report (the Algo page's report view)
+    def report(self, sim_id: str, events: dict[str, list[str]] | None = None, today: date | None = None) -> dict:
+        from .algo_profiles import PROFILES
+        s = next((x for x in self.sims if x["id"] == sim_id), None)
+        if s is None:
+            raise ValueError(f"no simulator {sim_id!r}")
+        today = today or _ist(datetime.now().timestamp()).date()
+        trades = [_report_trade(r) for r in self.rows("sim = ?", (sim_id,))]
+        with self.lock:
+            days = [r[0] for r in self.conn.execute("SELECT day FROM live_days ORDER BY day").fetchall()]
+            dec = self.conn.execute("SELECT ts, piece, text FROM live_decisions WHERE sim = ? ORDER BY ts DESC LIMIT 4000",
+                                    (sim_id,)).fetchall()
+        sessions = sorted(set(days) | {t["day"] for t in trades})
+        by_day: dict[str, list[dict]] = {}
+        for ts, piece, text in reversed(dec):
+            by_day.setdefault(_ist(ts).date().isoformat(), []).append(
+                {"time": _ist(ts).strftime("%H:%M"), "piece": piece, "text": text})
+        prof = PROFILES.get(s["profile"], {})
+        return {"id": s["id"], "name": s["name"], "profile": s["profile"], "summary": prof.get("summary", ""),
+                "rules": rules_text(s), "pieces": list(s["pieces"]), "capital": CAPITAL, "today": today.isoformat(),
+                "sessions": sessions, "events": {d: v for d, v in (events or {}).items() if d in set(sessions)},
+                "trades": trades, "decisions": by_day,
+                "books": [{"id": x["id"], "name": x["name"]} for x in self.sims]}
 
     # -- page
     def view(self, today: date | None = None) -> dict:
@@ -932,6 +997,31 @@ class LiveSims:
         return {"sims": out, "status": self.status,
                 "models": {k: bool(getattr(self.models, k, None)) for k in ("intraday", "btst", "multiday")}
                 if self.models else None}
+
+
+def _report_trade(r: dict) -> dict:
+    legs = json.loads(r["legs"])
+    buying = all(g["q"] > 0 for g in legs)
+    out_legs = [{"side": 1 if g["q"] > 0 else -1, "qty": abs(int(g["q"])), "strike": g["x"], "kind": g["k"],
+                 "expiry": g["e"], "in": round(g["in"], 2), "out": None if g.get("out") is None else round(g["out"], 2),
+                 "now": None if g.get("now") is None else round(g["now"], 2)} for g in legs]
+    closed = r["status"] == "closed"
+    rnd = lambda v, d=0: None if v is None else round(float(v), d)       # noqa: E731
+    return {"id": r["id"], "piece": r["piece"], "style": r["style"], "kind": r["kind"], "inst": r["name"],
+            "name": NAMES.get(r["name"], str(r["name"]).replace("_", " ")), "signal": r["signal"], "side": r["side"],
+            "buying": buying, "status": r["status"], "day": _ist(r["entry_ts"]).date().isoformat(),
+            "entry": _ist(r["entry_ts"]).strftime("%Y-%m-%d %H:%M"),
+            "exit": _ist(r["exit_ts"]).strftime("%Y-%m-%d %H:%M") if r["exit_ts"] else None,
+            "out_by": _ist(r["last_ts"]).strftime("%Y-%m-%d %H:%M") if r["last_ts"] else None,
+            "expiry": r["expiry"], "lots": r["lots"], "legs": out_legs, "spot_in": rnd(r["spot_in"], 1),
+            "spot_out": rnd(r["spot_out"], 1), "stop": rnd(r["stop"], 1), "target": rnd(r["target"], 1),
+            "moved": bool(r["moved"]), "pnl_stop": rnd(r["pnl_stop"]), "pnl_target": rnd(r["pnl_target"]),
+            "armed": bool(r["armed"]), "target_r": r["target_r"], "trail": bool(r["trail"]), "tshare": r["tshare"],
+            "risk": rnd(r["risk"]), "margin": rnd(r["margin"]), "pred": rnd(r["pred"], 3), "choices": r.get("choices"),
+            "vix": rnd(r.get("vix_in"), 1), "reason": r["reason"], "why_in": r.get("why_in") or "",
+            "why_out": r.get("why_out") or "", "gross": rnd(r["gross"]), "costs": rnd(r["costs"]),
+            "net": rnd(r["net"]) if closed else rnd(r["mark"]), "r": rnd(r["r"], 2), "mark": rnd(r["mark"]),
+            "mfe": rnd(r.get("mfe")), "mae": rnd(r.get("mae"))}
 
 
 def _ist(epoch: float) -> datetime:
