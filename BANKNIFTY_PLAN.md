@@ -103,3 +103,13 @@ Nifty's, what passed, what didn't, and what runs live.
   contracts from Nov 2024) -> 35 (Apr 2025) -> 30 (Oct 2025); current lot 30. Older rows carry no lot: use the
   NSE lot history (25 to Jun 2023, 15 from Jul 2023) unless the old files say otherwise.
   Daily bars 2007-09-17 to 2026-12-11 from Yahoo: ...\banknifty\banknifty_daily_yahoo.csv (backup; Kite is primary).
+- 14 Dec 03:40-05:15: Phases A-C done (details and numbers in ALGO_PROGRESS.md, "Bank Nifty" section).
+  Daily models retrained from scratch on Bank Nifty; labs run on estimated option prices; a Nifty-pretrained
+  network was tried for BTST and lost to the network trained on Bank Nifty alone, so every Bank Nifty model is
+  trained from scratch. Live models exported to trained/banknifty/algo_models (17 MB in memory).
+- Phase D: one process = one index. `OPTIONSELLING_UNDERLYING=banknifty python -m optionselling.cli ui ...`
+  started locally (scratch db, real orders off): the Models page shows Bank Nifty (spot, GARCH, HMM regime,
+  fall, gap) and the Algo page builds its four profile books from trained/banknifty. The INDstocks feed follows
+  the active index (NIDX 40000003, F&O symbol BANKNIFTY). No starter-rule playbook is exported for Bank Nifty
+  (sources 0): nothing passed the gate. Not deployed, not pushed (user rule). Running it on the server would need
+  a second service with its own db and port; left for the user to decide.

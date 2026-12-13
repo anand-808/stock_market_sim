@@ -464,3 +464,7 @@ the bhavcopy, then last Tuesday of the month), lab folder (`data/lab/banknifty`)
   shadow books. Profile 3 (hedged) is the only one positive in the monthly era, on 30 trades.
 - Live models exported to trained/banknifty/algo_models (intraday 210 trees, BTST and multi-day 5-seed MLPs,
   numpy matches the source to 5e-7); loading all three adds 17 MB (fits the 1 GB server, not deployed).
+- Desk (local check only): Bank Nifty desk runs from the same code with OPTIONSELLING_UNDERLYING=banknifty on
+  its own db; Models and Algo pages serve Bank Nifty numbers. Not deployed (user rule for this branch).
+- Datasets: Downloads\optionselling_training_data\banknifty\ (daily models, premium chains, minute bars, model
+  inputs, every lab's cases and predictions, profiles, live models; about 0.7 GB for the algo part).
