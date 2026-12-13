@@ -10,7 +10,7 @@ file (weekends, holidays) are skipped. Zips already in --raw-dir are not downloa
 
 The output has one row per Nifty contract and day, in one layout for both formats:
 day, instrument (OPT / FUT), expiry, strike, kind (CE / PE, empty for futures), open, high, low, close, settle,
-contracts (traded that day), oi, oi_change, underlying (UDiFF only). A contract that did not trade keeps NSE's
+contracts (traded that day), oi, oi_change, underlying (UDiFF only), lot (UDiFF only). --symbol BANKNIFTY keeps Bank Nifty instead. A contract that did not trade keeps NSE's
 carried-over close: filter on contracts > 0 for prices that traded that day.
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ from pathlib import Path
 UDIFF_FROM = date(2024, 7, 8)
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 FIELDS = ("day", "instrument", "expiry", "strike", "kind", "open", "high", "low", "close", "settle", "contracts",
-          "oi", "oi_change", "underlying")
+          "oi", "oi_change", "underlying", "lot")
 MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 
 
@@ -71,13 +71,13 @@ def _num(text) -> str:
     return "" if text in ("", "-") else text
 
 
-def nifty_rows(path: Path):
+def nifty_rows(path: Path, symbol: str = "NIFTY"):
     with zipfile.ZipFile(path) as z:
         name = z.namelist()[0]
         reader = csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8-sig"))
         for r in reader:
             if "TckrSymb" in r:     # UDiFF
-                if r["TckrSymb"].strip() != "NIFTY" or r["FinInstrmTp"] not in ("IDO", "IDF"):
+                if r["TckrSymb"].strip() != symbol or r["FinInstrmTp"] not in ("IDO", "IDF"):
                     continue
                 opt = r["FinInstrmTp"] == "IDO"
                 yield {"day": r["TradDt"], "instrument": "OPT" if opt else "FUT", "expiry": r["XpryDt"],
@@ -85,9 +85,9 @@ def nifty_rows(path: Path):
                        "open": _num(r["OpnPric"]), "high": _num(r["HghPric"]), "low": _num(r["LwPric"]),
                        "close": _num(r["ClsPric"]), "settle": _num(r["SttlmPric"]),
                        "contracts": _num(r["TtlTradgVol"]), "oi": _num(r["OpnIntrst"]),
-                       "oi_change": _num(r["ChngInOpnIntrst"]), "underlying": _num(r["UndrlygPric"])}
+                       "oi_change": _num(r["ChngInOpnIntrst"]), "underlying": _num(r["UndrlygPric"]), "lot": _num(r.get("NewBrdLotQty"))}
             else:                    # older format
-                if r["SYMBOL"].strip() != "NIFTY" or r["INSTRUMENT"] not in ("OPTIDX", "FUTIDX"):
+                if r["SYMBOL"].strip() != symbol or r["INSTRUMENT"] not in ("OPTIDX", "FUTIDX"):
                     continue
                 opt = r["INSTRUMENT"] == "OPTIDX"
                 yield {"day": datetime.strptime(r["TIMESTAMP"].strip(), "%d-%b-%Y").date().isoformat(),
@@ -96,7 +96,7 @@ def nifty_rows(path: Path):
                        "strike": _num(r["STRIKE_PR"]) if opt else "", "kind": r["OPTION_TYP"] if opt else "",
                        "open": _num(r["OPEN"]), "high": _num(r["HIGH"]), "low": _num(r["LOW"]),
                        "close": _num(r["CLOSE"]), "settle": _num(r["SETTLE_PR"]), "contracts": _num(r["CONTRACTS"]),
-                       "oi": _num(r["OPEN_INT"]), "oi_change": _num(r["CHG_IN_OI"]), "underlying": ""}
+                       "oi": _num(r["OPEN_INT"]), "oi_change": _num(r["CHG_IN_OI"]), "underlying": "", "lot": ""}
 
 
 def main() -> None:
@@ -105,6 +105,7 @@ def main() -> None:
     ap.add_argument("--end", required=True)
     ap.add_argument("--raw-dir", required=True, help="where the zips are kept")
     ap.add_argument("--out", required=True, help="the combined Nifty CSV")
+    ap.add_argument("--symbol", default="NIFTY", help="index symbol in the bhavcopy: NIFTY or BANKNIFTY")
     ap.add_argument("--pause", type=float, default=0.4, help="seconds between requests")
     args = ap.parse_args()
     raw_dir = Path(args.raw_dir)
@@ -123,7 +124,7 @@ def main() -> None:
                     missing += 1
                 else:
                     got += 1
-                    for r in nifty_rows(path):
+                    for r in nifty_rows(path, args.symbol):
                         w.writerow(r)
                         rows += 1
                     if got % 50 == 0:
