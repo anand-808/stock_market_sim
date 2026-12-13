@@ -143,7 +143,9 @@ def multiday_pieces(modes):
     from optionselling import multiday_lab as ml
     df = pd.read_parquet(LAB / "multiday" / f"predicted{sfx('multiday')}.parquet")
     df = df[np.isfinite(df["p_lgbm"]) & (df["day"] >= EARLY)]
-    col = json.loads((LAB / "test_report.json").read_text(encoding="utf-8"))["multiday"]["col"]
+    rep = LAB / "test_report.json"          # Bank Nifty has no test report: Nifty's choice of column, made before its test
+    rep = rep if rep.exists() else ROOT / "data" / "lab" / "test_report.json"
+    col = json.loads(rep.read_text(encoding="utf-8"))["multiday"]["col"]
     defined = np.isfinite(df["max_loss"])
     sets = {"all": df, "hedged": df[defined], "buying": df[defined & (df["family"] == "buying")]}
     out = {}

@@ -785,7 +785,7 @@ def export_datasets(bars, out_dir, say=print, chain_csv=None) -> dict:
     def folder(name):
         f = out / name
         f.mkdir(exist_ok=True)
-        shutil.copy2(HISTORY_CSV, f / "raw_nifty_vix_daily.csv")
+        shutil.copy2(HISTORY_CSV, f / f"raw_{HISTORY_CSV.name}")
         if model_path(name).exists():
             shutil.copy2(model_path(name), f / f"{name}_model.json")
         return f

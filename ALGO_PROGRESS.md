@@ -449,3 +449,18 @@ the bhavcopy, then last Tuesday of the month), lab folder (`data/lab/banknifty`)
   381k outcomes; LightGBM + MLP fitted for validation, test and 2021-2024. Profile 1 (intraday model inside the
   user's limits, 0R bar): 2021 +10.6k, 2022 -25.1k, 2023 -23.1k, 2024 +1.2k, 2025 +12.2k, 2026 to Aug -8.2k,
   test 10 Aug-11 Dec 2026 9 trades +1.7k. No edge on Bank Nifty intraday.
+- Multi-day lab (after the expiry fix: real Bank Nifty expiries, weekly to Nov 2024 then monthly): 376,257
+  cases over 1,862 sessions 2019-2026; sold structures +0.03..0.07R on average, bought ones -0.04..-0.06R.
+- Profiles on Bank Nifty (same search rules and periods as Nifty; Bank Nifty lot 30; multi-day column p_dl as
+  Nifty's report chose before its test). Year results (trades, net Rs, deepest fall):
+  | profile | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | test 10 Aug-11 Dec 2026 |
+  |---|---|---|---|---|---|---|---|
+  | 1 intraday | 50 +10.6k | 27 -25.1k | 65 -23.1k | 18 +1.2k | 50 +12.2k | 36 -6.4k | 9 +1.7k |
+  | 2 combined | 124 +2.19L | 185 +2.42L | 213 +1.12L | 125 +62.7k | 92 +34.0k | 46 +4.3k | 20 -37.9k |
+  | 3 hedged | 19 -63.6k | 17 -3.7k | 18 +30.1k | 5 -10.0k | 23 +49.2k | 7 +25.9k | 2 +11.3k |
+  | 4 combined+intraday | 129 +2.42L | 184 +2.65L | 216 +1.12L | 128 +77.7k | 96 +38.2k | 55 +24.7k | 21 -41.5k |
+  Reading: the edge is in the weekly-expiry years and fades in the monthly-only era (2025-26), as the plan warned;
+  the unseen test loses on Profiles 2 and 4 (BTST -34.8k). Nothing here passes the gate for live use; at most
+  shadow books. Profile 3 (hedged) is the only one positive in the monthly era, on 30 trades.
+- Live models exported to trained/banknifty/algo_models (intraday 210 trees, BTST and multi-day 5-seed MLPs,
+  numpy matches the source to 5e-7); loading all three adds 17 MB (fits the 1 GB server, not deployed).

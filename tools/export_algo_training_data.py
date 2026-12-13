@@ -82,7 +82,33 @@ def filter_dataset_files(folder: Path) -> int:
     return (folder / "filter_dataset.parquet").stat().st_size + (folder / "filter_seq.npy").stat().st_size
 
 
+def main_other_index(u) -> None:
+    """Bank Nifty (OPTIONSELLING_UNDERLYING=banknifty): its minute bars, model inputs, every lab's cases, outcomes
+    and walk-forward predictions, and its live models, under Downloads/optionselling_training_data/<key>/."""
+    out = OUT / u.key
+    sizes = {"minute": copy(DATA / "minute" / f"{u.minute_series}.parquet", out / "minute" / f"{u.minute_series}.parquet")
+             + copy(DATA / "minute" / "vix_5m.parquet", out / "minute" / "vix_5m.parquet"),
+             "algo_inputs": copy(u.model_dir / "inputs_full.parquet", out / "algo_inputs" / "inputs_full.parquet")}
+    for lab in ("trade_lab", "btst", "multiday"):
+        sizes[f"algo_{lab}"] = copy(u.lab_dir / lab, out / f"algo_{lab}")
+    sizes["algo_rules"] = sum(copy(p, out / "algo_rules" / p.name) for p in u.lab_dir.glob("*.pkl"))
+    sizes["algo_profiles"] = sum(copy(p, out / "algo_profiles" / p.name) for p in u.lab_dir.glob("profile*.json"))
+    sizes["algo_live_models"] = copy(u.trained_dir / "algo_models", out / "algo_live_models")
+    (out / "README_algo.md").write_text(
+        f"# {u.name} algo training data ({datetime.now():%d %b %Y %H:%M})\n\n"
+        "minute: 1-minute index bars (Kite) and India VIX 5-minute bars. algo_inputs: the minute model inputs.\n"
+        "algo_rules: starter-rule walk-forward results (pickles). algo_trade_lab / algo_btst / algo_multiday: each "
+        "lab's candidates or cases, outcomes and walk-forward predictions. algo_profiles: the profile books. "
+        "algo_live_models: the numpy models a live desk would load. Option prices are the estimator's "
+        "(no recorded Bank Nifty candles).\n", encoding="utf-8")
+    for k, v in sizes.items():
+        print(f"  {k:18s} {v / 1e6:8.1f} MB")
+
+
 def main() -> None:
+    from optionselling.underlyings import ACTIVE
+    if not ACTIVE.is_nifty:
+        return main_other_index(ACTIVE)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--skip-filter", action="store_true", help="don't rebuild the filter rows (needs ~1 minute)")
