@@ -445,3 +445,7 @@ the bhavcopy, then last Tuesday of the month), lab folder (`data/lab/banknifty`)
   choice -16.4 lakh. Fine-tuning the Nifty network (pretrain on Nifty's 105k BTST rows before each year, then
   Bank Nifty at lr 3e-4) did not beat the network trained on Bank Nifty alone (daily best above 0: 0.016R vs 0.056R
   a trade; rank correlation the same 0.238): not adopted.
+- Intraday trade lab: 17,344 candidates 2018-2026 (14,710 intraday, 2,200 condor/butterfly, 217 BTST, 217 swing),
+  381k outcomes; LightGBM + MLP fitted for validation, test and 2021-2024. Profile 1 (intraday model inside the
+  user's limits, 0R bar): 2021 +10.6k, 2022 -25.1k, 2023 -23.1k, 2024 +1.2k, 2025 +12.2k, 2026 to Aug -8.2k,
+  test 10 Aug-11 Dec 2026 9 trades +1.7k. No edge on Bank Nifty intraday.

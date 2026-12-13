@@ -29,6 +29,7 @@ from typing import Callable
 from .clock import is_operating_day, localize, market_zone, now_local, session_bounds, tau_years
 from .config import DEFAULT, Settings
 from .model import ChainFrame, ChainRow, Kind, as_float, finite
+from .underlyings import ACTIVE as _ACTIVE_UNDERLYING
 from .pricing import black_76_value
 
 log = logging.getLogger(__name__)
@@ -355,6 +356,7 @@ class IndstocksFeed(_APIFeed):
     BASE_URL = "https://api.indstocks.com"
     WS_URL = "wss://ws-prices.indstocks.com/api/v1/ws/prices"
     NIFTY_INDEX_ID = "40000001"
+    INDEX_IDS = {"NIFTY": "40000001", "BANKNIFTY": "40000003"}   # NIDX scrip ids of the option underlyings
     # The index strip at the top of the market page: (key, name, REST scrip code).
     INDEX_QUOTES = (("NIFTY", "Nifty 50", "NIDX_40000001"), ("BANKNIFTY", "Bank Nifty", "NIDX_40000003"),
                     ("SENSEX", "Sensex", "BIDX_40000006"))
@@ -363,8 +365,8 @@ class IndstocksFeed(_APIFeed):
     def __init__(
         self,
         token: str | None = None,
-        underlying: str = "NIFTY",
-        underlying_id: str = NIFTY_INDEX_ID,
+        underlying: str | None = None,
+        underlying_id: str | None = None,
         expiries: int = 2,
         strikes_each_side: int = 20,
         cache_dir: str | Path = "data/instruments",
@@ -377,8 +379,8 @@ class IndstocksFeed(_APIFeed):
     ):
         super().__init__(client=None, expiries=expiries, strikes_each_side=strikes_each_side)
         self.cfg = cfg
-        self.underlying = underlying.upper()
-        self.underlying_id = str(underlying_id)
+        self.underlying = (underlying or _ACTIVE_UNDERLYING.fo_symbol).upper()
+        self.underlying_id = str(underlying_id or self.INDEX_IDS.get(self.underlying, self.NIFTY_INDEX_ID))
         self.cache_dir = Path(cache_dir)
         self._http_get = http_get
         self._sleep = _wallclock.sleep   # replaced in tests
@@ -852,7 +854,7 @@ class IndstocksFeed(_APIFeed):
         """Nifty's day open, high, low and last price and the India VIX last price from /market/quotes/full
         (the exchange's own figures; after the close the last price is the close)."""
         self._require_token()
-        nifty, vix = f"NIDX_{self.NIFTY_INDEX_ID}", f"NIDX_{self._vix_id or '40000107'}"
+        nifty, vix = f"NIDX_{self.underlying_id}", f"NIDX_{self._vix_id or '40000107'}"
         resp = self._get("/market/quotes/full", params={"scrip-codes": f"{nifty},{vix}"}, timeout=15.0)
         data = (resp.json() or {}).get("data") or {}
         n, v = data.get(nifty) or {}, data.get(vix) or {}

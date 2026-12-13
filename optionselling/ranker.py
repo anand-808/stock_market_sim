@@ -57,7 +57,11 @@ def _d(x) -> date:
 
 def expiry_index(days: list[date], t: int) -> int | None:
     """Index of the weekly expiry after day t: the Thursday (Tuesday from September 2025) after it, or the last
-    session before that when it is a holiday."""
+    session before that when it is a holiday. Bank Nifty: its next real expiry after day t (weekly to Nov 2024,
+    monthly since), from the bhavcopy calendar."""
+    from .underlyings import ACTIVE
+    if not ACTIVE.is_nifty:
+        return _calendar_expiry_index(days, t)
     d = days[t]
     weekday = 1 if d >= TUESDAY_FROM else 3
     nominal = d + timedelta(days=(weekday - d.weekday()) % 7 or 7)
@@ -67,6 +71,22 @@ def expiry_index(days: list[date], t: int) -> int | None:
             return i if nominal <= days[-1] else None
         nominal += timedelta(days=7)
     return None
+
+
+_CAL: dict[tuple, list[date]] = {}
+
+
+def _calendar_expiry_index(days: list[date], t: int) -> int | None:
+    from .underlyings import banknifty_expiry_calendar
+    key = (days[0], days[-1], len(days))
+    if key not in _CAL:
+        _CAL[key] = banknifty_expiry_calendar(days, days[0], days[-1] + timedelta(days=60))
+    cal = _CAL[key]
+    k = bisect_right(cal, days[t])                  # first expiry strictly after day t
+    if k >= len(cal) or cal[k] > days[-1]:
+        return None
+    i = bisect_right(days, cal[k]) - 1
+    return i if i > t else None
 
 
 def smile_iv(strike: float, fwd: float, vix: float) -> float:
@@ -416,7 +436,7 @@ CORE = ("short_straddle", "short_strangle", "iron_condor", "iron_butterfly", "bu
 TREE_PARAMS = dict(n_trees=300, learning_rate=0.05, max_depth=3, min_leaf=300, subsample=0.8, early_stop=40,
                    clip=0.005, seed=1)
 LABEL_CLIP = 1.5        # results beyond 150% of capital either way are counted as 150%
-FIRST_TEST_YEAR = 2014  # walk-forward scores every year from here, each with a model fitted on the years before
+FIRST_TEST_YEAR = 2014 if __import__("optionselling.underlyings", fromlist=["ACTIVE"]).ACTIVE.is_nifty else 2017  # walk-forward scores every year from here (Bank Nifty: weekly options from mid 2016)
 
 
 class Ranker:
