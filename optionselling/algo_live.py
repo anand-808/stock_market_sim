@@ -527,7 +527,7 @@ class Models:
             if tpl is None:
                 continue
             try:
-                b = build(tpl, priced, expiry, cfg=ctx.cfg)
+                b = build(tpl, priced, expiry, multiple=LOT, cfg=ctx.cfg)   # Nifty lot 65 since 30 Dec 2025
             except (ValueError, KeyError):
                 continue
             lv = rr_exit(b)
