@@ -674,7 +674,7 @@ class LiveSims:
         for r in self.rows("sim = ?", (s["id"],)):
             style = "swing" if r["style"] in ("neutral", "multiday") else r["style"]
             if r["status"] == "closed":
-                b.closed.append(ClosedTrade(datetime.fromtimestamp(r["exit_ts"] + IST).date() if r["exit_ts"] else
+                b.closed.append(ClosedTrade(_ist(r["exit_ts"]).date() if r["exit_ts"] else
                                             ctx.today, float(r["net"] or 0), style))
             else:
                 b.open_styles.append(style)
@@ -787,7 +787,7 @@ class LiveSims:
                          buying=inst in ("buy", "debit_spread"), premium=float(prem), loss_per_unit=v["risk"] / LOT,
                          gain_per_unit=v["rr"] * v["risk"] / LOT, lot_size=LOT, margin_per_lot=float(v["margin"]),
                          expected_r=float(v["pred"]),
-                         until=datetime.fromtimestamp(c["last_ts"] + IST).replace(tzinfo=None) - timedelta(hours=0))
+                         until=_ist(c["last_ts"]))
 
     def _open(self, s: dict, c: dict, v: dict, lots: int, ctx: Ctx) -> dict:
         u = ctx.spot
@@ -913,7 +913,7 @@ class LiveSims:
         with self.lock:
             dec = self.conn.execute("SELECT ts, sim, piece, text FROM live_decisions ORDER BY ts DESC LIMIT 400").fetchall()
         out = []
-        today = today or datetime.utcfromtimestamp(datetime.now().timestamp() + IST).date()
+        today = today or _ist(datetime.now().timestamp()).date()
         for s in self.sims:
             mine = [r for r in all_rows if r["sim"] == s["id"]]
             closed = [r for r in mine if r["status"] == "closed"]
@@ -922,7 +922,7 @@ class LiveSims:
             eq = np.cumsum(nets) if nets else np.array([0.0])
             dd = float(np.min(eq - np.maximum.accumulate(np.r_[0.0, eq])[1:])) if nets else 0.0
             day_net = sum(float(r["net"] or 0) for r in closed if r["exit_ts"] and
-                          datetime.fromtimestamp(r["exit_ts"] + IST).date() == today)
+                          _ist(r["exit_ts"]).date() == today)
             out.append({"id": s["id"], "profile": s["profile"], "name": s["name"], "rules": rules_text(s),
                         "capital": CAPITAL, "net": round(sum(nets)), "open_pnl": round(sum(float(r["mark"] or 0) for r in open_)),
                         "today": round(day_net), "trades": len(closed), "open": len(open_),
@@ -932,6 +932,11 @@ class LiveSims:
         return {"sims": out, "status": self.status,
                 "models": {k: bool(getattr(self.models, k, None)) for k in ("intraday", "btst", "multiday")}
                 if self.models else None}
+
+
+def _ist(epoch: float) -> datetime:
+    """Naive India time of an epoch, whatever the computer's own time zone."""
+    return datetime(1970, 1, 1) + timedelta(seconds=float(epoch) + IST)
 
 
 def _card(r: dict) -> dict:
