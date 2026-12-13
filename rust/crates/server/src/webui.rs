@@ -1,0 +1,1377 @@
+//! The HTTP layer of optionselling/webui.py: `handle_request` (the routing table from method and path to the
+//! desk), `make_handler` (login gate, auth routes, static files, JSON answers with gzip, the live price
+//! stream), `BackgroundRunner`, `DeskHTTPServer`, `make_server` and `serve`.
+//!
+//! The desk itself (Python's `DeskState`) is the [`Desk`] trait: one method per DeskState method the
+//! router and server call, with the same arguments. Each returns the JSON payload or a [`DeskError`] that
+//! stands for the Python exception class the router tells apart.
+//!
+//! The server is a small blocking HTTP/1.1 server on `std::net`: one thread per connection (keep-alive, so
+//! Caddy reuses its connections), a cap on connections and on requests working in the desk at once, and the
+//! live price stream (`/data/stream`) on its connection's own thread.
+
+use std::io::{self, BufReader, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use chrono::NaiveDate;
+use misc::desk_login::{cleared_cookie, cookie_token, session_cookie, LoginSL};
+use parking_lot::{Condvar, Mutex};
+use serde_json::{json, Map, Value};
+
+use crate::assets::{not_modified, static_name, Assets, StaticSource};
+use crate::http1::{self, BodyFraming, ReadHead, Request, Responder};
+use crate::pyjson_io;
+use crate::pystd::{date_fromisoformat, datetime_fromisoformat, py_int, urlparse, PyDateTime, Query};
+
+/// Paths open without a login.
+pub const OPEN_PATHS: [&str; 7] = ["/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"];
+pub const MAX_BODY_BYTES: usize = 1_000_000;
+/// desk_merge.MAX_IMPORT_BYTES (the /data/import body limit).
+pub const MAX_IMPORT_BYTES: usize = 20_000_000;
+/// JSON answers larger than this go out gzipped when the browser accepts it.
+pub const GZIP_MIN_BYTES: usize = 2048;
+/// How often the server saves its session to disk when it changed.
+pub const SESSION_SAVE_SECONDS: f64 = 15.0;
+/// Endpoints that talk to a live broker (answered with an explanation by the offline phone build).
+pub const BROKER_PATHS: [&str; 6] = ["/data/broker", "/data/groww", "/data/search", "/data/quote", "/data/watch", "/data/stream"];
+
+// ---- the desk -----------------------------------------------------------------------------------------------
+
+/// A Python exception out of a desk method, by the class the HTTP layer tells apart.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeskError {
+    /// `TokenExpiredError`: 401 with `needs_token`.
+    TokenExpired(String),
+    /// `ValueError` or `BrokerConfigError` (and its subclasses, such as LiveOrdersDisabled): 400.
+    BadRequest(String),
+    /// Any other exception: 500 with "ClassName: message".
+    Internal { kind: String, message: String },
+    /// The payload held NaN or an infinity: Python returns it and then fails in `json.dumps(allow_nan=False)`.
+    NonFinite(f64),
+}
+
+impl DeskError {
+    pub fn internal(kind: &str, message: impl Into<String>) -> DeskError {
+        DeskError::Internal { kind: kind.into(), message: message.into() }
+    }
+    pub fn bad(message: impl Into<String>) -> DeskError {
+        DeskError::BadRequest(message.into())
+    }
+    /// "ClassName: message" as `f"{type(err).__name__}: {err}"`.
+    pub fn with_kind(&self) -> String {
+        match self {
+            DeskError::TokenExpired(m) => format!("TokenExpiredError: {m}"),
+            DeskError::BadRequest(m) => format!("ValueError: {m}"),
+            DeskError::Internal { kind, message } => format!("{kind}: {message}"),
+            DeskError::NonFinite(x) => format!("ValueError: {}", nonfinite_text(*x)),
+        }
+    }
+}
+
+impl std::fmt::Display for DeskError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DeskError::TokenExpired(m) | DeskError::BadRequest(m) => f.write_str(m),
+            DeskError::Internal { message, .. } => f.write_str(message),
+            DeskError::NonFinite(x) => f.write_str(&nonfinite_text(*x)),
+        }
+    }
+}
+
+impl std::error::Error for DeskError {}
+
+/// `json.dumps(allow_nan=False)`'s complaint.
+pub fn nonfinite_text(x: f64) -> String {
+    let r = if x.is_nan() {
+        "nan"
+    } else if x > 0.0 {
+        "inf"
+    } else {
+        "-inf"
+    };
+    format!("Out of range float values are not JSON compliant: {r}")
+}
+
+pub type DeskResult = Result<Value, DeskError>;
+
+/// What the HTTP layer needs from the desk (Python's `DeskState`). Methods take the arguments
+/// `handle_request` passes; each returns the JSON payload (a dict in Python).
+pub trait Desk: Send + Sync + 'static {
+    // -- GET routes
+    fn broker_status(&self) -> DeskResult;
+    fn groww_status(&self) -> DeskResult;
+    fn simlab_state(&self, source_mode: Option<&str>) -> DeskResult;
+    fn autorun_status(&self, since: Option<i64>) -> DeskResult;
+    fn search(&self, q: &str, limit: i64) -> DeskResult;
+    fn simlab_index_strip(&self) -> DeskResult;
+    fn lookup_quote(&self, code: &str) -> DeskResult;
+    /// `state.seed`
+    fn seed(&self) -> i64;
+    fn reset(&self, seed: i64) -> Result<(), DeskError>;
+    fn advance(&self) -> Result<(), DeskError>;
+    fn synthetic_view(&self) -> DeskResult;
+    fn models_page(&self) -> DeskResult;
+    fn track_record_page(&self) -> DeskResult;
+    /// `stored_view(localize(datetime.fromisoformat(at), state.cfg))`: localize with [`PyDateTime::localize`].
+    fn stored_view(&self, at: Option<PyDateTime>) -> DeskResult;
+    fn notify_status(&self) -> DeskResult;
+    fn captures(&self, day: Option<NaiveDate>) -> DeskResult;
+    fn opening_runs(&self) -> DeskResult;
+    fn chart_data(&self, days: i64, rule: Option<&str>) -> DeskResult;
+    fn algo_view(&self) -> DeskResult;
+    fn footprint_view(&self, query: &Query) -> DeskResult;
+    fn health(&self) -> DeskResult;
+    /// `desk_merge.export_bundle(state, source)`
+    fn export_bundle(&self, source: &str) -> DeskResult;
+    fn trade_history(&self, limit: i64) -> DeskResult;
+    fn coverage(&self, start: Option<NaiveDate>, end: Option<NaiveDate>) -> DeskResult;
+    // -- POST routes (the parsed JSON body; any JSON value, as json.loads returns it)
+    fn view(&self, req: &Value) -> DeskResult;
+    fn configure_broker(&self, req: &Value) -> DeskResult;
+    /// GET /data/groww?sync=1 passes {"action": "sync", "segment": ...}
+    fn groww_action(&self, req: &Value) -> DeskResult;
+    fn simlab_action(&self, req: &Value) -> DeskResult;
+    fn autorun_action(&self, req: &Value) -> DeskResult;
+    fn watch_action(&self, req: &Value) -> DeskResult;
+    fn notify_action(&self, req: &Value) -> DeskResult;
+    fn opening_action(&self, req: &Value) -> DeskResult;
+    fn algo_action(&self, req: &Value) -> DeskResult;
+    /// `desk_merge.import_bundle(state, req.get("bundle") or req, req.get("prefix") or "P-")`
+    fn import_bundle(&self, bundle: &Value, prefix: &Value) -> DeskResult;
+    fn history_action(&self, req: &Value, offline: bool) -> DeskResult;
+    fn fill_demo(&self, days: i64) -> DeskResult;
+    // -- the live stream
+    fn stream_snapshot(&self) -> DeskResult;
+    /// Wait on `state._tick_cond` for up to `timeout` (woken by new ticks and by `close`).
+    fn wait_tick(&self, timeout: Duration);
+    /// `state._closed`
+    fn is_closed(&self) -> bool;
+    // -- server state
+    /// `state.dirty`: something changed since the session was last saved.
+    fn is_dirty(&self) -> bool;
+    fn set_dirty(&self, dirty: bool);
+    /// `state.background`: the server's runner is beating.
+    fn set_background(&self, on: bool);
+    /// One beat (`background_tick`): the server's auto step, SimLab live-paper checks, ...
+    fn background_tick(&self) -> Result<i64, DeskError>;
+    /// `save_session(state, path, SERVER_SESSION_ATTRS)`
+    fn save_session(&self, path: &Path) -> bool;
+    /// `state.close()`
+    fn close(&self);
+    /// A notifier was given (`make_server(notifier=...)`): login lockouts are sent too.
+    fn has_notifier(&self) -> bool;
+    /// `state._notify(category, text, key=key, cooldown=cooldown)`
+    fn notify(&self, category: &str, text: &str, key: Option<&str>, cooldown: Option<f64>);
+    // -- serve() start-up hooks
+    /// The SQLite file, None for ":memory:".
+    fn db_path(&self) -> Option<PathBuf>;
+    /// `state.history_auto = ...`
+    fn set_history_auto(&self, _on: bool) {}
+    /// `trained.seed_daily_bars` and `seed_events_and_cues` on the desk's store: (days added, events, cue days).
+    fn seed_trained(&self) -> Result<(i64, i64, i64), DeskError> {
+        Ok((0, 0, 0))
+    }
+    fn start_track_replay(&self) {}
+    /// `state.session_path = ...`
+    fn set_session_path(&self, _path: Option<PathBuf>) {}
+    /// `restore_session(state, path, SERVER_SESSION_ATTRS, check=session_works)`: true when carried on.
+    fn restore_session(&self, _path: &Path, _check: &dyn Fn(&Self) -> Result<(), String>) -> bool {
+        false
+    }
+    /// `state.simlab.state()` (raises when a restored session cannot drive SimLab).
+    fn simlab_check(&self) -> Result<(), DeskError> {
+        Ok(())
+    }
+    /// "market clock 2026-12-01 11:07, server auto step on" for the restart message.
+    fn restore_summary(&self) -> String {
+        String::new()
+    }
+}
+
+/// What `handle_request` answers with.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Payload {
+    Json(Value),
+    /// A payload holding this non-finite float (Python fails when it encodes the answer).
+    NonFinite(f64),
+}
+
+impl Payload {
+    pub fn json(&self) -> Option<&Value> {
+        match self {
+            Payload::Json(v) => Some(v),
+            Payload::NonFinite(_) => None,
+        }
+    }
+}
+
+fn type_name(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "NoneType",
+        Value::Bool(_) => "bool",
+        Value::Number(n) if n.is_f64() => "float",
+        Value::Number(_) => "int",
+        Value::String(_) => "str",
+        Value::Array(_) => "list",
+        Value::Object(_) => "dict",
+    }
+}
+
+/// `value.get(key)` on a parsed body: AttributeError when it is not a dict.
+pub fn py_get<'a>(v: &'a Value, key: &str) -> Result<Option<&'a Value>, DeskError> {
+    match v {
+        Value::Object(m) => Ok(m.get(key)),
+        other => Err(DeskError::internal("AttributeError", format!("'{}' object has no attribute 'get'", type_name(other)))),
+    }
+}
+
+fn load_err(e: pyjson_io::LoadError) -> DeskError {
+    if e.is_value_error() {
+        DeskError::BadRequest(e.message)
+    } else {
+        DeskError::internal(e.kind, e.message)
+    }
+}
+
+fn int_arg(text: &str) -> Result<i64, DeskError> {
+    py_int(text).map_err(DeskError::BadRequest)
+}
+
+/// Route one request to the desk and return (status, JSON payload) — webui.handle_request.
+pub fn handle_request<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8], offline: bool) -> (u16, Payload) {
+    match route(state, method, raw_path, body, offline) {
+        Ok((status, v)) => (status, Payload::Json(v)),
+        Err(DeskError::NonFinite(x)) => (200, Payload::NonFinite(x)),
+        Err(DeskError::TokenExpired(m)) => (401, Payload::Json(json!({"error": m, "needs_token": true}))),
+        Err(DeskError::BadRequest(m)) => (400, Payload::Json(json!({"error": m}))),
+        Err(e @ DeskError::Internal { .. }) => {
+            log::error!("desk request failed: {}", e.with_kind());
+            (500, Payload::Json(json!({"error": e.with_kind()})))
+        }
+    }
+}
+
+fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8], offline: bool) -> Result<(u16, Value), DeskError> {
+    let url = urlparse(raw_path).map_err(DeskError::BadRequest)?;
+    let query = Query::parse(&url.query);
+    let path = url.path.as_str();
+    let read_json = || -> Result<Value, DeskError> {
+        let limit = if path == "/data/import" { MAX_IMPORT_BYTES } else { MAX_BODY_BYTES };
+        if body.len() > limit {
+            return Err(DeskError::bad("request too large"));
+        }
+        pyjson_io::loads(if body.is_empty() { b"{}" } else { body }).map_err(load_err)
+    };
+    let first = |name: &str| query.first(name);
+    if offline && BROKER_PATHS.contains(&path) {
+        return Ok((
+            501,
+            json!({"error": "Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data."}),
+        ));
+    }
+    if method == "GET" {
+        match path {
+            "/data/broker" => return Ok((200, state.broker_status()?)),
+            "/data/groww" => {
+                if first("sync") == Some("1") {
+                    let seg = first("segment").unwrap_or("FNO");
+                    return Ok((200, state.groww_action(&json!({"action": "sync", "segment": seg}))?));
+                }
+                return Ok((200, state.groww_status()?));
+            }
+            "/data/simlab" => return Ok((200, state.simlab_state(first("source_mode"))?)),
+            "/data/autorun" => {
+                let since = match first("since") {
+                    None | Some("") => None,
+                    Some(s) => Some(int_arg(s)?),
+                };
+                return Ok((200, state.autorun_status(since)?));
+            }
+            "/data/search" => {
+                let q = first("q").unwrap_or("");
+                let limit = match first("limit") {
+                    Some(s) => int_arg(s)?,
+                    None => 25,
+                };
+                return Ok((200, state.search(q, limit.min(60).max(1))?));
+            }
+            "/data/indices" => {
+                if first("for").unwrap_or("simlab") != "simlab" {
+                    return Err(DeskError::bad("indices: for must be simlab (the market pages get them with /data/view)"));
+                }
+                return Ok((200, state.simlab_index_strip()?));
+            }
+            "/data/quote" => {
+                let code = first("code").unwrap_or("");
+                if code.is_empty() {
+                    return Err(DeskError::bad("code query parameter is required"));
+                }
+                return Ok((200, state.lookup_quote(code)?));
+            }
+            "/data/synthetic" => {
+                let seed_text = state.seed().to_string();
+                if first("reset") == Some("1") || first("seed").is_some_and(|s| s != seed_text) {
+                    let seed = match first("seed") {
+                        Some(s) => int_arg(s)?,
+                        None => state.seed(),
+                    };
+                    state.reset(seed)?;
+                } else if first("advance") == Some("1") {
+                    state.advance()?;
+                }
+                return Ok((200, state.synthetic_view()?));
+            }
+            "/data/models" => return Ok((200, state.models_page()?)),
+            "/data/track_record" => return Ok((200, state.track_record_page()?)),
+            "/data/stored" => {
+                let at = match first("at") {
+                    Some(a) => Some(datetime_fromisoformat(a).map_err(DeskError::BadRequest)?),
+                    None => None,
+                };
+                return Ok((200, state.stored_view(at)?));
+            }
+            "/data/notify" => return Ok((200, state.notify_status()?)),
+            "/data/captures" => {
+                let day = match first("day") {
+                    Some(d) => Some(date_fromisoformat(d).map_err(DeskError::BadRequest)?),
+                    None => None,
+                };
+                let mut view = state.captures(day)?;
+                if offline {
+                    match view.as_object_mut() {
+                        Some(m) => {
+                            m.insert("can_fetch".into(), Value::Bool(false));
+                        }
+                        None => {
+                            return Err(DeskError::internal(
+                                "TypeError",
+                                format!("'{}' object does not support item assignment", type_name(&view)),
+                            ))
+                        }
+                    }
+                }
+                return Ok((200, view));
+            }
+            "/data/opening" => return Ok((200, state.opening_runs()?)),
+            "/data/chart" => {
+                let days = int_arg(first("days").unwrap_or("5"))?;
+                let rule: String = first("rule").unwrap_or("").chars().take(64).collect();
+                return Ok((200, state.chart_data(days, if rule.is_empty() { None } else { Some(&rule) })?));
+            }
+            "/data/algo" => return Ok((200, state.algo_view()?)),
+            "/data/footprint" => return Ok((200, state.footprint_view(&query)?)),
+            "/data/health" => return Ok((200, state.health()?)),
+            "/data/export" => return Ok((200, state.export_bundle(first("source").unwrap_or("desk"))?)),
+            "/data/trades" => {
+                let limit = match first("limit") {
+                    Some(s) => int_arg(s)?,
+                    None => 200,
+                };
+                return Ok((200, state.trade_history(limit)?));
+            }
+            "/data/coverage" => {
+                let start = match first("start") {
+                    Some(s) => Some(date_fromisoformat(s).map_err(DeskError::BadRequest)?),
+                    None => None,
+                };
+                let end = match first("end") {
+                    Some(s) => Some(date_fromisoformat(s).map_err(DeskError::BadRequest)?),
+                    None => None,
+                };
+                return Ok((200, state.coverage(start, end)?));
+            }
+            _ => {}
+        }
+    } else if method == "POST" {
+        match path {
+            "/data/view" => return Ok((200, state.view(&read_json()?)?)),
+            "/data/broker" => return Ok((200, state.configure_broker(&read_json()?)?)),
+            "/data/groww" => return Ok((200, state.groww_action(&read_json()?)?)),
+            "/data/simlab" => return Ok((200, state.simlab_action(&read_json()?)?)),
+            "/data/autorun" => return Ok((200, state.autorun_action(&read_json()?)?)),
+            "/data/watch" => return Ok((200, state.watch_action(&read_json()?)?)),
+            "/data/notify" => return Ok((200, state.notify_action(&read_json()?)?)),
+            "/data/opening" => return Ok((200, state.opening_action(&read_json()?)?)),
+            "/data/algo" => return Ok((200, state.algo_action(&read_json()?)?)),
+            "/data/import" => {
+                let req = read_json()?;
+                let bundle = match py_get(&req, "bundle")? {
+                    Some(b) if dcore::pyjson::truthy(b) => b,
+                    _ => &req,
+                };
+                let default_prefix = Value::from("P-");
+                let prefix = match py_get(&req, "prefix")? {
+                    Some(p) if dcore::pyjson::truthy(p) => p,
+                    _ => &default_prefix,
+                };
+                return Ok((200, state.import_bundle(bundle, prefix)?));
+            }
+            "/data/history" => return Ok((200, state.history_action(&read_json()?, offline)?)),
+            "/data/fill-demo" => {
+                let days = match first("days") {
+                    Some(s) => int_arg(s)?,
+                    None => 3,
+                };
+                return Ok((200, state.fill_demo(days.min(20).max(1))?));
+            }
+            _ => {}
+        }
+    }
+    Ok((404, json!({"error": "not found"})))
+}
+
+// ---- the request handler ------------------------------------------------------------------------------------
+
+/// How the server runs (none of this exists in Python, which has no limits and no caching).
+#[derive(Clone, Debug)]
+pub struct ServerOptions {
+    /// Where the page's files come from.
+    pub static_source: StaticSource,
+    /// Static files with ETag/Last-Modified, "Cache-Control: no-cache", 304 answers and gzip. False sends
+    /// them exactly as Python does ("no-store", no validators, never compressed).
+    pub static_caching: bool,
+    /// Open connections at most (Caddy keeps a few; each open stream holds one).
+    pub max_connections: usize,
+    /// Requests working in the desk at once; more wait their turn (bounds memory on a small machine).
+    pub max_active: usize,
+    /// How long an idle keep-alive connection is kept.
+    pub idle_timeout: Duration,
+    /// Read/write timeout inside a request.
+    pub io_timeout: Duration,
+    /// Extra headers on every answer (Caddy adds the security headers in front of the desk).
+    pub extra_headers: Vec<(String, String)>,
+}
+
+impl Default for ServerOptions {
+    fn default() -> Self {
+        ServerOptions {
+            static_source: StaticSource::Embedded(crate::assets::default_static_dir()),
+            static_caching: true,
+            max_connections: 128,
+            max_active: 4,
+            idle_timeout: Duration::from_secs(75),
+            io_timeout: Duration::from_secs(30),
+            extra_headers: Vec::new(),
+        }
+    }
+}
+
+/// Counts requests working in the desk.
+struct Permits {
+    used: Mutex<usize>,
+    cv: Condvar,
+    max: usize,
+}
+
+impl Permits {
+    fn acquire(&self) -> PermitGuard<'_> {
+        let mut used = self.used.lock();
+        while *used >= self.max {
+            self.cv.wait(&mut used);
+        }
+        *used += 1;
+        PermitGuard(self)
+    }
+}
+
+struct PermitGuard<'a>(&'a Permits);
+
+impl Drop for PermitGuard<'_> {
+    fn drop(&mut self) {
+        *self.0.used.lock() -= 1;
+        self.0.cv.notify_one();
+    }
+}
+
+/// Byte buffers kept between answers (JSON text and its gzip), so a few hundred KB are not allocated and
+/// faulted in on every view.
+static BUFFERS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+const BUFFERS_KEEP: usize = 4;
+const BUFFER_MAX_KEEP: usize = 4 << 20;
+
+fn take_buf() -> Vec<u8> {
+    BUFFERS.lock().pop().unwrap_or_default()
+}
+
+fn give_buf(mut b: Vec<u8>) {
+    if b.capacity() > BUFFER_MAX_KEEP {
+        return;
+    }
+    b.clear();
+    let mut pool = BUFFERS.lock();
+    if pool.len() < BUFFERS_KEEP {
+        pool.push(b);
+    }
+}
+
+/// Everything a connection thread needs (Python's handler class closure).
+pub struct Shared<D: Desk> {
+    pub desk: Arc<D>,
+    pub sl: Option<Arc<LoginSL>>,
+    pub assets: Assets,
+    pub opts: ServerOptions,
+    /// `server._stop_event`
+    pub stop: AtomicBool,
+    permits: Permits,
+    conns: AtomicUsize,
+}
+
+impl<D: Desk> Shared<D> {
+    pub fn new(desk: Arc<D>, sl: Option<Arc<LoginSL>>, opts: ServerOptions) -> Shared<D> {
+        Shared {
+            desk,
+            sl,
+            assets: Assets::new(opts.static_source.clone()),
+            permits: Permits { used: Mutex::new(0), cv: Condvar::new(), max: opts.max_active.max(1) },
+            opts,
+            stop: AtomicBool::new(false),
+            conns: AtomicUsize::new(0),
+        }
+    }
+}
+
+/// A failure inside a handler, as the Python handler's except clauses see it.
+enum HErr {
+    /// The connection broke: nothing more is sent.
+    Io(io::Error),
+    /// A ValueError (or BrokerConfigError): POST answers 400 with the text, GET 500 with "ValueError: ...".
+    Value(String),
+    /// Any other exception, already "ClassName: message": 500.
+    Other(String),
+}
+
+impl From<io::Error> for HErr {
+    fn from(e: io::Error) -> Self {
+        HErr::Io(e)
+    }
+}
+
+fn desk_herr(e: DeskError) -> HErr {
+    match e {
+        DeskError::BadRequest(m) => HErr::Value(m),
+        DeskError::NonFinite(x) => HErr::Value(nonfinite_text(x)),
+        other => HErr::Other(other.with_kind()),
+    }
+}
+
+/// One request on one connection.
+struct Exchange<'a, D: Desk> {
+    sh: &'a Shared<D>,
+    reader: &'a mut BufReader<TcpStream>,
+    out: Responder<'a>,
+    req: &'a Request,
+    client: Option<String>,
+    /// the request body has been read (or there is none)
+    body_done: bool,
+    /// the connection is closed after this answer
+    close: bool,
+}
+
+const DRAIN_MAX: u64 = MAX_BODY_BYTES as u64;
+
+impl<D: Desk> Exchange<'_, D> {
+    fn accept_gzip(&self) -> bool {
+        self.req.header("Accept-Encoding").unwrap_or("").to_lowercase().contains("gzip")
+    }
+
+    /// Decide before an answer goes out whether the connection stays open, and say so to the client.
+    fn before_send(&mut self) {
+        let body_ok = self.body_done
+            || match self.req.body_framing() {
+                BodyFraming::None | BodyFraming::Chunked => true,
+                BodyFraming::Length(n) => n <= DRAIN_MAX,
+                BodyFraming::Unknown => false,
+            };
+        if !body_ok || self.sh.stop.load(Ordering::Relaxed) {
+            self.close = true;
+        }
+        self.out.announce_close = self.req.keep_alive && self.close;
+    }
+
+    fn send(&mut self, code: u16, headers: &[(&str, &str)], body: &[u8]) -> io::Result<()> {
+        self.before_send();
+        let reason = http1::status_text(code).0;
+        if self.sh.opts.extra_headers.is_empty() {
+            self.out.send(code, reason, headers, body)
+        } else {
+            let mut all: Vec<(&str, &str)> = headers.to_vec();
+            all.extend(self.sh.opts.extra_headers.iter().map(|(n, v)| (n.as_str(), v.as_str())));
+            self.out.send(code, reason, &all, body)
+        }
+    }
+
+    /// `_json(payload, status, headers)`: JSON text, gzipped (level 5) past 2048 bytes for browsers that take it.
+    fn json(&mut self, payload: &Value, status: u16, extra: &[(&str, &str)]) -> io::Result<()> {
+        let mut text = take_buf();
+        pyjson_io::dumps_into(payload, &mut text);
+        let result = if text.len() > GZIP_MIN_BYTES && self.accept_gzip() {
+            let mut gz = take_buf();
+            crate::gz::gzip_into(&text, 5, crate::gz::now_mtime(), &mut gz);
+            let len = gz.len().to_string();
+            let mut headers: Vec<(&str, &str)> = vec![
+                ("Content-Type", "application/json; charset=utf-8"),
+                ("Content-Length", &len),
+                ("Cache-Control", "no-store"),
+            ];
+            headers.extend_from_slice(extra);
+            headers.push(("Content-Encoding", "gzip"));
+            headers.push(("Vary", "Accept-Encoding"));
+            let r = self.send(status, &headers, &gz);
+            give_buf(gz);
+            r
+        } else {
+            let len = text.len().to_string();
+            let mut headers: Vec<(&str, &str)> =
+                vec![("Content-Type", "application/json; charset=utf-8"), ("Content-Length", &len), ("Cache-Control", "no-store")];
+            headers.extend_from_slice(extra);
+            self.send(status, &headers, &text)
+        };
+        give_buf(text);
+        result
+    }
+
+    fn error(&mut self, status: u16, message: &str) -> io::Result<()> {
+        self.json(&json!({ "error": message }), status, &[])
+    }
+
+    /// `_respond`: the (status, payload) of handle_request; a non-finite payload fails like json.dumps.
+    fn respond(&mut self, status: u16, payload: &Payload) -> Result<(), HErr> {
+        match payload {
+            Payload::Json(v) => Ok(self.json(v, status, &[])?),
+            Payload::NonFinite(x) => Err(HErr::Value(nonfinite_text(*x))),
+        }
+    }
+
+    // -- login
+
+    fn token(&self) -> Option<String> {
+        cookie_token(self.req.header("Cookie"))
+    }
+
+    fn logged_in(&self) -> bool {
+        match &self.sh.sl {
+            None => true,
+            Some(sl) => sl.valid(self.token().as_deref()),
+        }
+    }
+
+    fn redirect(&mut self, location: &str) -> io::Result<()> {
+        self.send(303, &[("Location", location), ("Content-Length", "0"), ("Cache-Control", "no-store")], b"")
+    }
+
+    /// True when the request may go on; otherwise the answer (login page or 401) is sent.
+    fn gate(&mut self, path: &str) -> io::Result<bool> {
+        if path == "/login" || path == "/login.html" {
+            if self.logged_in() {
+                self.redirect("/")?;
+                return Ok(false);
+            }
+            return Ok(true);
+        }
+        if OPEN_PATHS.contains(&path) || self.logged_in() {
+            return Ok(true);
+        }
+        if path == "/" || path == "/index.html" {
+            self.redirect("/login")?;
+        } else {
+            self.json(&json!({"error": "login needed", "login": true}), 401, &[])?;
+        }
+        Ok(false)
+    }
+
+    fn auth_status(&mut self) -> Result<(), HErr> {
+        let body = match &self.sh.sl {
+            None => json!({"login_required": false, "logged_in": true, "locked": false, "retry_after": 0}),
+            Some(sl) => {
+                let mut m = Map::new();
+                m.insert("login_required".into(), Value::Bool(true));
+                if let Value::Object(st) = sl.status(self.token().as_deref()) {
+                    m.extend(st);
+                }
+                Value::Object(m)
+            }
+        };
+        Ok(self.json(&body, 200, &[])?)
+    }
+
+    fn auth_login(&mut self) -> Result<(), HErr> {
+        let Some(sl) = self.sh.sl.clone() else {
+            return Ok(self.json(&json!({"ok": true, "login_required": false}), 200, &[])?);
+        };
+        let body = self.read_json_body()?;
+        let field = |name: &str| -> Result<String, HErr> {
+            match py_get(&body, name).map_err(desk_herr)? {
+                Some(v) => Ok(misc::util::py_str(v)),
+                None => Ok(String::new()),
+            }
+        };
+        let (username, password) = (field("username")?, field("password")?);
+        let result = sl.attempt(&username, &password, self.client.as_deref());
+        if result.ok {
+            let cookie = session_cookie(result.token.as_deref().unwrap_or(""), sl.session_seconds());
+            return Ok(self.json(&json!({"ok": true}), 200, &[("Set-Cookie", &cookie)])?);
+        }
+        if result.retry_after > 0.0 {
+            let wait = dcore::num::py_round(result.retry_after, 1);
+            let retry = ((result.retry_after + 0.999) as i64).to_string();
+            return Ok(self.json(
+                &json!({"error": result.message, "locked": true, "retry_after": wait}),
+                429,
+                &[("Retry-After", &retry)],
+            )?);
+        }
+        Ok(self.json(&json!({"error": result.message, "locked": false, "attempts_left": result.attempts_left}), 401, &[])?)
+    }
+
+    fn auth_logout(&mut self) -> Result<(), HErr> {
+        self.read_json_body()?; // read what was sent: closing with unread bytes resets the connection
+        if let Some(sl) = &self.sh.sl {
+            sl.logout(self.token().as_deref());
+        }
+        let cookie = cleared_cookie();
+        Ok(self.json(&json!({"ok": true}), 200, &[("Set-Cookie", &cookie)])?)
+    }
+
+    /// `int(self.headers.get("Content-Length") or 0)`
+    fn content_length(&self) -> Result<i64, HErr> {
+        match self.req.header("Content-Length") {
+            None | Some("") => Ok(0),
+            Some(v) => py_int(v).map_err(HErr::Value),
+        }
+    }
+
+    /// `self.rfile.read(length)` (a chunked body is read whole, up to the limit).
+    fn read_body(&mut self, length: i64, limit: usize) -> Result<Vec<u8>, HErr> {
+        if self.req.body_framing() == BodyFraming::Chunked {
+            let body = http1::read_chunked(self.reader, limit)?;
+            self.body_done = true;
+            return match body {
+                Some(b) => Ok(b),
+                None => {
+                    self.close = true;
+                    Err(HErr::Value("request too large".into()))
+                }
+            };
+        }
+        if length <= 0 {
+            if length < 0 {
+                self.close = true; // Python would read to the end of the stream
+            }
+            return Ok(Vec::new());
+        }
+        let body = http1::read_body(self.reader, length as usize)?;
+        self.body_done = true;
+        Ok(body)
+    }
+
+    fn read_json_body(&mut self) -> Result<Value, HErr> {
+        let length = self.content_length()?;
+        if length > MAX_BODY_BYTES as i64 {
+            return Err(HErr::Value("request too large".into()));
+        }
+        let body = self.read_body(length, MAX_BODY_BYTES)?;
+        pyjson_io::loads(if body.is_empty() { b"{}" } else { &body }).map_err(|e| desk_herr(load_err(e)))
+    }
+
+    // -- static files
+
+    fn static_file(&mut self, path: &str) -> Result<bool, HErr> {
+        let Some(name) = static_name(path) else { return Ok(false) };
+        let asset = self.sh.assets.get(name).map_err(HErr::Other)?;
+        if !self.sh.opts.static_caching {
+            let len = asset.bytes.len().to_string();
+            self.send(200, &[("Content-Type", asset.content_type), ("Content-Length", &len), ("Cache-Control", "no-store")], &asset.bytes)?;
+            return Ok(true);
+        }
+        let last_modified = http1::http_date(asset.mtime);
+        let gzip = self.accept_gzip();
+        let etag = if gzip { asset.etag_gz.as_str() } else { asset.etag.as_str() };
+        if not_modified(self.req.header("If-None-Match"), self.req.header("If-Modified-Since"), &asset) {
+            self.send(
+                304,
+                &[("Cache-Control", "no-cache"), ("ETag", etag), ("Last-Modified", &last_modified), ("Vary", "Accept-Encoding")],
+                b"",
+            )?;
+            return Ok(true);
+        }
+        let body: &[u8] = if gzip { &asset.gz } else { &asset.bytes };
+        let len = body.len().to_string();
+        let mut headers: Vec<(&str, &str)> = vec![
+            ("Content-Type", asset.content_type),
+            ("Content-Length", &len),
+            ("Cache-Control", "no-cache"),
+            ("ETag", etag),
+            ("Last-Modified", &last_modified),
+        ];
+        if gzip {
+            headers.push(("Content-Encoding", "gzip"));
+        }
+        headers.push(("Vary", "Accept-Encoding"));
+        self.send(200, &headers, body)?;
+        Ok(true)
+    }
+
+    // -- the live stream
+
+    fn sse(&mut self) -> Result<(), HErr> {
+        self.close = true;
+        self.send(
+            200,
+            &[("Content-Type", "text/event-stream; charset=utf-8"), ("Cache-Control", "no-cache"), ("Connection", "keep-alive")],
+            b"",
+        )?;
+        let desk = &self.sh.desk;
+        let mut last_seq = Value::from(-1);
+        let mut last_heartbeat = Instant::now();
+        let mut msg: Vec<u8> = Vec::new();
+        while !desk.is_closed() && !self.sh.stop.load(Ordering::Relaxed) {
+            let snap = desk.stream_snapshot().map_err(desk_herr)?;
+            let now = Instant::now();
+            let seq = match snap.get("seq") {
+                Some(s) => s.clone(),
+                None => return Err(HErr::Other("KeyError: 'seq'".into())),
+            };
+            let changed = seq != last_seq;
+            if changed || now.duration_since(last_heartbeat) >= Duration::from_secs(5) {
+                if changed {
+                    last_seq = seq;
+                }
+                msg.clear();
+                msg.extend_from_slice(b"event: ticks\ndata: ");
+                pyjson_io::dumps_into(&snap, &mut msg);
+                msg.extend_from_slice(b"\n\n");
+                if self.out.stream.write_all(&msg).and_then(|_| self.out.stream.flush()).is_err() {
+                    return Ok(());
+                }
+                last_heartbeat = now;
+            }
+            desk.wait_tick(Duration::from_millis(750));
+        }
+        Ok(())
+    }
+
+    // -- methods
+
+    fn do_get(&mut self) {
+        let Ok(url) = urlparse(&self.req.path) else {
+            self.close = true; // Python's handler raises before answering
+            return;
+        };
+        let path = url.path.as_str();
+        let result = (|| -> Result<(), HErr> {
+            if !self.gate(path)? {
+                return Ok(());
+            }
+            if path == "/auth/status" {
+                return self.auth_status();
+            }
+            if self.static_file(path)? {
+                return Ok(());
+            }
+            if path == "/data/stream" {
+                return self.sse();
+            }
+            let sh = self.sh;
+            let _permit = sh.permits.acquire();
+            let (status, payload) = handle_request(&*sh.desk, "GET", &self.req.path, b"", false);
+            if path.starts_with("/data/synthetic") || path.starts_with("/data/simlab") {
+                sh.desk.set_dirty(true); // these can move the market or trigger levels
+            }
+            self.respond(status, &payload)
+        })();
+        match result {
+            Ok(()) => {}
+            Err(HErr::Io(e)) => {
+                log::debug!("desk: the page closed the connection before the answer (GET {path}): {e}");
+                self.close = true;
+            }
+            Err(HErr::Value(m)) => self.fail(500, &format!("ValueError: {m}")),
+            Err(HErr::Other(m)) => self.fail(500, &m),
+        }
+    }
+
+    fn do_post(&mut self) {
+        let Ok(url) = urlparse(&self.req.path) else {
+            self.close = true;
+            return;
+        };
+        let path = url.path.as_str();
+        let result = (|| -> Result<(), HErr> {
+            if !self.gate(path)? {
+                return Ok(());
+            }
+            if path == "/auth/login" {
+                return self.auth_login();
+            }
+            if path == "/auth/logout" {
+                return self.auth_logout();
+            }
+            let length = self.content_length()?;
+            let limit = if path == "/data/import" { MAX_IMPORT_BYTES } else { MAX_BODY_BYTES };
+            if length > limit as i64 {
+                return Ok(self.error(400, "request too large")?);
+            }
+            let body = self.read_body(length, limit)?;
+            let sh = self.sh;
+            let _permit = sh.permits.acquire();
+            let (status, payload) = handle_request(&*sh.desk, "POST", &self.req.path, &body, false);
+            drop(body);
+            sh.desk.set_dirty(true);
+            self.respond(status, &payload)
+        })();
+        match result {
+            Ok(()) => {}
+            Err(HErr::Io(e)) => {
+                log::debug!("desk: the page closed the connection before the answer (POST {path}): {e}");
+                self.close = true;
+            }
+            Err(HErr::Value(m)) => self.fail(400, &m),
+            Err(HErr::Other(m)) => self.fail(500, &m),
+        }
+    }
+
+    fn fail(&mut self, status: u16, message: &str) {
+        if status >= 500 {
+            log::error!("desk request failed: {message}");
+        }
+        if self.error(status, message).is_err() {
+            self.close = true;
+        }
+    }
+
+    /// Read whatever body the handler left unread, so the next request starts in the right place.
+    fn finish(&mut self) {
+        if self.close || self.body_done {
+            return;
+        }
+        let ok = match self.req.body_framing() {
+            BodyFraming::None => true,
+            BodyFraming::Length(n) if n <= DRAIN_MAX => http1::discard(self.reader, n).is_ok(),
+            BodyFraming::Chunked => matches!(http1::read_chunked(self.reader, MAX_BODY_BYTES), Ok(Some(_))),
+            _ => false,
+        };
+        if !ok {
+            self.close = true;
+        }
+    }
+}
+
+/// Serve one connection: requests one after another while the client keeps it open.
+pub fn serve_connection<D: Desk>(sh: &Shared<D>, stream: TcpStream) {
+    let client = stream.peer_addr().ok().map(|a| a.ip().to_string());
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_write_timeout(Some(sh.opts.io_timeout));
+    let Ok(mut write) = stream.try_clone() else { return };
+    let mut reader = BufReader::with_capacity(8192, stream);
+    let mut line = Vec::with_capacity(256);
+    let mut head = Vec::with_capacity(512);
+    loop {
+        let _ = reader.get_ref().set_read_timeout(Some(sh.opts.idle_timeout));
+        let read = match http1::read_head(&mut reader, &mut line) {
+            Ok(r) => r,
+            Err(_) => return,
+        };
+        let _ = reader.get_ref().set_read_timeout(Some(sh.opts.io_timeout));
+        match read {
+            ReadHead::Nothing => return,
+            ReadHead::Error(e) => {
+                let mut out = Responder { stream: &mut write, bare: false, announce_close: false, head, last_code: 0, requestline: "" };
+                let _ = out.send_error(e.code, Some(&e.message), e.explain.as_deref(), false);
+                return;
+            }
+            ReadHead::Request(req) => {
+                if req.keep_alive && req.header("Expect").is_some_and(|v| v.eq_ignore_ascii_case("100-continue")) {
+                    let _ = write.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+                }
+                let out =
+                    Responder { stream: &mut write, bare: req.is_http09(), announce_close: false, head, last_code: 0, requestline: &req.requestline };
+                let mut ex = Exchange {
+                    sh,
+                    reader: &mut reader,
+                    out,
+                    req: &req,
+                    client: client.clone(),
+                    body_done: false,
+                    close: !req.keep_alive,
+                };
+                match req.command.as_str() {
+                    "GET" => ex.do_get(),
+                    "POST" => ex.do_post(),
+                    other => {
+                        let msg = format!("Unsupported method ({})", crate::pystd::py_repr_str(other));
+                        let _ = ex.out.send_error(501, Some(&msg), None, other == "HEAD");
+                        ex.close = true;
+                    }
+                }
+                ex.finish();
+                let close = ex.close;
+                head = std::mem::take(&mut ex.out.head);
+                if close || sh.stop.load(Ordering::Relaxed) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+// ---- background runner ----------------------------------------------------------------------------------------
+
+/// Keeps the desk working while no page is open, and keeps it saved: once a beat it calls
+/// `background_tick`, and when something changed it saves the session at most every SESSION_SAVE_SECONDS.
+pub struct BackgroundRunner<D: Desk> {
+    desk: Arc<D>,
+    pub session_path: Option<PathBuf>,
+    pub beat: Duration,
+    stop: Arc<(Mutex<bool>, Condvar)>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+    last_save: Arc<Mutex<Instant>>,
+}
+
+fn runner_save<D: Desk>(desk: &D, path: Option<&Path>, last_save: &Mutex<Instant>) -> bool {
+    let Some(path) = path else { return false };
+    desk.set_dirty(false);
+    let ok = desk.save_session(path);
+    if !ok {
+        desk.set_dirty(true);
+    }
+    *last_save.lock() = Instant::now();
+    ok
+}
+
+impl<D: Desk> BackgroundRunner<D> {
+    pub fn new(desk: Arc<D>, session_path: Option<PathBuf>, beat: Duration) -> Self {
+        BackgroundRunner {
+            desk,
+            session_path,
+            beat,
+            stop: Arc::new((Mutex::new(false), Condvar::new())),
+            thread: Mutex::new(None),
+            last_save: Arc::new(Mutex::new(Instant::now())),
+        }
+    }
+
+    pub fn start(&self) {
+        self.desk.set_background(true);
+        let (desk, stop, last_save, path, beat) =
+            (self.desk.clone(), self.stop.clone(), self.last_save.clone(), self.session_path.clone(), self.beat);
+        let handle = std::thread::Builder::new()
+            .name("desk-background".into())
+            .spawn(move || loop {
+                {
+                    let (lock, cv) = &*stop;
+                    let mut stopped = lock.lock();
+                    if !*stopped {
+                        cv.wait_for(&mut stopped, beat);
+                    }
+                    if *stopped {
+                        return;
+                    }
+                }
+                if let Err(e) = desk.background_tick() {
+                    log::error!("desk background beat failed: {}", e.with_kind());
+                }
+                if desk.is_dirty() && last_save.lock().elapsed().as_secs_f64() >= SESSION_SAVE_SECONDS {
+                    runner_save(&*desk, path.as_deref(), &last_save);
+                }
+            })
+            .expect("spawn the background thread");
+        *self.thread.lock() = Some(handle);
+    }
+
+    pub fn stop(&self) {
+        {
+            let (lock, cv) = &*self.stop;
+            *lock.lock() = true;
+            cv.notify_all();
+        }
+        if let Some(t) = self.thread.lock().take() {
+            let _ = t.join();
+        }
+        self.desk.set_background(false);
+        self.save();
+    }
+
+    pub fn save(&self) -> bool {
+        runner_save(&*self.desk, self.session_path.as_deref(), &self.last_save)
+    }
+}
+
+// ---- server -----------------------------------------------------------------------------------------------------
+
+/// The desk's HTTP server (DeskHTTPServer): accepts connections and gives each its own thread.
+pub struct DeskHttpServer<D: Desk> {
+    pub shared: Arc<Shared<D>>,
+    listener: TcpListener,
+    addr: SocketAddr,
+    runner: Mutex<Option<BackgroundRunner<D>>>,
+    desk_closed: AtomicBool,
+    serving: Mutex<bool>,
+    served: Condvar,
+}
+
+impl<D: Desk> DeskHttpServer<D> {
+    pub fn bind(desk: Arc<D>, host: &str, port: u16, sl: Option<LoginSL>, opts: ServerOptions) -> io::Result<Self> {
+        let addrs: Vec<SocketAddr> = (host, port).to_socket_addrs()?.collect();
+        let listener = TcpListener::bind(&addrs[..])?;
+        let addr = listener.local_addr()?;
+        Ok(DeskHttpServer {
+            shared: Arc::new(Shared::new(desk, sl.map(Arc::new), opts)),
+            listener,
+            addr,
+            runner: Mutex::new(None),
+            desk_closed: AtomicBool::new(false),
+            serving: Mutex::new(false),
+            served: Condvar::new(),
+        })
+    }
+
+    /// `server.server_address`
+    pub fn server_address(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// `server.desk_state`
+    pub fn desk(&self) -> &Arc<D> {
+        &self.shared.desk
+    }
+
+    pub fn login_sl(&self) -> Option<&Arc<LoginSL>> {
+        self.shared.sl.as_ref()
+    }
+
+    /// Keep the desk running (and saved to `session_path`) while no page is open.
+    pub fn start_background(&self, session_path: Option<PathBuf>, beat: Duration) {
+        let runner = BackgroundRunner::new(self.shared.desk.clone(), session_path, beat);
+        runner.start();
+        *self.runner.lock() = Some(runner);
+    }
+
+    fn stop_background(&self) {
+        let runner = self.runner.lock().take();
+        if let Some(r) = runner {
+            r.stop(); // saves the session before the store is closed
+        }
+    }
+
+    /// Accept connections until `shutdown`.
+    pub fn serve_forever(&self) {
+        *self.serving.lock() = true;
+        for stream in self.listener.incoming() {
+            if self.shared.stop.load(Ordering::SeqCst) {
+                break;
+            }
+            let Ok(stream) = stream else { continue };
+            let sh = self.shared.clone();
+            if sh.conns.fetch_add(1, Ordering::SeqCst) >= sh.opts.max_connections {
+                sh.conns.fetch_sub(1, Ordering::SeqCst);
+                let mut s = stream;
+                let _ = s.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                continue;
+            }
+            let spawned = std::thread::Builder::new().name("desk-conn".into()).spawn(move || {
+                serve_connection(&sh, stream);
+                sh.conns.fetch_sub(1, Ordering::SeqCst);
+            });
+            if spawned.is_err() {
+                self.shared.conns.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        *self.serving.lock() = false;
+        self.served.notify_all();
+    }
+
+    fn wake_accept(&self) {
+        let mut addr = self.addr;
+        if addr.ip().is_unspecified() {
+            addr.set_ip(if addr.is_ipv4() { [127, 0, 0, 1].into() } else { std::net::Ipv6Addr::LOCALHOST.into() });
+        }
+        let _ = TcpStream::connect_timeout(&addr, Duration::from_secs(1));
+    }
+
+    fn close_desk(&self) {
+        if !self.desk_closed.swap(true, Ordering::SeqCst) {
+            self.shared.desk.close();
+        }
+    }
+
+    /// Stop serving: the stream loops end, the background runner saves and stops, the desk closes.
+    pub fn shutdown(&self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        self.stop_background();
+        self.close_desk();
+        self.wake_accept();
+        let mut serving = self.serving.lock();
+        if *serving {
+            self.served.wait_for(&mut serving, Duration::from_secs(5));
+        }
+    }
+
+    pub fn server_close(&self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        self.stop_background();
+        self.close_desk();
+        if *self.serving.lock() {
+            self.wake_accept();
+        }
+    }
+
+    /// A request to stop from outside (a signal): ends `serve_forever`.
+    pub fn request_stop(&self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        self.wake_accept();
+    }
+}
+
+/// `make_server`: the desk behind an HTTP server on host:port. `login_sl=None` serves without a login.
+/// When the desk has a notifier, a login lockout is sent as a "login" notification.
+pub fn make_server<D: Desk>(desk: Arc<D>, host: &str, port: u16, login_sl: Option<LoginSL>, opts: ServerOptions) -> io::Result<DeskHttpServer<D>> {
+    let mut sl = login_sl;
+    if let Some(sl) = sl.as_mut() {
+        if desk.has_notifier() && sl.on_lockout.is_none() {
+            let d = desk.clone();
+            sl.on_lockout = Some(Box::new(move |seconds: f64, client: Option<&str>| {
+                let from = match client {
+                    Some(c) if !c.is_empty() => format!(" (from {c})"),
+                    _ => String::new(),
+                };
+                let text =
+                    format!("desk login locked for {} s after repeated wrong passwords{from}.", (seconds + 0.999) as i64);
+                d.notify("login", &text, None, Some(0.0));
+            }));
+        }
+    }
+    DeskHttpServer::bind(desk, host, port, sl, opts)
+}
+
+/// Raises (Err) when a restored session cannot drive the desk (the page's main reads).
+pub fn session_works<D: Desk + ?Sized>(state: &D) -> Result<(), String> {
+    state.simlab_check().map_err(|e| e.with_kind())?;
+    for path in ["/data/trades", "/data/simlab"] {
+        let (status, payload) = handle_request(state, "GET", path, b"", false);
+        if status >= 500 {
+            let text = payload.json().map(misc::util::py_repr).unwrap_or_default();
+            return Err(format!("GET {path} failed after restore: {text}"));
+        }
+    }
+    Ok(())
+}
+
+/// The arguments of `serve()` besides the desk.
+pub struct ServeOptions {
+    pub host: String,
+    pub port: u16,
+    pub fill_days: i64,
+    pub login_sl: Option<LoginSL>,
+    pub server: ServerOptions,
+    /// Stop on SIGINT/SIGTERM (saving the session), as the Python server does.
+    pub handle_signals: bool,
+}
+
+impl Default for ServeOptions {
+    fn default() -> Self {
+        ServeOptions {
+            host: "127.0.0.1".into(),
+            port: 8765,
+            fill_days: 0,
+            login_sl: None,
+            server: ServerOptions::default(),
+            handle_signals: true,
+        }
+    }
+}
+
+/// Block SIGINT and SIGTERM in this and every later thread, and wait for them on a thread of their own.
+fn stop_on_signals(on_signal: impl FnOnce() + Send + 'static) {
+    // SAFETY: plain libc signal-mask calls on a zeroed sigset_t.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        let set_copy = set;
+        let _ = std::thread::Builder::new().name("desk-signals".into()).stack_size(64 * 1024).spawn(move || {
+            let mut sig: libc::c_int = 0;
+            libc::sigwait(&set_copy, &mut sig);
+            on_signal();
+        });
+    }
+}
+
+/// `serve()`: start the desk server and run until stopped (Ctrl-C or SIGTERM), saving the session on the way out.
+pub fn serve<D: Desk>(desk: Arc<D>, opts: ServeOptions) -> Result<(), String> {
+    let host = opts.host.as_str();
+    if opts.login_sl.is_none() && !["127.0.0.1", "localhost", "::1"].contains(&host) {
+        return Err(format!(
+            "Refusing to listen on {host} without a login: this desk can place real broker orders.\n\
+             Set one with: python -m optionselling.cli set-login --username NAME, or use --host 127.0.0.1."
+        ));
+    }
+    if opts.handle_signals {
+        // before any thread starts, so all of them inherit the blocked mask
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        stop_on_signals(move || {
+            let _ = tx.send(());
+        });
+        let server = Arc::new(make_server(desk.clone(), host, opts.port, opts.login_sl, opts.server).map_err(|e| e.to_string())?);
+        let watcher = server.clone();
+        std::thread::Builder::new()
+            .name("desk-stop".into())
+            .stack_size(64 * 1024)
+            .spawn(move || {
+                if rx.recv().is_ok() {
+                    watcher.request_stop();
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        run_server(&server, host, opts.fill_days)
+    } else {
+        let server = make_server(desk.clone(), host, opts.port, opts.login_sl, opts.server).map_err(|e| e.to_string())?;
+        run_server(&server, host, opts.fill_days)
+    }
+}
+
+fn run_server<D: Desk>(server: &DeskHttpServer<D>, host: &str, fill_days: i64) -> Result<(), String> {
+    let state = server.desk().clone();
+    let db_path = state.db_path();
+    state.set_history_auto(db_path.is_some());
+    if db_path.is_some() {
+        let (added, events, cues) = state.seed_trained().map_err(|e| e.with_kind())?;
+        if added != 0 {
+            println!("added {added} days of Nifty and VIX history to the stored daily bars");
+        }
+        if events != 0 || cues != 0 {
+            println!("added {events} scheduled events (FOMC, RBI, Budget, elections) and the US close for {cues} days");
+        }
+    }
+    if fill_days > 0 {
+        let filled = state.fill_demo(fill_days).map_err(|e| e.with_kind())?;
+        let written: Vec<String> = filled
+            .get("written_days")
+            .and_then(|w| w.as_array())
+            .map(|a| a.iter().map(misc::util::py_str).collect())
+            .unwrap_or_default();
+        if !written.is_empty() {
+            println!("filled demo history for {}", written.join(", "));
+        }
+    }
+    state.start_track_replay();
+    let session_path = db_path.map(|p| p.with_extension("session.pickle"));
+    state.set_session_path(session_path.clone());
+    if let Some(p) = &session_path {
+        if state.restore_session(p, &|d: &D| session_works(d)) {
+            println!("carried on from the saved session: {}", state.restore_summary());
+        }
+    }
+    server.shared.assets.warm();
+    server.start_background(session_path, Duration::from_secs(1));
+    println!("Option selling desk on http://{host}:{}/  (Ctrl-C to stop)", server.server_address().port());
+    server.serve_forever();
+    server.server_close();
+    Ok(())
+}

@@ -1,0 +1,23 @@
+[package]
+name = "rank"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dcore = { path = "../core" }
+quant = { path = "../quant" }
+store = { path = "../store" }
+misc = { path = "../misc" }
+strat = { path = "../strat" }
+feeds = { path = "../feeds" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+once_cell = { workspace = true }
+parking_lot = { workspace = true }
+log = { workspace = true }
+rusqlite = { workspace = true }
+sim = { path = "../sim" }
+decide = { path = "../decide" }
+opening = { path = "../opening" }
+indexmap = "2"

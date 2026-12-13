@@ -678,6 +678,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "rank"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dcore",
+ "decide",
+ "feeds",
+ "indexmap",
+ "log",
+ "misc",
+ "once_cell",
+ "opening",
+ "parking_lot",
+ "quant",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sim",
+ "store",
+ "strat",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -804,6 +827,23 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "server"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dcore",
+ "flate2",
+ "libc",
+ "log",
+ "misc",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
