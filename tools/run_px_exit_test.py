@@ -14,13 +14,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from optionselling.underlyings import ACTIVE as _UNDERLYING  # noqa: E402
+
+LAB_DIR = _UNDERLYING.lab_dir   # data/lab for Nifty, data/lab/banknifty for Bank Nifty
 sys.path.insert(0, str(ROOT / "tools"))
 
 import pandas as pd  # noqa: E402
 
 from run_breakeven_test import KEYS, counts, summary, swap  # noqa: E402
 
-LAB = ROOT / "data" / "lab"
+LAB = LAB_DIR
 TEST = ("2026-08-10", "2026-12-11")
 TAGS = {"": "Nifty level (as now)", "pxR": "Option level, target R x risk",
         "px80": "Option level, target capped at 80% of the most it can make",

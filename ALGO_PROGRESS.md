@@ -402,3 +402,25 @@ Telegram gets one line per book in the 15:35 report.
   against the live Nifty price (websocket tick) and the live chain's mid; Nifty stop / target, premium stop, condor and
   multi-day P and L stops. Entries stay on the minute close (the models read completed candles). Multi-day trades now
   use Nifty's 65 lot (the desk's default unit_multiple is still 75).
+
+## Bank Nifty (branch `banknifty`, started 14 Dec 2026 03:40 IST; plan in BANKNIFTY_PLAN.md)
+
+User rule: all of this on the local branch `banknifty` only; nothing on main, nothing pushed, nothing deployed.
+
+### Phase A: one process, one underlying
+`optionselling/underlyings.py`: `OPTIONSELLING_UNDERLYING=banknifty` (default `nifty`) switches lot (30), strike
+step (100), point settings (spread wings 200, condor 300, butterfly 400, multi-day stop floor 50 points), the model
+folder (`trained/banknifty/`), daily history, minute series (`banknifty_1m`), expiry calendar (real expiries from
+the bhavcopy, then last Tuesday of the month), lab folder (`data/lab/banknifty`), model-inputs folder
+(`data/model/banknifty`) and option surfaces. With the variable unset every Nifty value is unchanged
+(checked: lot 65, step 50, wings 100/150/200, desk default multiple 75).
+
+### Phase B: data
+- Daily: Kite NIFTY BANK (260105) 2008-01-01 to 2026-12-11, 4,680 days, India VIX joined from the Nifty file
+  (`trained/banknifty/banknifty_vix_daily.csv`); Yahoo ^NSEBANK agrees within 0.5% on all days but one.
+- 1-minute: Kite, 73 calls of 60 days, 9 Jan 2015 to 11 Dec 2026, 1,102,501 bars over 2,953 sessions
+  (`data/minute/banknifty_1m.parquet`; raw JSON in Downloads\optionselling_training_data\banknifty\history_raw).
+- Daily chains: NSE bhavcopy BANKNIFTY rows 2015-2026, 3.57M rows (Downloads\...\banknifty\premium).
+- Expiries: 490 near expiries (weekly May 2016 to 13 Nov 2024, then monthly) in `trained/banknifty/expiries.csv`
+  (tools/build_banknifty_data.py drops long-dated contracts listed under older weekday rules).
+- Recorded option minute candles: none for Bank Nifty (INDstocks history is Nifty only here); labs use the estimator.

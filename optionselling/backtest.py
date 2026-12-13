@@ -30,8 +30,10 @@ from .option_estimator import YEAR_DAYS, ChainSurfaces, OptionEstimator, Trading
 from .option_store import OptionStore
 from .rules import Rule
 
-LOT_SIZE = 65
-STRIKE_STEP = 50.0
+from .underlyings import ACTIVE as _U
+
+LOT_SIZE = _U.lot                # 65 for Nifty, 30 for Bank Nifty (today's lot on every backtest day)
+STRIKE_STEP = _U.strike_step
 
 
 # ---- the market on the 1-minute grid -------------------------------------------------------------

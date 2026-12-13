@@ -22,6 +22,10 @@ import math
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 
+from .underlyings import ACTIVE as _ACTIVE
+
+_LOT = _ACTIVE.lot
+
 
 @dataclass(frozen=True)
 class RiskLimits:
@@ -59,7 +63,7 @@ class TradePlan:
     premium: float                   # option price now
     loss_per_unit: float             # premium lost per option if the stop is hit
     gain_per_unit: float             # premium gained per option at the target (0 when there is no target)
-    lot_size: int = 65
+    lot_size: int = _LOT
     margin_per_lot: float = 0.0      # for sold options
     expected_r: float = 0.0          # out-of-sample mean R of this source (the edge it has shown)
     until: datetime | None = None    # planned exit (time exit or last day of a swing), naive market time

@@ -14,7 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
-FOLDER = Path(__file__).resolve().parent / "trained" / "algo_models"
+from .underlyings import ACTIVE as _U
+
+FOLDER = _U.trained_dir / "algo_models"
 
 
 class TreeModel:

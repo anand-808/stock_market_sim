@@ -18,13 +18,16 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from optionselling.underlyings import ACTIVE as _UNDERLYING  # noqa: E402
+
+LAB_DIR = _UNDERLYING.lab_dir   # data/lab for Nifty, data/lab/banknifty for Bank Nifty
 
 from optionselling.algo_auto import PLAYBOOK, Source  # noqa: E402
 from optionselling.backtest import summary  # noqa: E402
 from optionselling.chart_data import BACKTEST_TRADES  # noqa: E402
 from optionselling.rules import starter_rules  # noqa: E402
 
-LAB = ROOT / "data" / "lab"
+LAB = LAB_DIR
 CHART_DAYS = 90            # calendar days of each rule's latest backtest trades kept for the Charts page
 IST = 19800
 KEEP = ("trades", "win_rate", "net", "avg_net", "avg_r", "profit_factor", "max_drawdown", "costs", "positive_years",

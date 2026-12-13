@@ -42,7 +42,9 @@ except ImportError:      # the server has no pandas: the clock and the estimator
 
 from .pricing import black_76_value_array
 
-TRAINED = Path(__file__).resolve().parent / "trained" / "option_estimator.json"
+from .underlyings import ACTIVE as _U
+
+TRAINED = _U.trained_dir / "option_estimator.json"
 EXPIRY_CLOSE = time(15, 30)
 SESSION_OPEN = time(9, 15)
 YEAR_DAYS = 252.0                       # trading-time units in a year
@@ -261,7 +263,7 @@ class OptionEstimator:
         dn = self.price(spot - bump, strike, tau, vix, is_call)
         return (up - dn) / (2 * bump)
 
-    def strike_for_delta(self, spot, tau, vix, is_call: bool, target: float, step: float = 50.0) -> float:
+    def strike_for_delta(self, spot, tau, vix, is_call: bool, target: float, step: float = _U.strike_step) -> float:
         """The listed strike (multiple of `step`) whose |delta| is nearest `target`."""
         centre = round(float(spot) / step) * step
         strikes = centre + step * np.arange(-40, 41)

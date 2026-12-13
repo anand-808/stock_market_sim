@@ -16,6 +16,10 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from optionselling.underlyings import ACTIVE as _UNDERLYING  # noqa: E402
+
+LAB_DIR = _UNDERLYING.lab_dir   # data/lab for Nifty, data/lab/banknifty for Bank Nifty
+MODEL_DIR = _UNDERLYING.model_dir
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
@@ -23,7 +27,7 @@ from optionselling import trade_lab as tl  # noqa: E402
 from optionselling.strategy_lab import load_lab  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "data" / "lab" / "trade_lab"
+OUT = LAB_DIR / "trade_lab"
 FIRST = date(2018, 1, 1)
 VALID = (date(2025, 1, 1), date(2026, 8, 7))
 TEST = (date(2026, 8, 10), date(2026, 12, 11))
@@ -37,7 +41,7 @@ def main(stage: str) -> None:
     mkt = lab.mkt
     print(f"lab loaded {time.time() - t0:.0f}s", flush=True)
     if stage in ("simulate", "simulate_px"):     # simulate_px: the same, written beside (with the option-price exits)
-        stops = tl.walk_forward_stops(ROOT / "data" / "lab")
+        stops = tl.walk_forward_stops(LAB_DIR)
         cands = tl.candidates(mkt, FIRST, TEST[1], stops)
         print(f"candidates {len(cands):,}: {cands.groupby('style').size().to_dict()}", flush=True)
         out = tl.simulate(mkt, lab.real_setup, cands)
@@ -50,7 +54,7 @@ def main(stage: str) -> None:
         from optionselling import live_models as lm
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
-        inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
+        inputs = pd.read_parquet(MODEL_DIR / "inputs_full.parquet")
         X = tl.design(out, cands, inputs, mkt)
         ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
         y = out["r"].to_numpy(dtype=float)
@@ -58,7 +62,7 @@ def main(stage: str) -> None:
         X, y, ts = X[ok].reset_index(drop=True), y[ok], ts[ok].reset_index(drop=True)
         train_end = date(2026, 12, 12)
         fit = tl.fit_final(X, y, ts, train_end, 365, lgbm=True)
-        stops = {k: v.get(max(v)) for k, v in tl.walk_forward_stops(ROOT / "data" / "lab").items()}
+        stops = {k: v.get(max(v)) for k, v in tl.walk_forward_stops(LAB_DIR).items()}
         model = lm.export_tree(fit["lgbm"], list(X.columns), "intraday", {
             "model": "trade lab LightGBM (p_lgbm)", "trained_until": str(train_end), "rows": int(len(X)),
             "rounds": fit["rounds"], "stops": stops})
@@ -71,13 +75,13 @@ def main(stage: str) -> None:
         stage = stage.removesuffix("_oi")
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
-        inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
+        inputs = pd.read_parquet(MODEL_DIR / "inputs_full.parquet")
         assert len(inputs) == len(mkt.f) and inputs.index[0] == mkt.f.index[0], "inputs do not match the panel"
         X = tl.design(out, cands, inputs, mkt)
         ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
         if with_oi:                          # open interest: the previous session's, the session's own from 15:15
             from optionselling import oi_features as oif
-            oi = pd.read_parquet(ROOT / "data" / "lab" / "oi_features.parquet")
+            oi = pd.read_parquet(LAB_DIR / "oi_features.parquet")
             lag = ((ts.dt.hour * 60 + ts.dt.minute) < 15 * 60 + 15).astype(int).to_numpy()
             X = pd.concat([X, oif.attach(ts.dt.date, oi, lag).astype("float32")], axis=1)
         day = ts.dt.date.to_numpy()

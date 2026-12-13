@@ -9,6 +9,7 @@ import json
 from dataclasses import dataclass, fields, replace
 from datetime import time
 from pathlib import Path
+from .underlyings import ACTIVE as _U
 
 
 def _parse_clock(text: str) -> time:
@@ -54,8 +55,8 @@ class Settings:
     curve_min_value: float = 1.0  # options priced below this are left out of the IV smile fit
 
     # Units. Confirm unit_multiple against the broker's current value.
-    unit_multiple: int = 75
-    strike_step: float = 50.0  # fallback when the chain itself cannot tell
+    unit_multiple: int = 75 if _U.is_nifty else _U.lot   # Nifty desk default 75; other indices today's lot
+    strike_step: float = _U.strike_step  # fallback when the chain itself cannot tell (Nifty 50)
 
     # Margin estimate (scenario scan).
     scan_move_pct: float = 0.06

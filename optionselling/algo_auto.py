@@ -41,9 +41,11 @@ from .nprules import SIGNALS
 
 log = logging.getLogger(__name__)
 
-PLAYBOOK = Path(__file__).resolve().parent / "trained" / "algo_playbook.json"
-LOT_SIZE = 65
-STRIKE_STEP = 50.0
+from .underlyings import ACTIVE as _U  # noqa: E402
+
+PLAYBOOK = _U.trained_dir / "algo_playbook.json"
+LOT_SIZE = _U.lot
+STRIKE_STEP = _U.strike_step
 IST = 19_800                       # seconds east of UTC
 OPEN_MIN = 9 * 60 + 15
 HISTORY_SESSIONS = 30              # 1-minute sessions read for the intraday indicators

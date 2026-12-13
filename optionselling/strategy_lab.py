@@ -27,10 +27,11 @@ from .minute_store import MinuteStore, session_days
 from .option_estimator import ChainSurfaces, OptionEstimator, TradingClock, expiry_calendar
 from .option_store import OptionStore
 from .rules import Rule, starter_rules
+from .underlyings import ACTIVE as _U, banknifty_expiry_calendar
 from .walkforward import WalkForward, pass_gate, walk_forward
 
 ROOT = Path(__file__).resolve().parent.parent
-SURFACES = ROOT / "data" / "option_surfaces.parquet"
+SURFACES = _U.surfaces                # data/option_surfaces.parquet for Nifty
 REAL_FROM = date(2025, 4, 1)        # recorded option candles start here
 
 
@@ -43,18 +44,19 @@ class Lab:
 
 def load_lab(start: str | None = None, with_recorded: bool = True) -> Lab:
     store = MinuteStore()
-    keep = session_days(store)
-    m = store.load("nifty_1m", start=start)
+    keep = session_days(store, _U.minute_series)
+    m = store.load(_U.minute_series, start=start)
     m = m[[d in keep for d in m.index.date]]
     v = store.load("vix_5m", start=start)
     mkt = Market(feature_frame(m, v))
     clock = TradingClock(keep)
-    cal = expiry_calendar(sorted(keep), date(2015, 1, 1), date(2027, 6, 30))
+    cal = (expiry_calendar(sorted(keep), date(2015, 1, 1), date(2027, 6, 30)) if _U.is_nifty
+           else banknifty_expiry_calendar(sorted(keep), date(2015, 1, 1), date(2027, 6, 30)))
     est = OptionEstimator.load()
     surfaces = ChainSurfaces.load(est, SURFACES, clock)
     setup = Setup(est=est, clock=clock, calendar=cal, prices=PriceSource(est, surfaces, None))
     real = None
-    if with_recorded:
+    if with_recorded and _U.is_nifty:      # recorded option candles exist for Nifty only
         ostore = OptionStore()
         if ostore.months():
             real = Setup(est=est, clock=clock, calendar=cal, prices=PriceSource(est, surfaces, ostore))

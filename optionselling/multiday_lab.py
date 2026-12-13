@@ -34,16 +34,17 @@ from .costs import CostModel
 from .model import Kind
 from .ranker import DAY_FEATURES, STRATEGY_FEATURES, capital_of, day_feature_table, strategy_features
 from .strategies import FULL_LIBRARY, build, extremes
+from .underlyings import ACTIVE as _U
 
 START = date(2019, 3, 1)           # weekly Nifty options from February 2019
-MIN_RISK_POINTS = 25.0              # the smallest stop, in Nifty points per lot
+MIN_RISK_POINTS = _U.points(25.0, grid=False)              # the smallest stop, in Nifty points per lot
 GAP_CAP_R = 2.0                     # the main book trades only what cannot lose more than this many R, gap or not
 BE_LEVELS = {"05": 0.5, "10": 1.0, "15": 1.5}   # move the stop to cost once a close shows this many R of profit
 BOOK_VARIANT = "_be15"              # the book's exit: stops during the day, moved to cost after a close at +1.5R
                                     # (chosen on 2021-25 among 0.5 / 1 / 1.5R and none, with entries at any time of
                                     # day; it was +1R when the model entered only at the close)
 STOP_SLIP = 0.10                    # a stop inside the day fills 10% of the risk past its level
-NEAR_DAYS = 9                       # calendar days of expiries kept per session
+NEAR_DAYS = 9 if _U.weekly_until is None else 35                       # calendar days of expiries kept per session
 KEYS = list(FULL_LIBRARY)
 SIG_FEATURES = ("d_rsi14", "d_ema_gap", "d_ma50_gap", "d_bb_width", "d_bb_rank", "d_donchian", "d_cross_age", "d_atr")
 SLOTS = (("0920", 9, 20), ("1100", 11, 0), ("1300", 13, 0))   # entries inside the day; "close" is the real chain

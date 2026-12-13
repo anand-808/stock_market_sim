@@ -17,13 +17,16 @@ import json
 import math
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-HISTORY_CSV = HERE / "nifty_vix_daily.csv"
+from ..underlyings import ACTIVE as _U
+
+HERE = Path(__file__).resolve().parent          # shared files (events, overseas closes)
+MODELS = _U.trained_dir                         # this underlying's model files (trained/ for Nifty)
+HISTORY_CSV = _U.history_csv
 HISTORY_SOURCE = "kite"
 
 
 def model_path(name: str) -> Path:
-    return HERE / f"{name}.json"
+    return MODELS / f"{name}.json"
 
 
 def load_model_json(name: str) -> dict | None:

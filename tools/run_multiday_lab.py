@@ -13,6 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from optionselling.underlyings import ACTIVE as _UNDERLYING  # noqa: E402
+
+LAB_DIR = _UNDERLYING.lab_dir   # data/lab for Nifty, data/lab/banknifty for Bank Nifty
 
 import pandas as pd  # noqa: E402
 
@@ -20,9 +23,10 @@ from optionselling.config import DEFAULT  # noqa: E402
 
 from optionselling import multiday_lab as ml  # noqa: E402
 
-OUT = ROOT / "data" / "lab" / "multiday"
-CFG = replace(DEFAULT, unit_multiple=65)      # Nifty's lot now (the lab's rupees use it for every year)
-CHAINS = Path.home() / "Downloads" / "optionselling_training_data" / "premium"
+OUT = LAB_DIR / "multiday"
+CFG = replace(DEFAULT, unit_multiple=_UNDERLYING.lot)   # today's lot (Nifty 65, Bank Nifty 30) for every year
+CHAINS = (Path.home() / "Downloads" / "optionselling_training_data" / ("premium" if _UNDERLYING.is_nifty else "banknifty/premium"))
+FO = _UNDERLYING.fo_symbol.lower()   # nifty_fo_eod*.csv / banknifty_fo_eod*.csv
 
 
 def events():
@@ -41,7 +45,7 @@ def main(stage: str) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     bars = history_bars()
     if stage == "simulate":
-        df = ml.load_chains([CHAINS / "nifty_fo_eod_2015_2023.csv", CHAINS / "nifty_fo_eod.csv"])
+        df = ml.load_chains([CHAINS / f"{FO}_fo_eod_2015_2023.csv", CHAINS / f"{FO}_fo_eod.csv"])
         print(f"chains: {len(df):,} rows, {df['day'].nunique()} sessions {time.time() - t0:.0f}s", flush=True)
         frames = ml._frames(df, {b["day"]: b for b in bars})
         del df
@@ -82,7 +86,7 @@ def main(stage: str) -> None:
     elif stage == "fit_oi":                  # the same with the open interest features (optionselling/oi_features.py)
         from optionselling import oi_features as oif
         cases = pd.read_parquet(OUT / "cases.parquet")
-        oi = pd.read_parquet(ROOT / "data" / "lab" / "oi_features.parquet")
+        oi = pd.read_parquet(LAB_DIR / "oi_features.parquet")
         lag = (cases["slot"] != "close").astype(int).to_numpy()     # before the close: the previous session's OI
         add = oif.attach(cases["day"], oi, lag)
         add.index = cases.index

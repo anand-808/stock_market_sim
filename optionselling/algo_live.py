@@ -42,18 +42,20 @@ from .nprules import SIGNALS, _rolling_quantile
 
 log = logging.getLogger(__name__)
 
-LOT = 65
+from .underlyings import ACTIVE as _U  # noqa: E402
+
+LOT = _U.lot
 CAPITAL = 250_000.0
 IST = 19_800
 OPEN_MIN = 9 * 60 + 15
 EOD_BAR = time(15, 20)                 # the 15:20 bar: daily rules, BTST, condor / butterfly
 CLOSE_STEP = time(15, 28)              # the multi-day "close" entry and its closing checks
 MD_SLOTS = {"0920": time(9, 20), "1100": time(11, 0), "1300": time(13, 0)}
-WIDTH = 100.0
+WIDTH = _U.points(100.0)
 TARGETS = (2.0, 3.0, 4.0)
 TRAIL_AFTER, TRAIL_ATR = 1.5, 1.0
 INSTRUMENTS = ("buy", "sell", "debit_spread", "credit_spread")
-NEUTRALS = {"iron_condor": 150.0, "iron_butterfly": 200.0}
+NEUTRALS = {"iron_condor": _U.points(150.0), "iron_butterfly": _U.points(200.0)}
 NEUTRAL_EXITS = ((0.5, 2.0), (0.5, 3.0), (0.8, 2.0), (0.8, 3.0))
 EOD_STOPS = {"btst": 0.5, "swing": 1.0}
 SELL_MARGIN_SHARE, EXPOSURE_MARGIN = 0.08, 0.02
@@ -287,7 +289,7 @@ def _leg(ctx: Ctx, sign: int, strike: float, call: bool, expiry: date, tau: floa
 
 def _strike(ctx: Ctx, tau: float, call: bool, target: float) -> float:
     if ctx.est is None:
-        return round(ctx.spot / 50.0) * 50.0
+        return round(ctx.spot / _U.strike_step) * _U.strike_step
     return float(ctx.est.strike_for_delta(ctx.spot, tau, ctx.vix, call, target))
 
 
@@ -334,7 +336,7 @@ def neutral_variants(ctx: Ctx, expiry: date, tau: float) -> list[dict]:
     u, out = ctx.spot, []
     for name, wing in NEUTRALS.items():
         if name == "iron_butterfly":
-            kc = kp = round(u / 50.0) * 50.0
+            kc = kp = round(u / _U.strike_step) * _U.strike_step
         else:
             kc, kp = _strike(ctx, tau, True, 0.2), _strike(ctx, tau, False, 0.2)
         spec = [(-1, kc, True), (-1, kp, False), (1, kc + wing, True), (1, kp - wing, False)]

@@ -18,6 +18,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from optionselling.underlyings import ACTIVE as _UNDERLYING  # noqa: E402
+
+LAB_DIR = _UNDERLYING.lab_dir   # data/lab for Nifty, data/lab/banknifty for Bank Nifty
+MODEL_DIR = _UNDERLYING.model_dir
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -25,11 +29,11 @@ import pandas as pd  # noqa: E402
 from optionselling import trade_lab as tl  # noqa: E402
 from optionselling.strategy_lab import load_lab  # noqa: E402
 
-OUT = ROOT / "data" / "lab" / "btst"
+OUT = LAB_DIR / "btst"
 FIRST, END = date(2018, 1, 1), date(2026, 12, 11)
 WINDOW = (date(2026, 8, 10), date(2026, 12, 11))
 YEARS = range(2020, 2027)
-CAPITAL, RISK_SHARE, LOT = 250_000.0, 0.02, 65
+CAPITAL, RISK_SHARE, LOT = 250_000.0, 0.02, _UNDERLYING.lot
 BARS = (0.0, 0.1, 0.2, 0.3, 0.5)
 
 
@@ -143,7 +147,7 @@ def main(stage: str) -> None:
         from optionselling import live_models as lm
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
-        inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
+        inputs = pd.read_parquet(MODEL_DIR / "inputs_full.parquet")
         X = tl.design(out, cands, inputs, mkt)
         X["day_move"] = cands.loc[out["cand"].to_numpy(), "day_move"].to_numpy(dtype="float32")
         ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
@@ -164,13 +168,13 @@ def main(stage: str) -> None:
         sfx = {"fit": "", "fit_oi": "_oi", "fit_oi1": "_oi1"}[stage]
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
-        inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
+        inputs = pd.read_parquet(MODEL_DIR / "inputs_full.parquet")
         X = tl.design(out, cands, inputs, mkt)
         X["day_move"] = cands.loc[out["cand"].to_numpy(), "day_move"].to_numpy(dtype="float32")
         ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
         if oi_lag is not None:
             from optionselling import oi_features as oif
-            oi = pd.read_parquet(ROOT / "data" / "lab" / "oi_features.parquet")
+            oi = pd.read_parquet(LAB_DIR / "oi_features.parquet")
             X = pd.concat([X, oif.attach(ts.dt.date, oi, oi_lag).astype("float32")], axis=1)
         y = out["r"].to_numpy(dtype=float)
         ok = np.isfinite(y)

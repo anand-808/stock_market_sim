@@ -14,12 +14,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from optionselling.underlyings import ACTIVE as _UNDERLYING  # noqa: E402
+
+LAB_DIR = _UNDERLYING.lab_dir   # data/lab for Nifty, data/lab/banknifty for Bank Nifty
 sys.path.insert(0, str(ROOT / "tools"))
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-LAB = ROOT / "data" / "lab"
+LAB = LAB_DIR
 WINDOW = ("2026-08-10", "2026-12-11")
 TAGS = {"": "No move (as tested)", "05": "Move to cost at +0.5R", "10": "Move to cost at +1R", "15": "Move to cost at +1.5R"}
 KEYS = ["cand", "instrument", "target_r", "trail", "tshare"]

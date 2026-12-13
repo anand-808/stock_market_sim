@@ -46,12 +46,13 @@ from .backtest import LOT_SIZE, Market, OptionPath, Setup
 from .indicators import indicator_set
 from .option_estimator import YEAR_DAYS
 from .rules import Rule, starter_rules
+from .underlyings import ACTIVE as _U
 
-WIDTH = 100.0                       # spread wings (points)
+WIDTH = _U.points(100.0)                       # spread wings (points)
 TARGETS = (2.0, 3.0, 4.0)           # target at this many stop distances
 TRAIL_AFTER, TRAIL_ATR = 1.5, 1.0   # trail once Nifty has gone 1.5 stops in favour, 1 ATR behind the best price
 INSTRUMENTS = ("buy", "sell", "debit_spread", "credit_spread")
-NEUTRALS = {"iron_condor": 150.0, "iron_butterfly": 200.0}     # wing width
+NEUTRALS = {"iron_condor": _U.points(150.0), "iron_butterfly": _U.points(200.0)}     # wing width
 NEUTRAL_EXITS = ((0.5, 2.0), (0.5, 3.0), (0.8, 2.0), (0.8, 3.0))  # (target share of the credit, reward : risk)
 EOD = time(15, 20)
 BE_LEVELS = (0.5, 1.0, 1.5)         # move the stop to cost once the trade is this many R in profit
@@ -470,7 +471,7 @@ def sim_neutral(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> list[d
     qty, cache, rows = LOT_SIZE, {}, []
     for name, wing in NEUTRALS.items():
         if name == "iron_butterfly":
-            kc = kp = round(u / 50.0) * 50.0
+            kc = kp = round(u / _U.strike_step) * _U.strike_step
         else:
             kc = setup.est.strike_for_delta(u, tau, vix, True, 0.2)
             kp = setup.est.strike_for_delta(u, tau, vix, False, 0.2)

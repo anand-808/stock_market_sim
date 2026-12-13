@@ -17,6 +17,10 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from optionselling.underlyings import ACTIVE as _UNDERLYING  # noqa: E402
+
+LAB_DIR = _UNDERLYING.lab_dir   # data/lab for Nifty, data/lab/banknifty for Bank Nifty
+MODEL_DIR = _UNDERLYING.model_dir
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
@@ -27,8 +31,8 @@ from optionselling.strategy_lab import (filter_dataset, filtered_rule, load_lab,
 from optionselling.walkforward import pass_gate, walk_forward  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-LAB = ROOT / "data" / "lab"
-MODEL = ROOT / "data" / "model"
+LAB = LAB_DIR
+MODEL = MODEL_DIR
 
 
 def keep(name: str, wf) -> None:
