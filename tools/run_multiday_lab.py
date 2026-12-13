@@ -60,6 +60,25 @@ def main(stage: str) -> None:
         pred.to_parquet(OUT / "predicted.parquet")
         pd.Series({str(k): v for k, v in pred.attrs["importance"].items()}).to_json(OUT / "importance.json")
         print(f"fit done {time.time() - t0:.0f}s", flush=True)
+    elif stage == "final":                   # the live desk's model: fitted on everything, exported for numpy
+        import numpy as np
+        from datetime import date
+        from optionselling import live_models as lm
+        from optionselling.trade_lab import fit_final
+        cases = pd.read_parquet(OUT / "cases.parquet")
+        train_end = date(2026, 12, 12)
+        cases = cases[pd.to_datetime(cases["expiry"]).dt.date < train_end].reset_index(drop=True)
+        X = cases[list(ml.FEATURES)].astype(float)
+        fit = fit_final(X, cases["r_pess"].to_numpy(), cases["day"], train_end, 250, lgbm=False,
+                        dl_seeds=(7, 11, 13, 17, 19))
+        model = lm.export_mlp(fit["dl"], list(ml.FEATURES), "multiday", {
+            "model": "multi-day strategy network (p_dl), 5 seeds averaged", "trained_until": str(train_end),
+            "rows": int(len(X)), "keys": ml.KEYS})
+        sample = X.sample(min(5000, len(X)), random_state=1).to_numpy(dtype=np.float32)
+        ref = np.mean([p(sample) for p in fit["dl"]], axis=0)
+        diff = np.abs(model.predict(sample) - ref)
+        print(f"multiday exported: numpy vs PyTorch max diff {diff.max():.2e}", flush=True)
+        assert diff.max() < 1e-3
     elif stage == "fit_oi":                  # the same with the open interest features (optionselling/oi_features.py)
         from optionselling import oi_features as oif
         cases = pd.read_parquet(OUT / "cases.parquet")

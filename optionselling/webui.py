@@ -2753,6 +2753,10 @@ class DeskState:
             view["credit"] = self.credit_shadow.view(self.sim.store, self.lock)
         except Exception as err:                   # the page still shows the rest
             view["credit"] = {"error": str(err)[:200]}
+        try:
+            view["live"] = self.algo_auto.live_view(self)
+        except Exception as err:
+            view["live"] = {"error": str(err)[:200]}
         return jsonable(view)
 
     def algo_action(self, body: dict) -> dict:

@@ -633,6 +633,7 @@ def _mlp(X, y, Xv, yv, Xall, yall, seed=7):
             for k in range(0, len(Z), 65536):
                 out.append(net(torch.from_numpy(sc(Z[k:k + 65536])).to(dev)).squeeze(1).cpu().numpy())
             return np.concatenate(out)
+    predict.net, predict.scaler = net, sc        # for export (live_models.export_mlp)
     return predict, eps
 
 
@@ -656,6 +657,27 @@ def fit_predict(X: pd.DataFrame, y: np.ndarray, ts: pd.Series, train_end: date, 
     say(f"  LightGBM {rounds} rounds, network {eps} epochs", flush=True)
     imp = pd.Series(m.feature_importance("gain"), index=X.columns).sort_values(ascending=False)
     return {"lgbm": p_lgbm, "dl": p_dl, "importance": imp.head(15).round(0).to_dict()}
+
+
+def fit_final(X: pd.DataFrame, y: np.ndarray, ts: pd.Series, train_end: date, valid_days: int, lgbm: bool = True,
+              dl_seeds=(), say=print) -> dict:
+    """The models the live desk runs: fitted like fit_predict on every row before train_end. Returns {"lgbm":
+    booster or None, "dl": [predict functions with .net and .scaler], "rounds", "epochs"}."""
+    yc = np.clip(y, -3.0, 6.0)
+    t = pd.to_datetime(ts).dt.date.to_numpy()
+    cut = train_end - pd.Timedelta(days=valid_days).to_pytimedelta()
+    tr, va, al = t < cut, (t >= cut) & (t < train_end), t < train_end
+    Xn = X.to_numpy(dtype=np.float32)
+    out = {"lgbm": None, "dl": [], "rounds": 0, "epochs": []}
+    if lgbm:
+        out["lgbm"], out["rounds"] = _lgbm(X[tr], yc[tr], X[va], yc[va], X[al], yc[al])
+    for sd in dl_seeds:
+        pred, eps = _mlp(Xn[tr], yc[tr], Xn[va], yc[va], Xn[al], yc[al], seed=sd)
+        out["dl"].append(pred)
+        out["epochs"].append(eps)
+    say(f"  final fit until {train_end}: {al.sum():,} rows, LightGBM {out['rounds']} rounds, network epochs "
+        f"{out['epochs']}", flush=True)
+    return out
 
 
 # ---- the book: per signal the best prediction, through the risk book ---------------------------------

@@ -46,6 +46,26 @@ def main(stage: str) -> None:
         out["expiry"] = out["expiry"].astype(str)
         out.to_parquet(OUT / ("outcomes.parquet" if stage == "simulate" else "outcomes_px.parquet"))
         print(f"outcomes {len(out):,} {time.time() - t0:.0f}s", flush=True)
+    elif stage == "final":                   # the live desk's model: fitted on everything, exported for numpy
+        from optionselling import live_models as lm
+        cands = pd.read_parquet(OUT / "cands.parquet")
+        out = pd.read_parquet(OUT / "outcomes.parquet")
+        inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
+        X = tl.design(out, cands, inputs, mkt)
+        ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
+        y = out["r"].to_numpy(dtype=float)
+        ok = np.isfinite(y)
+        X, y, ts = X[ok].reset_index(drop=True), y[ok], ts[ok].reset_index(drop=True)
+        train_end = date(2026, 12, 12)
+        fit = tl.fit_final(X, y, ts, train_end, 365, lgbm=True)
+        stops = {k: v.get(max(v)) for k, v in tl.walk_forward_stops(ROOT / "data" / "lab").items()}
+        model = lm.export_tree(fit["lgbm"], list(X.columns), "intraday", {
+            "model": "trade lab LightGBM (p_lgbm)", "trained_until": str(train_end), "rows": int(len(X)),
+            "rounds": fit["rounds"], "stops": stops})
+        sample = X.sample(min(5000, len(X)), random_state=1)
+        diff = np.abs(model.predict(sample.to_numpy()) - fit["lgbm"].predict(sample))
+        print(f"intraday exported: {model.meta['trees']} trees, numpy vs LightGBM max diff {diff.max():.2e}", flush=True)
+        assert diff.max() < 1e-6
     elif stage in ("fit", "years", "fit_oi", "years_oi"):
         with_oi = stage.endswith("_oi")
         stage = stage.removesuffix("_oi")

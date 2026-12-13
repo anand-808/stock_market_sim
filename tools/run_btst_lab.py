@@ -139,6 +139,26 @@ def main(stage: str) -> None:
         out.to_parquet(OUT / ("outcomes.parquet" if stage == "simulate" else "outcomes_px.parquet"))
         print(f"outcomes {len(out):,} {time.time() - t0:.0f}s", flush=True)
         print(out.groupby("instrument")["r"].mean().round(3).to_dict(), flush=True)
+    elif stage == "final":                   # the live desk's model: fitted on everything, exported for numpy
+        from optionselling import live_models as lm
+        cands = pd.read_parquet(OUT / "cands.parquet")
+        out = pd.read_parquet(OUT / "outcomes.parquet")
+        inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
+        X = tl.design(out, cands, inputs, mkt)
+        X["day_move"] = cands.loc[out["cand"].to_numpy(), "day_move"].to_numpy(dtype="float32")
+        ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
+        y = out["r"].to_numpy(dtype=float)
+        ok = np.isfinite(y)
+        X, y, ts = X[ok].reset_index(drop=True), y[ok], ts[ok].reset_index(drop=True)
+        train_end = date(2026, 12, 12)
+        fit = tl.fit_final(X, y, ts, train_end, 365, lgbm=False, dl_seeds=(7, 11, 13, 17, 19))
+        model = lm.export_mlp(fit["dl"], list(X.columns), "btst", {
+            "model": "BTST network (p_dl), 5 seeds averaged", "trained_until": str(train_end), "rows": int(len(X))})
+        sample = X.sample(min(5000, len(X)), random_state=1).to_numpy(dtype=np.float32)
+        ref = np.mean([p(sample) for p in fit["dl"]], axis=0)
+        diff = np.abs(model.predict(sample) - ref)
+        print(f"btst exported: numpy vs PyTorch max diff {diff.max():.2e}", flush=True)
+        assert diff.max() < 1e-3
     elif stage in ("fit", "fit_oi", "fit_oi1"):
         oi_lag = {"fit": None, "fit_oi": 0, "fit_oi1": 1}[stage]     # 15:20: the session's own OI (live) or the one before
         sfx = {"fit": "", "fit_oi": "_oi", "fit_oi1": "_oi1"}[stage]

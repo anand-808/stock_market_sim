@@ -40,7 +40,7 @@ def main(which) -> None:
     for n in which:
         P = json.loads((lab / SOURCES[n]).read_text(encoding="utf-8"))
         others = [{"name": PROFILES[k]["name"], "net": PROFILES[k]["test"]["net"], "n": PROFILES[k]["test"]["trades"]}
-                  for k in sorted(PROFILES) if k != n]
+                  for k in sorted(PROFILES) if k != n and PROFILES[k].get("test")]
         out = {"name": PROFILES[n]["name"], "profile": PROFILES[n], "profile1": PROFILES[1], "others": others,
                **{k: P[k] for k in ("chosen", "sel", "test", "periods", "alone", "grid_top", "combos", "trades", "all",
                                     "years")},

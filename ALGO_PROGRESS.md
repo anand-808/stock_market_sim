@@ -372,3 +372,29 @@ Tasks, in order (status in brackets):
 - After a few closes: `python tools/pull_option_minutes.py`, then rerun `tools/run_lab.py gate` with the new days.
 - Fixed 12 Dec: Telegram getUpdates sent `hedge` instead of `offset` (read messages came back again).
 - Then: the overnight plan for swing trades, a Telegram off command, Phase 5 after your compliance check (5.0).
+
+## Live profile simulators and Profile 5 (13 Dec 2026)
+
+The user asked for Profile 5 (every model on its own, no trade-count rules) and a live paper simulator for every
+profile on the Algo page, running every trading day from 14 Dec. Trades are taken directly (no Telegram approval);
+Telegram gets one line per book in the 15:35 report.
+
+* Models: the three final models were refitted on everything up to 12 Dec 2026 (stage `final` of each lab) and
+  exported to numpy (`optionselling/live_models.py`, files in `optionselling/trained/algo_models/`): the server has
+  no pandas, LightGBM or torch. Checked against the originals: LightGBM 0 difference, the networks within 3e-7.
+* Engine: `optionselling/algo_live.py`, called each minute from the algo loop (whether or not the main paper loop is
+  on). The intraday model scores the six intraday rules' signals 09:30-14:30 and at 15:20 the four daily rules (BTST
+  and multi-day holds) and the condor / butterfly; the BTST model scores both directions at 15:20; the multi-day
+  model scores the 61 strategies at 09:20, 11:00, 13:00 and 15:28 on the live chain. The numpy daily rules and daily
+  inputs were checked equal to the lab's pandas ones (40 of 40 signals on a test series).
+* Books: Profiles 1-4 by their saved rules (`algo_profiles.PROFILES[n]["live"]`); Profile 5 as five books of Rs 2.5
+  lakh each: intraday model, BTST model, multi-day model, naked selling (every model's single sold options) and naked
+  buying (single bought options). Tables live_trades / live_decisions / live_state in the desk database.
+* Exits: Nifty stop / target / trailing stop on the live 1-minute candles' highs and lows; premium stop, condor and
+  multi-day P and L stops on the live chain's mid each minute; multi-day target, move to cost (+1.5R) and expiry at
+  the close. Fills at the mid with the backtests' slippage and charges.
+* Differences from the backtests: entries at the live mid; the 15:20 daily rules read earlier days' full bars (the
+  lab cut every day at 15:20); the multi-day entries inside the day use the live chain (the lab used yesterday's
+  surface); exits at the mid of the minute the level was crossed.
+* Naked sales in the multi-day model need a credit of about 50 points (the lab's minimum stop of 25 points a lot
+  and a 2R target within the credit), so far-from-the-money one-day sales are skipped, as in the backtest.
