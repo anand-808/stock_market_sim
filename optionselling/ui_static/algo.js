@@ -207,15 +207,15 @@
     if (!sims.length) return;
     if (!liveSel || !sims.some((x) => x.id === liveSel)) liveSel = sims[0].id;
     byId("algo-live-summary").innerHTML = "<tr><th class=\"left\">Book</th><th>Trades</th><th>Won</th><th>Net</th>" +
-      "<th>Today</th><th>Open</th><th>Open P&amp;L</th><th>Worst fall</th></tr>" + sims.map((x) => `<tr data-sim="${esc(x.id)}"
-        class="${x.id === liveSel ? "sel" : ""}"><td class="left">${esc(x.name)}</td><td>${num(x.trades)}</td>
+      "<th>Today</th><th>Open</th><th>Open P&amp;L</th><th>Worst fall</th><th class=\"left\">Report</th></tr>" + sims.map((x) => `<tr data-sim="${esc(x.id)}"
+        class="${x.id === liveSel ? "sel" : ""}"><td class="left"><a href="/algo-report?sim=${encodeURIComponent(x.id)}"><b>${esc(x.name)}</b></a></td><td>${num(x.trades)}</td>
         <td>${pct(x.won)}</td><td class="${cls(x.net)}">${signed(x.net)}</td><td class="${cls(x.today)}">${signed(x.today)}</td>
         <td>${num(x.open)}</td><td class="${cls(x.open_pnl)}">${x.open ? signed(x.open_pnl) : "—"}</td>
-        <td class="${cls(x.dd)}">${signed(x.dd)}</td></tr>`).join("");
+        <td class="${cls(x.dd)}">${signed(x.dd)}</td><td class="left"><a href="/algo-report?sim=${encodeURIComponent(x.id)}">Full report →</a></td></tr>`).join("");
     byId("algo-live-tabs").innerHTML = sims.map((x) => `<button type="button" role="tab" data-sim="${esc(x.id)}"
       aria-selected="${x.id === liveSel}">${esc(x.name)}</button>`).join("");
     const x = sims.find((y) => y.id === liveSel);
-    byId("algo-live-rules").textContent = "Rules: " + x.rules;
+    byId("algo-live-rules").innerHTML = `Rules: ${esc(x.rules)} · <a href="/algo-report?sim=${encodeURIComponent(x.id)}"><b>Open ${esc(x.name)}'s full report</b></a> (calendar, every trade's details, decisions by day)`;
     byId("algo-live-tiles").innerHTML = [
       tile("Capital", rs(x.capital)), tile("Net (closed)", signed(x.net), cls(x.net)),
       tile("Today", signed(x.today), cls(x.today)), tile("Open P&L", signed(x.open_pnl), cls(x.open_pnl)),
@@ -246,6 +246,7 @@
   }
 
   function pickLive(ev) {
+    if (ev.target.closest("a")) return;                 // the report link opens the report
     const el = ev.target.closest("[data-sim]");
     if (!el) return;
     liveSel = el.dataset.sim;
