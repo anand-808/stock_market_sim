@@ -398,3 +398,7 @@ Telegram gets one line per book in the 15:35 report.
   surface); exits at the mid of the minute the level was crossed.
 * Naked sales in the multi-day model need a credit of about 50 points (the lab's minimum stop of 25 points a lot
   and a 2R target within the credit), so far-from-the-money one-day sales are skipped, as in the backtest.
+* 14 Dec 2026: exits are also checked halfway through every minute (user asked for every 30 seconds): open trades
+  against the live Nifty price (websocket tick) and the live chain's mid; Nifty stop / target, premium stop, condor and
+  multi-day P and L stops. Entries stay on the minute close (the models read completed candles). Multi-day trades now
+  use Nifty's 65 lot (the desk's default unit_multiple is still 75).

@@ -186,3 +186,29 @@ def test_every_book_uses_the_current_lot(market):
     for r in rows:
         for g in __import__("json").loads(r["legs"]):
             assert abs(g["q"]) % al.LOT == 0, (r["name"], g)
+
+
+def test_half_minute_exit_check(market):
+    sims = al.LiveSims(sqlite3.connect(":memory:", check_same_thread=False))
+    now = datetime.combine(DAY, time(10, 0))
+    m1 = _cut(market["m1"], now)
+    spot = float(m1.c[-1])
+    frame, quote, expiries = _chain(market, now, spot)
+    ctx = al.Ctx(localize(now, DEFAULT), m1, {}, len(m1) - 1, spot, quote, expiries, frame, market["est"],
+                 market["clock"], None, market["rows"], [], frozenset(), DEFAULT)
+    e, tau = ctx.expiry(1.0)
+    v = next(x for x in al.directional_variants(ctx, 1, 40.0, e, tau) if x["inst"] == "buy" and not x["trail"])
+    v["pred"] = 0.3
+    c = {"piece": "intraday", "rule": "test", "side": 1, "style": "intraday", "stop_atr": 1.0, "atr": 40.0,
+         "last_ts": ctx.at(DAY, time(15, 15))}
+    s = {"id": "t", "pieces": {}, "per_day": None, "user_limits": False}
+    pos = sims._open(s, c, v, 1, ctx)
+    half = datetime.combine(DAY, time(10, 0, 30))
+    frame, quote, _ = _chain(market, half, spot - 10)          # inside the stop: stays open
+    assert al.exit_check(sims, half, spot - 10, frame, quote, market["est"], market["clock"], frozenset()) == []
+    assert sims.rows("id = ?", (pos["id"],))[0]["status"] == "open"
+    frame, quote, _ = _chain(market, half, spot - 60)          # through the stop between two candles
+    got = al.exit_check(sims, half, spot - 60, frame, quote, market["est"], market["clock"], frozenset())
+    assert len(got) == 1 and got[0]["reason"] == "stop"
+    row = sims.rows("id = ?", (pos["id"],))[0]
+    assert row["status"] == "closed" and "half-minute check" in row["why_out"] and row["net"] < 0
