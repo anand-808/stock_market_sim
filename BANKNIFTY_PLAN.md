@@ -94,3 +94,12 @@ Nifty's, what passed, what didn't, and what runs live.
 
 - Lot size for Bank Nifty live paper books: current exchange lot (checked from the instrument list).
 - Capital per Bank Nifty book: same Rs 2.5 lakh limits as Nifty, separate books (assumed).
+
+## Progress
+
+- 14 Dec 00:55: Bank Nifty chains extracted from the local bhavcopy zips:
+  Downloads\optionselling_training_data\banknifty\premium\banknifty_fo_eod_2015_2023.csv (2.73M rows, 2015-01 to 2023-12-10)
+  and banknifty_fo_eod.csv (0.84M rows, 2023-12-11 to 2026-12-12). Lot from UDiFF (Jul 2024 on): 15 -> 30 (new
+  contracts from Nov 2024) -> 35 (Apr 2025) -> 30 (Oct 2025); current lot 30. Older rows carry no lot: use the
+  NSE lot history (25 to Jun 2023, 15 from Jul 2023) unless the old files say otherwise.
+  Daily bars 2007-09-17 to 2026-12-11 from Yahoo: ...\banknifty\banknifty_daily_yahoo.csv (backup; Kite is primary).
