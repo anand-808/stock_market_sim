@@ -126,6 +126,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "decide"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dcore",
+ "indexmap",
+ "log",
+ "misc",
+ "once_cell",
+ "parking_lot",
+ "quant",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "store",
+ "strat",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -803,6 +822,26 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "sim"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dcore",
+ "feeds",
+ "indexmap",
+ "log",
+ "misc",
+ "once_cell",
+ "parking_lot",
+ "quant",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "store",
+ "strat",
+]
 
 [[package]]
 name = "simd-adler32"

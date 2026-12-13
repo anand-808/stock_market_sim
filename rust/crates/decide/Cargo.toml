@@ -1,0 +1,19 @@
+[package]
+name = "decide"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dcore = { path = "../core" }
+quant = { path = "../quant" }
+store = { path = "../store" }
+misc = { path = "../misc" }
+strat = { path = "../strat" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+once_cell = { workspace = true }
+parking_lot = { workspace = true }
+log = { workspace = true }
+rusqlite = { workspace = true }
+indexmap = "2"
