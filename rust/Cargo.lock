@@ -26,6 +26,7 @@ dependencies = [
  "decide",
  "feeds",
  "indexmap",
+ "libc",
  "log",
  "misc",
  "once_cell",

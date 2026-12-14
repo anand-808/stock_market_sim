@@ -28,3 +28,4 @@ parking_lot = { workspace = true }
 log = { workspace = true }
 rusqlite = { workspace = true }
 indexmap = "2"
+libc = "0.2"
