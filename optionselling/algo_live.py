@@ -434,6 +434,19 @@ def _last_ts(ctx: Ctx, style: str, expiry: date) -> int:
     return ctx.at(last, time(15, 15))
 
 
+class _Averaged:
+    """Two exported models' predictions averaged (each reads its own columns by name)."""
+
+    def __init__(self, a, b):
+        self.parts = [m for m in (a, b) if m is not None]
+        self.meta = a.meta
+        self.features = list(dict.fromkeys(f for m in self.parts for f in m.features))
+
+    def predict(self, X):
+        idx = {f: j for j, f in enumerate(self.features)}
+        return np.mean([m.predict(X[:, [idx[f] for f in m.features]]) for m in self.parts], axis=0)
+
+
 class Models:
     """The three models and their candidates at one minute."""
 
@@ -443,6 +456,8 @@ class Models:
         self.btst = live_models.load("btst")
         self.multiday = live_models.load("multiday")
         self.btst2 = live_models.load("btst_v2")
+        if self.btst2 is not None and self.btst2.meta.get("average_with"):     # the test chose the two averaged
+            self.btst2 = _Averaged(self.btst2, live_models.load(self.btst2.meta["average_with"]))
         self._world = None
         self.stops = (self.intraday.meta.get("stops") or {}) if self.intraday else {}
         self.last_signal: dict[tuple[str, int], np.datetime64] = {}

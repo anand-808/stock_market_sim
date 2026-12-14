@@ -6,6 +6,7 @@ not; recorded option candles where they exist, else the estimator; slippage and 
 readings; the book takes the best choice each day (one BTST a day).
 
   python tools/run_btst_v2_lab.py simulate   # candidates and every outcome      -> data/lab/btst_v2/*.parquet
+  python tools/run_btst_v2_lab.py refeatures # the readings rebuilt for the same candidates (after a reading's fix)
   python tools/run_btst_v2_lab.py ideas      # each idea alone on Nifty's next-morning move (no options, fast)
   python tools/run_btst_v2_lab.py fit        # walk-forward predictions
   python tools/run_btst_v2_lab.py report     # -> data/lab/btst_v2/report.json, with the first BTST model beside it
@@ -165,6 +166,14 @@ def main(stage: str) -> None:
         out.to_parquet(OUT / "outcomes.parquet")
         print(f"outcomes {len(out):,} {time.time() - t0:.0f}s", flush=True)
         print(out.groupby("instrument")["r"].mean().round(3).to_dict(), flush=True)
+    elif stage == "refeatures":         # the readings rebuilt for the same candidates (the outcomes stay valid)
+        old = pd.read_parquet(OUT / "cands.parquet")
+        new = candidates(mkt, FIRST, END)
+        key = ["i", "side", "slot", "style", "stop_atr"]
+        assert len(new) == len(old) and (new[key].to_numpy() == old[key].to_numpy()).all(), "candidates differ"
+        new.to_parquet(OUT / "cands.parquet")
+        print(f"readings rebuilt for {len(new):,} candidates; events overnight on "
+              f"{int((new['ev_overnight'] > 0).sum() / 2):,}", flush=True)
     elif stage == "ideas":
         p = OUT / "cands.parquet"
         cands = pd.read_parquet(p) if p.exists() else candidates(mkt, FIRST, END)
@@ -264,15 +273,26 @@ def main(stage: str) -> None:
         ok = np.isfinite(y)
         X, y, ts = X[ok].reset_index(drop=True), y[ok], ts[ok].reset_index(drop=True)
         train_end = date(2026, 12, 12)
-        fit = tl.fit_final(X, y, ts, train_end, 365, lgbm=False, dl_seeds=(7, 11, 13, 17, 19))
-        model = lm.export_mlp(fit["dl"], list(X.columns), "btst_v2", {
-            "model": "BTST v2 network (p_dl), 5 seeds averaged", "trained_until": str(train_end), "rows": int(len(X)),
-            "slots": [s.strftime("%H:%M") for s in v2.SLOTS], "exit_by": v2.EXIT_BY.strftime("%H:%M")})
-        sample = X.sample(min(5000, len(X)), random_state=1).to_numpy(dtype=np.float32)
-        diff = np.abs(model.predict(sample) - np.mean([p(sample) for p in fit["dl"]], axis=0))
-        print(f"btst v2 exported: numpy vs PyTorch max diff {diff.max():.2e}", flush=True)
-        assert diff.max() < 1e-3
-
+        col = json.loads((OUT / "report.json").read_text(encoding="utf-8"))["col"]   # the model the test chose
+        fit = tl.fit_final(X, y, ts, train_end, 365, lgbm=col in ("p_lgbm", "p_mean"),
+                           dl_seeds=(7, 11, 13, 17, 19) if col in ("p_dl", "p_mean") else ())
+        meta = {"trained_until": str(train_end), "rows": int(len(X)), "col": col,
+                "slots": [s.strftime("%H:%M") for s in v2.SLOTS], "exit_by": v2.EXIT_BY.strftime("%H:%M")}
+        sample = X.sample(min(5000, len(X)), random_state=1)
+        refs, models = [], []
+        if fit["lgbm"] is not None:            # LightGBM alone is saved as btst_v2; with the network, beside it
+            name = "btst_v2" if col == "p_lgbm" else "btst_v2_tree"
+            models.append(lm.export_tree(fit["lgbm"], list(X.columns), name, dict(meta, model="BTST v2 LightGBM")))
+            refs.append(fit["lgbm"].predict(sample))
+        if fit["dl"]:
+            extra = {"average_with": "btst_v2_tree"} if col == "p_mean" else {}
+            models.append(lm.export_mlp(fit["dl"], list(X.columns), "btst_v2",
+                                        dict(meta, model="BTST v2 network, 5 seeds averaged", **extra)))
+            refs.append(np.mean([p(sample.to_numpy(dtype=np.float32)) for p in fit["dl"]], axis=0))
+        for m, ref in zip(models, refs):
+            diff = np.abs(m.predict(sample.to_numpy(dtype=np.float32)) - ref)
+            print(f"btst v2 {m.meta['model']} exported: numpy vs original max diff {diff.max():.2e}", flush=True)
+            assert diff.max() < 1e-3
 
 if __name__ == "__main__":
     main(sys.argv[1] if len(sys.argv) > 1 else "simulate")

@@ -106,3 +106,11 @@ def test_sided_and_rule_book():
     calm = {**f, "crisis": 0.0, "rev_signal": 0.0, "lh_ret": 0.5, "z_res_dist": 2.0, "z_res_str": 3.0}
     assert v2.rule_side(calm) == 1
     assert v2.rule_side({**calm, "z_res_dist": 0.2}) == 0                     # a held resistance just ahead
+
+
+def test_event_times_as_text_or_time():
+    a = SimpleNamespace(day="2026-11-19", at="00:30", category="fed", importance=3)
+    b = SimpleNamespace(day=date(2026, 11, 19), at=time(0, 30), category="fed", importance=3)
+    for e in (a, b):
+        g = world([e]).at(datetime(2026, 11, 18, 15, 25), datetime(2026, 11, 19, 9, 30), 14.0)
+        assert g["ev_overnight"] == 3, e
