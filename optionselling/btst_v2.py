@@ -228,9 +228,8 @@ class World:
         ev = []
         for e in events:
             try:
-                hm = (e.at or "09:00").split(":")
-                ev.append((datetime.combine(date.fromisoformat(str(e.day)[:10]), time(int(hm[0]), int(hm[1]))),
-                           str(e.category), int(e.importance)))
+                at = e.at if isinstance(e.at, time) else time(*map(int, (e.at or "09:00").split(":")[:2]))
+                ev.append((datetime.combine(date.fromisoformat(str(e.day)[:10]), at), str(e.category), int(e.importance)))
             except (ValueError, AttributeError):
                 continue
         ev.sort()

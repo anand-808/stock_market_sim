@@ -44,6 +44,20 @@ YEARS = range(2020, 2027)
 BASE = ["i", "rule", "side", "style", "stop_atr", "atr"]
 
 
+def first_slot(df: pd.DataFrame, col: str, bar: float = 0.0, forced: bool = False, inst=None) -> pd.DataFrame:
+    """The row the live book would take each day: slots in time order, the first whose best choice clears the bar
+    (forced: the first slot's best), so a later slot is never known when an earlier one is passed over."""
+    d = df if inst is None else df[df["instrument"].isin(inst)]
+    d = d[np.isfinite(d[col])]
+    best = d.loc[d.groupby(["day", "slot"])[col].idxmax()].sort_values(["day", "slot"])
+    ok = best if forced else best[best[col] > bar]
+    return ok.groupby("day", sort=False).head(1)
+
+
+def book(df: pd.DataFrame, col: str, bar: float = 0.0, forced: bool = False, inst=None, cost_mult: float = 1.0):
+    return v1.book(first_slot(df, col, bar, forced, inst), col, bar, forced=forced, cost_mult=cost_mult)
+
+
 def candidates(mkt, start: date, end: date) -> pd.DataFrame:
     """Both directions at each entry slot of every session that has a next one, with the v2 readings."""
     b = v2.Bars.from_market(mkt)
@@ -190,7 +204,7 @@ def main(stage: str) -> None:
         choices = []
         for col, label in (("p_lgbm", "LightGBM"), ("p_dl", "DL"), ("p_mean", "average of both")):
             for bar in v1.BARS:
-                choices.append({"col": col, "label": label, "bar": bar, **v1.summary(v1.book(sel, col, bar))})
+                choices.append({"col": col, "label": label, "bar": bar, **v1.summary(book(sel, col, bar))})
         best = max(choices, key=lambda c: c["net"])
         col, bar = best["col"], best["bar"]
         df["p_random"] = np.random.default_rng(5).random(len(df))
@@ -217,7 +231,7 @@ def main(stage: str) -> None:
         }
         table, books = [], {}
         for key, (label, kw) in runs.items():
-            tr = v1.book(df, **kw)
+            tr = book(df, **kw) if "pick" not in kw else v1.book(df, **kw)
             books[key] = tr
             pick_ = lambda lo, hi: [t for t in tr if lo <= str(t["row"].day) <= hi]  # noqa: E731
             table.append({"key": key, "label": label, "sel": v1.summary(pick_("2020", "2025-12-31")),
