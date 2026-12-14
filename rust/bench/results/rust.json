@@ -4,7 +4,7 @@
   "cmd": "/home/claude/stock_market_sim/rust/target-bench/release/optionselling-rs ui --host {host} --port {port} --db {db} --login-file {login} --no-telegram",
   "set_login": "/home/claude/stock_market_sim/rust/target-bench/release/optionselling-rs set-login --username {user} --login-file {login} --password-stdin",
   "cwd": "/home/claude/stock_market_sim",
-  "git_rev": "7425971ba6bdc89c9f4c938b5c9ed71b769dfd91",
+  "git_rev": "b386aecd871910d5f23af1f06f50bc6fc4f7215e",
   "machine": {
    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
    "cpus": 4,
@@ -14,7 +14,7 @@
    "harness_python": "3.13.18",
    "clk_tck": 100
   },
-  "started": "2026-12-14T10:04:52+0000",
+  "started": "2026-12-14T13:08:17+0000",
   "network_namespace": true,
   "params": {
    "scenario": "autorun",
@@ -40,25 +40,25 @@
   },
   "prepare": {
    "ok": true,
-   "listen_s": 0.271,
-   "first_view_s": 0.343,
-   "cold_view_ms": 72.26,
+   "listen_s": 0.176,
+   "first_view_s": 0.25,
+   "cold_view_ms": 73.772,
    "first_view_status": 200,
-   "rss_mb_at_first_view": 42.555,
-   "cpu_s_to_first_view": 0.23,
+   "rss_mb_at_first_view": 44.02,
+   "cpu_s_to_first_view": 0.22,
    "replay_state": "done",
-   "seconds": 30.499,
-   "cpu_s": 2.72,
-   "rss_mb_end": 72.629,
-   "rss_mb_max_sampled": 72.641,
-   "hwm_mb": 76.91,
+   "seconds": 30.396,
+   "cpu_s": 2.63,
+   "rss_mb_end": 76.914,
+   "rss_mb_max_sampled": 76.926,
+   "hwm_mb": 83.938,
    "stop": {
-    "stop_s": 0.032,
+    "stop_s": 0.008,
     "needed_sigkill": false,
     "exit_code": 0
    },
-   "log_tail": "login on (from /tmp/desk-bench-g_wid68f/prepare-z7d3pktk/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nadded 4648 days of Nifty and VIX history to the stored daily bars\nadded 259 scheduled events (FOMC, RBI, Budget, elections) and the US close for 4648 days\nOption selling desk on http://127.0.0.1:57257/  (Ctrl-C to stop)",
-   "db_mb": 1.454,
+   "log_tail": "login on (from /tmp/desk-bench-qy6g3jfk/prepare-o93f86z_/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nadded 4648 days of Nifty and VIX history to the stored daily bars\nadded 259 scheduled events (FOMC, RBI, Budget, elections) and the US close for 4648 days\nOption selling desk on http://127.0.0.1:54417/  (Ctrl-C to stop)",
+   "db_mb": 1.278,
    "note": "fresh-database probe only; the runs below use --db"
   },
   "db": "fresh copy of /home/claude/stock_market_sim/rust/bench/results/warm.db for every run",
@@ -69,53 +69,53 @@
    "tabs": 1,
    "repeat": 1,
    "scenario": "autorun",
-   "port": 50705,
+   "port": 40821,
    "startup": {
-    "listen_s": 0.062,
-    "first_view_s": 0.251,
-    "login_ms": 93.732,
-    "cold_view_ms": 93.037,
-    "cold_view_cpu_ms": 90.0,
+    "listen_s": 0.061,
+    "first_view_s": 0.255,
+    "login_ms": 102.24,
+    "cold_view_ms": 89.592,
+    "cold_view_cpu_ms": 80.0,
     "cpu_ms_to_first_view": 230.0,
-    "rss_mb_at_first_view": 40.887,
-    "hwm_mb_at_first_view": 40.887,
+    "rss_mb_at_first_view": 41.828,
+    "hwm_mb_at_first_view": 41.828,
     "threads_at_first_view": 6,
     "procs": 1
    },
    "settle": {
     "seconds": 5.001,
-    "cpu_ms": 20.0,
-    "rss_mb": 39.977,
+    "cpu_ms": 50.0,
+    "rss_mb": 42.68,
     "settled": true
    },
    "idle": {
     "seconds": 10.001,
-    "cpu_ms": 30.0,
-    "cpu_pct": 0.3,
-    "rss_mb": 40.859
+    "cpu_ms": 60.0,
+    "cpu_pct": 0.6,
+    "rss_mb": 43.238
    },
    "autorun_on": true,
    "load": {
-    "seconds": 90.127,
+    "seconds": 90.123,
     "requests": 59,
     "views": 22,
-    "views_per_min": 14.646,
-    "cpu_ms": 790.0,
-    "cpu_pct": 0.877,
-    "cpu_ms_per_view": 35.909,
-    "cpu_ms_per_view_net_of_idle": 23.62,
-    "rss_mb_steady": 70.615,
-    "rss_mb_max_sampled": 70.645,
-    "hwm_mb": 70.645,
-    "threads_max": 6,
+    "views_per_min": 14.647,
+    "cpu_ms": 1120.0,
+    "cpu_pct": 1.243,
+    "cpu_ms_per_view": 50.909,
+    "cpu_ms_per_view_net_of_idle": 26.333,
+    "rss_mb_steady": 73.707,
+    "rss_mb_max_sampled": 74.719,
+    "hwm_mb": 74.719,
+    "threads_max": 7,
     "view_latency": {
      "count": 22,
      "ok": 22,
      "errors": 0,
-     "p50_ms": 26.197,
-     "p95_ms": 32.928,
-     "max_ms": 34.115,
-     "mean_ms": 26.76,
+     "p50_ms": 28.602,
+     "p95_ms": 30.737,
+     "max_ms": 37.086,
+     "mean_ms": 28.198,
      "wire_bytes_mean": 128693.909,
      "raw_bytes_mean": 556003.818,
      "encodings": [
@@ -128,10 +128,10 @@
       "count": 22,
       "ok": 22,
       "errors": 0,
-      "p50_ms": 26.197,
-      "p95_ms": 32.928,
-      "max_ms": 34.115,
-      "mean_ms": 26.76,
+      "p50_ms": 28.602,
+      "p95_ms": 30.737,
+      "max_ms": 37.086,
+      "mean_ms": 28.198,
       "wire_bytes_mean": 128693.909,
       "raw_bytes_mean": 556003.818,
       "encodings": [
@@ -145,12 +145,12 @@
       "count": 1,
       "ok": 1,
       "errors": 0,
-      "p50_ms": 0.631,
-      "p95_ms": 0.631,
-      "max_ms": 0.631,
-      "mean_ms": 0.631,
-      "wire_bytes_mean": 14022.0,
-      "raw_bytes_mean": 66100.0,
+      "p50_ms": 0.598,
+      "p95_ms": 0.598,
+      "max_ms": 0.598,
+      "mean_ms": 0.598,
+      "wire_bytes_mean": 14322.0,
+      "raw_bytes_mean": 67578.0,
       "encodings": [
        "gzip"
       ],
@@ -160,10 +160,10 @@
       "count": 1,
       "ok": 1,
       "errors": 0,
-      "p50_ms": 0.234,
-      "p95_ms": 0.234,
-      "max_ms": 0.234,
-      "mean_ms": 0.234,
+      "p50_ms": 0.162,
+      "p95_ms": 0.162,
+      "max_ms": 0.162,
+      "mean_ms": 0.162,
       "wire_bytes_mean": 100.0,
       "raw_bytes_mean": 100.0,
       "encodings": [
@@ -175,10 +175,10 @@
       "count": 23,
       "ok": 23,
       "errors": 0,
-      "p50_ms": 2.02,
-      "p95_ms": 2.64,
-      "max_ms": 3.093,
-      "mean_ms": 1.937,
+      "p50_ms": 1.686,
+      "p95_ms": 3.496,
+      "max_ms": 4.829,
+      "mean_ms": 1.768,
       "wire_bytes_mean": 340.087,
       "raw_bytes_mean": 340.087,
       "encodings": [
@@ -190,10 +190,10 @@
       "count": 1,
       "ok": 1,
       "errors": 0,
-      "p50_ms": 0.265,
-      "p95_ms": 0.265,
-      "max_ms": 0.265,
-      "mean_ms": 0.265,
+      "p50_ms": 0.203,
+      "p95_ms": 0.203,
+      "max_ms": 0.203,
+      "mean_ms": 0.203,
       "wire_bytes_mean": 1593.0,
       "raw_bytes_mean": 1593.0,
       "encodings": [
@@ -205,10 +205,10 @@
       "count": 1,
       "ok": 1,
       "errors": 0,
-      "p50_ms": 0.2,
-      "p95_ms": 0.2,
-      "max_ms": 0.2,
-      "mean_ms": 0.2,
+      "p50_ms": 0.155,
+      "p95_ms": 0.155,
+      "max_ms": 0.155,
+      "mean_ms": 0.155,
       "wire_bytes_mean": 286.0,
       "raw_bytes_mean": 286.0,
       "encodings": [
@@ -220,936 +220,10 @@
       "count": 1,
       "ok": 1,
       "errors": 0,
-      "p50_ms": 0.227,
-      "p95_ms": 0.227,
-      "max_ms": 0.227,
-      "mean_ms": 0.227,
-      "wire_bytes_mean": 450.0,
-      "raw_bytes_mean": 450.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/notify": {
-      "count": 1,
-      "ok": 1,
-      "errors": 0,
-      "p50_ms": 0.317,
-      "p95_ms": 0.317,
-      "max_ms": 0.317,
-      "mean_ms": 0.317,
-      "wire_bytes_mean": 759.0,
-      "raw_bytes_mean": 759.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/simlab": {
-      "count": 1,
-      "ok": 1,
-      "errors": 0,
-      "p50_ms": 0.795,
-      "p95_ms": 0.795,
-      "max_ms": 0.795,
-      "mean_ms": 0.795,
-      "wire_bytes_mean": 908.0,
-      "raw_bytes_mean": 2762.0,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET static": {
-      "count": 7,
-      "ok": 7,
-      "errors": 0,
-      "p50_ms": 0.534,
-      "p95_ms": 0.609,
-      "max_ms": 0.613,
-      "mean_ms": 0.472,
-      "wire_bytes_mean": 20894.857,
-      "raw_bytes_mean": 73992.429,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "POST /data/view[none]": {
-      "count": 22,
-      "ok": 22,
-      "errors": 0,
-      "p50_ms": 26.197,
-      "p95_ms": 32.928,
-      "max_ms": 34.115,
-      "mean_ms": 26.76,
-      "wire_bytes_mean": 128693.909,
-      "raw_bytes_mean": 556003.818,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     }
-    },
-    "sse": [
-     {
-      "tab": 1,
-      "events": 22,
-      "bytes": 11034,
-      "connects": 1,
-      "errors": []
-     }
-    ],
-    "cpu_ms_per_view_incl_companions": null
-   },
-   "tight": [
-    {
-     "action": "none",
-     "seconds": 30.008,
-     "requests": 1255,
-     "ok": 1255,
-     "views_per_s": 41.822,
-     "cpu_ms": 27920.0,
-     "cpu_ms_per_view": 22.247,
-     "cpu_pct": 93.041,
-     "latency": {
-      "count": 1255,
-      "ok": 1255,
-      "errors": 0,
-      "p50_ms": 22.335,
-      "p95_ms": 26.212,
-      "max_ms": 35.521,
-      "mean_ms": 21.804,
-      "wire_bytes_mean": 128588.0,
-      "raw_bytes_mean": 558319.0,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 99.92
-     }
-    },
-    {
-     "action": "step",
-     "seconds": 30.022,
-     "requests": 923,
-     "ok": 923,
-     "views_per_s": 30.745,
-     "cpu_ms": 28480.0,
-     "cpu_ms_per_view": 30.856,
-     "cpu_pct": 94.865,
-     "latency": {
-      "count": 923,
-      "ok": 923,
-      "errors": 0,
-      "p50_ms": 28.927,
-      "p95_ms": 38.628,
-      "max_ms": 74.843,
-      "mean_ms": 30.254,
-      "wire_bytes_mean": 119617.202,
-      "raw_bytes_mean": 553039.458,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 99.892
-     }
-    }
-   ],
-   "peak": {
-    "hwm_mb": 73.605,
-    "rss_mb_max_sampled": 73.605,
-    "threads_max": 6,
-    "total_cpu_s": 57.48,
-    "wall_s": 166.431
-   },
-   "gzip5_bytes_mean": {
-    "POST /auth/login": 32.0,
-    "GET /": 14323.0,
-    "POST /data/view[none]": 129205.0,
-    "POST /data/autorun": 209.0,
-    "GET static": 27168.667,
-    "GET /auth/status": 98.0,
-    "GET /data/notify": 436.0,
-    "GET /data/broker": 575.0,
-    "GET /data/groww": 193.0,
-    "GET /data/indices": 228.0,
-    "GET /data/simlab": 908.0,
-    "GET /data/autorun": 214.667,
-    "POST /data/view[step]": 128564.333
-   },
-   "ok": true,
-   "stop": {
-    "stop_s": 0.016,
-    "needed_sigkill": false,
-    "exit_code": 0
-   },
-   "server_log_tail": "login on (from /tmp/desk-bench-g_wid68f/run-t1-r1-wtsn4bee/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:50705/  (Ctrl-C to stop)"
-  },
-  {
-   "tabs": 3,
-   "repeat": 1,
-   "scenario": "autorun",
-   "port": 47651,
-   "startup": {
-    "listen_s": 0.062,
-    "first_view_s": 0.215,
-    "login_ms": 88.606,
-    "cold_view_ms": 61.692,
-    "cold_view_cpu_ms": 70.0,
-    "cpu_ms_to_first_view": 200.0,
-    "rss_mb_at_first_view": 38.984,
-    "hwm_mb_at_first_view": 41.285,
-    "threads_at_first_view": 5,
-    "procs": 1
-   },
-   "settle": {
-    "seconds": 5.002,
-    "cpu_ms": 20.0,
-    "rss_mb": 42.102,
-    "settled": true
-   },
-   "idle": {
-    "seconds": 10.004,
-    "cpu_ms": 30.0,
-    "cpu_pct": 0.3,
-    "rss_mb": 42.234
-   },
-   "autorun_on": true,
-   "load": {
-    "seconds": 90.141,
-    "requests": 177,
-    "views": 67,
-    "views_per_min": 44.597,
-    "cpu_ms": 1740.0,
-    "cpu_pct": 1.93,
-    "cpu_ms_per_view": 25.97,
-    "cpu_ms_per_view_net_of_idle": 21.936,
-    "rss_mb_steady": 82.262,
-    "rss_mb_max_sampled": 82.305,
-    "hwm_mb": 82.301,
-    "threads_max": 10,
-    "view_latency": {
-     "count": 67,
-     "ok": 67,
-     "errors": 0,
-     "p50_ms": 21.767,
-     "p95_ms": 33.043,
-     "max_ms": 39.622,
-     "mean_ms": 23.186,
-     "wire_bytes_mean": 128692.328,
-     "raw_bytes_mean": 556038.373,
-     "encodings": [
-      "gzip"
-     ],
-     "reused_conn_pct": 100.0
-    },
-    "view_latency_by_kind": {
-     "after_step": {
-      "count": 23,
-      "ok": 23,
-      "errors": 0,
-      "p50_ms": 27.863,
-      "p95_ms": 36.068,
-      "max_ms": 39.622,
-      "mean_ms": 28.718,
-      "wire_bytes_mean": 128689.304,
-      "raw_bytes_mean": 556104.478,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "repeat": {
-      "count": 44,
-      "ok": 44,
-      "errors": 0,
-      "p50_ms": 20.218,
-      "p95_ms": 25.2,
-      "max_ms": 33.161,
-      "mean_ms": 20.295,
-      "wire_bytes_mean": 128693.909,
-      "raw_bytes_mean": 556003.818,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     }
-    },
-    "endpoints": {
-     "GET /": {
-      "count": 3,
-      "ok": 3,
-      "errors": 0,
-      "p50_ms": 1.14,
-      "p95_ms": 1.22,
-      "max_ms": 1.229,
-      "mean_ms": 1.068,
-      "wire_bytes_mean": 14022.0,
-      "raw_bytes_mean": 66100.0,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 0.0
-     },
-     "GET /auth/status": {
-      "count": 3,
-      "ok": 3,
-      "errors": 0,
-      "p50_ms": 0.259,
-      "p95_ms": 0.295,
-      "max_ms": 0.299,
-      "mean_ms": 0.266,
-      "wire_bytes_mean": 100.0,
-      "raw_bytes_mean": 100.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/autorun": {
-      "count": 68,
-      "ok": 68,
-      "errors": 0,
-      "p50_ms": 1.764,
-      "p95_ms": 2.415,
-      "max_ms": 3.644,
-      "mean_ms": 1.647,
-      "wire_bytes_mean": 340.088,
-      "raw_bytes_mean": 340.088,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/broker": {
-      "count": 3,
-      "ok": 3,
-      "errors": 0,
-      "p50_ms": 0.232,
-      "p95_ms": 0.261,
-      "max_ms": 0.264,
-      "mean_ms": 0.233,
-      "wire_bytes_mean": 1593.0,
-      "raw_bytes_mean": 1593.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/groww": {
-      "count": 3,
-      "ok": 3,
-      "errors": 0,
-      "p50_ms": 0.163,
-      "p95_ms": 0.17,
-      "max_ms": 0.171,
-      "mean_ms": 0.163,
-      "wire_bytes_mean": 286.0,
-      "raw_bytes_mean": 286.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/indices": {
-      "count": 3,
-      "ok": 3,
-      "errors": 0,
-      "p50_ms": 0.165,
-      "p95_ms": 0.178,
+      "p50_ms": 0.179,
+      "p95_ms": 0.179,
       "max_ms": 0.179,
-      "mean_ms": 0.167,
-      "wire_bytes_mean": 450.667,
-      "raw_bytes_mean": 450.667,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/notify": {
-      "count": 3,
-      "ok": 3,
-      "errors": 0,
-      "p50_ms": 0.189,
-      "p95_ms": 0.213,
-      "max_ms": 0.215,
-      "mean_ms": 0.198,
-      "wire_bytes_mean": 759.0,
-      "raw_bytes_mean": 759.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/simlab": {
-      "count": 3,
-      "ok": 3,
-      "errors": 0,
-      "p50_ms": 0.504,
-      "p95_ms": 0.611,
-      "max_ms": 0.622,
-      "mean_ms": 0.51,
-      "wire_bytes_mean": 908.0,
-      "raw_bytes_mean": 2762.0,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET static": {
-      "count": 21,
-      "ok": 21,
-      "errors": 0,
-      "p50_ms": 0.411,
-      "p95_ms": 0.695,
-      "max_ms": 0.89,
-      "mean_ms": 0.445,
-      "wire_bytes_mean": 20894.857,
-      "raw_bytes_mean": 73992.429,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "POST /data/view[none]": {
-      "count": 67,
-      "ok": 67,
-      "errors": 0,
-      "p50_ms": 21.767,
-      "p95_ms": 33.043,
-      "max_ms": 39.622,
-      "mean_ms": 23.186,
-      "wire_bytes_mean": 128692.328,
-      "raw_bytes_mean": 556038.373,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     }
-    },
-    "sse": [
-     {
-      "tab": 1,
-      "events": 22,
-      "bytes": 11034,
-      "connects": 1,
-      "errors": []
-     },
-     {
-      "tab": 2,
-      "events": 23,
-      "bytes": 11536,
-      "connects": 1,
-      "errors": []
-     },
-     {
-      "tab": 3,
-      "events": 22,
-      "bytes": 11034,
-      "connects": 1,
-      "errors": []
-     }
-    ],
-    "cpu_ms_per_view_incl_companions": null
-   },
-   "peak": {
-    "hwm_mb": 82.305,
-    "rss_mb_max_sampled": 82.305,
-    "threads_max": 10,
-    "total_cpu_s": 1.99,
-    "wall_s": 105.368
-   },
-   "gzip5_bytes_mean": {
-    "POST /auth/login": 32.0,
-    "GET /": 14323.0,
-    "POST /data/view[none]": 129121.0,
-    "POST /data/autorun": 209.0,
-    "GET static": 27168.667,
-    "GET /auth/status": 98.0,
-    "GET /data/notify": 436.0,
-    "GET /data/broker": 575.0,
-    "GET /data/groww": 193.0,
-    "GET /data/indices": 229.333,
-    "GET /data/simlab": 908.0,
-    "GET /data/autorun": 209.0
-   },
-   "ok": true,
-   "stop": {
-    "stop_s": 0.016,
-    "needed_sigkill": false,
-    "exit_code": 0
-   },
-   "server_log_tail": "login on (from /tmp/desk-bench-g_wid68f/run-t3-r1-ur2w3liv/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:47651/  (Ctrl-C to stop)"
-  },
-  {
-   "tabs": 5,
-   "repeat": 1,
-   "scenario": "autorun",
-   "port": 51443,
-   "startup": {
-    "listen_s": 0.053,
-    "first_view_s": 0.214,
-    "login_ms": 87.422,
-    "cold_view_ms": 71.356,
-    "cold_view_cpu_ms": 60.0,
-    "cpu_ms_to_first_view": 190.0,
-    "rss_mb_at_first_view": 38.66,
-    "hwm_mb_at_first_view": 40.961,
-    "threads_at_first_view": 5,
-    "procs": 1
-   },
-   "settle": {
-    "seconds": 5.002,
-    "cpu_ms": 10.0,
-    "rss_mb": 41.348,
-    "settled": true
-   },
-   "idle": {
-    "seconds": 10.002,
-    "cpu_ms": 40.0,
-    "cpu_pct": 0.4,
-    "rss_mb": 41.602
-   },
-   "autorun_on": true,
-   "load": {
-    "seconds": 90.145,
-    "requests": 294,
-    "views": 111,
-    "views_per_min": 73.881,
-    "cpu_ms": 2670.0,
-    "cpu_pct": 2.962,
-    "cpu_ms_per_view": 24.054,
-    "cpu_ms_per_view_net_of_idle": 20.806,
-    "rss_mb_steady": 90.486,
-    "rss_mb_max_sampled": 90.531,
-    "hwm_mb": 90.527,
-    "threads_max": 14,
-    "view_latency": {
-     "count": 111,
-     "ok": 111,
-     "errors": 0,
-     "p50_ms": 20.487,
-     "p95_ms": 33.567,
-     "max_ms": 51.608,
-     "mean_ms": 21.749,
-     "wire_bytes_mean": 128692.955,
-     "raw_bytes_mean": 556024.676,
-     "encodings": [
-      "gzip"
-     ],
-     "reused_conn_pct": 100.0
-    },
-    "view_latency_by_kind": {
-     "after_step": {
-      "count": 23,
-      "ok": 23,
-      "errors": 0,
-      "p50_ms": 29.694,
-      "p95_ms": 37.833,
-      "max_ms": 51.608,
-      "mean_ms": 30.457,
-      "wire_bytes_mean": 128689.304,
-      "raw_bytes_mean": 556104.478,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "repeat": {
-      "count": 88,
-      "ok": 88,
-      "errors": 0,
-      "p50_ms": 18.807,
-      "p95_ms": 24.481,
-      "max_ms": 29.471,
-      "mean_ms": 19.473,
-      "wire_bytes_mean": 128693.909,
-      "raw_bytes_mean": 556003.818,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     }
-    },
-    "endpoints": {
-     "GET /": {
-      "count": 5,
-      "ok": 5,
-      "errors": 0,
-      "p50_ms": 1.176,
-      "p95_ms": 2.733,
-      "max_ms": 2.964,
-      "mean_ms": 1.59,
-      "wire_bytes_mean": 14022.0,
-      "raw_bytes_mean": 66100.0,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 0.0
-     },
-     "GET /auth/status": {
-      "count": 5,
-      "ok": 5,
-      "errors": 0,
-      "p50_ms": 0.19,
-      "p95_ms": 0.217,
-      "max_ms": 0.22,
-      "mean_ms": 0.195,
-      "wire_bytes_mean": 100.0,
-      "raw_bytes_mean": 100.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/autorun": {
-      "count": 113,
-      "ok": 113,
-      "errors": 0,
-      "p50_ms": 1.624,
-      "p95_ms": 2.547,
-      "max_ms": 3.368,
-      "mean_ms": 1.594,
-      "wire_bytes_mean": 340.08,
-      "raw_bytes_mean": 340.08,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/broker": {
-      "count": 5,
-      "ok": 5,
-      "errors": 0,
-      "p50_ms": 0.202,
-      "p95_ms": 0.288,
-      "max_ms": 0.3,
-      "mean_ms": 0.219,
-      "wire_bytes_mean": 1593.0,
-      "raw_bytes_mean": 1593.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/groww": {
-      "count": 5,
-      "ok": 5,
-      "errors": 0,
-      "p50_ms": 0.156,
-      "p95_ms": 0.258,
-      "max_ms": 0.28,
       "mean_ms": 0.179,
-      "wire_bytes_mean": 286.0,
-      "raw_bytes_mean": 286.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/indices": {
-      "count": 5,
-      "ok": 5,
-      "errors": 0,
-      "p50_ms": 0.154,
-      "p95_ms": 0.191,
-      "max_ms": 0.198,
-      "mean_ms": 0.157,
-      "wire_bytes_mean": 450.8,
-      "raw_bytes_mean": 450.8,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/notify": {
-      "count": 5,
-      "ok": 5,
-      "errors": 0,
-      "p50_ms": 0.19,
-      "p95_ms": 0.363,
-      "max_ms": 0.401,
-      "mean_ms": 0.225,
-      "wire_bytes_mean": 759.0,
-      "raw_bytes_mean": 759.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/simlab": {
-      "count": 5,
-      "ok": 5,
-      "errors": 0,
-      "p50_ms": 0.407,
-      "p95_ms": 0.647,
-      "max_ms": 0.667,
-      "mean_ms": 0.462,
-      "wire_bytes_mean": 908.0,
-      "raw_bytes_mean": 2762.0,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET static": {
-      "count": 35,
-      "ok": 35,
-      "errors": 0,
-      "p50_ms": 0.32,
-      "p95_ms": 0.547,
-      "max_ms": 0.639,
-      "mean_ms": 0.331,
-      "wire_bytes_mean": 20894.857,
-      "raw_bytes_mean": 73992.429,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "POST /data/view[none]": {
-      "count": 111,
-      "ok": 111,
-      "errors": 0,
-      "p50_ms": 20.487,
-      "p95_ms": 33.567,
-      "max_ms": 51.608,
-      "mean_ms": 21.749,
-      "wire_bytes_mean": 128692.955,
-      "raw_bytes_mean": 556024.676,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     }
-    },
-    "sse": [
-     {
-      "tab": 1,
-      "events": 22,
-      "bytes": 11034,
-      "connects": 1,
-      "errors": []
-     },
-     {
-      "tab": 2,
-      "events": 22,
-      "bytes": 11034,
-      "connects": 1,
-      "errors": []
-     },
-     {
-      "tab": 3,
-      "events": 23,
-      "bytes": 11536,
-      "connects": 1,
-      "errors": []
-     },
-     {
-      "tab": 4,
-      "events": 22,
-      "bytes": 11034,
-      "connects": 1,
-      "errors": []
-     },
-     {
-      "tab": 5,
-      "events": 22,
-      "bytes": 11034,
-      "connects": 1,
-      "errors": []
-     }
-    ],
-    "cpu_ms_per_view_incl_companions": null
-   },
-   "peak": {
-    "hwm_mb": 90.531,
-    "rss_mb_max_sampled": 90.531,
-    "threads_max": 14,
-    "total_cpu_s": 2.92,
-    "wall_s": 105.371
-   },
-   "gzip5_bytes_mean": {
-    "POST /auth/login": 32.0,
-    "GET /": 14323.0,
-    "POST /data/view[none]": 129121.0,
-    "POST /data/autorun": 209.0,
-    "GET static": 27168.667,
-    "GET /auth/status": 98.0,
-    "GET /data/notify": 436.0,
-    "GET /data/broker": 575.0,
-    "GET /data/groww": 193.0,
-    "GET /data/indices": 229.333,
-    "GET /data/simlab": 908.0,
-    "GET /data/autorun": 209.0
-   },
-   "ok": true,
-   "stop": {
-    "stop_s": 0.016,
-    "needed_sigkill": false,
-    "exit_code": 0
-   },
-   "server_log_tail": "login on (from /tmp/desk-bench-g_wid68f/run-t5-r1-iju1w5at/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:51443/  (Ctrl-C to stop)"
-  },
-  {
-   "tabs": 1,
-   "repeat": 2,
-   "scenario": "autorun",
-   "port": 50281,
-   "startup": {
-    "listen_s": 0.062,
-    "first_view_s": 0.225,
-    "login_ms": 91.589,
-    "cold_view_ms": 69.653,
-    "cold_view_cpu_ms": 70.0,
-    "cpu_ms_to_first_view": 210.0,
-    "rss_mb_at_first_view": 38.551,
-    "hwm_mb_at_first_view": 41.371,
-    "threads_at_first_view": 5,
-    "procs": 1
-   },
-   "settle": {
-    "seconds": 5.002,
-    "cpu_ms": 20.0,
-    "rss_mb": 41.355,
-    "settled": true
-   },
-   "idle": {
-    "seconds": 10.001,
-    "cpu_ms": 30.0,
-    "cpu_pct": 0.3,
-    "rss_mb": 41.551
-   },
-   "autorun_on": true,
-   "load": {
-    "seconds": 90.13,
-    "requests": 59,
-    "views": 22,
-    "views_per_min": 14.646,
-    "cpu_ms": 770.0,
-    "cpu_pct": 0.854,
-    "cpu_ms_per_view": 35.0,
-    "cpu_ms_per_view_net_of_idle": 22.711,
-    "rss_mb_steady": 68.566,
-    "rss_mb_max_sampled": 68.598,
-    "hwm_mb": 68.59,
-    "threads_max": 6,
-    "view_latency": {
-     "count": 22,
-     "ok": 22,
-     "errors": 0,
-     "p50_ms": 27.861,
-     "p95_ms": 33.585,
-     "max_ms": 34.846,
-     "mean_ms": 27.969,
-     "wire_bytes_mean": 128693.909,
-     "raw_bytes_mean": 556003.818,
-     "encodings": [
-      "gzip"
-     ],
-     "reused_conn_pct": 100.0
-    },
-    "view_latency_by_kind": {
-     "after_step": {
-      "count": 22,
-      "ok": 22,
-      "errors": 0,
-      "p50_ms": 27.861,
-      "p95_ms": 33.585,
-      "max_ms": 34.846,
-      "mean_ms": 27.969,
-      "wire_bytes_mean": 128693.909,
-      "raw_bytes_mean": 556003.818,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 100.0
-     }
-    },
-    "endpoints": {
-     "GET /": {
-      "count": 1,
-      "ok": 1,
-      "errors": 0,
-      "p50_ms": 1.355,
-      "p95_ms": 1.355,
-      "max_ms": 1.355,
-      "mean_ms": 1.355,
-      "wire_bytes_mean": 14022.0,
-      "raw_bytes_mean": 66100.0,
-      "encodings": [
-       "gzip"
-      ],
-      "reused_conn_pct": 0.0
-     },
-     "GET /auth/status": {
-      "count": 1,
-      "ok": 1,
-      "errors": 0,
-      "p50_ms": 0.256,
-      "p95_ms": 0.256,
-      "max_ms": 0.256,
-      "mean_ms": 0.256,
-      "wire_bytes_mean": 100.0,
-      "raw_bytes_mean": 100.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/autorun": {
-      "count": 23,
-      "ok": 23,
-      "errors": 0,
-      "p50_ms": 1.838,
-      "p95_ms": 2.611,
-      "max_ms": 2.659,
-      "mean_ms": 1.762,
-      "wire_bytes_mean": 340.087,
-      "raw_bytes_mean": 340.087,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/broker": {
-      "count": 1,
-      "ok": 1,
-      "errors": 0,
-      "p50_ms": 0.302,
-      "p95_ms": 0.302,
-      "max_ms": 0.302,
-      "mean_ms": 0.302,
-      "wire_bytes_mean": 1593.0,
-      "raw_bytes_mean": 1593.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/groww": {
-      "count": 1,
-      "ok": 1,
-      "errors": 0,
-      "p50_ms": 0.324,
-      "p95_ms": 0.324,
-      "max_ms": 0.324,
-      "mean_ms": 0.324,
-      "wire_bytes_mean": 286.0,
-      "raw_bytes_mean": 286.0,
-      "encodings": [
-       "identity"
-      ],
-      "reused_conn_pct": 100.0
-     },
-     "GET /data/indices": {
-      "count": 1,
-      "ok": 1,
-      "errors": 0,
-      "p50_ms": 0.231,
-      "p95_ms": 0.231,
-      "max_ms": 0.231,
-      "mean_ms": 0.231,
       "wire_bytes_mean": 450.0,
       "raw_bytes_mean": 450.0,
       "encodings": [
@@ -1161,10 +235,10 @@
       "count": 1,
       "ok": 1,
       "errors": 0,
-      "p50_ms": 0.221,
-      "p95_ms": 0.221,
-      "max_ms": 0.221,
-      "mean_ms": 0.221,
+      "p50_ms": 0.196,
+      "p95_ms": 0.196,
+      "max_ms": 0.196,
+      "mean_ms": 0.196,
       "wire_bytes_mean": 759.0,
       "raw_bytes_mean": 759.0,
       "encodings": [
@@ -1176,10 +250,10 @@
       "count": 1,
       "ok": 1,
       "errors": 0,
-      "p50_ms": 0.573,
-      "p95_ms": 0.573,
-      "max_ms": 0.573,
-      "mean_ms": 0.573,
+      "p50_ms": 0.814,
+      "p95_ms": 0.814,
+      "max_ms": 0.814,
+      "mean_ms": 0.814,
       "wire_bytes_mean": 908.0,
       "raw_bytes_mean": 2762.0,
       "encodings": [
@@ -1191,12 +265,12 @@
       "count": 7,
       "ok": 7,
       "errors": 0,
-      "p50_ms": 0.39,
-      "p95_ms": 0.819,
-      "max_ms": 0.996,
-      "mean_ms": 0.454,
-      "wire_bytes_mean": 20894.857,
-      "raw_bytes_mean": 73992.429,
+      "p50_ms": 0.268,
+      "p95_ms": 0.403,
+      "max_ms": 0.416,
+      "mean_ms": 0.292,
+      "wire_bytes_mean": 21106.857,
+      "raw_bytes_mean": 74944.143,
       "encodings": [
        "gzip"
       ],
@@ -1206,10 +280,10 @@
       "count": 22,
       "ok": 22,
       "errors": 0,
-      "p50_ms": 27.861,
-      "p95_ms": 33.585,
-      "max_ms": 34.846,
-      "mean_ms": 27.969,
+      "p50_ms": 28.602,
+      "p95_ms": 30.737,
+      "max_ms": 37.086,
+      "mean_ms": 28.198,
       "wire_bytes_mean": 128693.909,
       "raw_bytes_mean": 556003.818,
       "encodings": [
@@ -1232,68 +306,68 @@
    "tight": [
     {
      "action": "none",
-     "seconds": 30.025,
-     "requests": 1381,
-     "ok": 1381,
-     "views_per_s": 45.995,
-     "cpu_ms": 27350.0,
-     "cpu_ms_per_view": 19.804,
-     "cpu_pct": 91.09,
+     "seconds": 30.004,
+     "requests": 1441,
+     "ok": 1441,
+     "views_per_s": 48.027,
+     "cpu_ms": 26340.0,
+     "cpu_ms_per_view": 18.279,
+     "cpu_pct": 87.789,
      "latency": {
-      "count": 1381,
-      "ok": 1381,
+      "count": 1441,
+      "ok": 1441,
       "errors": 0,
-      "p50_ms": 18.646,
-      "p95_ms": 25.062,
-      "max_ms": 33.486,
-      "mean_ms": 19.641,
+      "p50_ms": 18.004,
+      "p95_ms": 22.487,
+      "max_ms": 37.181,
+      "mean_ms": 18.662,
       "wire_bytes_mean": 128588.0,
       "raw_bytes_mean": 558319.0,
       "encodings": [
        "gzip"
       ],
-      "reused_conn_pct": 99.928
+      "reused_conn_pct": 99.931
      }
     },
     {
      "action": "step",
-     "seconds": 30.042,
-     "requests": 946,
-     "ok": 946,
-     "views_per_s": 31.489,
-     "cpu_ms": 28260.0,
-     "cpu_ms_per_view": 29.873,
-     "cpu_pct": 94.068,
+     "seconds": 30.008,
+     "requests": 1016,
+     "ok": 1016,
+     "views_per_s": 33.857,
+     "cpu_ms": 27380.0,
+     "cpu_ms_per_view": 26.949,
+     "cpu_pct": 91.241,
      "latency": {
-      "count": 946,
-      "ok": 946,
+      "count": 1016,
+      "ok": 1016,
       "errors": 0,
-      "p50_ms": 28.788,
-      "p95_ms": 37.113,
-      "max_ms": 68.839,
-      "mean_ms": 29.545,
-      "wire_bytes_mean": 119105.901,
-      "raw_bytes_mean": 552756.414,
+      "p50_ms": 26.903,
+      "p95_ms": 32.878,
+      "max_ms": 76.148,
+      "mean_ms": 27.247,
+      "wire_bytes_mean": 119931.678,
+      "raw_bytes_mean": 552942.019,
       "encodings": [
        "gzip"
       ],
-      "reused_conn_pct": 99.894
+      "reused_conn_pct": 99.902
      }
     }
    ],
    "peak": {
-    "hwm_mb": 71.855,
-    "rss_mb_max_sampled": 71.855,
-    "threads_max": 6,
-    "total_cpu_s": 56.65,
-    "wall_s": 166.445
+    "hwm_mb": 79.945,
+    "rss_mb_max_sampled": 79.945,
+    "threads_max": 7,
+    "total_cpu_s": 55.19,
+    "wall_s": 166.412
    },
    "gzip5_bytes_mean": {
     "POST /auth/login": 32.0,
-    "GET /": 14323.0,
+    "GET /": 14622.0,
     "POST /data/view[none]": 129205.0,
     "POST /data/autorun": 209.0,
-    "GET static": 27168.667,
+    "GET static": 27205.0,
     "GET /auth/status": 98.0,
     "GET /data/notify": 436.0,
     "GET /data/broker": 575.0,
@@ -1309,59 +383,59 @@
     "needed_sigkill": false,
     "exit_code": 0
    },
-   "server_log_tail": "login on (from /tmp/desk-bench-g_wid68f/run-t1-r2-tsvqlkyq/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:50281/  (Ctrl-C to stop)"
+   "server_log_tail": "login on (from /tmp/desk-bench-qy6g3jfk/run-t1-r1-o9lb57ys/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:40821/  (Ctrl-C to stop)"
   },
   {
    "tabs": 3,
-   "repeat": 2,
+   "repeat": 1,
    "scenario": "autorun",
-   "port": 43921,
+   "port": 34191,
    "startup": {
-    "listen_s": 0.053,
-    "first_view_s": 0.242,
-    "login_ms": 98.686,
-    "cold_view_ms": 88.256,
-    "cold_view_cpu_ms": 80.0,
+    "listen_s": 0.06,
+    "first_view_s": 0.236,
+    "login_ms": 100.013,
+    "cold_view_ms": 73.523,
+    "cold_view_cpu_ms": 70.0,
     "cpu_ms_to_first_view": 220.0,
-    "rss_mb_at_first_view": 38.48,
-    "hwm_mb_at_first_view": 41.285,
-    "threads_at_first_view": 5,
+    "rss_mb_at_first_view": 41.695,
+    "hwm_mb_at_first_view": 41.695,
+    "threads_at_first_view": 6,
     "procs": 1
    },
    "settle": {
-    "seconds": 5.001,
-    "cpu_ms": 20.0,
-    "rss_mb": 41.211,
+    "seconds": 5.002,
+    "cpu_ms": 40.0,
+    "rss_mb": 42.566,
     "settled": true
    },
    "idle": {
     "seconds": 10.001,
-    "cpu_ms": 30.0,
-    "cpu_pct": 0.3,
-    "rss_mb": 41.465
+    "cpu_ms": 60.0,
+    "cpu_pct": 0.6,
+    "rss_mb": 43.062
    },
    "autorun_on": true,
    "load": {
-    "seconds": 90.125,
+    "seconds": 90.121,
     "requests": 177,
     "views": 67,
-    "views_per_min": 44.605,
-    "cpu_ms": 2020.0,
-    "cpu_pct": 2.241,
-    "cpu_ms_per_view": 30.149,
-    "cpu_ms_per_view_net_of_idle": 26.114,
-    "rss_mb_steady": 83.566,
-    "rss_mb_max_sampled": 84.59,
-    "hwm_mb": 84.59,
-    "threads_max": 10,
+    "views_per_min": 44.607,
+    "cpu_ms": 1980.0,
+    "cpu_pct": 2.197,
+    "cpu_ms_per_view": 29.552,
+    "cpu_ms_per_view_net_of_idle": 21.483,
+    "rss_mb_steady": 86.461,
+    "rss_mb_max_sampled": 87.496,
+    "hwm_mb": 87.496,
+    "threads_max": 11,
     "view_latency": {
      "count": 67,
      "ok": 67,
      "errors": 0,
-     "p50_ms": 21.512,
-     "p95_ms": 33.376,
-     "max_ms": 38.01,
-     "mean_ms": 23.007,
+     "p50_ms": 20.498,
+     "p95_ms": 29.032,
+     "max_ms": 34.03,
+     "mean_ms": 22.094,
      "wire_bytes_mean": 128692.328,
      "raw_bytes_mean": 556038.373,
      "encodings": [
@@ -1374,10 +448,10 @@
       "count": 23,
       "ok": 23,
       "errors": 0,
-      "p50_ms": 28.539,
-      "p95_ms": 36.727,
-      "max_ms": 38.01,
-      "mean_ms": 29.148,
+      "p50_ms": 26.758,
+      "p95_ms": 29.287,
+      "max_ms": 34.03,
+      "mean_ms": 26.818,
       "wire_bytes_mean": 128689.304,
       "raw_bytes_mean": 556104.478,
       "encodings": [
@@ -1389,10 +463,10 @@
       "count": 44,
       "ok": 44,
       "errors": 0,
-      "p50_ms": 18.883,
-      "p95_ms": 23.836,
-      "max_ms": 31.566,
-      "mean_ms": 19.796,
+      "p50_ms": 19.131,
+      "p95_ms": 23.567,
+      "max_ms": 25.179,
+      "mean_ms": 19.624,
       "wire_bytes_mean": 128693.909,
       "raw_bytes_mean": 556003.818,
       "encodings": [
@@ -1406,12 +480,12 @@
       "count": 3,
       "ok": 3,
       "errors": 0,
-      "p50_ms": 1.138,
-      "p95_ms": 1.251,
-      "max_ms": 1.264,
-      "mean_ms": 1.067,
-      "wire_bytes_mean": 14022.0,
-      "raw_bytes_mean": 66100.0,
+      "p50_ms": 0.914,
+      "p95_ms": 1.018,
+      "max_ms": 1.03,
+      "mean_ms": 0.939,
+      "wire_bytes_mean": 14322.0,
+      "raw_bytes_mean": 67578.0,
       "encodings": [
        "gzip"
       ],
@@ -1421,10 +495,10 @@
       "count": 3,
       "ok": 3,
       "errors": 0,
-      "p50_ms": 0.281,
-      "p95_ms": 0.329,
-      "max_ms": 0.335,
-      "mean_ms": 0.257,
+      "p50_ms": 0.184,
+      "p95_ms": 0.25,
+      "max_ms": 0.257,
+      "mean_ms": 0.202,
       "wire_bytes_mean": 100.0,
       "raw_bytes_mean": 100.0,
       "encodings": [
@@ -1436,10 +510,10 @@
       "count": 68,
       "ok": 68,
       "errors": 0,
-      "p50_ms": 1.57,
-      "p95_ms": 2.379,
-      "max_ms": 2.843,
-      "mean_ms": 1.519,
+      "p50_ms": 1.329,
+      "p95_ms": 2.413,
+      "max_ms": 16.809,
+      "mean_ms": 1.54,
       "wire_bytes_mean": 340.088,
       "raw_bytes_mean": 340.088,
       "encodings": [
@@ -1451,10 +525,10 @@
       "count": 3,
       "ok": 3,
       "errors": 0,
-      "p50_ms": 0.222,
-      "p95_ms": 0.429,
-      "max_ms": 0.452,
-      "mean_ms": 0.275,
+      "p50_ms": 0.316,
+      "p95_ms": 0.392,
+      "max_ms": 0.4,
+      "mean_ms": 0.303,
       "wire_bytes_mean": 1593.0,
       "raw_bytes_mean": 1593.0,
       "encodings": [
@@ -1466,10 +540,10 @@
       "count": 3,
       "ok": 3,
       "errors": 0,
-      "p50_ms": 0.313,
-      "p95_ms": 0.567,
-      "max_ms": 0.595,
-      "mean_ms": 0.353,
+      "p50_ms": 0.243,
+      "p95_ms": 0.3,
+      "max_ms": 0.307,
+      "mean_ms": 0.251,
       "wire_bytes_mean": 286.0,
       "raw_bytes_mean": 286.0,
       "encodings": [
@@ -1481,10 +555,10 @@
       "count": 3,
       "ok": 3,
       "errors": 0,
-      "p50_ms": 0.15,
-      "p95_ms": 0.434,
-      "max_ms": 0.465,
-      "mean_ms": 0.247,
+      "p50_ms": 0.259,
+      "p95_ms": 0.55,
+      "max_ms": 0.582,
+      "mean_ms": 0.344,
       "wire_bytes_mean": 450.667,
       "raw_bytes_mean": 450.667,
       "encodings": [
@@ -1496,10 +570,10 @@
       "count": 3,
       "ok": 3,
       "errors": 0,
-      "p50_ms": 0.334,
-      "p95_ms": 0.422,
-      "max_ms": 0.432,
-      "mean_ms": 0.306,
+      "p50_ms": 0.207,
+      "p95_ms": 0.228,
+      "max_ms": 0.231,
+      "mean_ms": 0.2,
       "wire_bytes_mean": 759.0,
       "raw_bytes_mean": 759.0,
       "encodings": [
@@ -1511,10 +585,10 @@
       "count": 3,
       "ok": 3,
       "errors": 0,
-      "p50_ms": 0.53,
-      "p95_ms": 0.637,
-      "max_ms": 0.648,
-      "mean_ms": 0.486,
+      "p50_ms": 0.583,
+      "p95_ms": 0.749,
+      "max_ms": 0.768,
+      "mean_ms": 0.589,
       "wire_bytes_mean": 908.0,
       "raw_bytes_mean": 2762.0,
       "encodings": [
@@ -1526,12 +600,12 @@
       "count": 21,
       "ok": 21,
       "errors": 0,
-      "p50_ms": 0.406,
-      "p95_ms": 0.527,
-      "max_ms": 0.545,
-      "mean_ms": 0.376,
-      "wire_bytes_mean": 20894.857,
-      "raw_bytes_mean": 73992.429,
+      "p50_ms": 0.331,
+      "p95_ms": 0.674,
+      "max_ms": 2.521,
+      "mean_ms": 0.429,
+      "wire_bytes_mean": 21106.857,
+      "raw_bytes_mean": 74944.143,
       "encodings": [
        "gzip"
       ],
@@ -1541,10 +615,10 @@
       "count": 67,
       "ok": 67,
       "errors": 0,
-      "p50_ms": 21.512,
-      "p95_ms": 33.376,
-      "max_ms": 38.01,
-      "mean_ms": 23.007,
+      "p50_ms": 20.498,
+      "p95_ms": 29.032,
+      "max_ms": 34.03,
+      "mean_ms": 22.094,
       "wire_bytes_mean": 128692.328,
       "raw_bytes_mean": 556038.373,
       "encodings": [
@@ -1579,18 +653,18 @@
     "cpu_ms_per_view_incl_companions": null
    },
    "peak": {
-    "hwm_mb": 84.59,
-    "rss_mb_max_sampled": 84.59,
-    "threads_max": 10,
-    "total_cpu_s": 2.29,
-    "wall_s": 105.379
+    "hwm_mb": 87.496,
+    "rss_mb_max_sampled": 87.496,
+    "threads_max": 11,
+    "total_cpu_s": 2.32,
+    "wall_s": 105.368
    },
    "gzip5_bytes_mean": {
     "POST /auth/login": 32.0,
-    "GET /": 14323.0,
+    "GET /": 14622.0,
     "POST /data/view[none]": 129121.0,
     "POST /data/autorun": 209.0,
-    "GET static": 27168.667,
+    "GET static": 27205.0,
     "GET /auth/status": 98.0,
     "GET /data/notify": 436.0,
     "GET /data/broker": 575.0,
@@ -1605,59 +679,59 @@
     "needed_sigkill": false,
     "exit_code": 0
    },
-   "server_log_tail": "login on (from /tmp/desk-bench-g_wid68f/run-t3-r2-rgf0un0x/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:43921/  (Ctrl-C to stop)"
+   "server_log_tail": "login on (from /tmp/desk-bench-qy6g3jfk/run-t3-r1-yvt9syy1/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:34191/  (Ctrl-C to stop)"
   },
   {
    "tabs": 5,
-   "repeat": 2,
+   "repeat": 1,
    "scenario": "autorun",
-   "port": 57817,
+   "port": 34055,
    "startup": {
-    "listen_s": 0.053,
-    "first_view_s": 0.229,
-    "login_ms": 91.176,
-    "cold_view_ms": 83.028,
+    "listen_s": 0.057,
+    "first_view_s": 0.23,
+    "login_ms": 96.94,
+    "cold_view_ms": 74.471,
     "cold_view_cpu_ms": 70.0,
-    "cpu_ms_to_first_view": 200.0,
-    "rss_mb_at_first_view": 38.34,
-    "hwm_mb_at_first_view": 40.57,
+    "cpu_ms_to_first_view": 220.0,
+    "rss_mb_at_first_view": 39.48,
+    "hwm_mb_at_first_view": 41.789,
     "threads_at_first_view": 5,
     "procs": 1
    },
    "settle": {
     "seconds": 5.001,
-    "cpu_ms": 30.0,
-    "rss_mb": 41.402,
+    "cpu_ms": 40.0,
+    "rss_mb": 42.672,
     "settled": true
    },
    "idle": {
-    "seconds": 10.001,
+    "seconds": 10.002,
     "cpu_ms": 70.0,
     "cpu_pct": 0.7,
-    "rss_mb": 41.547
+    "rss_mb": 43.289
    },
    "autorun_on": true,
    "load": {
-    "seconds": 90.128,
+    "seconds": 90.102,
     "requests": 294,
     "views": 111,
-    "views_per_min": 73.895,
-    "cpu_ms": 2930.0,
-    "cpu_pct": 3.251,
-    "cpu_ms_per_view": 26.396,
-    "cpu_ms_per_view_net_of_idle": 20.713,
-    "rss_mb_steady": 92.959,
-    "rss_mb_max_sampled": 94.562,
-    "hwm_mb": 94.562,
-    "threads_max": 14,
+    "views_per_min": 73.916,
+    "cpu_ms": 2830.0,
+    "cpu_pct": 3.141,
+    "cpu_ms_per_view": 25.495,
+    "cpu_ms_per_view_net_of_idle": 19.815,
+    "rss_mb_steady": 95.355,
+    "rss_mb_max_sampled": 96.422,
+    "hwm_mb": 96.422,
+    "threads_max": 15,
     "view_latency": {
      "count": 111,
      "ok": 111,
      "errors": 0,
-     "p50_ms": 20.249,
-     "p95_ms": 30.974,
-     "max_ms": 36.797,
-     "mean_ms": 21.223,
+     "p50_ms": 19.047,
+     "p95_ms": 27.474,
+     "max_ms": 32.873,
+     "mean_ms": 20.539,
      "wire_bytes_mean": 128692.955,
      "raw_bytes_mean": 556024.676,
      "encodings": [
@@ -1670,10 +744,10 @@
       "count": 23,
       "ok": 23,
       "errors": 0,
-      "p50_ms": 27.267,
-      "p95_ms": 32.533,
-      "max_ms": 36.797,
-      "mean_ms": 27.602,
+      "p50_ms": 26.77,
+      "p95_ms": 29.569,
+      "max_ms": 32.873,
+      "mean_ms": 26.931,
       "wire_bytes_mean": 128689.304,
       "raw_bytes_mean": 556104.478,
       "encodings": [
@@ -1685,10 +759,10 @@
       "count": 88,
       "ok": 88,
       "errors": 0,
-      "p50_ms": 19.269,
-      "p95_ms": 24.005,
-      "max_ms": 26.954,
-      "mean_ms": 19.555,
+      "p50_ms": 18.605,
+      "p95_ms": 21.926,
+      "max_ms": 23.842,
+      "mean_ms": 18.868,
       "wire_bytes_mean": 128693.909,
       "raw_bytes_mean": 556003.818,
       "encodings": [
@@ -1702,12 +776,12 @@
       "count": 5,
       "ok": 5,
       "errors": 0,
-      "p50_ms": 0.973,
-      "p95_ms": 1.382,
-      "max_ms": 1.452,
-      "mean_ms": 1.074,
-      "wire_bytes_mean": 14022.0,
-      "raw_bytes_mean": 66100.0,
+      "p50_ms": 0.948,
+      "p95_ms": 1.329,
+      "max_ms": 1.416,
+      "mean_ms": 0.981,
+      "wire_bytes_mean": 14322.0,
+      "raw_bytes_mean": 67578.0,
       "encodings": [
        "gzip"
       ],
@@ -1717,10 +791,10 @@
       "count": 5,
       "ok": 5,
       "errors": 0,
-      "p50_ms": 0.235,
-      "p95_ms": 0.289,
-      "max_ms": 0.291,
-      "mean_ms": 0.243,
+      "p50_ms": 0.21,
+      "p95_ms": 0.287,
+      "max_ms": 0.298,
+      "mean_ms": 0.221,
       "wire_bytes_mean": 100.0,
       "raw_bytes_mean": 100.0,
       "encodings": [
@@ -1732,12 +806,12 @@
       "count": 113,
       "ok": 113,
       "errors": 0,
-      "p50_ms": 1.688,
-      "p95_ms": 2.699,
-      "max_ms": 3.916,
-      "mean_ms": 1.728,
-      "wire_bytes_mean": 340.08,
-      "raw_bytes_mean": 340.08,
+      "p50_ms": 1.355,
+      "p95_ms": 2.509,
+      "max_ms": 3.422,
+      "mean_ms": 1.374,
+      "wire_bytes_mean": 357.027,
+      "raw_bytes_mean": 357.027,
       "encodings": [
        "identity"
       ],
@@ -1747,10 +821,10 @@
       "count": 5,
       "ok": 5,
       "errors": 0,
-      "p50_ms": 0.248,
-      "p95_ms": 0.343,
-      "max_ms": 0.35,
-      "mean_ms": 0.268,
+      "p50_ms": 0.211,
+      "p95_ms": 0.313,
+      "max_ms": 0.323,
+      "mean_ms": 0.238,
       "wire_bytes_mean": 1593.0,
       "raw_bytes_mean": 1593.0,
       "encodings": [
@@ -1762,10 +836,10 @@
       "count": 5,
       "ok": 5,
       "errors": 0,
-      "p50_ms": 0.195,
-      "p95_ms": 0.274,
-      "max_ms": 0.275,
-      "mean_ms": 0.225,
+      "p50_ms": 0.173,
+      "p95_ms": 0.344,
+      "max_ms": 0.366,
+      "mean_ms": 0.221,
       "wire_bytes_mean": 286.0,
       "raw_bytes_mean": 286.0,
       "encodings": [
@@ -1777,10 +851,10 @@
       "count": 5,
       "ok": 5,
       "errors": 0,
-      "p50_ms": 0.214,
-      "p95_ms": 0.284,
-      "max_ms": 0.301,
-      "mean_ms": 0.221,
+      "p50_ms": 0.168,
+      "p95_ms": 0.325,
+      "max_ms": 0.333,
+      "mean_ms": 0.216,
       "wire_bytes_mean": 450.8,
       "raw_bytes_mean": 450.8,
       "encodings": [
@@ -1792,10 +866,10 @@
       "count": 5,
       "ok": 5,
       "errors": 0,
-      "p50_ms": 0.231,
-      "p95_ms": 0.297,
-      "max_ms": 0.3,
-      "mean_ms": 0.243,
+      "p50_ms": 0.199,
+      "p95_ms": 0.324,
+      "max_ms": 0.354,
+      "mean_ms": 0.221,
       "wire_bytes_mean": 759.0,
       "raw_bytes_mean": 759.0,
       "encodings": [
@@ -1807,10 +881,10 @@
       "count": 5,
       "ok": 5,
       "errors": 0,
-      "p50_ms": 0.457,
-      "p95_ms": 0.537,
-      "max_ms": 0.537,
-      "mean_ms": 0.463,
+      "p50_ms": 0.504,
+      "p95_ms": 0.638,
+      "max_ms": 0.66,
+      "mean_ms": 0.478,
       "wire_bytes_mean": 908.0,
       "raw_bytes_mean": 2762.0,
       "encodings": [
@@ -1822,12 +896,12 @@
       "count": 35,
       "ok": 35,
       "errors": 0,
-      "p50_ms": 0.385,
-      "p95_ms": 0.531,
-      "max_ms": 0.563,
-      "mean_ms": 0.373,
-      "wire_bytes_mean": 20894.857,
-      "raw_bytes_mean": 73992.429,
+      "p50_ms": 0.26,
+      "p95_ms": 0.394,
+      "max_ms": 0.404,
+      "mean_ms": 0.264,
+      "wire_bytes_mean": 21106.857,
+      "raw_bytes_mean": 74944.143,
       "encodings": [
        "gzip"
       ],
@@ -1837,10 +911,10 @@
       "count": 111,
       "ok": 111,
       "errors": 0,
-      "p50_ms": 20.249,
-      "p95_ms": 30.974,
-      "max_ms": 36.797,
-      "mean_ms": 21.223,
+      "p50_ms": 19.047,
+      "p95_ms": 27.474,
+      "max_ms": 32.873,
+      "mean_ms": 20.539,
       "wire_bytes_mean": 128692.955,
       "raw_bytes_mean": 556024.676,
       "encodings": [
@@ -1889,18 +963,18 @@
     "cpu_ms_per_view_incl_companions": null
    },
    "peak": {
-    "hwm_mb": 94.562,
-    "rss_mb_max_sampled": 94.562,
-    "threads_max": 14,
-    "total_cpu_s": 3.23,
-    "wall_s": 105.369
+    "hwm_mb": 96.422,
+    "rss_mb_max_sampled": 96.422,
+    "threads_max": 15,
+    "total_cpu_s": 3.16,
+    "wall_s": 105.343
    },
    "gzip5_bytes_mean": {
     "POST /auth/login": 32.0,
-    "GET /": 14323.0,
+    "GET /": 14622.0,
     "POST /data/view[none]": 129121.0,
     "POST /data/autorun": 209.0,
-    "GET static": 27168.667,
+    "GET static": 27205.0,
     "GET /auth/status": 98.0,
     "GET /data/notify": 436.0,
     "GET /data/broker": 575.0,
@@ -1915,89 +989,1015 @@
     "needed_sigkill": false,
     "exit_code": 0
    },
-   "server_log_tail": "login on (from /tmp/desk-bench-g_wid68f/run-t5-r2-snf_7vc_/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:57817/  (Ctrl-C to stop)"
+   "server_log_tail": "login on (from /tmp/desk-bench-qy6g3jfk/run-t5-r1-_e7u_aji/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:34055/  (Ctrl-C to stop)"
+  },
+  {
+   "tabs": 1,
+   "repeat": 2,
+   "scenario": "autorun",
+   "port": 51393,
+   "startup": {
+    "listen_s": 0.065,
+    "first_view_s": 0.239,
+    "login_ms": 95.811,
+    "cold_view_ms": 75.189,
+    "cold_view_cpu_ms": 70.0,
+    "cpu_ms_to_first_view": 220.0,
+    "rss_mb_at_first_view": 38.867,
+    "hwm_mb_at_first_view": 41.656,
+    "threads_at_first_view": 5,
+    "procs": 1
+   },
+   "settle": {
+    "seconds": 5.001,
+    "cpu_ms": 40.0,
+    "rss_mb": 42.113,
+    "settled": true
+   },
+   "idle": {
+    "seconds": 10.002,
+    "cpu_ms": 70.0,
+    "cpu_pct": 0.7,
+    "rss_mb": 42.766
+   },
+   "autorun_on": true,
+   "load": {
+    "seconds": 90.112,
+    "requests": 59,
+    "views": 22,
+    "views_per_min": 14.648,
+    "cpu_ms": 1070.0,
+    "cpu_pct": 1.187,
+    "cpu_ms_per_view": 48.636,
+    "cpu_ms_per_view_net_of_idle": 19.97,
+    "rss_mb_steady": 75.266,
+    "rss_mb_max_sampled": 76.281,
+    "hwm_mb": 76.281,
+    "threads_max": 7,
+    "view_latency": {
+     "count": 22,
+     "ok": 22,
+     "errors": 0,
+     "p50_ms": 26.485,
+     "p95_ms": 31.446,
+     "max_ms": 34.351,
+     "mean_ms": 26.932,
+     "wire_bytes_mean": 128693.909,
+     "raw_bytes_mean": 556003.818,
+     "encodings": [
+      "gzip"
+     ],
+     "reused_conn_pct": 100.0
+    },
+    "view_latency_by_kind": {
+     "after_step": {
+      "count": 22,
+      "ok": 22,
+      "errors": 0,
+      "p50_ms": 26.485,
+      "p95_ms": 31.446,
+      "max_ms": 34.351,
+      "mean_ms": 26.932,
+      "wire_bytes_mean": 128693.909,
+      "raw_bytes_mean": 556003.818,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "endpoints": {
+     "GET /": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.579,
+      "p95_ms": 0.579,
+      "max_ms": 0.579,
+      "mean_ms": 0.579,
+      "wire_bytes_mean": 14322.0,
+      "raw_bytes_mean": 67578.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 0.0
+     },
+     "GET /auth/status": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.208,
+      "p95_ms": 0.208,
+      "max_ms": 0.208,
+      "mean_ms": 0.208,
+      "wire_bytes_mean": 100.0,
+      "raw_bytes_mean": 100.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/autorun": {
+      "count": 23,
+      "ok": 23,
+      "errors": 0,
+      "p50_ms": 1.47,
+      "p95_ms": 2.007,
+      "max_ms": 2.934,
+      "mean_ms": 1.47,
+      "wire_bytes_mean": 340.087,
+      "raw_bytes_mean": 340.087,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/broker": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.276,
+      "p95_ms": 0.276,
+      "max_ms": 0.276,
+      "mean_ms": 0.276,
+      "wire_bytes_mean": 1593.0,
+      "raw_bytes_mean": 1593.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/groww": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.179,
+      "p95_ms": 0.179,
+      "max_ms": 0.179,
+      "mean_ms": 0.179,
+      "wire_bytes_mean": 286.0,
+      "raw_bytes_mean": 286.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/indices": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.187,
+      "p95_ms": 0.187,
+      "max_ms": 0.187,
+      "mean_ms": 0.187,
+      "wire_bytes_mean": 450.0,
+      "raw_bytes_mean": 450.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/notify": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.191,
+      "p95_ms": 0.191,
+      "max_ms": 0.191,
+      "mean_ms": 0.191,
+      "wire_bytes_mean": 759.0,
+      "raw_bytes_mean": 759.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/simlab": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.627,
+      "p95_ms": 0.627,
+      "max_ms": 0.627,
+      "mean_ms": 0.627,
+      "wire_bytes_mean": 908.0,
+      "raw_bytes_mean": 2762.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET static": {
+      "count": 7,
+      "ok": 7,
+      "errors": 0,
+      "p50_ms": 0.279,
+      "p95_ms": 0.553,
+      "max_ms": 0.606,
+      "mean_ms": 0.335,
+      "wire_bytes_mean": 21106.857,
+      "raw_bytes_mean": 74944.143,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "POST /data/view[none]": {
+      "count": 22,
+      "ok": 22,
+      "errors": 0,
+      "p50_ms": 26.485,
+      "p95_ms": 31.446,
+      "max_ms": 34.351,
+      "mean_ms": 26.932,
+      "wire_bytes_mean": 128693.909,
+      "raw_bytes_mean": 556003.818,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "sse": [
+     {
+      "tab": 1,
+      "events": 22,
+      "bytes": 11034,
+      "connects": 1,
+      "errors": []
+     }
+    ],
+    "cpu_ms_per_view_incl_companions": null
+   },
+   "tight": [
+    {
+     "action": "none",
+     "seconds": 30.012,
+     "requests": 1409,
+     "ok": 1409,
+     "views_per_s": 46.948,
+     "cpu_ms": 26410.0,
+     "cpu_ms_per_view": 18.744,
+     "cpu_pct": 87.998,
+     "latency": {
+      "count": 1409,
+      "ok": 1409,
+      "errors": 0,
+      "p50_ms": 18.438,
+      "p95_ms": 23.513,
+      "max_ms": 43.56,
+      "mean_ms": 19.104,
+      "wire_bytes_mean": 128588.0,
+      "raw_bytes_mean": 558319.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 99.929
+     }
+    },
+    {
+     "action": "step",
+     "seconds": 30.015,
+     "requests": 987,
+     "ok": 987,
+     "views_per_s": 32.884,
+     "cpu_ms": 27300.0,
+     "cpu_ms_per_view": 27.66,
+     "cpu_pct": 90.956,
+     "latency": {
+      "count": 987,
+      "ok": 987,
+      "errors": 0,
+      "p50_ms": 27.386,
+      "p95_ms": 35.043,
+      "max_ms": 71.406,
+      "mean_ms": 28.022,
+      "wire_bytes_mean": 119592.853,
+      "raw_bytes_mean": 552837.342,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 99.899
+     }
+    }
+   ],
+   "peak": {
+    "hwm_mb": 81.48,
+    "rss_mb_max_sampled": 81.48,
+    "threads_max": 7,
+    "total_cpu_s": 55.13,
+    "wall_s": 166.401
+   },
+   "gzip5_bytes_mean": {
+    "POST /auth/login": 32.0,
+    "GET /": 14622.0,
+    "POST /data/view[none]": 129205.0,
+    "POST /data/autorun": 209.0,
+    "GET static": 27205.0,
+    "GET /auth/status": 98.0,
+    "GET /data/notify": 436.0,
+    "GET /data/broker": 575.0,
+    "GET /data/groww": 193.0,
+    "GET /data/indices": 228.0,
+    "GET /data/simlab": 908.0,
+    "GET /data/autorun": 214.667,
+    "POST /data/view[step]": 128564.333
+   },
+   "ok": true,
+   "stop": {
+    "stop_s": 0.016,
+    "needed_sigkill": false,
+    "exit_code": 0
+   },
+   "server_log_tail": "login on (from /tmp/desk-bench-qy6g3jfk/run-t1-r2-kxb1qyrg/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:51393/  (Ctrl-C to stop)"
+  },
+  {
+   "tabs": 3,
+   "repeat": 2,
+   "scenario": "autorun",
+   "port": 48213,
+   "startup": {
+    "listen_s": 0.061,
+    "first_view_s": 0.245,
+    "login_ms": 97.401,
+    "cold_view_ms": 84.395,
+    "cold_view_cpu_ms": 80.0,
+    "cpu_ms_to_first_view": 230.0,
+    "rss_mb_at_first_view": 39.336,
+    "hwm_mb_at_first_view": 41.641,
+    "threads_at_first_view": 5,
+    "procs": 1
+   },
+   "settle": {
+    "seconds": 5.002,
+    "cpu_ms": 40.0,
+    "rss_mb": 42.543,
+    "settled": true
+   },
+   "idle": {
+    "seconds": 10.001,
+    "cpu_ms": 70.0,
+    "cpu_pct": 0.7,
+    "rss_mb": 43.125
+   },
+   "autorun_on": true,
+   "load": {
+    "seconds": 90.112,
+    "requests": 177,
+    "views": 67,
+    "views_per_min": 44.611,
+    "cpu_ms": 2000.0,
+    "cpu_pct": 2.219,
+    "cpu_ms_per_view": 29.851,
+    "cpu_ms_per_view_net_of_idle": 20.437,
+    "rss_mb_steady": 86.438,
+    "rss_mb_max_sampled": 88.043,
+    "hwm_mb": 88.043,
+    "threads_max": 11,
+    "view_latency": {
+     "count": 67,
+     "ok": 67,
+     "errors": 0,
+     "p50_ms": 19.908,
+     "p95_ms": 27.784,
+     "max_ms": 29.471,
+     "mean_ms": 21.78,
+     "wire_bytes_mean": 128692.328,
+     "raw_bytes_mean": 556038.373,
+     "encodings": [
+      "gzip"
+     ],
+     "reused_conn_pct": 100.0
+    },
+    "view_latency_by_kind": {
+     "after_step": {
+      "count": 23,
+      "ok": 23,
+      "errors": 0,
+      "p50_ms": 26.51,
+      "p95_ms": 29.138,
+      "max_ms": 29.471,
+      "mean_ms": 26.47,
+      "wire_bytes_mean": 128689.304,
+      "raw_bytes_mean": 556104.478,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "repeat": {
+      "count": 44,
+      "ok": 44,
+      "errors": 0,
+      "p50_ms": 18.768,
+      "p95_ms": 22.601,
+      "max_ms": 24.331,
+      "mean_ms": 19.328,
+      "wire_bytes_mean": 128693.909,
+      "raw_bytes_mean": 556003.818,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "endpoints": {
+     "GET /": {
+      "count": 3,
+      "ok": 3,
+      "errors": 0,
+      "p50_ms": 0.734,
+      "p95_ms": 0.734,
+      "max_ms": 0.734,
+      "mean_ms": 0.727,
+      "wire_bytes_mean": 14322.0,
+      "raw_bytes_mean": 67578.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 0.0
+     },
+     "GET /auth/status": {
+      "count": 3,
+      "ok": 3,
+      "errors": 0,
+      "p50_ms": 0.185,
+      "p95_ms": 0.192,
+      "max_ms": 0.193,
+      "mean_ms": 0.187,
+      "wire_bytes_mean": 100.0,
+      "raw_bytes_mean": 100.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/autorun": {
+      "count": 68,
+      "ok": 68,
+      "errors": 0,
+      "p50_ms": 1.502,
+      "p95_ms": 2.51,
+      "max_ms": 3.621,
+      "mean_ms": 1.486,
+      "wire_bytes_mean": 340.088,
+      "raw_bytes_mean": 340.088,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/broker": {
+      "count": 3,
+      "ok": 3,
+      "errors": 0,
+      "p50_ms": 0.235,
+      "p95_ms": 0.235,
+      "max_ms": 0.235,
+      "mean_ms": 0.218,
+      "wire_bytes_mean": 1593.0,
+      "raw_bytes_mean": 1593.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/groww": {
+      "count": 3,
+      "ok": 3,
+      "errors": 0,
+      "p50_ms": 0.208,
+      "p95_ms": 0.409,
+      "max_ms": 0.432,
+      "mean_ms": 0.266,
+      "wire_bytes_mean": 286.0,
+      "raw_bytes_mean": 286.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/indices": {
+      "count": 3,
+      "ok": 3,
+      "errors": 0,
+      "p50_ms": 0.209,
+      "p95_ms": 0.242,
+      "max_ms": 0.246,
+      "mean_ms": 0.212,
+      "wire_bytes_mean": 450.667,
+      "raw_bytes_mean": 450.667,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/notify": {
+      "count": 3,
+      "ok": 3,
+      "errors": 0,
+      "p50_ms": 0.192,
+      "p95_ms": 0.201,
+      "max_ms": 0.202,
+      "mean_ms": 0.189,
+      "wire_bytes_mean": 759.0,
+      "raw_bytes_mean": 759.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/simlab": {
+      "count": 3,
+      "ok": 3,
+      "errors": 0,
+      "p50_ms": 0.421,
+      "p95_ms": 0.854,
+      "max_ms": 0.903,
+      "mean_ms": 0.556,
+      "wire_bytes_mean": 908.0,
+      "raw_bytes_mean": 2762.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET static": {
+      "count": 21,
+      "ok": 21,
+      "errors": 0,
+      "p50_ms": 0.263,
+      "p95_ms": 0.363,
+      "max_ms": 0.508,
+      "mean_ms": 0.269,
+      "wire_bytes_mean": 21106.857,
+      "raw_bytes_mean": 74944.143,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "POST /data/view[none]": {
+      "count": 67,
+      "ok": 67,
+      "errors": 0,
+      "p50_ms": 19.908,
+      "p95_ms": 27.784,
+      "max_ms": 29.471,
+      "mean_ms": 21.78,
+      "wire_bytes_mean": 128692.328,
+      "raw_bytes_mean": 556038.373,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "sse": [
+     {
+      "tab": 1,
+      "events": 22,
+      "bytes": 11034,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 2,
+      "events": 23,
+      "bytes": 11536,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 3,
+      "events": 22,
+      "bytes": 11034,
+      "connects": 1,
+      "errors": []
+     }
+    ],
+    "cpu_ms_per_view_incl_companions": null
+   },
+   "peak": {
+    "hwm_mb": 88.043,
+    "rss_mb_max_sampled": 88.043,
+    "threads_max": 11,
+    "total_cpu_s": 2.34,
+    "wall_s": 105.37
+   },
+   "gzip5_bytes_mean": {
+    "POST /auth/login": 32.0,
+    "GET /": 14622.0,
+    "POST /data/view[none]": 129121.0,
+    "POST /data/autorun": 209.0,
+    "GET static": 27205.0,
+    "GET /auth/status": 98.0,
+    "GET /data/notify": 436.0,
+    "GET /data/broker": 575.0,
+    "GET /data/groww": 193.0,
+    "GET /data/indices": 229.333,
+    "GET /data/simlab": 908.0,
+    "GET /data/autorun": 209.0
+   },
+   "ok": true,
+   "stop": {
+    "stop_s": 0.015,
+    "needed_sigkill": false,
+    "exit_code": 0
+   },
+   "server_log_tail": "login on (from /tmp/desk-bench-qy6g3jfk/run-t3-r2-48yvtlab/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:48213/  (Ctrl-C to stop)"
+  },
+  {
+   "tabs": 5,
+   "repeat": 2,
+   "scenario": "autorun",
+   "port": 42153,
+   "startup": {
+    "listen_s": 0.06,
+    "first_view_s": 0.24,
+    "login_ms": 102.446,
+    "cold_view_ms": 75.194,
+    "cold_view_cpu_ms": 80.0,
+    "cpu_ms_to_first_view": 220.0,
+    "rss_mb_at_first_view": 41.762,
+    "hwm_mb_at_first_view": 41.762,
+    "threads_at_first_view": 6,
+    "procs": 1
+   },
+   "settle": {
+    "seconds": 5.001,
+    "cpu_ms": 40.0,
+    "rss_mb": 42.582,
+    "settled": true
+   },
+   "idle": {
+    "seconds": 10.002,
+    "cpu_ms": 70.0,
+    "cpu_pct": 0.7,
+    "rss_mb": 43.137
+   },
+   "autorun_on": true,
+   "load": {
+    "seconds": 90.114,
+    "requests": 294,
+    "views": 111,
+    "views_per_min": 73.906,
+    "cpu_ms": 2910.0,
+    "cpu_pct": 3.229,
+    "cpu_ms_per_view": 26.216,
+    "cpu_ms_per_view_net_of_idle": 20.534,
+    "rss_mb_steady": 95.811,
+    "rss_mb_max_sampled": 97.336,
+    "hwm_mb": 97.336,
+    "threads_max": 15,
+    "view_latency": {
+     "count": 111,
+     "ok": 111,
+     "errors": 0,
+     "p50_ms": 19.968,
+     "p95_ms": 28.226,
+     "max_ms": 35.572,
+     "mean_ms": 21.184,
+     "wire_bytes_mean": 128692.955,
+     "raw_bytes_mean": 556024.676,
+     "encodings": [
+      "gzip"
+     ],
+     "reused_conn_pct": 100.0
+    },
+    "view_latency_by_kind": {
+     "after_step": {
+      "count": 23,
+      "ok": 23,
+      "errors": 0,
+      "p50_ms": 26.772,
+      "p95_ms": 32.128,
+      "max_ms": 35.572,
+      "mean_ms": 27.496,
+      "wire_bytes_mean": 128689.304,
+      "raw_bytes_mean": 556104.478,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "repeat": {
+      "count": 88,
+      "ok": 88,
+      "errors": 0,
+      "p50_ms": 19.311,
+      "p95_ms": 21.722,
+      "max_ms": 26.227,
+      "mean_ms": 19.534,
+      "wire_bytes_mean": 128693.909,
+      "raw_bytes_mean": 556003.818,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "endpoints": {
+     "GET /": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.73,
+      "p95_ms": 1.021,
+      "max_ms": 1.062,
+      "mean_ms": 0.793,
+      "wire_bytes_mean": 14322.0,
+      "raw_bytes_mean": 67578.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 0.0
+     },
+     "GET /auth/status": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.269,
+      "p95_ms": 0.592,
+      "max_ms": 0.667,
+      "mean_ms": 0.333,
+      "wire_bytes_mean": 100.0,
+      "raw_bytes_mean": 100.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/autorun": {
+      "count": 113,
+      "ok": 113,
+      "errors": 0,
+      "p50_ms": 1.367,
+      "p95_ms": 1.973,
+      "max_ms": 3.4,
+      "mean_ms": 1.312,
+      "wire_bytes_mean": 340.08,
+      "raw_bytes_mean": 340.08,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/broker": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.213,
+      "p95_ms": 0.293,
+      "max_ms": 0.306,
+      "mean_ms": 0.229,
+      "wire_bytes_mean": 1593.0,
+      "raw_bytes_mean": 1593.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/groww": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.206,
+      "p95_ms": 0.226,
+      "max_ms": 0.226,
+      "mean_ms": 0.199,
+      "wire_bytes_mean": 286.0,
+      "raw_bytes_mean": 286.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/indices": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.186,
+      "p95_ms": 0.205,
+      "max_ms": 0.208,
+      "mean_ms": 0.179,
+      "wire_bytes_mean": 450.8,
+      "raw_bytes_mean": 450.8,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/notify": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.201,
+      "p95_ms": 0.355,
+      "max_ms": 0.384,
+      "mean_ms": 0.239,
+      "wire_bytes_mean": 759.0,
+      "raw_bytes_mean": 759.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/simlab": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.368,
+      "p95_ms": 0.676,
+      "max_ms": 0.75,
+      "mean_ms": 0.437,
+      "wire_bytes_mean": 908.0,
+      "raw_bytes_mean": 2762.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET static": {
+      "count": 35,
+      "ok": 35,
+      "errors": 0,
+      "p50_ms": 0.334,
+      "p95_ms": 0.571,
+      "max_ms": 0.807,
+      "mean_ms": 0.354,
+      "wire_bytes_mean": 21106.857,
+      "raw_bytes_mean": 74944.143,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "POST /data/view[none]": {
+      "count": 111,
+      "ok": 111,
+      "errors": 0,
+      "p50_ms": 19.968,
+      "p95_ms": 28.226,
+      "max_ms": 35.572,
+      "mean_ms": 21.184,
+      "wire_bytes_mean": 128692.955,
+      "raw_bytes_mean": 556024.676,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "sse": [
+     {
+      "tab": 1,
+      "events": 22,
+      "bytes": 11034,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 2,
+      "events": 22,
+      "bytes": 11034,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 3,
+      "events": 23,
+      "bytes": 11536,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 4,
+      "events": 22,
+      "bytes": 11034,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 5,
+      "events": 22,
+      "bytes": 11034,
+      "connects": 1,
+      "errors": []
+     }
+    ],
+    "cpu_ms_per_view_incl_companions": null
+   },
+   "peak": {
+    "hwm_mb": 97.336,
+    "rss_mb_max_sampled": 97.336,
+    "threads_max": 15,
+    "total_cpu_s": 3.24,
+    "wall_s": 105.365
+   },
+   "gzip5_bytes_mean": {
+    "POST /auth/login": 32.0,
+    "GET /": 14622.0,
+    "POST /data/view[none]": 129121.0,
+    "POST /data/autorun": 209.0,
+    "GET static": 27205.0,
+    "GET /auth/status": 98.0,
+    "GET /data/notify": 436.0,
+    "GET /data/broker": 575.0,
+    "GET /data/groww": 193.0,
+    "GET /data/indices": 229.333,
+    "GET /data/simlab": 908.0,
+    "GET /data/autorun": 209.0
+   },
+   "ok": true,
+   "stop": {
+    "stop_s": 0.016,
+    "needed_sigkill": false,
+    "exit_code": 0
+   },
+   "server_log_tail": "login on (from /tmp/desk-bench-qy6g3jfk/run-t5-r2-s8z5lfw4/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nOption selling desk on http://127.0.0.1:42153/  (Ctrl-C to stop)"
   }
  ],
  "summary": {
   "1": {
    "repeats": 2,
    "views": 22.0,
-   "cpu_ms_per_view": 35.454,
+   "cpu_ms_per_view": 49.773,
    "cpu_ms_per_view_each": [
-    35.909,
-    35.0
+    50.909,
+    48.636
    ],
-   "cpu_ms_per_view_net_of_idle": 23.166,
-   "cpu_pct": 0.865,
+   "cpu_ms_per_view_net_of_idle": 23.151,
+   "cpu_pct": 1.215,
    "cpu_pct_each": [
-    0.877,
-    0.854
+    1.243,
+    1.187
    ],
-   "idle_cpu_pct": 0.3,
-   "view_p50_ms": 27.029,
-   "view_p95_ms": 33.257,
-   "view_max_ms": 34.846,
-   "view_after_step_p50_ms": 27.029,
+   "idle_cpu_pct": 0.65,
+   "view_p50_ms": 27.544,
+   "view_p95_ms": 31.091,
+   "view_max_ms": 37.086,
+   "view_after_step_p50_ms": 27.544,
    "view_repeat_p50_ms": null,
    "view_wire_kb": 125.678,
    "view_raw_kb": 542.972,
-   "rss_mb_steady": 69.59,
-   "hwm_mb_peak": 73.605,
-   "threads_max": 6,
-   "startup_s": 0.238,
-   "listen_s": 0.062,
-   "cold_view_ms": 81.345,
-   "cold_view_cpu_ms": 80.0,
-   "rss_mb_at_first_view": 39.719,
-   "login_ms": 92.66,
-   "settle_s": 5.002,
-   "settle_cpu_ms": 20.0,
+   "rss_mb_steady": 74.487,
+   "hwm_mb_peak": 81.48,
+   "threads_max": 7,
+   "startup_s": 0.247,
+   "listen_s": 0.063,
+   "cold_view_ms": 82.391,
+   "cold_view_cpu_ms": 75.0,
+   "rss_mb_at_first_view": 40.347,
+   "login_ms": 99.025,
+   "settle_s": 5.001,
+   "settle_cpu_ms": 45.0,
    "stop_s": 0.024,
    "needed_sigkill": 0,
    "failed_requests": 0,
    "sse_events": 22.0,
    "sse_errors": 0,
-   "tight_none_views_per_s": 43.909,
-   "tight_none_cpu_ms_per_view": 21.026,
-   "tight_none_p50_ms": 20.491,
-   "tight_step_views_per_s": 31.117,
-   "tight_step_cpu_ms_per_view": 30.364,
-   "tight_step_p50_ms": 28.858
+   "tight_none_views_per_s": 47.487,
+   "tight_none_cpu_ms_per_view": 18.511,
+   "tight_none_p50_ms": 18.221,
+   "tight_step_views_per_s": 33.37,
+   "tight_step_cpu_ms_per_view": 27.305,
+   "tight_step_p50_ms": 27.145
   },
   "3": {
    "repeats": 2,
    "views": 67.0,
-   "cpu_ms_per_view": 28.059,
+   "cpu_ms_per_view": 29.701,
    "cpu_ms_per_view_each": [
-    25.97,
-    30.149
+    29.552,
+    29.851
    ],
-   "cpu_ms_per_view_net_of_idle": 24.025,
-   "cpu_pct": 2.086,
+   "cpu_ms_per_view_net_of_idle": 20.96,
+   "cpu_pct": 2.208,
    "cpu_pct_each": [
-    1.93,
-    2.241
+    2.197,
+    2.219
    ],
-   "idle_cpu_pct": 0.3,
-   "view_p50_ms": 21.639,
-   "view_p95_ms": 33.209,
-   "view_max_ms": 39.622,
-   "view_after_step_p50_ms": 28.201,
-   "view_repeat_p50_ms": 19.55,
+   "idle_cpu_pct": 0.65,
+   "view_p50_ms": 20.203,
+   "view_p95_ms": 28.408,
+   "view_max_ms": 34.03,
+   "view_after_step_p50_ms": 26.634,
+   "view_repeat_p50_ms": 18.95,
    "view_wire_kb": 125.676,
    "view_raw_kb": 543.006,
-   "rss_mb_steady": 82.914,
-   "hwm_mb_peak": 84.59,
-   "threads_max": 10,
-   "startup_s": 0.228,
-   "listen_s": 0.057,
-   "cold_view_ms": 74.974,
+   "rss_mb_steady": 86.45,
+   "hwm_mb_peak": 88.043,
+   "threads_max": 11,
+   "startup_s": 0.24,
+   "listen_s": 0.06,
+   "cold_view_ms": 78.959,
    "cold_view_cpu_ms": 75.0,
-   "rss_mb_at_first_view": 38.732,
-   "login_ms": 93.646,
+   "rss_mb_at_first_view": 40.516,
+   "login_ms": 98.707,
    "settle_s": 5.002,
-   "settle_cpu_ms": 20.0,
-   "stop_s": 0.016,
+   "settle_cpu_ms": 40.0,
+   "stop_s": 0.015,
    "needed_sigkill": 0,
    "failed_requests": 0,
    "sse_events": 67.0,
@@ -2006,36 +2006,36 @@
   "5": {
    "repeats": 2,
    "views": 111.0,
-   "cpu_ms_per_view": 25.225,
+   "cpu_ms_per_view": 25.855,
    "cpu_ms_per_view_each": [
-    24.054,
-    26.396
+    25.495,
+    26.216
    ],
-   "cpu_ms_per_view_net_of_idle": 20.76,
-   "cpu_pct": 3.107,
+   "cpu_ms_per_view_net_of_idle": 20.175,
+   "cpu_pct": 3.185,
    "cpu_pct_each": [
-    2.962,
-    3.251
+    3.141,
+    3.229
    ],
-   "idle_cpu_pct": 0.55,
-   "view_p50_ms": 20.368,
-   "view_p95_ms": 32.27,
-   "view_max_ms": 51.608,
-   "view_after_step_p50_ms": 28.48,
-   "view_repeat_p50_ms": 19.038,
+   "idle_cpu_pct": 0.7,
+   "view_p50_ms": 19.508,
+   "view_p95_ms": 27.85,
+   "view_max_ms": 35.572,
+   "view_after_step_p50_ms": 26.771,
+   "view_repeat_p50_ms": 18.958,
    "view_wire_kb": 125.677,
    "view_raw_kb": 542.993,
-   "rss_mb_steady": 91.722,
-   "hwm_mb_peak": 94.562,
-   "threads_max": 14,
-   "startup_s": 0.222,
-   "listen_s": 0.053,
-   "cold_view_ms": 77.192,
-   "cold_view_cpu_ms": 65.0,
-   "rss_mb_at_first_view": 38.5,
-   "login_ms": 89.299,
-   "settle_s": 5.002,
-   "settle_cpu_ms": 20.0,
+   "rss_mb_steady": 95.583,
+   "hwm_mb_peak": 97.336,
+   "threads_max": 15,
+   "startup_s": 0.235,
+   "listen_s": 0.058,
+   "cold_view_ms": 74.833,
+   "cold_view_cpu_ms": 75.0,
+   "rss_mb_at_first_view": 40.621,
+   "login_ms": 99.693,
+   "settle_s": 5.001,
+   "settle_cpu_ms": 40.0,
    "stop_s": 0.016,
    "needed_sigkill": 0,
    "failed_requests": 0,

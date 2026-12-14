@@ -8,16 +8,18 @@ is built into the binary. Benchmarks against both Python branches are in
 ## Results in one table
 
 Measured on the same machine, one server pinned to one core, practice market, 90 s per run, twice
-(full table and method: [bench/results/RESULTS.md](bench/results/RESULTS.md)).
+(full table and method: [bench/results/RESULTS.md](bench/results/RESULTS.md)). Python cloud-server and Rust
+were measured again on 2026-12-14 after the live profile simulators came in (cloud-server 9050f59, rust-port
+b386aec); the faster-desk column is from the first run.
 
 | | Python cloud-server | Python perf/faster-desk | Rust |
 |---|---|---|---|
-| CPU per view refresh, 1 / 3 / 5 tabs | 344 / 283 / 278 ms | 284 / 139 / 109 ms | 35 / 28 / 25 ms |
-| Average CPU, 1 / 3 / 5 tabs (% of one core) | 8.4 / 21.0 / 33.7 | 6.9 / 10.3 / 13.4 | 0.9 / 2.1 / 3.1 |
-| Memory, 1 / 3 / 5 tabs | 135 / 141 / 149 MB | 142 / 135 / 139 MB | 70 / 83 / 92 MB |
-| Startup to first view | 3.2 s | 3.5 s | 0.23 s |
-| View latency p95, 5 tabs | 873 ms | 421 ms | 32 ms |
-| First start on an empty database (background replay) | 199 s, 169 CPU-s | 199 s, 171 CPU-s | 30 s, 3 CPU-s |
+| CPU per view refresh, 1 / 3 / 5 tabs | 323 / 262 / 248 ms | 284 / 139 / 109 ms | 50 / 30 / 26 ms |
+| Average CPU, 1 / 3 / 5 tabs (% of one core) | 7.9 / 19.5 / 30.5 | 6.9 / 10.3 / 13.4 | 1.2 / 2.2 / 3.2 |
+| Memory, 1 / 3 / 5 tabs | 139 / 142 / 146 MB | 142 / 135 / 139 MB | 74 / 86 / 96 MB |
+| Startup to first view | 3.3 s | 3.5 s | 0.24 s |
+| View latency p95, 5 tabs | 274 ms | 421 ms | 28 ms |
+| First start on an empty database (background replay) | 210 s, 180 CPU-s | 199 s, 171 CPU-s | 30 s, 3 CPU-s |
 
 On an E2.1.Micro (1/8 OCPU) the production Python desk uses about the whole sustained CPU budget with one
 tab open and 2.5 to 4 times it with 3 to 5 tabs, so the VM is throttled and refreshes take seconds. Rust

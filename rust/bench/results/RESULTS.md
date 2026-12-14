@@ -3,9 +3,13 @@
 Run on 2026-12-14 with `rust/bench/run_all.sh` (commands in [../README.md](../README.md)), one build after
 another, never two at once.
 
-- **python-cloud-server**: origin/cloud-server at 868c391 (production), `python -m optionselling.cli ui`
+- **python-cloud-server**: origin/cloud-server at 868c391 (production), `python -m optionselling.cli ui`.
+  Rerun the same day at 9050f59 (with the live profile simulators): see [combined.md](combined.md)
 - **python-faster-desk**: origin/perf/faster-desk at 1ff7d1e (caches the heavy view sections per market frame)
-- **rust**: `optionselling-rs ui`, branch rust-port at 7425971, `cargo build --release -p app`
+- **rust**: `optionselling-rs ui`, branch rust-port at 7425971, `cargo build --release -p app`.
+  Rerun at b386aec (live profile simulators ported): see [combined.md](combined.md). The tables below are
+  the first run; combined.md has the rerun (Rust 50 / 30 / 26 CPU-ms per view, 74-96 MB; Python cloud-server
+  323 / 262 / 248, 139-146 MB)
 
 **Machine**: Intel(R) Xeon(R) Processor @ 2.10GHz (virtualised, exact model hidden), 4 vCPUs, 16 GB RAM,
 x86_64, Linux 6.18, Python 3.13.18. Each server pinned to CPU 0 with `taskset`; the harness ran on CPUs 1-3.
