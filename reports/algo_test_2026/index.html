@@ -185,6 +185,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 <section class="band" id="bt2sec" style="border-top:1px solid var(--line)" hidden><div class="in">
   <h2>BTST v2: in at 15:00–15:30, out by 09:30 next morning</h2>
   <p class="mut" id="bt2note"></p>
+  <p><a href="https://claude.ai/artifact/JPnLm4qLN8dKTGw2SdaYRV" target="_blank" rel="noopener">BTST v2's own report: every day of the test, every trade →</a></p>
   <h3 style="margin-top:20px">Each idea on its own</h3>
   <p class="mut">What Nifty did from 15:25 to 09:30 the next session when the idea pointed one way (no options, no costs): how often it went that way, and the average move in daily ATRs.</p>
   <div class="scroll"><table id="bt2ideas" class="stack"></table></div>
@@ -627,7 +628,7 @@ function bt2Tables() {
   const g = (x) => x ? `<td>${x.n}</td><td>${x.n ? x.won.toFixed(0) + "%" : "—"}</td><td class="${cls(x.net)}">${srs(x.net)}</td><td class="neg">${rs(x.dd)}</td>` : "<td colspan=4>—</td>";
   $("bt2prof").innerHTML = `<thead><tr><th class="l">Profile</th><th class="l">BTST</th><th>Test trades</th><th>Won</th><th>Test net</th><th>Deepest fall</th><th>Chosen-period trades</th><th>Won</th><th>Net</th><th>Deepest fall</th></tr></thead><tbody>${pr.flatMap((p) => [
     `<tr><td class="l">${esc(p.name)}</td><td class="l">first model</td>${g(p.v1.test)}${g(p.v1.sel)}</tr>`,
-    `<tr style="font-weight:600"><td class="l"><a href="../profile${p.n}_v2/">${esc(p.name)} · BTST v2</a></td><td class="l">v2</td>${g(p.v2.test)}${g(p.v2.sel)}</tr>`]).join("")}</tbody>`;
+    `<tr style="font-weight:600"><td class="l">${esc(p.name)} · BTST v2</td><td class="l">v2</td>${g(p.v2.test)}${g(p.v2.sel)}</tr>`]).join("")}</tbody>`;
   const yrs = [...new Set(pr.flatMap((p) => p.v2.years.map((y) => y.year)))].sort();
   $("bt2years").innerHTML = `<thead><tr><th class="l">Year</th>${pr.map((p) => `<th>${esc(p.name)}</th><th>${esc(p.name)} · v2</th>`).join("")}</tr></thead><tbody>${yrs.map((y) =>
     `<tr><td class="l">${y}</td>${pr.map((p) => [p.v1.years, p.v2.years].map((ys) => { const x = ys.find((q) => q.year === y); return x ? `<td class="${cls(x.net)}">${srs(x.net)} <span class="mut">(${x.n})</span></td>` : "<td>—</td>"; }).join("")).join("")}</tr>`).join("")}</tbody>`;
