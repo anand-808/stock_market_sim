@@ -31,7 +31,7 @@ use crate::evaluator::{chars, evaluate_entry, Book, EvalInputs, EvaluatorSetting
 pub const NO_TRADE: &str = "no_trade";
 pub const SIDES: [&str; 2] = ["selling", "buying"];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PickerRules {
     /// trend measured over this many sessions ...
     pub trend_days: usize,

@@ -80,7 +80,7 @@ impl Action {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BuyerExitRules {
     /// exit when the position loses this share of the premium paid
     pub premium_sl_pct: f64,
@@ -270,7 +270,7 @@ pub trait PositionView {
 }
 
 /// The simulator's mark of one open position (simulator.py `Mark`), for crates that want a ready type.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mark {
     pub trade_id: String,
     pub ts: Dt,
@@ -280,6 +280,7 @@ pub struct Mark {
     pub premium_paid: f64,
     pub premium_left_pct: f64,
     pub margin_used: f64,
+    #[serde(with = "crate::persist::GreeksDef")]
     pub net_greeks: Greeks,
     pub decay_per_day: f64,
     pub distance_to_sl: f64,
@@ -476,7 +477,7 @@ fn python_tail_start(n: usize, k: i64) -> usize {
 // Step 24: risk limits and sizing
 // ------------------------------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RiskLimits {
     pub capital: f64,
     /// planned loss per trade capped at this share of capital
@@ -625,7 +626,7 @@ pub fn trade_metrics(results: &[(f64, f64)]) -> TradeMetrics {
 }
 
 /// One recorded buy (RiskBook.opens).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OpenRecord {
     pub trade_id: String,
     pub ts: Dt,
@@ -633,7 +634,7 @@ pub struct OpenRecord {
 }
 
 /// One closed buy (RiskBook.closed).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ClosedRecord {
     pub trade_id: String,
     pub ts: Dt,
@@ -644,10 +645,12 @@ pub struct ClosedRecord {
 }
 
 /// Hard limits for buying trades, enforced in the simulator and available to the evaluator.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RiskBook {
     pub limits: RiskLimits,
+    #[serde(with = "crate::persist::SettingsDef")]
     pub cfg: Settings,
+    #[serde(with = "crate::persist::CostModelDef")]
     pub costs: CostModel,
     pub opens: Vec<OpenRecord>,
     pub closed: Vec<ClosedRecord>,

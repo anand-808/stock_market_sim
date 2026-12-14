@@ -139,14 +139,14 @@ fn regime_or_calm<'a>(regimes: Option<&'a dyn RegimeLookup>, day: &str) -> &'a s
 }
 
 /// Global cues known at a close (`{"gift_nifty", "us_close"}`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cue {
     pub gift_nifty: Option<f64>,
     pub us_close: Option<f64>,
 }
 
 /// One night: log open over the previous close, the next session's log close over open and its conditions.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GapRecord {
     /// the night's day (trained records only)
     pub day: Option<String>,
@@ -241,7 +241,7 @@ impl GapOdds {
 }
 
 /// Overnight gaps (log open over previous close) with their conditions.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GapModel {
     pub min_count: usize,
     /// draw from the last `recent` nights only (None: all)

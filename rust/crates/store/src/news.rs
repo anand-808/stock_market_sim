@@ -125,7 +125,7 @@ pub fn load_lexicon(path: Option<&Path>) -> Result<Lexicon> {
 // Stage 2: headlines, tags and sentiment
 // --------------------------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NewsItem {
     /// When the headline reached us (often after the move itself).
     pub ts: Dt,
@@ -344,7 +344,7 @@ pub fn load_news(path: &Path, lexicon: Option<&Lexicon>, cfg: &Settings) -> Resu
     Ok(out)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NewsRules {
     /// A headline is major at this importance ...
     pub min_importance: i64,
@@ -625,9 +625,10 @@ pub trait NewsSim {
 }
 
 /// Watches arriving headlines and tightens risk on major ones. Works the same in the backtester and the paper.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct NewsSL {
     pub rules: NewsRules,
+    #[serde(with = "crate::persist::SettingsDef")]
     pub cfg: Settings,
     pub items: Vec<NewsItem>,
     next: usize,

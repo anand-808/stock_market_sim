@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 pub const EVENT_ACTIONS: [&str; 3] = ["tighten", "exit", "hedge"];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExitManagerRules {
     // Time rules
     /// within this many days of expiry ...
@@ -117,11 +117,15 @@ impl ExitManagerRules {
 }
 
 /// One cycle of exit rules for any position; bought trades use the step 20 rules.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ExitManager {
     pub rules: ExitManagerRules,
+    #[serde(with = "crate::persist::SettingsDef")]
     pub cfg: Settings,
     /// step 7 FallResponseTable, optional
+    #[serde(with = "crate::persist::opt_fall_table")]
     pub fall_table: Option<Arc<FallResponseTable>>,
+    #[serde(with = "crate::persist::FallRulesDef")]
     pub fall_rules: FallRules,
     /// current regime for the fall lookup, set by the caller
     pub regime: Option<String>,

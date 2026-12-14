@@ -283,7 +283,7 @@ impl DeskState {
 
     /// After the close, add today's Nifty bar to the stored history (the broker's figures, else the desk's own
     /// full-session ticks). Retried every 5 minutes until one is saved; never replaces an imported bar.
-    fn own_daily_bar(&self) -> Result<(), String> {
+    pub fn own_daily_bar(&self) -> Result<(), String> {
         if self.memory_db() {
             return Ok(());
         }
@@ -341,7 +341,7 @@ impl DeskState {
     }
 
     /// After the close, save what the models say for the track record, once a day.
-    fn record_track_forecast(&self) -> Result<(), String> {
+    pub fn record_track_forecast(&self) -> Result<(), String> {
         if self.memory_db() {
             return Ok(());
         }
@@ -513,7 +513,7 @@ impl DeskState {
 
     /// The desk's side of the exit guard: publish the open live positions, beat, take the watched list, and
     /// apply the exits the guard recorded.
-    fn exit_guard_beat(&self, now_wall: f64) -> Result<(), String> {
+    pub fn exit_guard_beat(&self, now_wall: f64) -> Result<(), String> {
         if self.memory_db() {
             return Ok(());
         }
@@ -719,6 +719,9 @@ impl DeskState {
 
     /// The logged-in INDstocks feed for 5-minute candles, or None.
     pub fn history_feed(&self) -> Option<Arc<dyn BrokerGet + Send + Sync>> {
+        if let Some(f) = self.history_feed_override.lock().clone() {
+            return Some(f);
+        }
         let feed = self.inner.lock().live_feed.clone()?;
         if feed.name() != "indstocks" {
             return None;

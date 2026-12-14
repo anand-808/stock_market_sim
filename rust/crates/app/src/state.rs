@@ -242,6 +242,8 @@ pub struct DeskState {
     pub(crate) closed: AtomicBool,
     pub(crate) session_path: Mutex<Option<PathBuf>>,
     pub(crate) chart_bars: Mutex<Option<Arc<ChartBars>>>,
+    /// Stands in for the logged-in INDstocks feed's candles (Python's `state._history_feed = ...`; tests).
+    pub history_feed_override: Mutex<Option<Arc<dyn store::history_days::BrokerGet + Send + Sync>>>,
     pub(crate) me: Weak<DeskState>,
 }
 
@@ -370,6 +372,7 @@ impl DeskState {
             closed: AtomicBool::new(false),
             session_path: Mutex::new(None),
             chart_bars: Mutex::new(None),
+            history_feed_override: Mutex::new(None),
             me: me.clone(),
         });
         if !o.skip_broker_restore {
@@ -382,6 +385,21 @@ impl DeskState {
     /// `now_local(self.cfg)`
     pub fn now(&self) -> Dt {
         localize((self.clock)(), &self.cfg)
+    }
+
+    /// The practice market's clock (`state.clock`).
+    pub fn market_clock(&self) -> Dt {
+        self.inner.lock().clock
+    }
+
+    /// The practice market's current chain (`state.frame`).
+    pub fn market_frame(&self) -> Arc<ChainFrame> {
+        self.inner.lock().frame.clone()
+    }
+
+    /// Run `f` with the desk's state locked (tests and tools reach `state.simlab`, `state.away_log`... this way).
+    pub fn with_inner<R>(&self, f: impl FnOnce(&mut Inner) -> R) -> R {
+        f(&mut self.inner.lock())
     }
 
     pub fn arc(&self) -> Arc<DeskState> {

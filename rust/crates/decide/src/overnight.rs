@@ -33,7 +33,7 @@ pub fn actions(side: &str) -> [&'static str; 3] {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OvernightRules {
     /// decision time, before the pre-close
     pub decide_at: NaiveTime,
@@ -109,7 +109,7 @@ impl OvernightRules {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct OvernightDecision {
     pub trade_id: String,
     pub side: String,
@@ -119,6 +119,29 @@ pub struct OvernightDecision {
     /// legs to add for an hedge
     pub hedge: Vec<Leg>,
     pub book_fraction: f64,
+}
+
+/// [`OvernightDecision`] as saved.
+#[derive(serde::Deserialize)]
+struct DecisionS {
+    trade_id: String,
+    side: String,
+    action: String,
+    reasons: Vec<String>,
+    numbers: Map<String, Value>,
+    hedge: Vec<Leg>,
+    book_fraction: f64,
+}
+
+impl<'de> serde::Deserialize<'de> for OvernightDecision {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let d = DecisionS::deserialize(de)?;
+        let action = ["hold", "hedge", "exit", "book_part"]
+            .into_iter()
+            .find(|a| *a == d.action)
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown overnight action {:?}", d.action)))?;
+        Ok(OvernightDecision { trade_id: d.trade_id, side: d.side, action, reasons: d.reasons, numbers: d.numbers, hedge: d.hedge, book_fraction: d.book_fraction })
+    }
 }
 
 impl OvernightDecision {
@@ -737,8 +760,12 @@ pub fn apply_decision<S: NightSim + ?Sized>(sim: &mut S, d: &OvernightDecision, 
 
 /// Makes and applies the overnight plan once a session in the backtester or the paper. The gap model is
 /// refitted every `refit_every` sessions on completed sessions only.
+///
+/// Serializes (for the desk's saved session) with its fitted models.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct OvernightPlanner {
     pub rules: OvernightRules,
+    #[serde(with = "strat::persist::SettingsDef")]
     pub cfg: Settings,
     pub refit_every: usize,
     pub warmup: usize,
@@ -749,6 +776,7 @@ pub struct OvernightPlanner {
     pub regime_refit_every: usize,
     model: Option<GapModel>,
     fit_at: i64,
+    #[serde(with = "strat::persist::opt_hmm")]
     regime_model: Option<HiddenMarkovModel>,
     regime_fit_at: i64,
     pub decisions: Vec<OvernightDecision>,

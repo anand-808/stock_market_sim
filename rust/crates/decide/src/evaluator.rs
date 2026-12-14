@@ -37,7 +37,7 @@ fn is_carry(holding: &str) -> bool {
     CARRY.contains(&holding)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HardRules {
     pub capital: f64,
     pub max_loss_per_trade: f64,
@@ -62,7 +62,7 @@ impl Default for HardRules {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EvaluatorSettings {
     pub paths: usize,
     pub steps_per_session: usize,

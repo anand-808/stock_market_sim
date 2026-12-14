@@ -145,7 +145,7 @@ impl LegSpec {
 
 /// Default exit rules attached to a strategy: SL at a multiple of the net premium, target at a fraction of the
 /// maximum profit, time exit this many minutes before the close on expiry day.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExitRules {
     pub sl_multiple: f64,
     pub target_fraction: f64,
@@ -870,8 +870,9 @@ pub fn pick_expiry(priced: &PricedChain, rule: Option<&ExpiryRule>) -> Option<Na
 // Built strategies
 // ------------------------------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Leg {
+    #[serde(with = "crate::persist::KindDef")]
     pub kind: Kind,
     pub strike: f64,
     pub expiry: NaiveDate,
@@ -920,7 +921,7 @@ impl CostLeg for Leg {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StrategyBuild {
     pub key: String,
     pub title: String,

@@ -7,3 +7,4 @@ pub mod buyer;
 pub mod edge;
 pub mod carry;
 pub mod exits;
+pub mod persist;

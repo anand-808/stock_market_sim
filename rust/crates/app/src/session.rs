@@ -1,9 +1,12 @@
 //! Session save/restore (`feeds::session_store`) for the desk.
 //!
-//! Saved: the practice market (seed, inputs, clock, the synthetic feed as a replayable log of its calls, both
-//! chains, the day's spots and the made-up daily history), the simulator's message, server auto step and the
-//! "while you were away" log. Not saved yet (see the crate report): the simulator's positions and journal, the
-//! trade generator, headlines, the overnight planner and SimLab; these start fresh after a restart.
+//! Saved: every attribute of Python's SESSION_ATTRS: the practice market (seed, inputs, clock, the synthetic feed
+//! as a replayable log of its calls, both chains, the day's spots and the made-up daily history), the paper
+//! simulator (positions, journal, risk book, exit manager), its message, SimLab (positions with their levels,
+//! GTT orders, undo history, scenario), the watchlist, the trade generator (with its fitted models), headlines
+//! and alerts, the overnight planner (with its fitted models), server auto step and the "while you were away"
+//! log. Objects are written with `store::persist` (floats exact, NaN included); connections (the store, broker
+//! feeds, journal listeners, clocks, the premium model) are taken over from the running desk on restore.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -13,11 +16,22 @@ use dcore::{ChainFrame, ChainRow, Kind};
 use feeds::session_store::SessionState;
 use quant::util::Bar;
 use serde_json::{json, Map, Value};
+use sim::simlab::SimulationSession;
+use sim::simulator::Simulator;
+use store::persist::{from_value, to_value};
+use rank::generator::PaperTrader;
+use store::news::NewsSL;
+use decide::overnight::OvernightPlanner;
+use indexmap::IndexMap;
 
 use crate::state::{DeskState, SynthMarket};
 
 fn num(x: f64) -> Value {
     dcore::pyjson::fnum(x)
+}
+
+fn named(k: &'static str) -> impl Fn(String) -> String {
+    move |e| format!("{k}: {e}")
 }
 
 fn f(v: &Value) -> f64 {
@@ -92,6 +106,8 @@ pub struct SessionView<'a>(pub &'a DeskState);
 
 impl SessionState for SessionView<'_> {
     fn session_values(&self, attrs: &[&str]) -> Result<Map<String, Value>, String> {
+        // the watchlist first: its lock is taken before the desk's elsewhere, never inside it
+        let watched = if attrs.contains(&"watched") { Some(to_value(&*self.0.watched.lock())?) } else { None };
         let g = self.0.inner.lock();
         let mut out = Map::new();
         for a in attrs {
@@ -112,6 +128,12 @@ impl SessionState for SessionView<'_> {
                 "autorun_steps" => json!(g.autorun_steps),
                 "away_log" => json!(g.away_log),
                 "away_seq" => json!(g.away_seq),
+                "sim" => to_value(&g.sim)?,
+                "simlab" => to_value(&g.simlab)?,
+                "generator" => to_value(&g.generator)?,
+                "news" => to_value(&g.news)?,
+                "overnight" => to_value(&g.overnight)?,
+                "watched" => watched.clone().unwrap_or(Value::Null),
                 _ => continue,
             };
             out.insert((*a).to_string(), v);
@@ -128,8 +150,24 @@ impl SessionState for SessionView<'_> {
         let mut day_spots = None;
         let mut bars = None;
         let mut clock = None;
+        let mut sim: Option<Simulator> = None;
+        let mut simlab: Option<SimulationSession> = None;
+        let mut generator: Option<PaperTrader> = None;
+        let mut news: Option<NewsSL> = None;
+        let mut overnight: Option<OvernightPlanner> = None;
+        let mut watched: Option<IndexMap<String, Value>> = None;
         for (k, v) in &values {
             match k.as_str() {
+                "sim" => sim = Some(from_value(v).map_err(named("sim"))?),
+                "simlab" => {
+                    let mut lab: SimulationSession = from_value(v).map_err(named("simlab"))?;
+                    lab.reprice_base().map_err(|e| format!("simlab: {e:?}"))?;
+                    simlab = Some(lab);
+                }
+                "generator" => generator = Some(from_value(v).map_err(named("generator"))?),
+                "news" => news = Some(from_value(v).map_err(named("news"))?),
+                "overnight" => overnight = Some(from_value(v).map_err(named("overnight"))?),
+                "watched" => watched = Some(from_value(v).map_err(named("watched"))?),
                 "feed" => feed = Some(SynthMarket::from_json(v, cfg)?),
                 "prev" => prev = Some(Arc::new(frame_from_json(v, cfg)?)),
                 "frame" => frame = Some(Arc::new(frame_from_json(v, cfg)?)),
@@ -176,6 +214,32 @@ impl SessionState for SessionView<'_> {
         }
         if let Some(x) = bars {
             g.daily_bars = x;
+        }
+        if let Some(mut x) = sim {
+            // the running desk's connections: its store, broker feed, journal listeners (notifications) and clock
+            x.store = g.sim.store.take();
+            x.feed = g.sim.feed.take();
+            x.listeners = std::mem::take(&mut g.sim.listeners);
+            x.clock = g.sim.clock.take();
+            g.sim = x;
+        }
+        if let Some(mut x) = simlab {
+            x.clock = g.simlab.clock.take();
+            g.simlab = x;
+        }
+        if let Some(mut x) = generator {
+            x.generator.premium_model = g.generator.generator.premium_model.take();
+            g.generator = x;
+        }
+        if let Some(x) = news {
+            g.news = x;
+        }
+        if let Some(x) = overnight {
+            g.overnight = x;
+        }
+        drop(g);
+        if let Some(x) = watched {
+            *self.0.watched.lock() = x;
         }
         Ok(())
     }

@@ -44,8 +44,9 @@ impl From<String> for LabError {
 
 pub type LabResult<T> = Result<T, LabError>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LegStatus {
+    #[default]
     Open,
     Exited,
 }
@@ -60,7 +61,7 @@ impl LegStatus {
 }
 
 /// The part of a leg an exit changes (what undo restores).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LegSnapshot {
     pub status: LegStatus,
     pub exit_price: Option<f64>,
@@ -68,9 +69,10 @@ pub struct LegSnapshot {
     pub exit_ts: Option<Dt>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SimLeg {
     pub leg_id: String,
+    #[serde(with = "strat::persist::KindDef")]
     pub kind: Kind,
     /// +1 DIRECT (buy), -1 INVERSE (sell)
     pub side: i64,
@@ -80,10 +82,15 @@ pub struct SimLeg {
     pub entry: f64,
     pub entry_iv: f64,
     pub base_mark: f64,
+    #[serde(default)]
     pub live_mark: Option<f64>,
+    #[serde(default)]
     pub status: LegStatus,
+    #[serde(default)]
     pub exit_price: Option<f64>,
+    #[serde(default)]
     pub exit_spot: Option<f64>,
+    #[serde(default)]
     pub exit_ts: Option<Dt>,
 }
 
@@ -127,7 +134,7 @@ impl SimLeg {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SimPosition {
     pub trade_id: String,
     pub title: String,
@@ -135,21 +142,34 @@ pub struct SimPosition {
     pub opened_at: Dt,
     pub spot_at_entry: f64,
     pub multiple: i64,
+    #[serde(default)]
     pub legs: Vec<SimLeg>,
+    #[serde(default)]
     pub sl_gd: f64,
+    #[serde(default)]
     pub original_sl_gd: f64,
+    #[serde(default)]
     pub target_gd: f64,
+    #[serde(default)]
     pub peak_gd: f64,
+    #[serde(default = "yes")]
     pub trailing_sl: bool,
+    #[serde(default = "initial_note")]
     pub sl_note: String,
     /// "ok" | "sl_hit" | "target_hit"
+    #[serde(default = "ok_status")]
     pub level_status: String,
+    #[serde(default)]
     pub max_profit: Option<f64>,
+    #[serde(default)]
     pub max_loss: Option<f64>,
+    #[serde(default)]
     pub margin_required: f64,
+    #[serde(default = "yes")]
     pub auto_exit_armed: bool,
     /// bumped by every change the trader makes (levels, exits, reopen): the exit guard's decisions apply only
     /// to the version they were made on (exit_guard.rs)
+    #[serde(default)]
     pub levels_version: i64,
 }
 
@@ -218,7 +238,7 @@ pub fn hit_note(hit: &str, sl: f64, target: f64) -> String {
 
 pub const GTT_TRIGGERS: [&str; 4] = ["spot_above", "spot_below", "ltp_above", "ltp_below"];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GttOrder {
     pub gtt_id: String,
     pub title: String,
@@ -226,17 +246,28 @@ pub struct GttOrder {
     pub trigger_value: f64,
     /// the raw leg dicts, as given
     pub legs: Vec<Value>,
+    #[serde(default)]
     pub sl_gd: Option<f64>,
+    #[serde(default)]
     pub target_gd: Option<f64>,
+    #[serde(default)]
     pub sl_multiple: Option<f64>,
+    #[serde(default)]
     pub target_fraction: Option<f64>,
+    #[serde(default = "yes")]
     pub trailing_sl: bool,
+    #[serde(default = "lot_75")]
     pub unit_multiple: i64,
     /// "pending" | "triggered" | "cancelled"
+    #[serde(default = "pending_status")]
     pub status: String,
+    #[serde(default)]
     pub created_at: Option<Dt>,
+    #[serde(default)]
     pub triggered_at: Option<Dt>,
+    #[serde(default)]
     pub triggered_spot: Option<f64>,
+    #[serde(default)]
     pub trade_id: Option<String>,
 }
 
@@ -244,13 +275,21 @@ pub struct GttOrder {
 type RiskAndLevels = (Option<f64>, Option<f64>, f64, f64, f64, f64);
 
 /// In-memory interactive scenario simulator with leg-level exit and full undo support.
+///
+/// Serializes (for the desk's saved session) everything but the clock and the priced chain, which
+/// [`SimulationSession::reprice_base`] rebuilds from the base frame.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SimulationSession {
+    #[serde(with = "strat::persist::SettingsDef")]
     pub cfg: Settings,
     trade_seq: i64,
     leg_seq: i64,
     gtt_seq: i64,
+    #[serde(with = "strat::persist::opt_arc_frame")]
     pub base_frame: Option<Arc<ChainFrame>>,
+    #[serde(with = "strat::persist::opt_arc_frame")]
     pub last_live_frame: Option<Arc<ChainFrame>>,
+    #[serde(skip)]
     pub priced_base: Option<PricedChain>,
     pub source_mode: String,
     pub base_spot: f64,
@@ -264,16 +303,28 @@ pub struct SimulationSession {
     /// batches of (leg id, the leg before the exit)
     undo_stack: Vec<Vec<(String, LegSnapshot)>>,
     pub live_mode: bool,
+    #[serde(default = "yes")]
     pub auto_exit_on_levels: bool,
     pub last_live_ts: Option<Dt>,
     /// {trade_id: levels_version} the exit guard process is watching right now: their SL and target exits come
     /// from it (apply_guard_exit), not from evaluate_levels. Set by the desk on every beat.
     pub guarded: indexmap::IndexMap<String, i64>,
     /// `now_local` (tests and golden runs pin it).
+    #[serde(skip)]
     pub clock: Option<Clock>,
 }
 
 impl SimulationSession {
+    /// Rebuild the priced base chain from the base frame (after the session was read back from a save; `seed`
+    /// prices it the same way).
+    pub fn reprice_base(&mut self) -> LabResult<()> {
+        self.priced_base = match &self.base_frame {
+            Some(frame) => Some(price_chain_arc(frame.clone(), &self.cfg, Some(frame.ts), "black-76")?),
+            None => None,
+        };
+        Ok(())
+    }
+
     pub fn new(cfg: &Settings) -> SimulationSession {
         SimulationSession {
             cfg: cfg.clone(),
@@ -1456,4 +1507,21 @@ fn kind_of(raw: &Value) -> LabResult<Kind> {
         Some(Value::String(s)) => Kind::parse(s).map_err(LabError::Value),
         Some(v) => Kind::parse(&py_str_v(v)).map_err(LabError::Value),
     }
+}
+
+// Python's dataclass defaults: a session saved before a field existed reads back with them.
+fn yes() -> bool {
+    true
+}
+fn initial_note() -> String {
+    "initial".into()
+}
+fn ok_status() -> String {
+    "ok".into()
+}
+fn lot_75() -> i64 {
+    75
+}
+fn pending_status() -> String {
+    "pending".into()
 }

@@ -835,6 +835,11 @@ impl DeskState {
     /// Once a day: rotate History; after the evening time on a trading day fetch the day just ended; otherwise
     /// backfill the past week one day per call.
     pub fn history_housekeeping(&self, now: Option<Dt>) -> Result<Value, DeskError> {
+        self.history_housekeeping_with(now, None)
+    }
+
+    /// `history_housekeeping(now, http_get=...)`: `http_get` stands in for NSE's web site (tests).
+    pub fn history_housekeeping_with(&self, now: Option<Dt>, http_get: Option<hist::HttpGet>) -> Result<Value, DeskError> {
         let now = localize(now.unwrap_or_else(|| self.now()), &self.cfg);
         let today = now.date_naive();
         let mut done = Map::new();
@@ -868,9 +873,9 @@ impl DeskState {
             };
             let r = (|| -> Result<(), DeskError> {
                 if stored.is_empty() || self.history_source(today)?.as_deref() == Some("demo") {
-                    done.insert("fetched".into(), self.history_fetch(today, None)?);
+                    done.insert("fetched".into(), self.history_fetch(today, http_get)?);
                 } else if !stored.iter().any(|c| c.kind == "eod") {
-                    done.insert("eod".into(), json!(self.history_add_close(today, None)?));
+                    done.insert("eod".into(), json!(self.history_add_close(today, http_get)?));
                 }
                 Ok(())
             })();
@@ -878,7 +883,7 @@ impl DeskState {
                 let wall = self.now();
                 self.inner.lock().note(&wall, "error", &format!("History: evening fetch failed: {}", err.with_kind()), vec![]);
             }
-        } else if let Some(b) = self.history_backfill(&now)? {
+        } else if let Some(b) = self.history_backfill(&now, http_get)? {
             done.insert("backfill".into(), b);
         }
         Ok(Value::Object(done))
@@ -896,7 +901,7 @@ impl DeskState {
         Ok(row.flatten())
     }
 
-    fn history_backfill(&self, now: &Dt) -> Result<Option<Value>, DeskError> {
+    fn history_backfill(&self, now: &Dt, http_get: Option<hist::HttpGet>) -> Result<Option<Value>, DeskError> {
         let today = now.date_naive();
         {
             let mut g = self.inner.lock();
@@ -944,9 +949,9 @@ impl DeskState {
             };
             self.inner.lock().history_backfill_tried.insert((day, with_feed));
             let r = if action == "fetch" {
-                self.history_fetch(day, None).map(|out| json!({"day": date_iso(day), "action": action, "saved": out.get("saved").cloned().unwrap_or(json!(0))}))
+                self.history_fetch(day, http_get).map(|out| json!({"day": date_iso(day), "action": action, "saved": out.get("saved").cloned().unwrap_or(json!(0))}))
             } else {
-                self.history_add_close(day, None).map(|n| json!({"day": date_iso(day), "action": action, "saved": n}))
+                self.history_add_close(day, http_get).map(|n| json!({"day": date_iso(day), "action": action, "saved": n}))
             };
             return Ok(Some(match r {
                 Ok(v) => v,

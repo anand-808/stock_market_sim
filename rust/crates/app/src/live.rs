@@ -720,7 +720,7 @@ impl DeskState {
     }
 
     /// Keep the live chain for the History tab: one snapshot per capture interval, in market hours only.
-    fn record_live(&self, frame: &ChainFrame, store: &TelemetryStore) -> bool {
+    pub fn record_live(&self, frame: &ChainFrame, store: &TelemetryStore) -> bool {
         let ts = localize(frame.ts, &self.cfg);
         if !is_operating_day(ts.date_naive(), &Holidays::new()) {
             return false;

@@ -85,7 +85,7 @@ fn val(m: String) -> SimError {
 
 /// Arms once P and L reaches `arm_fraction` of the target, then exits if P and L falls back to `floor_gd` (cost by
 /// default).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SafeExitRule {
     pub arm_fraction: f64,
     pub floor_gd: f64,
@@ -97,7 +97,7 @@ impl Default for SafeExitRule {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Position {
     pub trade_id: String,
     pub build: StrategyBuild,
@@ -317,11 +317,19 @@ impl PositionView for Position {
 /// A journal listener (notifications): given every record; its errors are logged, not raised.
 pub type Listener = Box<dyn FnMut(&Value) -> Result<(), String> + Send>;
 
+///
+/// Serializes (for the desk's saved session) everything but its connections: the store, the broker feed, the
+/// journal listeners and the clock come back empty and are put back by the owner.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Simulator {
+    #[serde(with = "strat::persist::SettingsDef")]
     pub cfg: Settings,
+    #[serde(skip)]
     pub store: Option<Arc<TelemetryStore>>,
+    #[serde(skip)]
     pub feed: Option<Box<dyn BrokerFeed>>,
     pub mode: String,
+    #[serde(with = "strat::persist::CostModelDef")]
     pub costs: CostModel,
     pub risk: Option<RiskBook>,
     pub holidays: Holidays,
@@ -332,9 +340,11 @@ pub struct Simulator {
     pub positions: IndexMap<String, Position>,
     pub actions: Vec<Value>,
     /// callables given every journal record (notifications); errors are logged, not raised
+    #[serde(skip)]
     pub listeners: Vec<Listener>,
     ids: i64,
     /// `now_local` (tests and golden runs pin it).
+    #[serde(skip)]
     pub clock: Option<Clock>,
 }
 

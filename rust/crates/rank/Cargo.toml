@@ -20,4 +20,4 @@ rusqlite = { workspace = true }
 sim = { path = "../sim" }
 decide = { path = "../decide" }
 opening = { path = "../opening" }
-indexmap = "2"
+indexmap = { version = "2", features = ["serde"] }

@@ -17,6 +17,8 @@ use dcore::{ChainFrame, Settings};
 use feeds::feeds::{BrokerError, FeedResult, SyntheticFeed, SyntheticOptions};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
+use app::session::SessionView;
+use feeds::session_store::SessionState;
 use server::{handle_request, Desk, Payload};
 
 const RTOL: f64 = 1e-9;
@@ -276,21 +278,59 @@ fn exclusions(method: &str, path: &str) -> Vec<&'static str> {
     out
 }
 
-#[test]
-fn golden_app_session() {
+/// What a restart resets in Python too (none of it is in SESSION_ATTRS): the live stream's tick counter, the
+/// exit guard's last beat as the models page shows it and the algo engine's status (both filled in again by the
+/// next background beat), and the watchlist (the server's session leaves it out).
+fn after_restart_exclusions(method: &str, path: &str) -> Vec<&'static str> {
+    match (method, path) {
+        ("SNAP", _) => vec!["seq", "watched"],
+        (_, p) if p.starts_with("/data/broker") || p.starts_with("/data/watch") => vec!["watched"],
+        (_, p) if p.starts_with("/data/view") => vec!["broker.watched"],
+        ("GET", p) if p.starts_with("/data/models") => vec!["exit_guard"],
+        (_, p) if p.starts_with("/data/algo") => vec!["status"],
+        _ => vec![],
+    }
+}
+
+/// Replay the golden script. Before each record numbered in `restarts` the desk is stopped the way the server
+/// stops it (its session saved, the desk closed) and a new desk is started on the same folder and restores the
+/// session: the restored desk's saved state must equal the old one's, and every answer after that must still
+/// equal Python's (which never restarted).
+fn replay(restarts: &[usize]) -> (usize, Vec<String>, [f64; 2]) {
     let g = golden();
-    let dir = std::env::temp_dir().join(format!("golden-app-{}", std::process::id()));
+    let tag = restarts.first().map(|r| format!("-r{r}")).unwrap_or_default();
+    let dir = std::env::temp_dir().join(format!("golden-app-{}{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("secrets")).unwrap();
     std::env::set_var(dcore::private_files::SECRETS_DIR_ENV, dir.join("secrets"));
     let clock = Arc::new(ScriptClock(AtomicU64::new(0f64.to_bits())));
-    let d = desk(&g, &dir, clock.clone());
+    let mut d = desk(&g, &dir, clock.clone());
     let mut failures: Vec<String> = vec![];
     let mut worst = [0.0f64; 2];
     let mut exported: HashMap<&str, Value> = HashMap::new();
     let records = g["records"].as_array().unwrap();
+    let session = dir.join("desk.session.json");
     for (i, rec) in records.iter().enumerate() {
         clock.set(rec["t"].as_f64().unwrap());
+        if restarts.contains(&i) {
+            let attrs = app::desk_impl::server_session_attrs();
+            let saved = SessionView(&d).session_values(&attrs).expect("session values");
+            assert!(d.save_session(&session), "save before record {i}");
+            d.close();
+            drop(d);
+            d = desk(&g, &dir, clock.clone());
+            assert!(d.restore_session(&session, &|_| Ok(())), "restore before record {i}");
+            let restored = SessionView(&d).session_values(&attrs).expect("session values");
+            for a in &attrs {
+                let mut out = vec![];
+                let mut w = [0.0f64; 2];
+                compare(&saved[*a], &restored[*a], a, &[], &mut out, &mut w);
+                if !out.is_empty() || w[0] != 0.0 {
+                    failures.push(format!("restart before #{i}: {a} differs after restore:\n    {}", out.join("\n    ")));
+                }
+            }
+            assert_eq!(serde_json::to_string(&saved).unwrap(), serde_json::to_string(&restored).unwrap(), "state after restore before #{i}");
+        }
         let method = rec["method"].as_str().unwrap();
         let path = rec["path"].as_str().unwrap();
         let note = rec["note"].as_str().unwrap_or("");
@@ -331,6 +371,13 @@ fn golden_app_session() {
             drop_path(&mut want, &parts);
             drop_path(&mut got, &parts);
         }
+        if restarts.iter().any(|r| *r <= i) {
+            for p in after_restart_exclusions(method, path) {
+                let parts: Vec<&str> = p.split('.').collect();
+                drop_path(&mut want, &parts);
+                drop_path(&mut got, &parts);
+            }
+        }
         if let Some(extra) = rec.get("exclude").and_then(Value::as_array) {
             for p in extra {
                 let parts: Vec<&str> = p.as_str().unwrap().split('.').collect();
@@ -355,11 +402,22 @@ fn golden_app_session() {
     }
     d.close();
     let _ = std::fs::remove_dir_all(&dir);
-    eprintln!(
-        "{} records, worst relative difference {:e} (in GJR-fit parts of practice resets: {:e})",
-        records.len(),
-        worst[0],
-        worst[1]
-    );
-    assert!(failures.is_empty(), "{} of {} records differ:\n{}", failures.len(), records.len(), failures.join("\n"));
+    (records.len(), failures, worst)
+}
+
+#[test]
+fn golden_app_session() {
+    let (n, failures, worst) = replay(&[]);
+    eprintln!("{n} records, worst relative difference {:e} (in GJR-fit parts of practice resets: {:e})", worst[0], worst[1]);
+    assert!(failures.is_empty(), "{} of {n} records differ:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// The same script with the desk restarted (session saved, new desk, session restored) at points where paper
+/// trades, headlines, the generator, overnight plans, SimLab positions with their levels and GTT orders are
+/// open: Python never restarted, so every later answer equal to Python's means the restart lost nothing.
+#[test]
+fn golden_app_session_with_restarts() {
+    let restarts = [29, 34, 41, 45, 49, 63, 84, 89, 92, 103, 106, 110, 125, 160];
+    let (n, failures, _) = replay(&restarts);
+    assert!(failures.is_empty(), "{} of {n} records differ after restarts at {restarts:?}:\n{}", failures.len(), failures.join("\n"));
 }

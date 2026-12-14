@@ -16,4 +16,4 @@ parking_lot.workspace = true
 log.workspace = true
 ureq.workspace = true
 flate2.workspace = true
-indexmap = "2"
+indexmap = { version = "2", features = ["serde"] }

@@ -17,4 +17,4 @@ once_cell = { workspace = true }
 parking_lot = { workspace = true }
 log = { workspace = true }
 rusqlite = { workspace = true }
-indexmap = "2"
+indexmap = { version = "2", features = ["serde"] }

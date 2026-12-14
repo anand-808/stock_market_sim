@@ -55,7 +55,7 @@ fn tuple_text(items: &[&str]) -> String {
     format!("({})", items.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(", "))
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GeneratorRules {
     pub sides: Vec<String>,
     /// limit the templates (None: the desk's original set of each side)
@@ -140,7 +140,7 @@ impl GeneratorRules {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Proposal {
     pub key: String,
     pub title: String,
@@ -189,7 +189,7 @@ impl Proposal {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Generation {
     pub ts: Dt,
     /// passed every filter, best first
@@ -306,19 +306,28 @@ pub struct GeneratorOptions {
 pub type Variant = (String, String, String, StrategyTemplate);
 
 /// Candidates, scores, filters, sizes and ranks. `generate` journals nothing; the trader does.
+///
+/// Serializes (for the desk's saved session) with its fitted models, but not the premium model, which comes back
+/// empty and is put back by the owner.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct TradeGenerator {
     pub rules: GeneratorRules,
+    #[serde(with = "strat::persist::SettingsDef")]
     pub cfg: Settings,
     pub hard: HardRules,
     pub settings: EvaluatorSettings,
     pub risk_limits: RiskLimits,
     pub buyer_rules: BuyerExitRules,
+    #[serde(with = "strat::persist::opt_fall_table")]
     pub fall_table: Option<Arc<FallResponseTable>>,
+    #[serde(skip)]
     pub premium_model: Option<Arc<dyn PremiumModelTrait + Send + Sync>>,
     pub picker_rules: PickerRules,
+    #[serde(with = "strat::persist::opt_gjr")]
     fc: Option<GJRGARCHForecaster>,
     fc_at: Option<usize>,
     fc_first: Option<String>,
+    #[serde(with = "strat::persist::opt_hmm")]
     model: Option<HiddenMarkovModel>,
     model_at: Option<usize>,
     model_first: Option<String>,
@@ -769,7 +778,7 @@ fn dropped(
 // Stage A and B: the paper trader
 // --------------------------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PaperRules {
     /// proposals (A) | paper (B)
     pub stage: String,
@@ -833,6 +842,7 @@ pub fn book_of(sim: &Simulator, now: &Dt) -> Book {
 
 /// Stage A proposes, stage B places the top proposal in the paper simulator on its own. Every decision is
 /// journaled as a "generator" action; placed trades carry their trade id.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct PaperTrader {
     pub generator: TradeGenerator,
     pub rules: PaperRules,
