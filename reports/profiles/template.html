@@ -188,7 +188,7 @@ function header() {
   const best = tr.reduce((a, b) => b.net > a.net ? b : a), worst = tr.reduce((a, b) => b.net < a.net ? b : a);
   $("headline").textContent = `${D.name} made ${srs(T.net)} on ${T.n} trades from 10 Aug to 11 Dec 2026`;
   const selp = `${fd(D.periods.sel[0])} ${D.periods.sel[0].slice(0, 4)} – ${fd(D.periods.sel[1])} ${D.periods.sel[1].slice(0, 4)}`;
-  $("sub").innerHTML = !D.chosen ? `${esc(D.profile.summary)} Saved as you asked; no search was run. From ${selp} it made <b class="${cls(S.net)}">${srs(S.net)}</b> on ${S.n} trades (deepest fall ${srs(S.dd)}). Over the same test: ${D.others.map((o) => `${esc(o.name)} ${srs(o.net)} on ${o.n} trades`).join(", ")}.` : `${esc(D.profile.summary)} Chosen on ${selp}, where the same settings made <b class="${cls(S.net)}">${srs(S.net)}</b> on ${S.n} trades (deepest fall ${srs(S.dd)}), then run on the test months without changes. Over the same test: ${D.others.map((o) => `${esc(o.name)} ${srs(o.net)} on ${o.n} trades`).join(", ")}.`;
+  $("sub").innerHTML = D.intro ? `${esc(D.intro)} <b class="${cls(S.net)}">${srs(S.net)}</b> on ${S.n} trades (deepest fall ${srs(S.dd)}). Over the same test: ${D.others.map((o) => `${esc(o.name)} ${srs(o.net)} on ${o.n} trades`).join(", ")}.` : !D.chosen ? `${esc(D.profile.summary)} Saved as you asked; no search was run. From ${selp} it made <b class="${cls(S.net)}">${srs(S.net)}</b> on ${S.n} trades (deepest fall ${srs(S.dd)}). Over the same test: ${D.others.map((o) => `${esc(o.name)} ${srs(o.net)} on ${o.n} trades`).join(", ")}.` : `${esc(D.profile.summary)} Chosen on ${selp}, where the same settings made <b class="${cls(S.net)}">${srs(S.net)}</b> on ${S.n} trades (deepest fall ${srs(S.dd)}), then run on the test months without changes. Over the same test: ${D.others.map((o) => `${esc(o.name)} ${srs(o.net)} on ${o.n} trades`).join(", ")}.`;
   const bp = T.by_piece;
   const nb = tr.filter((t) => t.buying).length;
   const figs = [[srs(T.net), "Net after costs", cls(T.net)], [T.n, "Trades"], [T.won.toFixed(0) + "%", "Won"], [srs(T.dd), "Deepest fall", "neg"],
@@ -199,7 +199,7 @@ function header() {
 }
 
 function setup() {
-  const p = D.profile, L = p.limits;
+  const p = D.profile, L = p.limits || {};
   const pieces = [["multiday", "Multi-day model"], ["btst", "BTST model"], ["intraday", "Intraday model"]].filter(([x]) => p.pieces[x]).map(([x, n]) => {
     const v = p.pieces[x];
     return `<div class="pcard" style="padding:14px 16px"><h3>${n}</h3><p class="mut" style="margin:0 0 6px">${esc(v.model)} · takes a trade when its expected R is above ${typeof v.bar_r === "object" ? v.bar_r.intraday : v.bar_r}R${v.trades ? " · trades: " + esc(v.trades) : ""}</p><p style="margin:0 0 6px">${esc(v.what || v.signals || "")}</p>${v.exits || p.exits ? `<p class="mut" style="margin:0">Exits: ${esc(v.exits || p.exits)}</p>` : ""}</div>`;
@@ -208,7 +208,7 @@ function setup() {
     L.intraday_open ? "1 intraday open" : null, `reward:risk at least 1:${L.min_reward_risk}`,
     L.risk_intraday ? `risk ${L.risk_intraday * 100}% of capital intraday` : null, `${L.risk_overnight * 100}% overnight`,
     L.naked_selling === "never" ? "never a sold option without a bought one" : null, "open margin within capital"].filter(Boolean);
-  const lim = `<div class="pcard" style="padding:14px 16px"><h3>Limits</h3><p style="margin:0">${parts.join(" · ")}</p><p class="mut" style="margin:6px 0 0">Paper only: no orders are sent.</p></div>`;
+  const lim = `<div class="pcard" style="padding:14px 16px"><h3>Limits</h3><p style="margin:0">${p.limits_text ? esc(p.limits_text) : parts.join(" · ")}</p><p class="mut" style="margin:6px 0 0">Paper only: no orders are sent.</p></div>`;
   $("setup").innerHTML = pieces + lim;
 }
 
