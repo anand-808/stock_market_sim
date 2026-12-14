@@ -36,3 +36,42 @@ def test_shipped_backtest_file_reads():
     names, built, _ = backtest_trades(0, None)
     if chart_data.BACKTEST_TRADES.exists():
         assert "ema_cross_5m" in names and built
+
+
+def test_series_keeps_complete_days_and_backs_off_short_ones(monkeypatch):
+    """A complete past day is read once and kept; a past day the download leaves short is not asked for again
+    every minute (only after PAST_RETRY_SECONDS)."""
+    from datetime import datetime, timedelta
+
+    from optionselling.clock import session_bounds
+    conn = sqlite3.connect(":memory:")
+    bars = ChartBars(conn, lambda: object())
+    now = datetime(2026, 12, 11, 11, 0, tzinfo=session_bounds(datetime(2026, 12, 11).date(), bars.cfg)[0].tzinfo)
+    days = bars.days(3, now)
+    full, short = days[0], days[1]
+    calls = []
+
+    def fake_fetch(day):
+        calls.append(day)
+        lo, _ = bars._window(day)
+        n = chart_data.FULL_DAY + 5 if day == full else 10
+        rows = [(bars.symbol, lo + 60 * k, 1.0, 1.0, 1.0, 1.0) for k in range(n)]
+        conn.executemany("INSERT OR REPLACE INTO chart_bars (symbol, ts, o, h, l, c) VALUES (?, ?, ?, ?, ?, ?)", rows)
+        return n
+
+    monkeypatch.setattr(bars, "_fetch", fake_fetch)
+    clock = [1000.0]
+    monkeypatch.setattr(chart_data._time, "monotonic", lambda: clock[0])
+    first, _ = bars.series(3, now)
+    assert full in calls and short in calls
+    calls.clear()
+    reads = []
+    real_stored = bars.stored
+    monkeypatch.setattr(bars, "stored", lambda day: reads.append(day) or real_stored(day))
+    clock[0] += 60
+    again, _ = bars.series(3, now + timedelta(minutes=1))
+    assert short not in calls and full not in calls and full not in reads
+    assert again[:chart_data.FULL_DAY + 5] == first[:chart_data.FULL_DAY + 5]
+    clock[0] += chart_data.PAST_RETRY_SECONDS
+    bars.series(3, now + timedelta(minutes=31))
+    assert short in calls and full not in calls

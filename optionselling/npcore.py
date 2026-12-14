@@ -9,6 +9,8 @@ optionally India VIX 5-minute bars. Output: dict column -> float64 array on the 
 """
 from __future__ import annotations
 
+import hashlib
+import threading
 import warnings
 from dataclasses import dataclass
 
@@ -81,14 +83,16 @@ def wilder(x: np.ndarray, n: int) -> np.ndarray:
     end = start + n
     if end > len(x) or np.isnan(x[start:end]).any():
         return _ewm_alpha(x, 1.0 / n, n)
-    prev = x[start:end].mean()
+    prev = float(x[start:end].mean())
     out[end - 1] = prev
     a = 1.0 / n
-    for i in range(end, len(x)):
-        v = x[i]
-        if not np.isnan(v):
+    vals = x[end:].tolist()                     # plain floats: the same IEEE arithmetic, far fewer objects
+    res = [0.0] * len(vals)
+    for k, v in enumerate(vals):
+        if v == v:                              # not NaN
             prev = prev + a * (v - prev)
-        out[i] = prev
+        res[k] = prev
+    out[end:] = res
     return out
 
 
@@ -160,25 +164,27 @@ def supertrend(h, l, c, n: int = 10, mult: float = 3.0) -> dict:
     hl2 = (h + l) / 2
     upper, lower = hl2 + mult * a, hl2 - mult * a
     N = len(c)
-    fu, fl = np.full(N, np.nan), np.full(N, np.nan)
-    line, direction = np.full(N, np.nan), np.zeros(N)
+    nan = float("nan")
+    av, up_l, lo_l, cl = a.tolist(), upper.tolist(), lower.tolist(), np.asarray(c, dtype=float).tolist()
+    fu, fl, line, direction = [nan] * N, [nan] * N, [nan] * N, [0.0] * N   # plain floats, as above
     for i in range(N):
-        if np.isnan(a[i]):
+        if av[i] != av[i]:
             continue
-        if i == 0 or np.isnan(fu[i - 1]):
-            fu[i], fl[i] = upper[i], lower[i]
+        if i == 0 or fu[i - 1] != fu[i - 1]:
+            fu[i], fl[i] = up_l[i], lo_l[i]
             direction[i] = 1.0
             line[i] = fl[i]
             continue
-        fu[i] = upper[i] if (upper[i] < fu[i - 1] or c[i - 1] > fu[i - 1]) else fu[i - 1]
-        fl[i] = lower[i] if (lower[i] > fl[i - 1] or c[i - 1] < fl[i - 1]) else fl[i - 1]
+        fu[i] = up_l[i] if (up_l[i] < fu[i - 1] or cl[i - 1] > fu[i - 1]) else fu[i - 1]
+        fl[i] = lo_l[i] if (lo_l[i] > fl[i - 1] or cl[i - 1] < fl[i - 1]) else fl[i - 1]
         if direction[i - 1] > 0:
-            direction[i] = -1.0 if c[i] < fl[i] else 1.0
+            direction[i] = -1.0 if cl[i] < fl[i] else 1.0
         else:
-            direction[i] = 1.0 if c[i] > fu[i] else -1.0
+            direction[i] = 1.0 if cl[i] > fu[i] else -1.0
         line[i] = fl[i] if direction[i] > 0 else fu[i]
-    direction[np.isnan(line)] = np.nan
-    return {"st_line": line, "st_dir": direction}
+    line_a, dir_a = np.array(line, dtype=float), np.array(direction, dtype=float)
+    dir_a[np.isnan(line_a)] = np.nan
+    return {"st_line": line_a, "st_dir": dir_a}
 
 
 def adx(h, l, c, n: int = 14) -> dict:
@@ -315,6 +321,44 @@ def indicator_set(r: Resampled, suffix: str) -> dict:
     out.update(supertrend(r.h, r.l, c))
     out.update(adx(r.h, r.l, c))
     return {f"{k}_{suffix}": v for k, v in out.items()}
+
+
+_SHARED: list = [None, None]       # (key, panel) of the last shared_feature_panel call
+_SHARED_LOCK = threading.Lock()
+
+
+def _fingerprint(*arrays) -> bytes:
+    h = hashlib.blake2b(digest_size=16)
+    for a in arrays:
+        if a is None:
+            h.update(b"-")
+            continue
+        a = np.ascontiguousarray(a)
+        h.update(str((a.dtype.str, a.shape)).encode())
+        h.update(a.view(np.uint8).ravel() if a.size else b"")
+    return h.digest()
+
+
+def shared_feature_panel(b: Bars, vix: Bars | None = None, daily: Resampled | None = None) -> dict[str, np.ndarray]:
+    """feature_panel, computed once for the same bars: the paper book and the profile simulators read the same
+    minute, so the second call takes the first one's panel. Callers must not write into the arrays."""
+    parts = [b.ts, b.o, b.h, b.l, b.c]
+    if vix is not None:
+        parts += [vix.ts, vix.o, vix.h, vix.l, vix.c]
+    else:
+        parts.append(None)
+    if daily is not None:
+        parts += [daily.o, daily.h, daily.l, daily.c, daily.label, daily.shown_from]
+    else:
+        parts.append(None)
+    key = _fingerprint(*parts)
+    with _SHARED_LOCK:
+        if _SHARED[0] == key:
+            return _SHARED[1]
+    panel = feature_panel(b, vix, daily=daily)
+    with _SHARED_LOCK:
+        _SHARED[0], _SHARED[1] = key, panel
+    return panel
 
 
 def feature_panel(b: Bars, vix: Bars | None = None, timeframes: tuple[int, ...] = (5, 15),
