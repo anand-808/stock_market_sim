@@ -567,7 +567,7 @@ function profTables() {
   if (!P || !P.saved) return;
   const PN = {intraday: "Intraday model", btst: "BTST model", multiday: "Multi-day model"};
   const lim = (l) => Object.entries(l).map(([k, v]) => `${esc(k.replace(/_/g, " "))}: ${esc(typeof v === "number" && v < 1 && v > 0 ? (v * 100) + "%" : v)}`).join(" · ");
-  $("profcards").innerHTML = Object.values(P.saved).map((p) => `<div class="pcard" style="padding:14px 16px"><h3 style="margin:0 0 4px">${esc(p.name)}</h3><p style="margin:0 0 8px">${esc(p.summary)}</p>
+  $("profcards").innerHTML = Object.values(P.saved).filter((p) => p.test).map((p) => `<div class="pcard" style="padding:14px 16px"><h3 style="margin:0 0 4px">${esc(p.name)}</h3><p style="margin:0 0 8px">${esc(p.summary)}</p>
     ${Object.entries(p.pieces).map(([k, v]) => `<p class="mut" style="margin:4px 0"><b>${esc(PN[k])}</b>: ${esc(v.model)}, bar ${esc(typeof v.bar_r === "object" ? v.bar_r.intraday : v.bar_r)}R${v.what ? ". " + esc(v.what) : ""}${v.exits ? ". " + esc(v.exits) : ""}</p>`).join("")}
     ${p.exits ? `<p class="mut" style="margin:4px 0">Exits: ${esc(p.exits)}</p>` : ""}
     <p class="mut" style="margin:4px 0">Limits: ${lim(p.limits)}</p>
