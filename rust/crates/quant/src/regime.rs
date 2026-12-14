@@ -812,7 +812,7 @@ static MODEL_CACHE: Lazy<Mutex<HashMap<ModelKey, Arc<RegimeModelHit>>>> = Lazy::
 /// Fitted regime model (with its days and observations) reused while the same bars are passed.
 pub fn regime_model_cached(bars: &[Bar], seed: u64) -> Result<Arc<RegimeModelHit>, String> {
     let key = (
-        bars.as_ptr() as usize,
+        crate::util::bars_fingerprint(bars) as usize,
         bars.len(),
         bars.last().map(|b| b.day.clone()).unwrap_or_default(),
         bars.last().map(|b| b.close.to_bits()).unwrap_or(0),

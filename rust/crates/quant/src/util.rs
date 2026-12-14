@@ -18,6 +18,20 @@ pub fn day10(day: &str) -> &str {
 }
 
 /// A bar from plain numbers (no VIX, no source): handy in tests and tools.
+/// Every bar's prices (FNV-1a over their bits), for caches keyed on a history: Python keys them by the list's
+/// identity, which a pointer cannot stand in for (a freed history's address is reused by the next one, and two
+/// practice markets started at the same spot end on the same day and close).
+pub fn bars_fingerprint(bars: &[Bar]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bars {
+        for x in [b.open, b.high, b.low, b.close, b.vix_close.unwrap_or(f64::NAN)] {
+            h ^= x.to_bits();
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
 pub fn bar(day: &str, open: f64, high: f64, low: f64, close: f64, vix_close: Option<f64>) -> Bar {
     Bar { day: day.to_string(), open, high, low, close, vix_close, source: String::new() }
 }

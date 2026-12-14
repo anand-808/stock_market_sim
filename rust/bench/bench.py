@@ -22,21 +22,16 @@ Scenarios (--scenario):
   refresh  every tab POSTs /data/view action "none" every 4 s (no new market: the cached path).
   idle     Auto step off: tabs only poll /data/autorun (and keep the SSE stream open).
 
-Usage (from anywhere; paths are examples):
+Usage: see README.md (run_all.sh runs the three builds one after another). In short:
 
-  # Python desk from a checkout / worktree (cwd and PYTHONPATH = that tree)
-  python3 rust/bench/bench.py run --tree /home/claude/bench-wt/cloud-server --label python-cloud-server \
-      --tabs 1,3,5 --duration 120 --repeats 2 --out rust/bench/results/python-cloud-server.json
+  python3 rust/bench/bench.py run --tree <python desk tree> --label python \
+      --cmd '{python} -m optionselling.cli ui --host {host} --port {port} --db {db} --login-file {login} --no-telegram' \
+      --set-login '{python} -m optionselling.cli set-login --username {user} --login-file {login} --password-stdin' \
+      --db rust/bench/results/warm.db --tabs 1,3,5 --duration 90 --repeats 2 --out /tmp/py.json
 
-  # Rust port (same flags as the Python desk)
-  python3 rust/bench/bench.py run --label rust \
-      --cmd "/home/claude/stock_market_sim/rust/target-app/release/optionselling-rs ui --host 127.0.0.1 --port {port} --db {db} --login-file {login}" \
-      --cwd /home/claude/stock_market_sim --tabs 1,3,5 --duration 120 --repeats 2 --out rust/bench/results/rust.json
+  python3 rust/bench/bench.py report a.json b.json c.json --out combined.md
 
-  # Combined markdown from any number of result files
-  python3 rust/bench/bench.py report rust/bench/results/*.json --out rust/bench/results/combined.md
-
-Placeholders in --cmd / --companion: {port} {host} {db} {login} {home}. The server runs with HOME set to a
+Placeholders in --cmd / --set-login / --companion: {port} {host} {db} {login} {home} {python} {user}. The server runs with HOME set to a
 fresh temp folder (no broker tokens, no Telegram), proxy variables pointed at a dead local port and, where
 possible (root or user namespaces), in a private network namespace with only loopback (--isolate-net), so it
 cannot reach brokers, Telegram or NSE.
@@ -477,16 +472,23 @@ class Server:
         if args.db:
             shutil.copy2(args.db, self.db)
         self.login = run_dir / "desk_login.json"
-        if not args.no_login:
-            if args.login_file:
-                shutil.copy2(args.login_file, self.login)
-            else:
-                make_login(self.login, args.login_iterations)
         self.fmt = {"port": self.port, "host": HOST, "db": str(self.db), "login": str(self.login),
-                    "home": str(self.home), "python": shlex.quote(sys.executable)}
+                    "home": str(self.home), "python": shlex.quote(sys.executable), "user": USERNAME}
         self.env = server_env(self.home, args.env or [])
         if args.tree:
             self.env["PYTHONPATH"] = str(Path(args.tree).resolve())
+        if not args.no_login:
+            if args.login_file:
+                shutil.copy2(args.login_file, self.login)
+            elif args.set_login:
+                # The server's own `set-login --password-stdin`, so the login file is exactly what it writes.
+                done = subprocess.run(shlex.split(args.set_login.format(**self.fmt)), input=PASSWORD + "\n",
+                                      text=True, capture_output=True, cwd=args.cwd or args.tree or None, env=self.env,
+                                      timeout=120)
+                if done.returncode != 0 or not self.login.exists():
+                    raise RuntimeError(f"set-login failed ({done.returncode}): {done.stdout[-300:]} {done.stderr[-300:]}")
+            else:
+                make_login(self.login, args.login_iterations)
         self.proc: subprocess.Popen | None = None
         self.companions: list[subprocess.Popen] = []
         self.log = open(run_dir / "server.log", "wb")
@@ -510,26 +512,32 @@ class Server:
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
-    def stop(self):
+    def stop(self, grace: float = 10.0) -> dict:
+        """SIGTERM (as systemd would), then SIGKILL after `grace` seconds. Returns how the server went."""
+        t = time.monotonic()
         for p in [self.proc] + self.companions:
             if p is not None and p.poll() is None:
                 try:
                     os.killpg(p.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + grace
+        killed = False
         for p in [self.proc] + self.companions:
             if p is None:
                 continue
             try:
                 p.wait(max(0.1, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
+                killed = True
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 p.wait()
         self.log.close()
+        return {"stop_s": time.monotonic() - t, "needed_sigkill": killed,
+                "exit_code": self.proc.returncode if self.proc else None}
 
     def log_tail(self, n: int = 40) -> str:
         try:
@@ -675,7 +683,25 @@ def one_run(args, tabs: int, rep: int, base_dir: Path) -> dict:
         }
         c.close()
 
-        # Idle baseline: the server alone (its own background loop, startup work still running).
+        # Settle: let one-time startup work finish (Rust: a background pass of ~30 s; Python on a fresh database:
+        # the track-record replay), so the load numbers are the steady state of a desk that has been up a while.
+        # Done when the server used under --settle-pct of a core over 5 s, or after --settle-max seconds.
+        s0 = sampler.take()
+        prev = s0
+        while args.settle_max > 0 and prev["t"] - s0["t"] < args.settle_max:
+            time.sleep(5.0)
+            cur = sampler.take()
+            pct_now = 100 * cpu_ms(prev, cur) / ((cur["t"] - prev["t"]) * 1000)
+            prev = cur
+            if pct_now < args.settle_pct:
+                break
+            if not server.alive():
+                raise RuntimeError("server exited while settling:\n" + server.log_tail())
+        out["settle"] = {"seconds": prev["t"] - s0["t"], "cpu_ms": cpu_ms(s0, prev),
+                         "rss_mb": prev["server"]["rss_kb"] / 1024,
+                         "settled": args.settle_max <= 0 or prev["t"] - s0["t"] < args.settle_max}
+
+        # Idle baseline: the server alone, logged in, no tab open, auto step off.
         a = sampler.take()
         time.sleep(args.idle)
         b = sampler.take()
@@ -772,7 +798,7 @@ def one_run(args, tabs: int, rep: int, base_dir: Path) -> dict:
         out["error"] = f"{type(err).__name__}: {err}"
     finally:
         sampler.stop_evt.set()
-        server.stop()
+        out["stop"] = server.stop()
         out["server_log_tail"] = server.log_tail(15)
         if args.keep:
             out["run_dir"] = str(run_dir)
@@ -804,9 +830,16 @@ def prepare_db(args, base_dir: Path) -> dict:
         c = Client(server.port, jar, rec, 0, args.accept_encoding)
         if not args.no_login:
             c.request("POST", "/auth/login", {"username": USERNAME, "password": PASSWORD})
+        info["listen_s"] = time.monotonic() - t0
+        ts = time.monotonic()
         status, _, _ = c.request("POST", "/data/view", view_body("none"))
         info["first_view_s"] = time.monotonic() - t0
+        info["cold_view_ms"] = (time.monotonic() - ts) * 1000
         info["first_view_status"] = status
+        snap = tree_snapshot(server.proc.pid)
+        info["rss_mb_at_first_view"] = snap["rss_kb"] / 1024
+        info["cpu_s_to_first_view"] = snap["ticks"] / CLK_TCK
+        peak_rss = snap["rss_kb"]
         deadline = time.monotonic() + args.prepare_timeout
         last = tree_snapshot(server.proc.pid)
         last_t = time.monotonic()
@@ -823,25 +856,31 @@ def prepare_db(args, base_dir: Path) -> dict:
                 except ValueError:
                     state = None
             now = tree_snapshot(server.proc.pid)
+            peak_rss = max(peak_rss, now["rss_kb"])
             now_t = time.monotonic()
             busy = 100 * (now["ticks"] - last["ticks"]) * 1000 / CLK_TCK / ((now_t - last_t) * 1000)
             last, last_t = now, now_t
             info["replay_state"] = state
             if state in ("done", "failed"):
                 break
-            if state is None:
+            if state != "running":            # no replay (Rust port) or not started: wait for the CPU to go quiet
                 quiet = quiet + 1 if busy < args.prepare_idle_pct else 0
                 if quiet >= 3:
                     break
         c.close()
         info["seconds"] = time.monotonic() - t0
-        info["cpu_s"] = tree_snapshot(server.proc.pid)["ticks"] / CLK_TCK
+        end = tree_snapshot(server.proc.pid)
+        info["cpu_s"] = end["ticks"] / CLK_TCK
+        info["rss_mb_end"] = end["rss_kb"] / 1024
+        info["rss_mb_max_sampled"] = max(peak_rss, end["rss_kb"]) / 1024
+        info["hwm_mb"] = end["hwm_kb"] / 1024
         info["ok"] = True
     finally:
-        server.stop()
+        info["stop"] = server.stop()
         info["log_tail"] = server.log_tail(10)
     if info["ok"]:
-        keep = base_dir / "warm.db"
+        keep = Path(args.save_prepared) if args.save_prepared else base_dir / "warm.db"
+        keep.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(run_dir / "desk.db", keep)
         info["db"] = str(keep)
         info["db_mb"] = keep.stat().st_size / 1e6
@@ -918,7 +957,14 @@ def summarise(runs: list[dict]) -> dict:
              "cold_view_ms": mean([x["cold_view_ms"] for x in S]),
              "cold_view_cpu_ms": mean([x["cold_view_cpu_ms"] for x in S]),
              "rss_mb_at_first_view": mean([x["rss_mb_at_first_view"] for x in S]),
-             "login_ms": mean([x["login_ms"] for x in S])}
+             "login_ms": mean([x["login_ms"] for x in S]),
+             "settle_s": mean([r.get("settle", {}).get("seconds") for r in rs]),
+             "settle_cpu_ms": mean([r.get("settle", {}).get("cpu_ms") for r in rs]),
+             "stop_s": mean([r.get("stop", {}).get("stop_s") for r in rs]),
+             "needed_sigkill": sum(1 for r in rs if r.get("stop", {}).get("needed_sigkill")),
+             "failed_requests": sum(l["requests"] - sum(e["ok"] for e in l["endpoints"].values()) for l in L),
+             "sse_events": mean([sum(x["events"] for x in l["sse"]) for l in L]),
+             "sse_errors": sum(len(x["errors"]) for l in L for x in l["sse"])}
         tights = [t for r in rs for t in r.get("tight", [])]
         for action in ("none", "step"):
             ts = [t for t in tights if t["action"] == action]
@@ -940,8 +986,65 @@ def fmt(v, d=1):
     return f"{v:,.{d}f}"
 
 
+def comparison(results: list[dict]) -> list[str]:
+    """One table: a row per metric, a column per server (means over repeats; 'a / b / c' = 1 / 3 / 5 tabs)."""
+    labels = [r["meta"]["label"] for r in results]
+
+    def by_tabs(r, key, d=0):
+        tabs = sorted(r["summary"], key=int)
+        return " / ".join(fmt(r["summary"][t].get(key), d) for t in tabs) if tabs else "–"
+
+    def over_runs(r, key, agg=statistics.fmean, d=1):
+        vals = [s.get(key) for s in r["summary"].values() if s.get(key) is not None]
+        return fmt(agg(vals), d) if vals else "–"
+
+    def tight(r, key, d=1):
+        vals = [s.get(key) for s in r["summary"].values() if s.get(key) is not None]
+        return fmt(statistics.fmean(vals), d) if vals else "–"
+
+    def prep(r, key, d=1):
+        p = r["meta"].get("prepare") or {}
+        return fmt(p.get(key), d) if p.get(key) is not None else "–"
+
+    tabs_txt = "/".join(sorted({t for r in results for t in r["summary"]}, key=int))
+    rows = [
+        ("Startup s (process start → first /data/view OK)", lambda r: over_runs(r, "startup_s", d=2)),
+        ("Listening s (first /auth/status OK)", lambda r: over_runs(r, "listen_s", d=2)),
+        ("Cold first view ms", lambda r: over_runs(r, "cold_view_ms", d=0)),
+        ("RSS after start MB (at first view)", lambda r: over_runs(r, "rss_mb_at_first_view", d=0)),
+        (f"Steady RSS MB, {tabs_txt} tabs", lambda r: by_tabs(r, "rss_mb_steady")),
+        ("Peak RSS MB (VmHWM, all runs incl. tight loop)", lambda r: over_runs(r, "hwm_mb_peak", agg=max, d=0)),
+        ("Idle CPU % (logged in, no tab, auto step off)", lambda r: over_runs(r, "idle_cpu_pct")),
+        (f"CPU-ms per view refresh, {tabs_txt} tabs (all server CPU ÷ views)", lambda r: by_tabs(r, "cpu_ms_per_view")),
+        (f"  same, net of idle CPU", lambda r: by_tabs(r, "cpu_ms_per_view_net_of_idle")),
+        (f"Avg CPU % (of one core), {tabs_txt} tabs", lambda r: by_tabs(r, "cpu_pct", 1)),
+        (f"View latency p50 ms, {tabs_txt} tabs", lambda r: by_tabs(r, "view_p50_ms")),
+        (f"View latency p95 ms, {tabs_txt} tabs", lambda r: by_tabs(r, "view_p95_ms")),
+        ("View response KB gzip on the wire / raw JSON", lambda r: over_runs(r, "view_wire_kb", d=0) + " / "
+                                                                   + over_runs(r, "view_raw_kb", d=0)),
+        ("Max views/s, one tab tight loop, no step (cached market)", lambda r: tight(r, "tight_none_views_per_s", 2)),
+        ("  CPU-ms per view in that loop", lambda r: tight(r, "tight_none_cpu_ms_per_view", 0)),
+        ("Max views/s, one tab tight loop, step each view (new market)", lambda r: tight(r, "tight_step_views_per_s", 2)),
+        ("  CPU-ms per view in that loop", lambda r: tight(r, "tight_step_cpu_ms_per_view", 0)),
+        ("Startup work after first view: s until quiet / CPU-ms", lambda r: over_runs(r, "settle_s", d=0) + " / "
+                                                                         + over_runs(r, "settle_cpu_ms", d=0)),
+        ("Failed requests (all runs) / SSE errors", lambda r: over_runs(r, "failed_requests", agg=sum, d=0) + " / "
+                                                    + over_runs(r, "sse_errors", agg=sum, d=0)),
+        ("Stop on SIGTERM s (runs needing SIGKILL after 10 s)",
+         lambda r: over_runs(r, "stop_s", d=1) + f" ({sum(s.get('needed_sigkill', 0) for s in r['summary'].values())} of "
+                   f"{sum(s['repeats'] for s in r['summary'].values())})"),
+        ("Fresh empty database: first view s", lambda r: prep(r, "first_view_s", 2)),
+        ("Fresh empty database: one-time background work s / CPU-s", lambda r: prep(r, "seconds", 0) + " / "
+                                                                             + prep(r, "cpu_s", 0)),
+    ]
+    out = ["| metric | " + " | ".join(labels) + " |", "|---|" + "---|" * len(labels)]
+    for name, f in rows:
+        out.append(f"| {name} | " + " | ".join(f(r) for r in results) + " |")
+    return out
+
+
 def markdown(results: list[dict]) -> str:
-    lines = ["# Desk server benchmark", ""]
+    lines = ["# Desk server benchmark", "", "## Comparison", ""] + comparison(results) + [""]
     metas = {json.dumps(r["meta"]["machine"], sort_keys=True): r["meta"]["machine"] for r in results}
     for m in metas.values():
         lines.append(f"Machine: {m['cpu_model']} · {m['cpus']} CPUs · {m['mem_mb']} MB · {m['arch']} · "
@@ -1061,7 +1164,7 @@ def cmd_run(args) -> None:
     if not args.cmd:
         args.cmd = DEFAULT_CMD
     base = Path(tempfile.mkdtemp(prefix="desk-bench-"))
-    meta = {"label": args.label, "cmd": args.cmd, "cwd": args.cwd or args.tree,
+    meta = {"label": args.label, "cmd": args.cmd, "set_login": args.set_login, "cwd": args.cwd or args.tree,
             "git_rev": git_rev(args.cwd or args.tree), "machine": machine(),
             "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "network_namespace": args.isolate_net == "inner",
@@ -1074,6 +1177,14 @@ def cmd_run(args) -> None:
         meta["python_path"] = str(Path(args.tree).resolve())
     runs = []
     out_path = Path(args.out) if args.out else None
+    if args.fresh_probe and not args.prepare:
+        print(f"[{args.label}] fresh-database probe: start on an empty database and wait for its one-time work ...",
+              flush=True)
+        prep = prepare_db(args, base)
+        meta["prepare"] = {k: v for k, v in prep.items() if k != "db"}
+        meta["prepare"]["note"] = "fresh-database probe only; the runs below use --db"
+        print(f"   first view {prep.get('first_view_s', 0):.2f} s, one-time work {prep.get('seconds', 0):.0f} s "
+              f"({prep.get('cpu_s', 0):.0f} CPU-s), replay {prep.get('replay_state')}", flush=True)
     if args.prepare:
         print(f"[{args.label}] preparing a warm database (one-time background work on a fresh one) ...", flush=True)
         prep = prepare_db(args, base)
@@ -1083,7 +1194,10 @@ def cmd_run(args) -> None:
         print(f"   done in {prep['seconds']:.0f} s ({prep['cpu_s']:.0f} CPU-s), replay {prep.get('replay_state')}, "
               f"db {prep['db_mb']:.0f} MB", flush=True)
         args.db = prep["db"]
-    meta["db"] = "warm copy (prepared)" if args.prepare else (args.db or "fresh")
+    meta["db"] = ("warm copy (prepared by this server)" if args.prepare
+                  else f"fresh copy of {args.db} for every run" if args.db else "fresh (empty) for every run")
+    if args.db and not args.prepare:
+        meta["db_mb"] = round(Path(args.db).stat().st_size / 1e6, 2)
 
     def save():
         doc = {"meta": meta, "runs": runs, "summary": summarise(runs)}
@@ -1141,16 +1255,26 @@ def main() -> None:
     r.add_argument("--prepare", action="store_true",
                    help="first run the server once on a fresh database until its one-time background work is done "
                         "(track-record replay), then start every run from a copy of that database")
+    r.add_argument("--fresh-probe", action="store_true",
+                   help="like --prepare (start on an empty database, wait for the one-time work, record it), but the "
+                        "runs still use --db, so several servers can be measured on the same data")
+    r.add_argument("--save-prepared", help="keep the prepared database here (to give other servers the same data)")
     r.add_argument("--prepare-timeout", type=float, default=3600.0)
     r.add_argument("--prepare-idle-pct", type=float, default=5.0)
     r.add_argument("--login-file", help="use this login file (password must be the harness's) instead of a new one")
     r.add_argument("--login-iterations", type=int, default=600_000)
+    r.add_argument("--set-login", help="make the login with the server's own command, e.g. \"{python} -m "
+                                       "optionselling.cli set-login --username {user} --login-file {login} "
+                                       "--password-stdin\" (placeholders as --cmd; password on stdin)")
     r.add_argument("--no-login", action="store_true", help="the command runs without a login (e.g. --no-login)")
     r.add_argument("--scenario", choices=("autorun", "step", "refresh", "idle"), default="autorun")
     r.add_argument("--tabs", default="1,3,5")
     r.add_argument("--duration", type=float, default=120.0, help="seconds of polling per run")
     r.add_argument("--repeats", type=int, default=2)
     r.add_argument("--idle", type=float, default=10.0, help="seconds of idle baseline after the first view")
+    r.add_argument("--settle-max", type=float, default=120.0,
+                   help="after the first view, wait up to this long for startup work to finish (0: no wait)")
+    r.add_argument("--settle-pct", type=float, default=3.0, help="settled when CPU over 5 s is under this %%")
     r.add_argument("--tight", type=float, default=30.0, help="seconds per tight-loop mode (0: skip)")
     r.add_argument("--tight-tabs", default="1", help="run the tight loops after runs with these tab counts")
     r.add_argument("--cpu", type=int, default=0, help="CPU to pin the server to (-1: no pinning)")

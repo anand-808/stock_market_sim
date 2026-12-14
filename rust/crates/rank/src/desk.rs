@@ -880,7 +880,8 @@ pub fn build_for(
         None => (default.clone(), 1),
     };
     if template.family == "buying" {
-        template = with_holding(&template, holding, None)?;
+        // an unknown holding is a KeyError in Python (raised past the view's ValueError handler)
+        template = with_holding(&template, holding, None).map_err(|e| format!("{KEY_ERROR}{e}"))?;
     }
     let mut expiry = expiry;
     if template.expiry_rule.is_some() {
@@ -888,6 +889,10 @@ pub fn build_for(
     }
     build(&template, priced, Some(expiry), units, None, "mid", cfg)
 }
+
+/// Prefix of an error that is a KeyError in Python (not a ValueError): `desk_view` passes it up as it is, and
+/// the desk answers it as a 500 "KeyError: ..." the way Python's request handler does.
+pub const KEY_ERROR: &str = "KeyError: ";
 
 /// The page's evaluation inputs (`evaluation_context`).
 #[derive(Clone, Default)]
@@ -927,6 +932,7 @@ fn evaluation_view(
     let holding = ctx.holding.unwrap_or("intraday");
     let b = match build_for(key, priced, expiry, cfg, templates, custom, holding) {
         Ok(b) => b,
+        Err(err) if err.starts_with(KEY_ERROR) => return Err(err),
         Err(err) => return Ok(Some(json!({"key": key, "error": err}))),
     };
     let holding = if side_of(&b) == "buying" { holding } else { "intraday" };

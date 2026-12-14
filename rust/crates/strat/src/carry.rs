@@ -521,11 +521,12 @@ pub fn gap_model_for(
 type GapKey = (usize, String, String, u64);
 static GAP_CACHE: Lazy<Mutex<HashMap<GapKey, Arc<GapModel>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 
-/// Gap model for a history, reused while the same history is passed again (keyed by its length, first and last
-/// day and last close; the regimes are used only when the model is first built, as in Python).
+/// Gap model for a history, reused while the same history is passed again (Python keys by the list's identity;
+/// here by its length, first and last day and a fingerprint of every bar's prices; the regimes are used only
+/// when the model is first built, as in Python).
 pub fn gap_model_cached(bars: &[Bar], regimes: Option<&dyn RegimeLookup>) -> Arc<GapModel> {
     let key: GapKey = match (bars.first(), bars.last()) {
-        (Some(a), Some(b)) => (bars.len(), a.day.clone(), b.day.clone(), b.close.to_bits()),
+        (Some(a), Some(b)) => (bars.len(), a.day.clone(), b.day.clone(), quant::util::bars_fingerprint(bars)),
         _ => (0, String::new(), String::new(), 0),
     };
     if let Some(m) = GAP_CACHE.lock().get(&key) {

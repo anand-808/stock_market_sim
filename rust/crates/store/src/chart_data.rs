@@ -261,10 +261,7 @@ impl ChartBars {
         let (out, sources) = self.series(count, now)?;
         let since = out.first().map(|b| b.ts);
         let markers = self.markers(since);
-        let (names, built, tested) = match backtest_trades_path() {
-            Some(p) => backtest_trades(since, rule, &p),
-            None => (vec![], Value::Null, vec![]),
-        };
+        let (names, built, tested) = shipped_backtest_trades(since, rule);
         let links: Map<String, Value> = LINKS.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
         let source = if sources.is_empty() { "none".to_string() } else { sources.iter().cloned().collect::<Vec<_>>().join(", ") };
         Ok(json!({
@@ -361,7 +358,27 @@ pub fn backtest_trades(since: Option<i64>, rule: Option<&str>, path: &Path) -> (
         };
         *cache = BtCache { mtime: Some(mtime), path: key, data };
     }
-    let data = &cache.data;
+    backtest_from(&cache.data, since, rule)
+}
+
+/// The built-in copy of trained/algo_backtest_trades.json, for when the trained folder cannot be found (the
+/// Python desk always has the file in its package).
+static BT_EMBEDDED: Lazy<Value> = Lazy::new(|| {
+    dcore::trained::read_file("algo_backtest_trades.json")
+        .and_then(|t| crate::util::py_loads(&t).ok())
+        .unwrap_or(Value::Null)
+});
+
+/// [`backtest_trades`] on the trained file, or on its built-in copy when the folder cannot be found.
+pub fn shipped_backtest_trades(since: Option<i64>, rule: Option<&str>) -> (Vec<String>, Value, Vec<Value>) {
+    match backtest_trades_path().filter(|p| p.exists()) {
+        Some(p) => backtest_trades(since, rule, &p),
+        None if BT_EMBEDDED.is_object() => backtest_from(&BT_EMBEDDED, since, rule),
+        None => (vec![], Value::Null, vec![]),
+    }
+}
+
+fn backtest_from(data: &Value, since: Option<i64>, rule: Option<&str>) -> (Vec<String>, Value, Vec<Value>) {
     let empty = Map::new();
     let trades = data.get("trades").and_then(Value::as_object).unwrap_or(&empty);
     let mut names: Vec<String> = trades.keys().cloned().collect();

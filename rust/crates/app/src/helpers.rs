@@ -384,7 +384,11 @@ pub fn finite_num(v: Option<&Value>) -> Option<f64> {
 
 /// A string error from a finished crate as Python's ValueError.
 pub fn bad<E: std::fmt::Display>(e: E) -> DeskError {
-    DeskError::BadRequest(e.to_string())
+    let text = e.to_string();
+    match text.strip_prefix(rank::desk::KEY_ERROR) {
+        Some(rest) => DeskError::internal("KeyError", rest),
+        None => DeskError::BadRequest(text),
+    }
 }
 
 /// A store (SQLite) failure as Python's sqlite3 error.

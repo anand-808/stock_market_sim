@@ -659,7 +659,7 @@ static FIT_CACHE: Lazy<Mutex<HashMap<FitKey, Arc<Forecaster>>>> = Lazy::new(|| M
 
 fn bars_key(bars: &[Bar]) -> (usize, usize, String, u64) {
     (
-        bars.as_ptr() as usize,
+        crate::util::bars_fingerprint(bars) as usize,
         bars.len(),
         bars.last().map(|b| b.day.clone()).unwrap_or_default(),
         bars.last().map(|b| b.close.to_bits()).unwrap_or(0),
