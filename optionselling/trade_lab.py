@@ -218,6 +218,11 @@ def _hold(mkt: Market, setup: Setup, i: int, style: str):
         if d + 1 >= len(mkt.days):
             return None
         last = mkt.first_at_or_after(d + 1, time(15, 15))
+    elif style == "btst_am":                  # BTST v2: held overnight, out by 09:30 the next session
+        expiry = setup.expiry_for(mkt.ts[entry], 2.0)
+        if d + 1 >= len(mkt.days):
+            return None
+        last = mkt.first_at_or_after(d + 1, time(9, 30))
     else:
         expiry = setup.expiry_for(mkt.ts[entry], 2.0 if style == "neutral" else 3.0)
         if expiry is None:

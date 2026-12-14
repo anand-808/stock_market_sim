@@ -182,6 +182,21 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:44px;d
   <div class="scroll"><table id="btchoose" class="stack"></table></div>
 </div></section>
 
+<section class="band" id="bt2sec" style="border-top:1px solid var(--line)" hidden><div class="in">
+  <h2>BTST v2: in at 15:00–15:30, out by 09:30 next morning</h2>
+  <p class="mut" id="bt2note"></p>
+  <h3 style="margin-top:20px">Each idea on its own</h3>
+  <p class="mut">What Nifty did from 15:25 to 09:30 the next session when the idea pointed one way (no options, no costs): how often it went that way, and the average move in daily ATRs.</p>
+  <div class="scroll"><table id="bt2ideas" class="stack"></table></div>
+  <h3 style="margin-top:26px">The v2 model against the rule book, a random choice and the first BTST model</h3>
+  <div class="scroll"><table id="bt2tab" class="stack"></table></div>
+  <h3 style="margin-top:26px">Profiles with BTST v2, beside the originals</h3>
+  <p class="mut">Each profile's settings kept exactly; only its BTST trades come from BTST v2. Both versions run on their own.</p>
+  <div class="scroll"><table id="bt2prof" class="stack"></table></div>
+  <h3 style="margin-top:26px">Year by year</h3>
+  <div class="scroll"><table id="bt2years" class="stack"></table></div>
+</div></section>
+
 <section class="band" style="border-top:1px solid var(--line)"><div class="in">
   <h2>Multi-day model, tested year by year since 2021</h2>
   <p class="mut" id="mdnote"></p>
@@ -486,7 +501,7 @@ function mix() {
   }).join("");
 }
 function statics() {
-  mdTables(); btTables(); beTables(); profTables();
+  mdTables(); btTables(); bt2Tables(); beTables(); profTables();
   const d = D.design, ch = Object.entries(d.choices);
   $("regtot").innerHTML = `<thead><tr><th class="l">Strategy</th><th class="l">Side</th><th>Trades</th><th>Won</th><th>Net</th></tr></thead><tbody>${D.registered.totals.map((a) =>
     `<tr><td class="l">${esc(SNAME(a.key))}</td><td class="l">${esc(a.family)}</td><td>${a.n}</td><td>${Math.round(100 * a.won / a.n)}%</td><td class="${cls(a.net)}">${srs(a.net)}</td></tr>`).join("")}</tbody>`;
@@ -593,6 +608,29 @@ function btTables() {
     `<tr><td class="l">${y}</td>${pick.map((r) => { const x = r.years[y]; return x ? `<td class="${cls(x.net)}">${srs(x.net)} <span class="mut">(${x.n})</span></td>` : "<td>—</td>"; }).join("")}</tr>`).join("")}</tbody>`;
   $("btchoose").innerHTML = `<thead><tr><th class="l">Model</th><th>Bar</th><th>Trades</th><th>Won</th><th>Net 2020–25</th></tr></thead><tbody>${m.choices.map((c) =>
     `<tr${c.col === m.col && c.bar === m.bar ? ' style="font-weight:600"' : ""}><td class="l">${esc(c.label)}</td><td>${c.bar}R</td><td>${c.n}</td><td>${c.n ? c.won.toFixed(0) + "%" : "—"}</td><td class="${cls(c.net)}">${srs(c.net)}</td></tr>`).join("")}</tbody>`;
+}
+function bt2Tables() {
+  const m = D.btst_v2;
+  if (!m || !m.table) return;
+  $("bt2sec").hidden = false;
+  $("bt2note").textContent = `Entry at 15:00, 15:15 or 15:25 (the first slot whose best choice clears the bar), out by 09:30 the next session; the model also reads the last hour, 4-hour support and resistance zones, Fibonacci levels, global markets, events and crisis signs, and streaks. ${inr(m.sessions)} sessions, ${inr(m.cases)} simulated choices, walk-forward. Chosen on 2020–2025: ${m.model}, bar ${m.bar}R.`;
+  const pc = (x) => x && x.n ? `<td>${x.n}</td><td>${x.right_pct}%</td><td class="${cls(x.avg_atr)}">${x.avg_atr >= 0 ? "+" : ""}${x.avg_atr}</td>` : "<td>—</td><td>—</td><td>—</td>";
+  const ideas = (m.ideas || []).filter((r) => r["2018-2025"]);
+  $("bt2ideas").innerHTML = `<thead><tr><th class="l">Idea</th><th>Days 2018–25</th><th>Right way</th><th>Avg ATR</th><th>Days 2026</th><th>Right way</th><th>Avg ATR</th></tr></thead><tbody>${ideas.map((r) =>
+    `<tr><td class="l">${esc(r.idea)}</td>${pc(r["2018-2025"])}${pc(r["2026"])}</tr>`).join("")}</tbody>`;
+  const f = (x) => `<td>${x.n}</td><td>${x.n ? x.won.toFixed(0) + "%" : "—"}</td><td class="${cls(x.net)}">${srs(x.net)}</td>`;
+  const rows = m.table.slice();
+  if (m.first_btst_model) rows.push({...m.first_btst_model, key: "v1", label: "First BTST model (15:20, out by 15:15 next day)"});
+  $("bt2tab").innerHTML = `<thead><tr><th class="l">Run (sized at 2% risk)</th><th>Trades 2020–25</th><th>Won</th><th>Net</th><th>Deepest fall</th><th>Trades 2026</th><th>Won</th><th>Net 2026</th><th>10 Aug–11 Dec</th></tr></thead><tbody>${rows.map((r) =>
+    `<tr${r.key === "main" ? ' style="font-weight:600"' : ""}><td class="l">${esc(r.label)}</td>${f(r.sel)}<td class="neg">${rs(r.sel.dd)}</td>${f(r.y2026)}<td class="${cls(r.window.net)}">${srs(r.window.net)}</td></tr>`).join("")}</tbody>`;
+  const pr = D.profiles_v2 || [];
+  const g = (x) => x ? `<td>${x.n}</td><td>${x.n ? x.won.toFixed(0) + "%" : "—"}</td><td class="${cls(x.net)}">${srs(x.net)}</td><td class="neg">${rs(x.dd)}</td>` : "<td colspan=4>—</td>";
+  $("bt2prof").innerHTML = `<thead><tr><th class="l">Profile</th><th class="l">BTST</th><th>Test trades</th><th>Won</th><th>Test net</th><th>Deepest fall</th><th>Chosen-period trades</th><th>Won</th><th>Net</th><th>Deepest fall</th></tr></thead><tbody>${pr.flatMap((p) => [
+    `<tr><td class="l">${esc(p.name)}</td><td class="l">first model</td>${g(p.v1.test)}${g(p.v1.sel)}</tr>`,
+    `<tr style="font-weight:600"><td class="l"><a href="../profile${p.n}_v2/">${esc(p.name)} · BTST v2</a></td><td class="l">v2</td>${g(p.v2.test)}${g(p.v2.sel)}</tr>`]).join("")}</tbody>`;
+  const yrs = [...new Set(pr.flatMap((p) => p.v2.years.map((y) => y.year)))].sort();
+  $("bt2years").innerHTML = `<thead><tr><th class="l">Year</th>${pr.map((p) => `<th>${esc(p.name)}</th><th>${esc(p.name)} · v2</th>`).join("")}</tr></thead><tbody>${yrs.map((y) =>
+    `<tr><td class="l">${y}</td>${pr.map((p) => [p.v1.years, p.v2.years].map((ys) => { const x = ys.find((q) => q.year === y); return x ? `<td class="${cls(x.net)}">${srs(x.net)} <span class="mut">(${x.n})</span></td>` : "<td>—</td>"; }).join("")).join("")}</tr>`).join("")}</tbody>`;
 }
 function mdTables() {
   const m = D.multiday;

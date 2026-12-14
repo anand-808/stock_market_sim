@@ -70,7 +70,9 @@ MIN_DAYS = {"intraday": 1.0, "btst": 2.0, "swing": 3.0, "neutral": 2.0}
 MD_BE = 1.5                            # multi-day: stop to cost after a close at +1.5R
 NAMES = {"buy": "Buy option", "sell": "Sell option", "debit_spread": "Debit spread", "credit_spread": "Credit spread",
          "iron_condor": "Iron condor", "iron_butterfly": "Iron butterfly"}
-PIECE_NAMES = {"intraday": "Intraday model", "btst": "BTST model", "multiday": "Multi-day model"}
+PIECE_NAMES = {"intraday": "Intraday model", "btst": "BTST model", "multiday": "Multi-day model",
+               "btst2": "BTST v2 model"}
+V2_STYLE = "btst_am"                    # BTST v2: entry 15:00-15:30, out by 09:30 the next session
 NAKED_BOOKS = {"naked_sell": ("s", "Naked selling"), "naked_buy": ("n", "Naked buying")}
 
 REPORT_COLUMNS = {"mfe": "REAL", "mae": "REAL", "why_in": "TEXT", "why_out": "TEXT", "choices": "INTEGER",
@@ -109,6 +111,9 @@ def sims() -> list[dict]:
                 if piece in live:
                     out.append({"id": f"p{n}{piece[0]}", "profile": n, "name": f"{prof['name']} · {PIECE_NAMES[piece]}",
                                 "pieces": {piece: live[piece]}, "per_day": None, "md_open": None, "user_limits": False})
+            if "btst" in live:
+                out.append({"id": f"p{n}v", "profile": n, "name": f"{prof['name']} · {PIECE_NAMES['btst2']}",
+                            "pieces": {"btst2": live["btst"]}, "per_day": None, "md_open": None, "user_limits": False})
             for mode in live.get("naked", ()):          # every model's single-option trades of one kind, own capital
                 tag, label = NAKED_BOOKS[mode]
                 out.append({"id": f"p{n}{tag}", "profile": n, "name": f"{prof['name']} · {label}",
@@ -120,6 +125,14 @@ def sims() -> list[dict]:
                         "pieces": {k: live[k] for k in ("intraday", "btst", "multiday") if k in live},
                         "per_day": live.get("per_day"), "md_open": live.get("md_open"),
                         "user_limits": bool(live.get("user_limits"))})
+    for n, prof in sorted(PROFILES.items()):         # BTST v2 beside each profile's own book (Profile 5's is above)
+        live = prof.get("live") or {}
+        if live.get("independent") or "btst" not in live:
+            continue
+        pieces = {("btst2" if k == "btst" else k): live[k] for k in ("intraday", "btst", "multiday") if k in live}
+        out.append({"id": f"p{n}v2", "profile": n, "name": f"{prof['name']} · BTST v2", "pieces": pieces,
+                    "per_day": live.get("per_day"), "md_open": live.get("md_open"),
+                    "user_limits": bool(live.get("user_limits"))})
     return out
 
 
@@ -376,6 +389,42 @@ def design_rows(ctx: Ctx, cand: dict, variants: list[dict], features: list[str],
     return np.array(rows, dtype=float)
 
 
+V2_SLOTS = ("15:00", "15:15", "15:25")
+
+
+def v2_bars(ctx: Ctx):
+    """BTST v2's bars (btst_v2.Bars) from the live 1-minute bars, and the position of the bar that just closed."""
+    from . import btst_v2 as v2
+    m1 = ctx.m1
+    upto = ctx.i + 1
+    day = m1.day[:upto]
+    uniq, day_id = np.unique(day, return_inverse=True)
+    n = len(uniq)
+    starts = np.searchsorted(day_id, np.arange(n), side="left")
+    ends = np.searchsorted(day_id, np.arange(n), side="right")
+    days = [d.astype(object) for d in uniq]
+    b = v2.Bars(m1.o[:upto], m1.h[:upto], m1.l[:upto], m1.c[:upto], np.asarray(m1.minute[:upto]), day_id, days,
+                starts, ends)
+    return b, upto - 1
+
+
+def daily_atr(ctx: Ctx) -> float:
+    """Yesterday's daily ATR (Wilder, 14) from the long daily history, as BTST v2's lab reads it."""
+    d = ctx.daily
+    if d is None:
+        return math.nan
+    keep = d.label.astype("datetime64[D]") < np.datetime64(ctx.today, "D")
+    h, lo, c = d.h[keep], d.l[keep], d.c[keep]
+    if len(c) < 15:
+        return math.nan
+    pc = np.r_[np.nan, c[:-1]]
+    tr = np.fmax(h - lo, np.fmax(np.abs(h - pc), np.abs(lo - pc)))
+    a = tr[0]
+    for x in tr[1:]:
+        a += (x - a) / 14.0
+    return float(a)
+
+
 def _last_ts(ctx: Ctx, style: str, expiry: date) -> int:
     if style == "intraday":
         return ctx.at(ctx.today, time(15, 15))
@@ -383,6 +432,19 @@ def _last_ts(ctx: Ctx, style: str, expiry: date) -> int:
         return ctx.at(ctx.session_after(ctx.today, 1), time(15, 15))
     last = expiry if style == "neutral" else min(expiry, ctx.session_after(ctx.today, 5))
     return ctx.at(last, time(15, 15))
+
+
+class _Averaged:
+    """Two exported models' predictions averaged (each reads its own columns by name)."""
+
+    def __init__(self, a, b):
+        self.parts = [m for m in (a, b) if m is not None]
+        self.meta = a.meta
+        self.features = list(dict.fromkeys(f for m in self.parts for f in m.features))
+
+    def predict(self, X):
+        idx = {f: j for j, f in enumerate(self.features)}
+        return np.mean([m.predict(X[:, [idx[f] for f in m.features]]) for m in self.parts], axis=0)
 
 
 class Models:
@@ -393,6 +455,10 @@ class Models:
         self.intraday = live_models.load("intraday")
         self.btst = live_models.load("btst")
         self.multiday = live_models.load("multiday")
+        self.btst2 = live_models.load("btst_v2")
+        if self.btst2 is not None and self.btst2.meta.get("average_with"):     # the test chose the two averaged
+            self.btst2 = _Averaged(self.btst2, live_models.load(self.btst2.meta["average_with"]))
+        self._world = None
         self.stops = (self.intraday.meta.get("stops") or {}) if self.intraday else {}
         self.last_signal: dict[tuple[str, int], np.datetime64] = {}
 
@@ -461,6 +527,47 @@ class Models:
             return []
         return [{"rule": "btst", "side": 0, "style": "btst", "stop_atr": EOD_STOPS["btst"], "atr": eod["atr"],
                  "piece": "btst", "variants": every, "last_ts": _last_ts(ctx, "btst", expiry)}]
+
+    def btst2_cands(self, ctx: Ctx) -> list[dict]:
+        """BTST v2 at 15:00, 15:15 and 15:25: both directions, every instrument and exit, out by 09:30 next session."""
+        from . import btst_v2 as v2
+        if self.btst2 is None:
+            return []
+        b, i = v2_bars(ctx)
+        k = int(b.day_id[i])
+        atr = daily_atr(ctx)
+        if not (math.isfinite(atr) and atr > 0):
+            return []
+        b.atr_prev[k] = atr                       # yesterday's ATR from the long daily history
+        if self._world is None or self._world[0] != ctx.today:
+            from .trained import global_daily, history_events
+            self._world = (ctx.today, v2.World(global_daily(), history_events() +
+                                                  [e for e in ctx.cal_events if getattr(e, "importance", 0) >= 3]))
+        nd = ctx.session_after(ctx.today, 1)
+        f = v2.features_at(b, i, nd, self._world[1], ctx.vix)
+        got = ctx.expiry(MIN_DAYS["btst"])
+        if got is None:
+            return []
+        expiry, tau = got
+        hm = str(ctx.m1.ts[ctx.i])[11:16]
+        extra = {"day_move": float(b.c[i] / b.o[b.starts[k]] - 1)}
+        extra.update({f"v2_{x}": float(np.nan_to_num(f[x])) for x in v2.FEATURES})
+        extra.update({f"slot_{s:%H%M}": float(s.strftime("%H:%M") == hm) for s in v2.SLOTS})
+        every = []
+        for side in (1, -1):
+            c = {"rule": "btst_v2", "side": side, "style": V2_STYLE, "stop_atr": v2.STOP_ATR, "atr": atr}
+            vs = directional_variants(ctx, side, c["stop_atr"] * atr, expiry, tau)
+            if not vs:
+                continue
+            sd = {f"v2_{x}": float(np.nan_to_num(y)) for x, y in v2.sided(f, side).items()}
+            pred = self.btst2.predict(design_rows(ctx, c, vs, self.btst2.features, {**extra, **sd}))
+            for v, pv in zip(vs, pred):
+                v["pred"], v["side"] = float(pv), side
+            every += vs
+        if not every:
+            return []
+        return [{"rule": f"btst_v2 {hm}", "side": 0, "style": V2_STYLE, "stop_atr": v2.STOP_ATR, "atr": atr,
+                 "piece": "btst2", "variants": every, "last_ts": ctx.at(nd, v2.EXIT_BY)}]
 
     def multiday_cands(self, ctx: Ctx, slot: str) -> list[dict]:
         """The 61 strategies for the weekly expiry, scored. One candidate (side 0) holding them all as variants."""
@@ -664,6 +771,11 @@ class LiveSims:
                 cands += self.models.btst_cands(ctx, eod)
             except Exception:
                 log.exception("live sims: BTST model failed")
+        if hm in V2_SLOTS:
+            try:
+                cands += self.models.btst2_cands(ctx)
+            except Exception:
+                log.exception("live sims: BTST v2 model failed")
         slot = next((s for s, t in MD_SLOTS.items() if hm == t.strftime("%H:%M")), None)
         if slot is None and hm == (datetime.combine(ctx.today, CLOSE_STEP) - timedelta(minutes=1)).strftime("%H:%M"):
             slot = "close"
@@ -682,7 +794,7 @@ class LiveSims:
     def _book(self, s: dict, ctx: Ctx, limits: RiskLimits) -> AlgoRiskBook:
         b = AlgoRiskBook(limits)
         for r in self.rows("sim = ?", (s["id"],)):
-            style = "swing" if r["style"] in ("neutral", "multiday") else r["style"]
+            style = "swing" if r["style"] in ("neutral", "multiday") else "btst" if r["style"] == V2_STYLE else r["style"]
             if r["status"] == "closed":
                 b.closed.append(ClosedTrade(_ist(r["exit_ts"]).date() if r["exit_ts"] else
                                             ctx.today, float(r["net"] or 0), style))
@@ -692,14 +804,14 @@ class LiveSims:
         b.today = ctx.today
         lo = ctx.at(ctx.today, time(0, 0))
         for r in self.rows("sim = ? AND entry_ts >= ?", (s["id"], lo)):
-            key = "overnight" if r["style"] == "btst" else "intraday"
+            key = "overnight" if r["style"] in ("btst", V2_STYLE) else "intraday"
             b.opened_today[key] = b.opened_today.get(key, 0) + 1
         b.peak = max([limits.capital] + list(np.cumsum([t.net for t in b.closed]) + limits.capital))
         return b
 
     def _take(self, s: dict, cands: list[dict], ctx: Ctx) -> list[dict]:
         opened = []
-        order = {"btst": 0, "intraday": 1, "multiday": 2}
+        order = {"btst": 0, "btst2": 0, "intraday": 1, "multiday": 2}
         for c in sorted(cands, key=lambda c: order[c["piece"]]):
             conf = s["pieces"].get(c["piece"])
             if conf is None:
@@ -738,7 +850,8 @@ class LiveSims:
             if lots < 1:
                 self.decide(ctx, s["id"], c["piece"], f"{label}: {what} expects {v['pred']:+.2f}R, not taken: {why}")
                 continue
-            model = {"intraday": "intraday trade model", "btst": "BTST model", "multiday": "multi-day model"}[c["piece"]]
+            model = {"intraday": "intraday trade model", "btst": "BTST model", "multiday": "multi-day model",
+                     "btst2": "BTST v2 model"}[c["piece"]]
             why = (f"{label} at {ctx.m1.ts[ctx.i].astype(object):%H:%M}: the {model} compared {len(vs)} choice"
                    f"{'s' if len(vs) != 1 else ''} this book may take and expected {v['pred']:+.2f}R from {what} "
                    f"(bar {bar:g}R); {lots} lot{'s' if lots > 1 else ''} so the loss at the stop, Rs "
@@ -766,7 +879,7 @@ class LiveSims:
             if chosen is None:
                 return 0, reasons[0][1] if reasons else "refused by the risk book"
             lots = book.lots(plan)
-        elif c["piece"] == "btst":
+        elif c["piece"] in ("btst", "btst2"):
             lots = int(0.02 * CAPITAL // v["risk"]) if v["risk"] > 0 else 0
             lots = min(lots, int(CAPITAL // max(v["margin"], 1.0)))
         else:
@@ -789,7 +902,7 @@ class LiveSims:
             return 0, "an intraday-model position is already open"
         if c["piece"] == "multiday" and sum(r["piece"] == "multiday" for r in mine) >= s["md_open"]:
             return 0, f"{s['md_open']} multi-day position{'s' if s['md_open'] > 1 else ''} already open"
-        if c["piece"] == "btst" and any(r["piece"] == "btst" for r in today):
+        if c["piece"] in ("btst", "btst2") and any(r["piece"] == c["piece"] for r in today):
             return 0, "today's BTST is already taken"
         if used + lots * v["margin"] > CAPITAL:
             return 0, "not enough margin left with the open positions"
@@ -799,7 +912,8 @@ class LiveSims:
         legs = v["legs"]
         inst = v["inst"]
         prem = legs[0]["in"] if inst == "buy" else (legs[0]["in"] - legs[1]["in"] if inst == "debit_spread" else 0.0)
-        return TradePlan(source=c["rule"], style="swing" if c["style"] == "neutral" else c["style"], side=int(c["side"]),
+        style = "swing" if c["style"] == "neutral" else "btst" if c["style"] == V2_STYLE else c["style"]
+        return TradePlan(source=c["rule"], style=style, side=int(c["side"]),
                          buying=inst in ("buy", "debit_spread"), premium=float(prem), loss_per_unit=v["risk"] / LOT,
                          gain_per_unit=v["rr"] * v["risk"] / LOT, lot_size=LOT, margin_per_lot=float(v["margin"]),
                          expected_r=float(v["pred"]),
@@ -1051,7 +1165,7 @@ class LiveSims:
                         "positions": [_card(r) for r in open_], "closed": [_card(r) for r in closed[-60:]][::-1],
                         "decisions": [{"ts": d[0], "piece": d[2], "text": d[3]} for d in dec if d[1] == s["id"]][:40]})
         return {"sims": out, "status": self.status,
-                "models": {k: bool(getattr(self.models, k, None)) for k in ("intraday", "btst", "multiday")}
+                "models": {k: bool(getattr(self.models, k, None)) for k in ("intraday", "btst", "multiday", "btst2")}
                 if self.models else None}
 
 

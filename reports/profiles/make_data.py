@@ -1,5 +1,6 @@
-"""Test report pages for the profiles: python reports/profiles/make_data.py [1] [2] [3] [4]
-(after tools/run_profiles.py). Writes reports/profileN/ (index.html from template.html, data.json)."""
+"""Test report pages for the profiles: python reports/profiles/make_data.py [1] [2] [3] [4] [2v] [3v] [4v]
+(after tools/run_profiles.py; "Nv" = the profile with BTST v2, after tools/run_profiles.py v2).
+Writes reports/profileN/ or reports/profileN_v2/ (index.html from template.html, data.json)."""
 
 from __future__ import annotations
 
@@ -37,22 +38,26 @@ def main(which) -> None:
     lab = ROOT / "data" / "lab"
     R = json.loads((ROOT / "reports" / "algo_test_2026" / "data.json").read_text(encoding="utf-8"))
     tpl = (HERE / "template.html").read_text(encoding="utf-8")
-    for n in which:
-        P = json.loads((lab / SOURCES[n]).read_text(encoding="utf-8"))
+    for key in which:
+        n, v2 = int(str(key).rstrip("v")), str(key).endswith("v")
+        P = json.loads((lab / (f"profile{n}_v2.json" if v2 else SOURCES[n])).read_text(encoding="utf-8"))
+        name = PROFILES[n]["name"] + (" · BTST v2" if v2 else "")
         others = [{"name": PROFILES[k]["name"], "net": PROFILES[k]["test"]["net"], "n": PROFILES[k]["test"]["trades"]}
                   for k in sorted(PROFILES) if k != n and PROFILES[k].get("test")]
-        out = {"name": PROFILES[n]["name"], "profile": PROFILES[n], "profile1": PROFILES[1], "others": others,
+        out = {"name": name, "profile": PROFILES[n], "v1": P.get("v1"), "btst_model": P.get("btst_model", "BTST"), "profile1": PROFILES[1], "others": others,
                **{k: P[k] for k in ("chosen", "sel", "test", "periods", "alone", "grid_top", "combos", "trades", "all",
                                     "years")},
                "min_buying": P.get("min_buying", 0), "need_intraday": P.get("need_intraday", 0),
                "fixed_note": FIXED_NOTE.get(n, ""), "base": P.get("base"), "dd_cap": P.get("dd_cap"), "sessions": R["sessions"], "events": R["events"], "capital": 250000}
-        folder = ROOT / "reports" / f"profile{n}"
+        folder = ROOT / "reports" / (f"profile{n}_v2" if v2 else f"profile{n}")
         folder.mkdir(exist_ok=True)
         (folder / "data.json").write_text(json.dumps(rnd(out), separators=(",", ":"), default=str), encoding="utf-8")
-        (folder / "index.html").write_text(tpl.replace("__NAME__", PROFILES[n]["name"]).replace("__WHAT__", WHAT[n]),
+        what = WHAT[n] + ("; its BTST trades from BTST v2 (entry 15:00-15:30, out by 09:30 next session), every "
+                          "other setting as chosen" if v2 else "")
+        (folder / "index.html").write_text(tpl.replace("__NAME__", name).replace("__WHAT__", what),
                                            encoding="utf-8")
-        print(f"profile {n}: {len(out['trades'])} test trades, {len(out['all'])} in all")
+        print(f"{name}: {len(out['trades'])} test trades, {len(out['all'])} in all")
 
 
 if __name__ == "__main__":
-    main([int(a) for a in sys.argv[1:]] or [1, 2, 3, 4])
+    main(sys.argv[1:] or ["1", "2", "3", "4"])

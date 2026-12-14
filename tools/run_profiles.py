@@ -24,6 +24,11 @@ multi-day from 2021.
 
   python tools/run_profiles.py [1] [2] [3] [4]
 Writes data/lab/profile1.json, profiles.json (Profile 2), profile3.json, profile4.json.
+
+  python tools/run_profiles.py v2
+BTST v2 versions of Profiles 2-4 (Profile 1 has no BTST): each profile's chosen settings kept exactly (pieces,
+modes, bars, trades a day, multi-day positions open), its BTST trades swapped for BTST v2's (same mode and bar;
+entry 15:00-15:30, out by 09:30; tools/run_btst_v2_lab.py). Writes data/lab/profileN_v2.json; the originals stay.
 """
 
 from __future__ import annotations
@@ -133,6 +138,27 @@ def btst_pieces(lab, modes):
                                  "net": float(t["net"]), "r": float(t["r"]), "buying": c["instrument"] in BUY_INST, "card": c}
                                 for t, c in zip(tr, cards)]
             print(f"  btst {mode} bar {bar}: {len(out[(mode, bar)])} trades", flush=True)
+    return out
+
+
+def btst_v2_pieces(lab, modes, bars=(0.0, 0.1, 0.2, 0.3)):
+    """BTST v2's trades as a profile piece (piece "btst", so a book still takes one BTST a day)."""
+    import run_btst_lab as bt
+    import run_btst_v2_lab as b2
+    df = pd.read_parquet(LAB / "btst_v2" / "predicted.parquet")
+    df["day"] = df["day"].astype(str)
+    df = df[df["day"] >= EARLY]
+    col = json.loads((LAB / "btst_v2" / "report.json").read_text(encoding="utf-8"))["col"]
+    out = {}
+    for mode in modes:
+        for bar in bars:
+            tr = b2.book(df, col, bar, inst=MODES[mode])
+            cards = [dict(bt.card(t, lab.mkt), model="BTST v2", slot=t["row"].slot) for t in tr]
+            out[(mode, bar)] = [{"piece": "btst", "entry": datetime.fromisoformat(c["entry_ts"]),
+                                 "exit": datetime.fromisoformat(c["exit_ts"]), "margin": float(c["margin"]),
+                                 "net": float(t["net"]), "r": float(t["r"]), "buying": c["instrument"] in BUY_INST, "card": c}
+                                for t, c in zip(tr, cards)]
+            print(f"  btst v2 {mode} bar {bar}: {len(out[(mode, bar)])} trades", flush=True)
     return out
 
 
@@ -328,9 +354,33 @@ def profile1(lab, events) -> dict:
     return {"chosen": None, "grid_top": [], "alone": {}, "combos": 0, "min_buying": 0, **rep}
 
 
+def v2_profiles(lab, events) -> None:
+    """Profiles 2-4 with BTST v2 in place of the BTST model, everything else as chosen."""
+    modes = list(MODES)
+    pieces = {"intraday": intraday_pieces(lab, events, modes), "btst": btst_v2_pieces(lab, modes),
+              "multiday": multiday_pieces(modes)}
+    for n, sel in ((2, SEL), (3, SEL), (4, SEL4)):
+        orig = json.loads((LAB / OUTFILE[n]).read_text(encoding="utf-8"))
+        g = orig["chosen"]
+        if g.get("btst") is None:
+            print(f"profile {n} has no BTST piece: no v2 version", flush=True)
+            continue
+        trades = [t for k in ("intraday", "btst", "multiday") if g.get(k) is not None for t in pieces[k][tuple(g[k])]]
+        rep = report([combine(trades, g["per_day"], lo, hi, md_open=g["md_open"]) for lo, hi in chunks(sel)], sel)
+        print(f"profile {n} v2: sel {rep['sel']['net']:,} test {rep['test']['net']:,} "
+              f"(v1: sel {orig['sel']['net']:,} test {orig['test']['net']:,})", flush=True)
+        out = {"chosen": g, "grid_top": [], "alone": {}, "combos": 0, "min_buying": orig.get("min_buying", 0),
+               "need_intraday": orig.get("need_intraday", 0), "base": None, "dd_cap": orig.get("dd_cap"),
+               "btst_model": "BTST v2", "v1": {k: orig[k] for k in ("sel", "test", "years")}, **rep}
+        (LAB / f"profile{n}_v2.json").write_text(json.dumps(out, default=str), encoding="utf-8")
+
+
 def main() -> None:
     from optionselling.strategy_lab import load_lab
     from test_report import load_events
+    if sys.argv[1:] == ["v2"]:
+        v2_profiles(load_lab(), load_events(date(2020, 12, 1), date(2026, 12, 11)))
+        return
     which = [int(a) for a in sys.argv[1:]] or [1, 2, 3, 4]
     lab = load_lab()
     events = load_events(date(2020, 12, 1), date(2026, 12, 11))
