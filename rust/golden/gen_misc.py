@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import numpy as np  # noqa: E402
 
-from optionselling import algo_risk, desk_login, footprint, notify, npcore, nprules  # noqa: E402
+from optionselling import algo_risk, desk_login, footprint, live_models, notify, npcore, nprules  # noqa: E402
 from optionselling.trained import history_bars  # noqa: E402
 
 out: dict = {}
@@ -155,36 +155,40 @@ def plan_json(p):
             "until": p.until.isoformat() if p.until else None}
 
 
+def risk_replay(book, rr):
+    events = [algo_risk.EventTime(datetime(2026, 12, 16, 14, 0), "RBI policy", 3),
+              algo_risk.EventTime(datetime(2026, 12, 18, 0, 30), "FOMC", 3),
+              algo_risk.EventTime(datetime(2026, 12, 17, 11, 0), "CPI", 2)]
+    steps = []
+    now = datetime(2026, 12, 14, 9, 30)
+    for i in range(400):
+        now += timedelta(minutes=rr.choice([7, 13, 45, 90, 300, 1000]))
+        style = rr.choice(["intraday", "intraday", "btst", "swing"])
+        p = plan(source=f"s{i % 7}", style=style, buying=rr.random() < 0.7, premium=round(rr.uniform(20, 400), 2),
+                 loss_per_unit=round(rr.uniform(1, 40), 2), gain_per_unit=round(rr.uniform(0, 90), 2),
+                 margin_per_lot=rr.choice([0.0, 0.0, 60_000.0, 130_000.0]), expected_r=round(rr.uniform(-0.2, 0.5), 3),
+                 until=now + timedelta(hours=rr.choice([2, 20, 50])) if rr.random() < 0.6 else None)
+        ok, why = book.check(p, now, events)
+        lots = book.lots(p)
+        step = {"now": now.isoformat(), "plan": plan_json(p), "ok": ok, "why": why, "lots": lots}
+        if ok and rr.random() < 0.8:
+            lots_arg = None if rr.random() < 0.7 else 1
+            book.opened(p, now, lots_arg)
+            step["opened"] = [lots_arg]
+        if book.open_styles and rr.random() < 0.4:
+            s = rr.choice(book.open_styles + ["nothing"])
+            net = round(rr.gauss(-200, 4000), 2)
+            book.closed_trade(s, net, now)
+            step["closed"] = [s, net]
+        step["equity"] = book.equity()
+        step["peak"] = book.peak
+        step["open_margins"] = list(book.open_margins)
+        steps.append(step)
+    return steps
+
+
 rr = random.Random(9)
-steps = []
-book = algo_risk.AlgoRiskBook(algo_risk.RiskLimits(capital=300_000.0, max_daily_loss=0.025))
-events = [algo_risk.EventTime(datetime(2026, 12, 16, 14, 0), "RBI policy", 3),
-          algo_risk.EventTime(datetime(2026, 12, 18, 0, 30), "FOMC", 3),
-          algo_risk.EventTime(datetime(2026, 12, 17, 11, 0), "CPI", 2)]
-now = datetime(2026, 12, 14, 9, 30)
-for i in range(400):
-    now += timedelta(minutes=rr.choice([7, 13, 45, 90, 300, 1000]))
-    style = rr.choice(["intraday", "intraday", "btst", "swing"])
-    p = plan(source=f"s{i % 7}", style=style, buying=rr.random() < 0.7, premium=round(rr.uniform(20, 400), 2),
-             loss_per_unit=round(rr.uniform(1, 40), 2), gain_per_unit=round(rr.uniform(0, 90), 2),
-             margin_per_lot=rr.choice([0.0, 0.0, 60_000.0, 130_000.0]), expected_r=round(rr.uniform(-0.2, 0.5), 3),
-             until=now + timedelta(hours=rr.choice([2, 20, 50])) if rr.random() < 0.6 else None)
-    ok, why = book.check(p, now, events)
-    lots = book.lots(p)
-    step = {"now": now.isoformat(), "plan": plan_json(p), "ok": ok, "why": why, "lots": lots}
-    if ok and rr.random() < 0.8:
-        lots_arg = None if rr.random() < 0.7 else 1
-        book.opened(p, now, lots_arg)
-        step["opened"] = [lots_arg]
-    if book.open_styles and rr.random() < 0.4:
-        s = rr.choice(book.open_styles + ["nothing"])
-        net = round(rr.gauss(-200, 4000), 2)
-        book.closed_trade(s, net, now)
-        step["closed"] = [s, net]
-    step["equity"] = book.equity()
-    step["peak"] = book.peak
-    step["open_margins"] = list(book.open_margins)
-    steps.append(step)
+steps = risk_replay(algo_risk.AlgoRiskBook(algo_risk.RiskLimits(capital=300_000.0, max_daily_loss=0.025)), rr)
 choose_cases = []
 for i in range(40):
     bk = algo_risk.AlgoRiskBook()
@@ -193,8 +197,13 @@ for i in range(40):
     best, reasons = algo_risk.choose(plans, bk, datetime(2026, 12, 14, 10, 0))
     choose_cases.append({"plans": [plan_json(p) for p in plans], "best": best.source if best else None,
                          "reasons": [list(r) for r in reasons]})
+# more open at once: two intraday and two BTST positions (max_intraday_open, max_btst_open)
+wide = algo_risk.RiskLimits(capital=500_000.0, max_intraday_trades=8, max_btst_trades=3, max_intraday_open=2,
+                            max_btst_open=2, max_multiday_open=2, max_daily_loss=0.2, max_weekly_loss=0.4,
+                            pause_drawdown=0.5, max_total_margin_share=3.0)
+wide_steps = risk_replay(algo_risk.AlgoRiskBook(wide), random.Random(11))
 out["algo_risk"] = {"limits": algo_risk.RiskLimits(capital=300_000.0, max_daily_loss=0.025).to_dict(), "steps": steps,
-                    "choose": choose_cases}
+                    "choose": choose_cases, "wide_limits": wide.to_dict(), "wide_steps": wide_steps}
 
 
 # ---- numpy rule core -------------------------------------------------------------------------------------
@@ -319,6 +328,57 @@ core["ewm_gaps_pandas"] = [None if np.isnan(v) else float(v)
 rq = np.array([3.0, np.nan, 1.0, 4.0, 1.0, 5.0, np.nan, 9.0, 2.0, 6.0, 5.0, 3.0, 5.0])
 core["rolling_quantile"] = [None if np.isnan(v) else float(v) for v in nprules._rolling_quantile(rq, 5, 2, 0.3)]
 out["npcore"] = core
+
+# wilder and supertrend (plain-float loops now) on a series with a gap, every value
+rw = np.random.default_rng(21)
+cw = 25000 + np.cumsum(rw.normal(0, 6, 600))
+hw, lw = cw + rw.uniform(0, 8, 600), cw - rw.uniform(0, 8, 600)
+cw[[0, 1, 2, 300, 301]] = np.nan
+core["exact"] = {"c": [None if np.isnan(v) else float(v) for v in cw], "h": hw.tolist(), "l": lw.tolist(),
+                 "wilder": [None if np.isnan(v) else float(v) for v in npcore.wilder(cw, 14)],
+                 "wilder_gap": [None if np.isnan(v) else float(v) for v in npcore.wilder(np.where(np.arange(600) == 7, np.nan, cw), 14)]}
+st = npcore.supertrend(hw, lw, np.where(np.isnan(cw), hw, cw), 10, 3.0)
+core["exact"]["supertrend"] = {k: [None if np.isnan(v) else float(v) for v in a] for k, a in st.items()}
+
+
+# ---- live models: predictions of the four shipped models on seeded rows with NaNs, zeros and infinities -------
+def model_rows(m, rng, n):
+    k = len(m.features)
+    if isinstance(m, live_models.TreeModel):
+        X = rng.normal(0, 1, (n, k))
+        for j in range(k):                      # around the thresholds the trees split this feature at
+            thr = m.thr[m.feat == j]
+            if len(thr):
+                pick = thr[rng.integers(0, len(thr), n)]
+                X[:, j] = np.round(pick * (1 + rng.choice([0.0, 0.0, 1e-3, -1e-3, 0.05, -0.05], n)), 6)
+                exact = rng.random(n) < 0.3
+                X[exact, j] = pick[exact]       # exactly at the threshold: the <= side
+    else:
+        net = m.nets[0]
+        X = np.round(net["mean"] + net["std"] * rng.normal(0, 1.5, (n, k)), 5)
+        X[rng.random((n, k)) < 0.01] = np.inf
+        X[rng.random((n, k)) < 0.01] = -np.inf
+    X[rng.random((n, k)) < 0.08] = np.nan
+    X[rng.random((n, k)) < 0.06] = 0.0
+    X[0] = np.nan
+    X[1] = 0.0
+    return X
+
+
+def jnum(v):
+    v = float(v)
+    return None if math.isnan(v) else ("inf" if v == math.inf else ("-inf" if v == -math.inf else v))
+
+
+lm = {}
+for i, name in enumerate(["intraday", "btst", "btst_v2", "multiday"]):
+    m = live_models.load(name)
+    X = model_rows(m, np.random.default_rng(100 + i), 220)
+    pred = m.predict(X)
+    one = [float(m.predict(X[r:r + 1])[0]) for r in range(5)]
+    lm[name] = {"kind": m.meta["kind"], "features": m.features, "rows": [[jnum(v) for v in r] for r in X],
+                "pred": pred.tolist(), "one_row": one}
+out["live_models"] = lm
 
 target = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "rust" / "golden" / "data" / "misc.json"
 target.write_text(json.dumps(out, separators=(",", ":")))

@@ -187,18 +187,13 @@ fn plan_of(j: &Value) -> TradePlan {
     }
 }
 
-#[test]
-fn algo_risk_replay() {
-    let g = &golden()["algo_risk"];
-    let limits = RiskLimits { capital: 300_000.0, max_daily_loss: 0.025, ..Default::default() };
-    assert_same(&limits.to_dict(), &g["limits"], 0.0, "limits");
-    let mut book = AlgoRiskBook::new(limits);
+fn replay_steps(mut book: AlgoRiskBook, steps: &Value) {
     let events = [
         EventTime::new(parse_naive("2026-12-16T14:00:00"), "RBI policy", 3),
         EventTime::new(parse_naive("2026-12-18T00:30:00"), "FOMC", 3),
         EventTime::new(parse_naive("2026-12-17T11:00:00"), "CPI", 2),
     ];
-    for (i, s) in g["steps"].as_array().unwrap().iter().enumerate() {
+    for (i, s) in steps.as_array().unwrap().iter().enumerate() {
         let now = parse_naive(s["now"].as_str().unwrap());
         let p = plan_of(&s["plan"]);
         let res = book.check(&p, now, &events);
@@ -215,6 +210,38 @@ fn algo_risk_replay() {
         assert_eq!(book.peak, s["peak"].as_f64().unwrap(), "step {i}");
         assert_eq!(book.open_margins, fl(&s["open_margins"]), "step {i}");
     }
+}
+
+#[test]
+fn algo_risk_replay_with_more_open() {
+    // two intraday and two BTST positions may be open together (max_intraday_open, max_btst_open)
+    let g = &golden()["algo_risk"];
+    let limits = RiskLimits {
+        capital: 500_000.0,
+        max_intraday_trades: 8,
+        max_btst_trades: 3,
+        max_intraday_open: 2,
+        max_btst_open: 2,
+        max_multiday_open: 2,
+        max_daily_loss: 0.2,
+        max_weekly_loss: 0.4,
+        pause_drawdown: 0.5,
+        max_total_margin_share: 3.0,
+        ..Default::default()
+    };
+    assert_same(&limits.to_dict(), &g["wide_limits"], 0.0, "wide limits");
+    let keys: Vec<&String> = g["wide_limits"].as_object().unwrap().keys().collect();
+    let mine = limits.to_dict();
+    assert_eq!(mine.as_object().unwrap().keys().collect::<Vec<_>>(), keys, "key order");
+    replay_steps(AlgoRiskBook::new(limits), &g["wide_steps"]);
+}
+
+#[test]
+fn algo_risk_replay() {
+    let g = &golden()["algo_risk"];
+    let limits = RiskLimits { capital: 300_000.0, max_daily_loss: 0.025, ..Default::default() };
+    assert_same(&limits.to_dict(), &g["limits"], 0.0, "limits");
+    replay_steps(AlgoRiskBook::new(limits), &g["steps"]);
     for c in g["choose"].as_array().unwrap() {
         let plans: Vec<TradePlan> = c["plans"].as_array().unwrap().iter().map(plan_of).collect();
         let mut bk = AlgoRiskBook::default();
@@ -350,4 +377,100 @@ fn npcore_small_pieces() {
     let rq = [3.0, f64::NAN, 1.0, 4.0, 1.0, 5.0, f64::NAN, 9.0, 2.0, 6.0, 5.0, 3.0, 5.0];
     let got: Vec<Value> = npcore::rolling_quantile(&rq, 5, 2, 0.3).iter().map(|&v| dcore::pyjson::fnum(v)).collect();
     assert_same(&Value::Array(got), &g["rolling_quantile"], 0.0, "rolling quantile");
+}
+
+// ---- wilder and supertrend, every value ------------------------------------------------------------------
+
+fn opt_list(v: &Value) -> Vec<f64> {
+    v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()
+}
+
+fn same_bits(what: &str, a: &[f64], b: &[f64]) {
+    assert_eq!(a.len(), b.len(), "{what}: length");
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        assert!(x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()), "{what}[{i}]: {x} vs {y}");
+    }
+}
+
+#[test]
+fn npcore_wilder_and_supertrend_exact() {
+    let g = &golden()["npcore"]["exact"];
+    let c = opt_list(&g["c"]);
+    let (h, l) = (fl(&g["h"]), fl(&g["l"]));
+    same_bits("wilder", &npcore::wilder(&c, 14), &opt_list(&g["wilder"]));
+    let gap: Vec<f64> = c.iter().enumerate().map(|(i, &v)| if i == 7 { f64::NAN } else { v }).collect();
+    same_bits("wilder_gap", &npcore::wilder(&gap, 14), &opt_list(&g["wilder_gap"]));
+    let cc: Vec<f64> = c.iter().zip(&h).map(|(&v, &hh)| if v.is_nan() { hh } else { v }).collect();
+    for (k, v) in npcore::supertrend(&h, &l, &cc, 10, 3.0) {
+        same_bits(&k, &v, &opt_list(&g["supertrend"][k.as_str()]));
+    }
+}
+
+// ---- live models ------------------------------------------------------------------------------------------
+
+fn model_value(v: &Value) -> f64 {
+    match v {
+        Value::Null => f64::NAN,
+        Value::String(s) if s == "inf" => f64::INFINITY,
+        Value::String(s) if s == "-inf" => f64::NEG_INFINITY,
+        x => x.as_f64().unwrap(),
+    }
+}
+
+#[test]
+fn live_models_predict_like_numpy() {
+    use misc::live_models::{self, LiveModel};
+    let mut report = vec![];
+    for name in live_models::NAMES {
+        let g = &golden()["live_models"][name];
+        let m = live_models::load(name, None).unwrap().unwrap();
+        assert_eq!(m.meta()["kind"], g["kind"], "{name}");
+        assert_eq!(json!(m.features()), g["features"], "{name}");
+        assert!(matches!((&m, g["kind"].as_str().unwrap()), (LiveModel::Tree(_), "tree") | (LiveModel::Mlp(_), "mlp")));
+        let x: Vec<f64> = g["rows"].as_array().unwrap().iter().flat_map(|r| r.as_array().unwrap().iter().map(model_value)).collect();
+        let pred = m.predict(&x);
+        let want = fl(&g["pred"]);
+        assert_eq!(pred.len(), want.len());
+        let mut worst = 0.0f64;
+        for (i, (a, b)) in pred.iter().zip(&want).enumerate() {
+            let rel = (a - b).abs() / b.abs().max(1e-300);
+            assert!(rel <= 1e-12 || (a - b).abs() <= 1e-15, "{name} row {i}: {a} vs {b} (rel {rel:e})");
+            worst = worst.max(rel);
+        }
+        for (i, b) in fl(&g["one_row"]).iter().enumerate() {
+            let a = pred[i];
+            assert!((a - b).abs() <= 1e-12 * b.abs().max(1e-3), "{name} one row {i}: {a} vs {b}");
+        }
+        report.push(format!("{name}: max rel {worst:.2e}"));
+    }
+    eprintln!("{}", report.join("; "));
+    // loaded once and shared
+    let a = live_models::cached("btst").unwrap();
+    let b = live_models::cached("btst").unwrap();
+    assert!(std::sync::Arc::ptr_eq(&a, &b));
+    assert!(live_models::cached("no_such_model").is_none());
+}
+
+#[test]
+fn live_models_from_a_folder_and_npz_parts() {
+    use misc::live_models;
+    // a folder without the files: not exported
+    let dir = std::env::temp_dir().join(format!("misc-live-models-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(live_models::load("intraday", Some(&dir)).unwrap().is_none());
+    // the same files on disk read the same as the built-in copy
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../optionselling/trained/algo_models");
+    for ext in ["json", "npz"] {
+        std::fs::copy(src.join(format!("intraday.{ext}")), dir.join(format!("intraday.{ext}"))).unwrap();
+    }
+    let disk = live_models::load("intraday", Some(&dir)).unwrap().unwrap();
+    assert_eq!(disk, live_models::load("intraday", None).unwrap().unwrap());
+    let arrays = live_models::read_npz(&std::fs::read(src.join("intraday.npz")).unwrap()).unwrap();
+    let names: Vec<&str> = arrays.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(names, ["feat", "thr", "left", "right", "dleft", "miss", "leaf", "roots"]);
+    assert_eq!(arrays[0].1.shape, [4740]);
+    let mlp = live_models::read_npz(&std::fs::read(src.join("btst.npz")).unwrap()).unwrap();
+    let w0 = &mlp.iter().find(|(k, _)| k == "0_w0").unwrap().1;
+    assert_eq!(w0.shape, [128, 97]);
+    std::fs::remove_dir_all(&dir).ok();
 }

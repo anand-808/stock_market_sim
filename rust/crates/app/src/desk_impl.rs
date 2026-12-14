@@ -81,6 +81,9 @@ impl Desk for DeskState {
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
     }
+    fn algo_report(&self, sim_id: &str) -> DeskResult {
+        self.algo_report_impl(sim_id)
+    }
     fn footprint_view(&self, query: &Query) -> DeskResult {
         self.footprint_view_impl(query)
     }

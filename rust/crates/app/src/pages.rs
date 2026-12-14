@@ -718,10 +718,43 @@ impl DeskState {
                 json!({"error": s})
             }
         };
+        let live = match self.algo_auto.live_view(&ad) {
+            Ok(v) => v,
+            Err(err) => {
+                let s: String = err.msg.chars().take(200).collect();
+                json!({"error": s})
+            }
+        };
         if let Some(m) = view.as_object_mut() {
             m.insert("credit".into(), credit);
+            m.insert("live".into(), live);
         }
         Ok(view)
+    }
+
+    /// GET /data/algo/report?sim=p5m: one profile book's full report (calendar, every trade, decisions).
+    pub fn algo_report_impl(&self, sim_id: &str) -> Result<Value, DeskError> {
+        let mut events = Map::new();
+        let start = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let end = chrono::Local::now().date_naive() + Duration::days(7);
+        let got = {
+            let _l = self.lock.lock();
+            self.store.events_between(start, end, None)
+        };
+        match got {
+            Ok(evs) => {
+                for e in evs.iter().filter(|e| e.importance >= 3) {
+                    let day = dcore::clock::date_iso(e.day);
+                    if let Value::Array(list) = events.entry(day).or_insert_with(|| json!([])) {
+                        list.push(json!(e.title));
+                    }
+                }
+            }
+            Err(err) => log::error!("algo report: events not read: {err}"),
+        }
+        let sim: String = sim_id.chars().take(16).collect();
+        let ad = AlgoAdapter(self.arc());
+        self.algo_auto.live_report(&ad, &sim, &events).map_err(py_err)
     }
 
     pub fn algo_action_impl(&self, body: &Value) -> Result<Value, DeskError> {

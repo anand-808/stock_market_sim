@@ -148,6 +148,9 @@ impl Desk for FakeDesk {
     fn algo_view(&self) -> DeskResult {
         Self::echo("algo_view", vec![])
     }
+    fn algo_report(&self, sim_id: &str) -> DeskResult {
+        Self::echo("algo_report", vec![sim_id.into()])
+    }
     fn footprint_view(&self, query: &Query) -> DeskResult {
         Self::echo("footprint_view", vec![query.to_json()])
     }

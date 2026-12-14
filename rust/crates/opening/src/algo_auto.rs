@@ -21,7 +21,7 @@ use dcore::num::{np_cumsum, np_mean, np_sum, py_max, py_min, py_round, py_round0
 use dcore::pyjson::{py_dumps, truthy};
 use dcore::Settings;
 use misc::algo_risk::{choose, AlgoRiskBook, ClosedTrade, EventTime, RiskLimits, TradePlan};
-use misc::npcore::{day_bars, feature_panel, from_minutes, to_days, to_minutes, Bars, Panel, Resampled, OPEN_MIN};
+use misc::npcore::{day_bars, from_minutes, shared_feature_panel, to_days, to_minutes, Bars, Panel, Resampled, OPEN_MIN};
 use misc::util::{format_g, py_float, py_repr_str, py_str};
 use parking_lot::Mutex;
 use rusqlite::Connection;
@@ -43,6 +43,8 @@ pub const HISTORY_SESSIONS: usize = 30;
 /// calendar days of daily bars (the 200-day averages need ~290)
 pub const DAILY_DAYS: i64 = 420;
 pub const STEP_AFTER_SECONDS: u32 = 4;
+/// the live simulators' exit check halfway through each minute
+pub const HALF_MINUTE_AT: u32 = 30;
 /// no fresh Nifty bar for this long in the session: alert once a day
 pub const STALE_MINUTES: i64 = 5;
 /// bytes
@@ -545,7 +547,7 @@ impl AlgoEngine {
             }
             None => None,
         };
-        let p = feature_panel(m1, vix, &[5, 15], daily);
+        let p = shared_feature_panel(m1, vix, daily);
         let i = m1.len() - 1;
         out.decision_bar = Some(minute_text(m1.ts[i]));
         for pos in self.rows("status = 'open'", &[])? {
@@ -1164,6 +1166,8 @@ pub fn limits_from_dict(d: &Value) -> PyResult<RiskLimits> {
                 "max_intraday_trades" => lim.max_intraday_trades = i()?,
                 "max_btst_trades" => lim.max_btst_trades = i()?,
                 "max_multiday_open" => lim.max_multiday_open = i()?,
+                "max_intraday_open" => lim.max_intraday_open = i()?,
+                "max_btst_open" => lim.max_btst_open = i()?,
                 "min_reward_risk" => lim.min_reward_risk = f()?,
                 "risk_per_trade_overnight" => lim.risk_per_trade_overnight = f()?,
                 "max_premium_share" => lim.max_premium_share = f()?,
@@ -1439,7 +1443,10 @@ pub type LoopBars = (Option<Bars>, Option<Bars>, Option<Resampled>, BTreeSet<Str
 
 struct AutoState {
     status: Value,
+    /// the profiles' live simulators (algo_live): their status on the Algo page
+    live_status: Value,
     last_minute: Option<NaiveDateTime>,
+    last_half: Option<NaiveDateTime>,
     reported: Option<NaiveDate>,
     preopen: Option<Value>,
     preopen_day: Option<NaiveDate>,
@@ -1457,6 +1464,10 @@ pub struct AlgoAuto {
     st: Mutex<AutoState>,
     busy: Mutex<()>,
     charts: Mutex<Option<(ChartBars, ChartBars)>>,
+    /// `_frame`: the live chain the last quotes came from (the live simulators read it)
+    frame: Mutex<Option<Arc<ChainFrame>>>,
+    // TODO(part 2): `live: Mutex<Option<algo_live::LiveSims>>` (made on first use, `_live`) and `_drows`
+    // (the day's 520 days of daily rows and the calendar for `_live_step`, read once a day).
 }
 
 impl AlgoAuto {
@@ -1470,7 +1481,9 @@ impl AlgoAuto {
             engine: Mutex::new(None),
             st: Mutex::new(AutoState {
                 status: json!({"state": "waiting", "message": "runs on trading days from 09:16"}),
+                live_status: json!({"state": "waiting", "message": "runs on trading days from 09:16"}),
                 last_minute: None,
+                last_half: None,
                 reported: None,
                 preopen: None,
                 preopen_day: None,
@@ -1479,7 +1492,29 @@ impl AlgoAuto {
             }),
             busy: Mutex::new(()),
             charts: Mutex::new(None),
+            frame: Mutex::new(None),
         }
+    }
+
+    /// `live_status`: what the profile simulators did last.
+    pub fn live_status(&self) -> Value {
+        self.st.lock().live_status.clone()
+    }
+
+    pub fn set_live_status(&self, v: Value) {
+        self.st.lock().live_status = v;
+    }
+
+    /// `_frame`: the live chain of the last step's quotes.
+    pub fn frame(&self) -> Option<Arc<ChainFrame>> {
+        self.frame.lock().clone()
+    }
+
+    /// `self.live is not None`: whether the profile simulators were made.
+    // TODO(part 2): `self.live.lock().is_some()` once algo_live is ported; until then the half-minute check
+    // never starts.
+    pub fn live_made(&self) -> bool {
+        false
     }
 
     pub fn status(&self) -> Value {
@@ -1590,6 +1625,11 @@ impl AlgoAuto {
             }
             let minute = wall.with_second(0).and_then(|w| w.with_nanosecond(0));
             if s.last_minute == minute {
+                if wall.second() >= HALF_MINUTE_AT && s.last_half != minute && self.live_made() {
+                    s.last_half = minute;
+                    drop(s);
+                    return spawn("algo-half", |a, st, now| a.half_check(st, now));
+                }
                 return Ok(());
             }
             s.last_minute = minute;
@@ -1715,14 +1755,15 @@ impl AlgoAuto {
     }
 
     /// `_quote_fn`: quotes from the live chain, and its expiries (no chain: no quotes, no expiries).
-    pub fn quote_fn(state: &dyn AlgoDesk) -> (BoxedQuoteFn, Option<Vec<NaiveDate>>) {
+    pub fn quote_fn(&self, state: &dyn AlgoDesk) -> (BoxedQuoteFn, Option<Vec<NaiveDate>>) {
         let frame = match state.live_frame() {
-            Ok(f) => f,
+            Ok(f) => f.map(Arc::new),
             Err(err) => {
                 log::info!("algo: no live chain ({err})");
                 None
             }
         };
+        *self.frame.lock() = frame.clone();
         let frame = match frame {
             Some(f) => f,
             None => return (Box::new(|_, _, _| None), None),
@@ -1847,6 +1888,21 @@ impl AlgoAuto {
         let conf = settings(&store.conn())?;
         let enabled = conf["enabled"].as_bool().unwrap_or(true);
         self.ensure_engine(&**state)?;
+        let (m1, vx, daily, sources) = self.bars(state, now)?;
+        let m1 = match m1.filter(|b| !b.is_empty()) {
+            Some(m) => m,
+            None => {
+                let status = json!({"state": "no data", "at": dt_iso_seconds(now),
+                    "message": "no Nifty minute bars: the INDstocks token is needed (Settings)"});
+                self.set_live_status(status.clone());
+                self.set_status(status);
+                self.watch_stale(&**state, now, None);
+                return Ok(());
+            }
+        };
+        let (quote, expiries) = self.quote_fn(&**state);
+        // every day, whether or not the loop is on
+        self.live_step(&**state, now, &m1, vx.as_ref(), daily.as_ref(), &*quote, expiries.as_deref());
         if !enabled {
             let open = match self.engine.lock().as_ref() {
                 Some(e) => e.rows("status = 'open'", &[])?.len(),
@@ -1857,17 +1913,6 @@ impl AlgoAuto {
                 return Ok(());
             }
         }
-        let (m1, vx, daily, sources) = self.bars(state, now)?;
-        let m1 = match m1.filter(|b| !b.is_empty()) {
-            Some(m) => m,
-            None => {
-                self.set_status(json!({"state": "no data", "at": dt_iso_seconds(now),
-                    "message": "no Nifty minute bars: the INDstocks token is needed (Settings)"}));
-                self.watch_stale(&**state, now, None);
-                return Ok(());
-            }
-        };
-        let (quote, expiries) = Self::quote_fn(&**state);
         let ob = self.option_bars_fn(state, now);
         let events = self.events(&**state, now);
         let out = {
@@ -1901,6 +1946,59 @@ impl AlgoAuto {
         Ok(())
     }
 
+    // ---- the profiles' live simulators (paper; trades are taken directly, nothing to approve)
+
+    /// `_live_step`: one minute of the profile simulators, every day whether or not the loop is on.
+    #[allow(clippy::too_many_arguments)]
+    pub fn live_step(
+        &self,
+        _state: &dyn AlgoDesk,
+        _now: &Dt,
+        _m1: &Bars,
+        _vx: Option<&Bars>,
+        _daily: Option<&Resampled>,
+        _quote: QuoteFn<'_>,
+        _expiries: Option<&[NaiveDate]>,
+    ) {
+        // TODO(part 2): as Python: read `_drows` once a day (store.daily_bars of the last 520 days and
+        // store.events_between(today - 7, today + 40)), call algo_live::live_step(self._live(state), now, m1, vx,
+        // daily, self.frame(), quote, expiries, eng.est, eng.clock, drows, self.events(state, now), calendar,
+        // eng.holidays, cfg) and set live_status to {"state": "running", "at": ..., "message": out.skipped or
+        // ("" with a frame, else "no live option chain this minute: no entries")}, or {"state": "error", "at":
+        // ..., "message": "<Kind>: <text>"} when it fails. Until then live_status keeps its last value.
+    }
+
+    /// `_half_check`: open trades of the profile simulators against the live Nifty price and chain, halfway
+    /// through the minute (skipped while the minute's step runs: it checks them itself).
+    pub fn half_check(&self, state: &Arc<dyn AlgoDesk>, _now: &Dt) {
+        let Some(_busy) = self.busy.try_lock() else { return };
+        let (_quote, _) = self.quote_fn(&**state);
+        let Some(_frame) = self.frame() else { return };
+        // TODO(part 2): algo_live::exit_check(self._live(state), now, frame.spot, &frame, quote, eng.est,
+        // eng.clock, eng.holidays, cfg), logging (not raising) a failure.
+    }
+
+    /// `live_view`: the profile simulators on the Algo page (the desk's view puts it under "live").
+    // TODO(part 2): `self._live(state).view(today)` with its "status" replaced by live_status. Until then the
+    // simulators are not there: no books, and the status.
+    pub fn live_view(&self, _state: &dyn AlgoDesk) -> PyResult<Value> {
+        Ok(json!({"sims": [], "status": self.live_status()}))
+    }
+
+    /// `_live_report_lines`: the profile simulators' lines of the day's report ([] when they cannot be read).
+    // TODO(part 2): "Profile simulators (paper):" then per book "{name}: {opened} opened today, today Rs
+    // {today:+,}, open {open} (Rs {open_pnl:+,}), total Rs {net:+,}" from `self._live(state).view(today)`.
+    pub fn live_report_lines(&self, _state: &dyn AlgoDesk, _now: &Dt) -> Vec<String> {
+        vec![]
+    }
+
+    /// `_live(state).report(sim_id, events)`: one profile book's full report (GET /data/algo/report).
+    // TODO(part 2): LiveSims.report. Until then there is no simulator, so every id is unknown (the ValueError
+    // LiveSims.report raises for one; the page gets a 400 with it).
+    pub fn live_report(&self, _state: &dyn AlgoDesk, sim_id: &str, _events: &Map<String, Value>) -> PyResult<Value> {
+        Err(PyErr::value(format!("no simulator {}", py_repr_str(sim_id))))
+    }
+
     /// `_report`: the day's report after the close.
     pub fn report(&self, state: &dyn AlgoDesk, now: &Dt) {
         let _busy = match self.busy.try_lock() {
@@ -1919,7 +2017,12 @@ impl AlgoAuto {
             self.ensure_engine(state)?;
             let slot = self.engine.lock();
             let eng = slot.as_ref().ok_or_else(|| PyErr::new("RuntimeError", "no engine"))?;
-            Ok(report_text(&eng.day_summary(today)?, now))
+            let mut text = report_text(&eng.day_summary(today)?, now);
+            for line in self.live_report_lines(state, now) {
+                text.push('\n');
+                text.push_str(&line);
+            }
+            Ok(text)
         })();
         match made {
             Ok(text) => Self::tell(state, &text, &format!("algo-report-{}", date_iso(today))),

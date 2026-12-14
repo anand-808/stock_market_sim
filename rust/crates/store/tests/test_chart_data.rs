@@ -125,3 +125,63 @@ fn bars_come_from_indstocks_then_the_store_then_desk_ticks() {
     bars.bars(2, Some(&now), None).unwrap();
     assert_eq!(*feed.asked.lock(), 1);
 }
+
+/// Candles for the asked day: FULL_DAY + 5 bars for `full`, 10 for any other day; every ask is recorded.
+struct DayCandles {
+    cfg: dcore::Settings,
+    full: chrono::NaiveDate,
+    calls: Mutex<Vec<chrono::NaiveDate>>,
+}
+
+impl BrokerGet for DayCandles {
+    fn get_json(&self, _path: &str, params: &[(&str, String)], _timeout: f64) -> Result<Value, String> {
+        let start: i64 = params.iter().find(|(k, _)| *k == "start_time").unwrap().1.parse().unwrap();
+        let start = start / 1000;
+        let day = chrono::DateTime::from_timestamp(start, 0).unwrap().with_timezone(&dcore::clock::market_zone(&self.cfg)).date_naive();
+        self.calls.lock().push(day);
+        let lo = session_bounds(day, &self.cfg).0.timestamp();
+        let n = if day == self.full { FULL_DAY + 5 } else { 10 };
+        let rows: Vec<Value> = (0..n).map(|k| json!({"ts": lo + 60 * k, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0})).collect();
+        Ok(json!({"data": {"NIDX_40000001": {"candles": rows}}}))
+    }
+}
+
+#[test]
+fn series_keeps_complete_days_and_backs_off_short_ones() {
+    // A complete past day is read once and kept; a past day the download leaves short is not asked for again
+    // every minute (only after PAST_RETRY_SECONDS).
+    let cfg = cfg();
+    let now = at_day(d(2026, 12, 11), 11, 0, 0);
+    let shared = Arc::new(Mutex::new(Connection::open_in_memory().unwrap()));
+    let probe = ChartBars::nifty(shared.clone(), no_feed(), &cfg, Default::default()).unwrap();
+    let days = probe.days(3, &now);
+    let (full, short) = (days[0], days[1]);
+    let feed = Arc::new(DayCandles { cfg: cfg.clone(), full, calls: Mutex::new(vec![]) });
+    let f2 = feed.clone();
+    let getter: FeedGetter = Box::new(move || Some(f2.clone() as Arc<dyn BrokerGet + Send + Sync>));
+    let clock = Arc::new(Mutex::new(1000.0));
+    let c2 = clock.clone();
+    let bars = ChartBars::nifty(shared.clone(), getter, &cfg, Default::default()).unwrap().with_clock(move || *c2.lock());
+    let (first, _) = bars.series(3, Some(&now)).unwrap();
+    {
+        let calls = feed.calls.lock();
+        assert!(calls.contains(&full) && calls.contains(&short));
+    }
+    feed.calls.lock().clear();
+    assert_eq!(bars.complete_days(), [full]);
+    // the complete day is no longer read from the database: take it away there and it still comes back
+    let (lo, hi) = (session_bounds(full, &cfg).0.timestamp(), session_bounds(full, &cfg).1.timestamp());
+    shared.lock().execute("DELETE FROM chart_bars WHERE ts >= ? AND ts < ?", [lo, hi]).unwrap();
+    *clock.lock() += 60.0;
+    let (again, _) = bars.series(3, Some(&(now + Duration::minutes(1)))).unwrap();
+    {
+        let calls = feed.calls.lock();
+        assert!(!calls.contains(&short) && !calls.contains(&full));
+    }
+    let k = (FULL_DAY + 5) as usize;
+    assert_eq!(again[..k], first[..k]);
+    *clock.lock() += PAST_RETRY_SECONDS;
+    bars.series(3, Some(&(now + Duration::minutes(31)))).unwrap();
+    let calls = feed.calls.lock();
+    assert!(calls.contains(&short) && !calls.contains(&full));
+}

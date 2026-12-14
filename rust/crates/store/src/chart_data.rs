@@ -1,7 +1,8 @@
 //! Nifty 1-minute bars for the Charts page, kept in the desk database (chart_data.py).
 //!
 //! The bars come from INDstocks' 1-minute candles while its daily token is valid; a finished day is stored in
-//! the table `chart_bars` and never fetched again, today is fetched again at most every 20 seconds. Without a
+//! the table `chart_bars` and never fetched again (and kept in memory), today is fetched again at most every 20
+//! seconds, and a past day the download left short only every 30 minutes. Without a
 //! token the page still gets whatever is stored, and for days with nothing stored, 1-minute bars built from the
 //! desk's own recorded spot ticks. Algo trades are sent with the bars as markers, the open trades' stops and
 //! targets as levels, and on request one rule's backtest trades (trained/algo_backtest_trades.json).
@@ -19,7 +20,7 @@ use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -36,6 +37,8 @@ pub const VIX_CODE: &str = "NIDX_40000107";
 /// A stored day with at least this many 1-minute bars counts as complete.
 pub const FULL_DAY: i64 = 370;
 pub const TODAY_REFRESH_SECONDS: f64 = 20.0;
+/// A past day the download left short is asked for again after this long, not every minute.
+pub const PAST_RETRY_SECONDS: f64 = 1800.0;
 pub const LINKS: [(&str, &str); 3] = [
     ("groww", "https://groww.in/charts/indices/nifty"),
     ("groww_options", "https://groww.in/options/nifty"),
@@ -76,6 +79,12 @@ pub struct ChartBars {
     pub interval: i64,
     pub full_day: i64,
     today_fetched: Mutex<f64>,
+    /// past day -> when its download last came back short
+    past_tried: Mutex<HashMap<NaiveDate, f64>>,
+    /// complete past days, kept in memory (they no longer change)
+    complete: Mutex<HashMap<NaiveDate, Vec<Bar>>>,
+    /// `time.monotonic` (tests put a fake clock here)
+    clock: Box<dyn Fn() -> f64 + Send + Sync>,
 }
 
 /// `int(value)` of a JSON value (None when Python would raise).
@@ -110,7 +119,23 @@ impl ChartBars {
             interval,
             full_day: FULL_DAY.div_euclid(interval),
             today_fetched: Mutex::new(0.0),
+            past_tried: Mutex::new(HashMap::new()),
+            complete: Mutex::new(HashMap::new()),
+            clock: Box::new(monotonic),
         })
+    }
+
+    /// The same bars with another monotonic clock (seconds), for tests.
+    pub fn with_clock(mut self, clock: impl Fn() -> f64 + Send + Sync + 'static) -> Self {
+        self.clock = Box::new(clock);
+        self
+    }
+
+    /// The past days kept in memory as complete (sorted).
+    pub fn complete_days(&self) -> Vec<NaiveDate> {
+        let mut d: Vec<NaiveDate> = self.complete.lock().keys().copied().collect();
+        d.sort();
+        d
     }
 
     /// Nifty 1-minute bars (the defaults of the Python constructor).
@@ -230,17 +255,36 @@ impl ChartBars {
         let now = now.copied().unwrap_or_else(|| now_local(&self.cfg));
         let mut out = vec![];
         let mut sources = BTreeSet::new();
-        for day in self.days(count, &now) {
-            let mut have = self.stored(day)?;
+        let wanted = self.days(count, &now);
+        self.complete.lock().retain(|d, _| wanted.contains(d));
+        for day in wanted {
             let is_today = day == now.date_naive();
-            let stale = is_today && monotonic() - *self.today_fetched.lock() > TODAY_REFRESH_SECONDS;
-            if (have.len() as i64) < self.full_day && (!is_today || stale) {
+            if !is_today {
+                if let Some(have) = self.complete.lock().get(&day) {
+                    sources.insert("indstocks".to_string());
+                    out.extend(have.iter().cloned());
+                    continue;
+                }
+            }
+            let mut have = self.stored(day)?;
+            let clock = (self.clock)();
+            let stale = is_today && clock - *self.today_fetched.lock() > TODAY_REFRESH_SECONDS;
+            let retry = !is_today
+                && clock - self.past_tried.lock().get(&day).copied().unwrap_or(-PAST_RETRY_SECONDS) >= PAST_RETRY_SECONDS;
+            if (have.len() as i64) < self.full_day && (stale || retry) {
                 if is_today {
-                    *self.today_fetched.lock() = monotonic();
+                    *self.today_fetched.lock() = clock;
                 }
                 if self.fetch(day)? > 0 {
                     have = self.stored(day)?;
                 }
+                if !is_today && (have.len() as i64) < self.full_day {
+                    self.past_tried.lock().insert(day, clock);
+                }
+            }
+            if !is_today && (have.len() as i64) >= self.full_day {
+                self.complete.lock().insert(day, have.clone());
+                self.past_tried.lock().remove(&day);
             }
             if !have.is_empty() {
                 sources.insert("indstocks".to_string());

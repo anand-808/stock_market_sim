@@ -10,7 +10,7 @@ use dcore::clock::{localize_naive, Dt};
 use misc::algo_risk::RiskLimits;
 use opening::algo_auto::{AlgoAuto, AlgoDesk};
 use parking_lot::Mutex;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use store::history_days::BrokerGet;
@@ -201,4 +201,32 @@ fn switched_off_opens_nothing_but_still_exits() {
     assert_eq!(rows[0]["status"], "closed"); // nothing new, and the open one exited
     assert_eq!(rows[0]["reason"], first["reason"]);
     assert_eq!(rows[0]["exit_ts"], first["exit_ts"]);
+}
+
+#[test]
+fn switched_off_loop_still_reads_the_bars_for_the_live_books() {
+    // The step reads the bars and the quotes before it looks at the switch (the profile books run every day):
+    // switched off with no minutes is "no data", not "off", and the live books' status says the same.
+    let dir = TempDir::new("offstep");
+    let fake = Arc::new(FakeDesk::new(&dir));
+    let desk: Arc<dyn AlgoDesk> = fake.clone();
+    let auto = AlgoAuto::new(cfg(), None);
+    assert_eq!(auto.live_status(), json!({"state": "waiting", "message": "runs on trading days from 09:16"}));
+    assert_eq!(auto.live_view(desk.as_ref()).unwrap(), json!({"sims": [], "status": auto.live_status()}));
+    auto.save_settings(&fake.store.conn(), Some(false), None, None).unwrap();
+    let now = localize_naive(naive("2026-12-14T10:05:04"), &cfg());
+    auto.run(&desk, &now);
+    let st = auto.status();
+    assert_eq!(st["state"], "no data");
+    assert_eq!(st["at"], "2026-12-14T10:05:04+05:30");
+    assert_eq!(auto.live_status(), st);
+    assert!(auto.frame().is_none());
+    let view = auto.live_view(desk.as_ref()).unwrap();
+    assert_eq!(view["status"], st);
+    assert_eq!(view["sims"], json!([]));
+    // until the books are ported every id is unknown (a ValueError: the page gets a 400)
+    let err = auto.live_report(desk.as_ref(), "p5m", &serde_json::Map::new()).unwrap_err();
+    assert_eq!(err.described(), "ValueError: no simulator 'p5m'");
+    assert!(auto.live_report_lines(desk.as_ref(), &now).is_empty());
+    assert!(!auto.live_made());
 }

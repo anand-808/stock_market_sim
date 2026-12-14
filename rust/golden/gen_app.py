@@ -524,11 +524,17 @@ def script(state):
     call(state, "GET", "/data/track_record", at=at(1), note="track record page", full=True)
     call(state, "GET", "/data/footprint", at=at(1), note="footprint demo", full=True)
     call(state, "GET", "/data/footprint?tf=15&count=6&ratio=2.5&row=5", at=at(1), note="footprint options", full=True)
-    call(state, "GET", "/data/algo", at=at(1), note="algo page", full=True)
-    call(state, "POST", "/data/algo", {"action": "limits", "limits": {"max_lots": 2}}, at=at(1), note="algo limits",
-         full=True)
-    call(state, "POST", "/data/algo", {"action": "enable", "on": True}, at=at(1), note="algo on", full=True)
-    call(state, "POST", "/data/algo", {"action": "approve", "on": True}, at=at(1), note="algo approve", full=True)
+    # "live": the profile simulators (algo_live) are not in the Rust desk yet (part 2 of the cloud-server update);
+    # it gives {"sims": [], "status": ...} until then, so the key is left out of these comparisons.
+    nolive = ["live"]
+    call(state, "GET", "/data/algo", at=at(1), note="algo page", full=True, exclude=nolive)
+    call(state, "POST", "/data/algo", {"action": "limits", "limits": {"max_lots": 2, "max_intraday_open": 2}}, at=at(1),
+         note="algo limits", full=True, exclude=nolive)
+    call(state, "POST", "/data/algo", {"action": "enable", "on": True}, at=at(1), note="algo on", full=True,
+         exclude=nolive)
+    call(state, "POST", "/data/algo", {"action": "approve", "on": True}, at=at(1), note="algo approve", full=True,
+         exclude=nolive)
+    call(state, "GET", "/data/algo/report?sim=zz9", note="algo report of an unknown book (400)", full=True)
     call(state, "POST", "/data/algo", {"action": "nope"}, at=at(1), note="algo unknown action (400)", full=True)
     call(state, "GET", "/data/opening", at=at(1), note="opening runs", full=True)
     call(state, "POST", "/data/opening", {"action": "case"}, at=at(1), note="opening worked example", full=True)

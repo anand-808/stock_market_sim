@@ -73,3 +73,33 @@ fn simple_averages_and_ffill() {
     assert!(f[0].is_nan() && f[1..] == [1.0, 1.0, 3.0, 3.0]);
     assert_eq!(npcore::from_minutes(npcore::to_minutes(&NaiveDate::from_ymd_opt(2026, 12, 9).unwrap().and_hms_opt(9, 15, 0).unwrap())).to_string(), "2026-12-09 09:15:00");
 }
+
+#[test]
+fn test_shared_feature_panel_is_computed_once_and_equal() {
+    let start = npcore::to_minutes(&NaiveDate::from_ymd_opt(2026, 12, 10).unwrap().and_hms_opt(9, 15, 0).unwrap());
+    let ts: Vec<i64> = (0..375).map(|k| start + k).collect();
+    let mut rng = dcore::pyrand::NpRng::new(3);
+    let mut c = Vec::with_capacity(ts.len());
+    let mut run = 0.0;
+    for _ in 0..ts.len() {
+        run += rng.normal(0.0, 5.0);
+        c.push(25000.0 + run);
+    }
+    let up: Vec<f64> = c.iter().map(|x| x + 3.0).collect();
+    let dn: Vec<f64> = c.iter().map(|x| x - 3.0).collect();
+    let b = npcore::Bars::new(ts.clone(), c.clone(), up.clone(), dn.clone(), c.clone());
+    let p1 = npcore::shared_feature_panel(&b, None, None);
+    let p2 = npcore::shared_feature_panel(&npcore::Bars::new(ts.clone(), c.clone(), up, dn, c.clone()), None, None);
+    assert!(std::sync::Arc::ptr_eq(&p1, &p2));
+    let mut c2 = c.clone();
+    *c2.last_mut().unwrap() += 1.0;
+    let b2 = npcore::Bars::new(ts, c2.clone(), c2.iter().map(|x| x + 3.0).collect(), c2.iter().map(|x| x - 3.0).collect(), c2);
+    let p3 = npcore::shared_feature_panel(&b2, None, None);
+    assert!(!std::sync::Arc::ptr_eq(&p1, &p3));
+    let reference = npcore::feature_panel(&b, None, &[5, 15], None);
+    assert_eq!(reference.names(), p1.names());
+    for (k, v) in reference.iter() {
+        let got = p1.col(k);
+        assert!(v.iter().zip(got).all(|(a, b)| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())), "{k}");
+    }
+}

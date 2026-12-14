@@ -567,6 +567,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "dcore",
+ "flate2",
  "getrandom",
  "log",
  "once_cell",

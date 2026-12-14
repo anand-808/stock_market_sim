@@ -127,6 +127,9 @@ pub trait Desk: Send + Sync + 'static {
     fn opening_runs(&self) -> DeskResult;
     fn chart_data(&self, days: i64, rule: Option<&str>) -> DeskResult;
     fn algo_view(&self) -> DeskResult;
+    /// GET /data/algo/report?sim=p5m: one profile book's full report (`sim` as given; the desk cuts it to 16
+    /// characters, as DeskState.algo_report does).
+    fn algo_report(&self, sim_id: &str) -> DeskResult;
     fn footprint_view(&self, query: &Query) -> DeskResult;
     fn health(&self) -> DeskResult;
     /// `desk_merge.export_bundle(state, source)`
@@ -367,6 +370,9 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
                 return Ok((200, state.chart_data(days, if rule.is_empty() { None } else { Some(&rule) })?));
             }
             "/data/algo" => return Ok((200, state.algo_view()?)),
+            "/data/algo/report" => {
+                return Ok((200, state.algo_report(first("sim").unwrap_or(""))?));
+            }
             "/data/footprint" => return Ok((200, state.footprint_view(&query)?)),
             "/data/health" => return Ok((200, state.health()?)),
             "/data/export" => return Ok((200, state.export_bundle(first("source").unwrap_or("desk"))?)),

@@ -746,7 +746,8 @@ for kw in ({"enabled": False}, {"limits": {"capital": "200000", "max_lots": 3.7}
            {"limits": {"risk_per_trade": 1.5}}, {"limits": {"nope": 1}}, {"limits": {"max_lots": -1}},
            {"limits": {"event_min_importance": 4}}, {"limits": {"capital": 300000}},
            {"limits": {"max_intraday_trades": 2, "min_reward_risk": 2.5}}, {"limits": {"max_daily_loss": float("nan")}},
-           {"enabled": True, "approve": False}):
+           {"enabled": True, "approve": False}, {"limits": {"max_intraday_open": 2, "max_btst_open": 3}},
+           {"limits": {"max_btst_open": "x"}}):
     try:
         seq.append({"kw": kw, "out": clean(auto.save_settings(conn, lock, **kw))})
     except Exception as err:   # noqa: BLE001

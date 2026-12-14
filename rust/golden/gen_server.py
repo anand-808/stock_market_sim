@@ -104,6 +104,7 @@ class StubState:
     def opening_runs(self): return self._echo("opening_runs")
     def chart_data(self, days, rule): return self._echo("chart_data", days, rule)
     def algo_view(self): return self._echo("algo_view")
+    def algo_report(self, sim_id): return self._echo("algo_report", sim_id)
     def footprint_view(self, query): return self._echo("footprint_view", query)
 
     def health(self):
@@ -219,6 +220,8 @@ OPEN_REQUESTS = [
     req("GET", "/"), req("GET", "/index.html"), req("GET", "/app.js"), req("GET", "/style.css"),
     req("GET", "/login"), req("GET", "/login.html"), req("GET", "/login.js"), req("GET", "/shell.js"),
     req("GET", "/footprint.js"), req("GET", "/charts.js"), req("GET", "/lightweight-charts.js"), req("GET", "/algo.js"),
+    req("GET", "/algo-report"), req("GET", "/data/algo/report?sim=p5m"), req("GET", "/data/algo/report"),
+    req("GET", "/data/algo/report?sim=" + "q" * 30 + "&sim=p1"), req("GET", "/data/algo/report?sim="),
     req("GET", "/nope"), req("GET", "/auth/status"), req("GET", "/auth/login"),
     req("GET", "/data/broker"), req("GET", "/data/groww"), req("GET", "/data/groww?sync=1"),
     req("GET", "/data/groww?sync=1&segment=CASH"), req("GET", "/data/simlab"), req("GET", "/data/health"),

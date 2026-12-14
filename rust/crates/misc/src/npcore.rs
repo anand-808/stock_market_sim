@@ -584,6 +584,63 @@ pub fn indicator_set(r: &Resampled, suffix: &str) -> Vec<(String, Vec<f64>)> {
     out.into_iter().map(|(k, v)| (format!("{k}_{suffix}"), v)).collect()
 }
 
+/// (key, panel) of the last [`shared_feature_panel`] call.
+static SHARED: parking_lot::Mutex<Option<([u8; 16], std::sync::Arc<Panel>)>> = parking_lot::Mutex::new(None);
+
+fn hash_part<T: Copy>(h: &mut sha2::Sha256, tag: &[u8], v: &[T], bytes: impl Fn(T) -> [u8; 8]) {
+    use sha2::Digest;
+    h.update(tag);
+    h.update((v.len() as u64).to_le_bytes());
+    for &x in v {
+        h.update(bytes(x));
+    }
+}
+
+/// A fingerprint of the panel's inputs (their values, not where they live in memory).
+fn fingerprint(b: &Bars, vix: Option<&Bars>, daily: Option<&Resampled>) -> [u8; 16] {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    let bars = |h: &mut sha2::Sha256, x: &Bars| {
+        hash_part(h, b"ts", &x.ts, i64::to_le_bytes);
+        for v in [&x.o, &x.h, &x.l, &x.c] {
+            hash_part(h, b"f", v, f64::to_le_bytes);
+        }
+    };
+    bars(&mut h, b);
+    match vix {
+        Some(v) => bars(&mut h, v),
+        None => h.update(b"-"),
+    }
+    match daily {
+        Some(d) => {
+            for v in [&d.o, &d.h, &d.l, &d.c] {
+                hash_part(&mut h, b"f", v, f64::to_le_bytes);
+            }
+            hash_part(&mut h, b"label", &d.label, i64::to_le_bytes);
+            hash_part(&mut h, b"shown", &d.shown_from, i64::to_le_bytes);
+        }
+        None => h.update(b"-"),
+    }
+    let full = h.finalize();
+    let mut key = [0u8; 16];
+    key.copy_from_slice(&full[..16]);
+    key
+}
+
+/// `feature_panel` (timeframes 5 and 15), computed once for the same bars: the paper book and the profile
+/// simulators read the same minute, so the second call takes the first one's panel.
+pub fn shared_feature_panel(b: &Bars, vix: Option<&Bars>, daily: Option<&Resampled>) -> std::sync::Arc<Panel> {
+    let key = fingerprint(b, vix, daily);
+    if let Some((k, p)) = SHARED.lock().as_ref() {
+        if *k == key {
+            return p.clone();
+        }
+    }
+    let panel = std::sync::Arc::new(feature_panel(b, vix, &[5, 15], daily));
+    *SHARED.lock() = Some((key, panel.clone()));
+    panel
+}
+
 /// The same columns as indicators.feature_frame (`daily` as its `daily_bars`). Python's default timeframes
 /// are (5, 15).
 pub fn feature_panel(b: &Bars, vix: Option<&Bars>, timeframes: &[i64], daily: Option<&Resampled>) -> Panel {

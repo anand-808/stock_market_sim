@@ -25,6 +25,10 @@ pub struct RiskLimits {
     pub max_btst_trades: i64,
     /// multi-day positions open at once
     pub max_multiday_open: i64,
+    /// intraday positions open at once
+    pub max_intraday_open: i64,
+    /// BTST positions open at once
+    pub max_btst_open: i64,
     /// planned reward : risk of every trade
     pub min_reward_risk: f64,
     pub risk_per_trade_overnight: f64,
@@ -51,6 +55,8 @@ impl Default for RiskLimits {
             max_intraday_trades: 3,
             max_btst_trades: 1,
             max_multiday_open: 1,
+            max_intraday_open: 1,
+            max_btst_open: 1,
             min_reward_risk: 2.0,
             risk_per_trade_overnight: 0.02,
             max_premium_share: 0.25,
@@ -71,7 +77,8 @@ impl RiskLimits {
             "capital": self.capital, "risk_per_trade": self.risk_per_trade, "max_daily_loss": self.max_daily_loss,
             "max_weekly_loss": self.max_weekly_loss, "pause_drawdown": self.pause_drawdown,
             "max_intraday_trades": self.max_intraday_trades, "max_btst_trades": self.max_btst_trades,
-            "max_multiday_open": self.max_multiday_open, "min_reward_risk": self.min_reward_risk,
+            "max_multiday_open": self.max_multiday_open, "max_intraday_open": self.max_intraday_open,
+            "max_btst_open": self.max_btst_open, "min_reward_risk": self.min_reward_risk,
             "risk_per_trade_overnight": self.risk_per_trade_overnight, "max_premium_share": self.max_premium_share,
             "max_margin_share": self.max_margin_share, "max_total_margin_share": self.max_total_margin_share,
             "max_lots": self.max_lots, "event_before_minutes": self.event_before_minutes,
@@ -261,7 +268,7 @@ impl AlgoRiskBook {
             if today("overnight") >= lim.max_btst_trades {
                 return Err("today's BTST trade is already used".into());
             }
-            if self.open_styles.iter().any(|s| s == "btst") {
+            if self.open_styles.iter().filter(|s| *s == "btst").count() as i64 >= lim.max_btst_open {
                 return Err("a BTST position is already open".into());
             }
         } else {
@@ -271,7 +278,7 @@ impl AlgoRiskBook {
             if plan.style == "swing" && self.open_styles.iter().filter(|s| *s == "swing").count() as i64 >= lim.max_multiday_open {
                 return Err("a multi-day position is already open".into());
             }
-            if plan.style == "intraday" && self.open_styles.iter().any(|s| s == "intraday") {
+            if plan.style == "intraday" && self.open_styles.iter().filter(|s| *s == "intraday").count() as i64 >= lim.max_intraday_open {
                 return Err("an intraday position is already open".into());
             }
         }
