@@ -1,5 +1,5 @@
 //! Shared test inputs: rust/golden/data/decide.json holds the frames, histories and simulator positions that
-//! other modules make in Python, stored by rust/golden/gen_decide.py.
+//! other modules make in Python, stored by python/golden/gen_decide.py.
 #![allow(dead_code)]
 
 use chrono::{Duration, NaiveDate, NaiveTime};
@@ -20,7 +20,7 @@ use strat::strategies::{Leg, StrategyBuild};
 
 pub static DATA: Lazy<Value> = Lazy::new(|| {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/decide.json");
-    serde_json::from_str(&std::fs::read_to_string(p).expect("run rust/golden/gen_decide.py")).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(p).expect("run python/golden/gen_decide.py")).unwrap()
 });
 
 /// Serializes the tests that read or set the global calibration scales.

@@ -66,7 +66,7 @@ pub enum StaticSource {
 
 /// The default ui_static folder (next to the Python package), for disk serving and error texts.
 pub fn default_static_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../optionselling/ui_static")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui_static")
 }
 
 /// A file ready to send.

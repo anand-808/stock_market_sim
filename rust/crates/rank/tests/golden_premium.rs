@@ -1,4 +1,4 @@
-//! Golden comparison of the premium model with Python (rust/golden/gen_rank.py, section "premium").
+//! Golden comparison of the premium model with Python (python/golden/gen_rank.py, section "premium").
 mod common;
 
 use chrono::NaiveDate;

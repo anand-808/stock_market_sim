@@ -1,4 +1,4 @@
-//! Recomputes rust/golden/data/misc.json (written by rust/golden/gen_misc.py from the Python desk) and compares.
+//! Recomputes rust/golden/data/misc.json (written by python/golden/gen_misc.py from the Python desk) and compares.
 mod common;
 
 use chrono::{FixedOffset, NaiveDate, NaiveDateTime};
@@ -60,7 +60,7 @@ fn login_file_written_by_rust_is_read_by_python() {
         eprintln!("python3 is missing: skipped");
         return;
     }
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python");
     let dir = std::env::temp_dir().join(format!("misc-golden-rust-login-{}", std::process::id()));
     let path = dir.join("rust_login.json");
     let password = "rust wrote this ünïcode";
@@ -459,7 +459,7 @@ fn live_models_from_a_folder_and_npz_parts() {
     std::fs::create_dir_all(&dir).unwrap();
     assert!(live_models::load("intraday", Some(&dir)).unwrap().is_none());
     // the same files on disk read the same as the built-in copy
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../optionselling/trained/algo_models");
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../python/optionselling/trained/algo_models");
     for ext in ["json", "npz"] {
         std::fs::copy(src.join(format!("intraday.{ext}")), dir.join(format!("intraday.{ext}"))).unwrap();
     }

@@ -1,5 +1,5 @@
 //! Port of tests/test_npcore.py. The pandas side of each check is the Python desk's own output, recorded by
-//! rust/golden/gen_misc.py (which also checks numpy npcore against pandas, so the comparison is transitive).
+//! python/golden/gen_misc.py (which also checks numpy npcore against pandas, so the comparison is transitive).
 mod common;
 
 use chrono::NaiveDate;

@@ -1,11 +1,11 @@
-//! Compares the core numerics and random numbers with Python/numpy (rust/golden/gen_core.py).
+//! Compares the core numerics and random numbers with Python/numpy (python/golden/gen_core.py).
 use dcore::num::*;
 use dcore::pyrand::{NpRng, PyRandom};
 use serde_json::Value;
 
 fn golden() -> Value {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/core.json");
-    serde_json::from_str(&std::fs::read_to_string(p).expect("run rust/golden/gen_core.py")).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(p).expect("run python/golden/gen_core.py")).unwrap()
 }
 
 fn fl(v: &Value) -> Vec<f64> {

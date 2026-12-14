@@ -1,4 +1,4 @@
-//! Recomputes rust/golden/data/store.json (written by rust/golden/gen_store.py from the Python desk) and compares,
+//! Recomputes rust/golden/data/store.json (written by python/golden/gen_store.py from the Python desk) and compares,
 //! and checks that databases cross both ways: Rust reads the one Python wrote (store_py.db) and Python reads one
 //! written here.
 mod common;
@@ -36,7 +36,7 @@ fn data_dir() -> PathBuf {
 }
 
 static GOLDEN: Lazy<Value> = Lazy::new(|| {
-    let text = std::fs::read_to_string(data_dir().join("store.json")).expect("run rust/golden/gen_store.py first");
+    let text = std::fs::read_to_string(data_dir().join("store.json")).expect("run python/golden/gen_store.py first");
     serde_json::from_str(&text).unwrap()
 });
 
@@ -334,7 +334,7 @@ fn rust_database_read_by_python() {
         store.close();
     }
     let out = std::process::Command::new("python3")
-        .args(["-I", "rust/golden/gen_store.py", "--read", &path])
+        .args(["-I", "python/golden/gen_store.py", "--read", &path])
         .current_dir(repo())
         .output()
         .unwrap();

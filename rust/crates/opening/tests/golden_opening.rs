@@ -1,4 +1,4 @@
-//! Golden comparisons with the Python modules (rust/golden/gen_opening.py -> rust/golden/data/opening.json):
+//! Golden comparisons with the Python modules (python/golden/gen_opening.py -> rust/golden/data/opening.json):
 //! the opening model on the Muhurat case, the stored pipeline and the shipped history; opening_auto's inputs,
 //! batches, scores and a replayed morning; the trained option estimator and its clock on the shipped days;
 //! the algo paper loop on synthetic minutes with the starter rules, and the shipped playbook on the shipped daily

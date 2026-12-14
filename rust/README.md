@@ -1,7 +1,7 @@
 # Rust port of the desk (`optionselling-rs`)
 
 This folder is a full Rust port of the desk server that runs in production (`python -m optionselling.cli ui`)
-and of its exit guard (`... exit-guard`). The browser front end (`optionselling/ui_static`) is unchanged and
+and of its exit guard (`... exit-guard`). The browser front end (`rust/ui_static`, moved from `optionselling/ui_static`) is unchanged and
 is built into the binary. Benchmarks against both Python branches are in
 [bench/results/RESULTS.md](bench/results/RESULTS.md); how the port was checked is below.
 
@@ -38,8 +38,8 @@ run the benchmark on the server to replace that guess.)
   with the same flags, files and environment variables as `optionselling.cli`.
 - Stays Python: model training (`train`, `training-data`: scikit-learn, LightGBM, XGBoost, PyTorch) and the
   research commands (`backtest`, `study`, `fall-study`, ...). The Rust desk reads the same trained JSON files
-  from `optionselling/trained/` (with built-in copies as a fallback). Running any of those subcommands on
-  the Rust binary prints the `python -m optionselling.cli <cmd>` to use instead.
+  from `optionselling/trained/` under its working directory, else `python/optionselling/trained/` (with built-in copies as a fallback). Running any of those subcommands on
+  the Rust binary prints the `python -m optionselling.cli <cmd>` to use instead (run it from `python/`).
 - The minute-bar store uses a small binary file per series instead of Parquet (no pandas/pyarrow).
 - The front end stays HTML/JS. Moving it to Rust (server-rendered pages or WebAssembly) would not make
   it faster: the browser part is light, and the cost was the server building the JSON view, which is now
@@ -57,7 +57,7 @@ run the benchmark on the server to replace that guess.)
   the Python and Rust desks; the worst difference is 7e-12. It also passes with 14 save, stop and restore
   cycles in the middle. Five bugs were found and fixed in the port on the way.
 - Run the tests: `cd rust && cargo test --workspace --release` (golden data is in `golden/data`, and the
-  Python scripts that produced it are `golden/gen_*.py`).
+  Python scripts that produced it are `python/golden/gen_*.py`).
 
 Known differences from the Python desk:
 
@@ -145,7 +145,7 @@ replaces the Python one (see Known differences).
 
 ## Benchmarks
 
-`bench/bench.py` starts a desk, logs in, plays N browser tabs doing what app.js does and samples the server
+`python/bench/bench.py` starts a desk, logs in, plays N browser tabs doing what app.js does and samples the server
 from `/proc`. `bench/run_all.sh` runs all three builds. Commands for running it on the server are in
 [bench/README.md](bench/README.md); please stop the production desk while it runs.
 

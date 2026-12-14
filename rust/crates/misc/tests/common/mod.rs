@@ -10,7 +10,7 @@ pub fn golden() -> &'static Value {
     static G: OnceLock<Value> = OnceLock::new();
     G.get_or_init(|| {
         let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/misc.json");
-        serde_json::from_str(&std::fs::read_to_string(p).expect("run rust/golden/gen_misc.py")).unwrap()
+        serde_json::from_str(&std::fs::read_to_string(p).expect("run python/golden/gen_misc.py")).unwrap()
     })
 }
 

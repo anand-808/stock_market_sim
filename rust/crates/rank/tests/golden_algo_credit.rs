@@ -1,4 +1,4 @@
-//! The credit-trade shadow against Python (rust/golden/gen_rank.py, section "algo_credit"), and the ported tests
+//! The credit-trade shadow against Python (python/golden/gen_rank.py, section "algo_credit"), and the ported tests
 //! of tests/test_algo_credit.py.
 mod common;
 

@@ -28,8 +28,8 @@ macro_rules! embedded_models {
         fn embedded(name: &str) -> Option<(&'static str, &'static [u8])> {
             match name {
                 $($name => Some((
-                    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../optionselling/trained/algo_models/", $name, ".json")),
-                    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../optionselling/trained/algo_models/", $name, ".npz")),
+                    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/algo_models/", $name, ".json")),
+                    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/algo_models/", $name, ".npz")),
                 )),)*
                 _ => None,
             }

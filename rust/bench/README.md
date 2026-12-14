@@ -1,7 +1,7 @@
 # Desk server benchmark
 
-`bench.py` (Python standard library only) starts a desk server itself, logs in like the browser and plays N
-browser tabs doing what `optionselling/ui_static/app.js` does on the Market page with the practice
+`python/bench/bench.py` (Python standard library only) starts a desk server itself, logs in like the browser and plays N
+browser tabs doing what `rust/ui_static/app.js` does on the Market page with the practice
 (synthetic) market, while it samples the server's process tree from `/proc` every second. It works the
 same for the Python desk (`python -m optionselling.cli ui`) and the Rust port (`optionselling-rs ui`),
 which take the same flags. `run_all.sh` runs the three builds one after another and writes
@@ -70,7 +70,7 @@ DURATION=90 REPEATS=2 TABS=1,3,5 TIGHT=30 CPU=0 \
 #    (saves ~7 min). ONLY=rust (or python-cloud-server, python-faster-desk) runs one build.
 
 # 3. One table from any result files
-python3 rust/bench/bench.py report rust/bench/results/python-cloud-server.json \
+python3 python/bench/bench.py report rust/bench/results/python-cloud-server.json \
     rust/bench/results/python-faster-desk.json rust/bench/results/rust.json --out rust/bench/results/combined.md
 ```
 
@@ -84,12 +84,12 @@ core here).
 A single build by hand:
 
 ```bash
-python3 rust/bench/bench.py run --tree ~/bench-wt/cloud-server --label python-cloud-server \
+python3 python/bench/bench.py run --tree ~/bench-wt/cloud-server --label python-cloud-server \
   --cmd '{python} -m optionselling.cli ui --host {host} --port {port} --db {db} --login-file {login} --no-telegram' \
   --set-login '{python} -m optionselling.cli set-login --username {user} --login-file {login} --password-stdin' \
   --db rust/bench/results/warm.db --tabs 1,3,5 --duration 90 --repeats 2 --out /tmp/py.json --md /tmp/py.md
 
-python3 rust/bench/bench.py run --cwd ~/stock_market_sim --label rust \
+python3 python/bench/bench.py run --cwd ~/stock_market_sim --label rust \
   --cmd "$PWD/rust/target-bench/release/optionselling-rs ui --host {host} --port {port} --db {db} --login-file {login} --no-telegram" \
   --set-login "$PWD/rust/target-bench/release/optionselling-rs set-login --username {user} --login-file {login} --password-stdin" \
   --db rust/bench/results/warm.db --tabs 1,3,5 --duration 90 --repeats 2 --out /tmp/rs.json --md /tmp/rs.md
@@ -98,7 +98,7 @@ python3 rust/bench/bench.py run --cwd ~/stock_market_sim --label rust \
 Other options: `--scenario step|refresh|idle` (page timer stepping every 4 s / refresh without a new
 market / no views), `--samples` (keep the per-second `/proc` samples in the JSON), `--keep` (keep each
 run's temp folder with `server.log`), `--isolate-net off`, `--companion CMD` (sample another process, e.g.
-the exit guard, beside the server). `python3 rust/bench/bench.py run --help` lists all.
+the exit guard, beside the server). `python3 python/bench/bench.py run --help` lists all.
 
 The Rust binary must run with the repository as its working directory (it reads
-`optionselling/trained/`); its static files are embedded at build time.
+`optionselling/trained/` or `python/optionselling/trained/`); its static files are embedded at build time.

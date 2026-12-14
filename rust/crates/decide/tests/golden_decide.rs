@@ -1,4 +1,4 @@
-//! Golden comparison with the Python desk (rust/golden/gen_decide.py → rust/golden/data/decide.json).
+//! Golden comparison with the Python desk (python/golden/gen_decide.py → rust/golden/data/decide.json).
 mod common;
 
 use chrono::{Duration, NaiveTime};

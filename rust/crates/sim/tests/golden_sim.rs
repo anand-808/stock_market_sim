@@ -1,4 +1,4 @@
-//! Golden comparison with Python (rust/golden/gen_sim.py -> rust/golden/data/sim.json): a simulator session over
+//! Golden comparison with Python (python/golden/gen_sim.py -> rust/golden/data/sim.json): a simulator session over
 //! SyntheticFeed frames, SimLab scenarios, harness backtests over the shipped daily history and exit-guard steps
 //! over a prepared SQLite file with a fake feed.
 mod common;
@@ -37,7 +37,7 @@ fn repo() -> PathBuf {
 }
 
 static DATA: Lazy<Value> = Lazy::new(|| {
-    let text = std::fs::read_to_string(repo().join("rust/golden/data/sim.json")).expect("run rust/golden/gen_sim.py first");
+    let text = std::fs::read_to_string(repo().join("rust/golden/data/sim.json")).expect("run python/golden/gen_sim.py first");
     serde_json::from_str(&text).unwrap()
 });
 

@@ -1,4 +1,4 @@
-//! Replays rust/golden/data/server.json (made by rust/golden/gen_server.py from Python's webui.make_handler
+//! Replays rust/golden/data/server.json (made by python/golden/gen_server.py from Python's webui.make_handler
 //! and handle_request against a stub desk) over real sockets against the Rust server with the same fake
 //! desk, and checks every status line, header (but Date and Server) and body; then the standard-library
 //! pieces the layer relies on.
@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 fn golden() -> Value {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/server.json");
-    serde_json::from_str(&std::fs::read_to_string(path).expect("run rust/golden/gen_server.py first")).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(path).expect("run python/golden/gen_server.py first")).unwrap()
 }
 
 fn latin1(b: &[u8]) -> String {

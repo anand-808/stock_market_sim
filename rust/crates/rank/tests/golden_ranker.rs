@@ -1,4 +1,4 @@
-//! Golden comparison of the strategy ranker with Python (rust/golden/gen_rank.py, section "ranker"), and the
+//! Golden comparison of the strategy ranker with Python (python/golden/gen_rank.py, section "ranker"), and the
 //! ported tests of tests/test_ranker.py.
 mod common;
 

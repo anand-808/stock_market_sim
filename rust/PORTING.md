@@ -12,7 +12,7 @@ rust/
   crates/core   (dcore) settings, clock, chain records, costs, charges, calibration, private files, sqlite open,
                         trained files, Python/numpy-exact numerics (num), random numbers (pyrand), JSON helpers (pyjson)
   crates/<name>         one crate per group of Python modules; module file = Python module name (pricing.rs ...)
-  golden/gen_<crate>.py  writes golden/data/<crate>.json from the Python code
+  ../python/golden/gen_<crate>.py  writes golden/data/<crate>.json from the Python code
   golden/data/           golden outputs (committed)
 ```
 
@@ -78,9 +78,9 @@ Build with your own target folder so parallel builds do not block each other:
    (same test names, same assertions; tolerance only where Python uses `pytest.approx`/`isclose`).
    Tests that need a missing optional library (sklearn, torch, lightgbm, xgboost, pandas) are skipped:
    list them in a comment.
-2. Golden comparison: `rust/golden/gen_<crate>.py` (run with `python3 -I`, adding the repo root to `sys.path`)
+2. Golden comparison: `python/golden/gen_<crate>.py` (run with `python3 -I`; it adds `python/` to `sys.path`)
    calls the Python functions on representative inputs (seeded synthetic chains from `feeds.SyntheticFeed`,
-   the shipped history in `optionselling/trained`, several settings) and writes their outputs as JSON to
+   the shipped history in `python/optionselling/trained`, several settings) and writes their outputs as JSON to
    `rust/golden/data/<crate>.json`. A Rust test (`tests/golden_<crate>.rs`) recomputes the same outputs and
    compares them with `dcore::pyjson::json_diff` at `rtol = 1e-9, atol = 1e-9` (tighter where values are
    exact). Cover every public function that matters to the server; keep the JSON file under ~3 MB.

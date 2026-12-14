@@ -1,5 +1,5 @@
 //! Shared test inputs and fakes: rust/golden/data/opening.json holds the frames, minute bars and other inputs that
-//! other modules make in Python (stored by rust/golden/gen_opening.py), and what the Python code made of them.
+//! other modules make in Python (stored by python/golden/gen_opening.py), and what the Python code made of them.
 #![allow(dead_code)]
 
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 pub static DATA: Lazy<Value> = Lazy::new(|| {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/opening.json");
-    serde_json::from_str(&std::fs::read_to_string(p).expect("run rust/golden/gen_opening.py")).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(p).expect("run python/golden/gen_opening.py")).unwrap()
 });
 
 pub fn inputs() -> &'static Value {

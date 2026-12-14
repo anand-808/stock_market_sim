@@ -1,4 +1,4 @@
-//! The trade generator and paper trader against Python (rust/golden/gen_rank.py, section "generator"), and the
+//! The trade generator and paper trader against Python (python/golden/gen_rank.py, section "generator"), and the
 //! ported tests of tests/test_generator.py.
 mod common;
 

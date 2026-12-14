@@ -1,4 +1,4 @@
-//! The Rust desk against the Python desk: rust/golden/gen_app.py drives the Python DeskState through
+//! The Rust desk against the Python desk: python/golden/gen_app.py drives the Python DeskState through
 //! `handle_request` in a scripted session (seeded synthetic market, frozen script-controlled clock, a temporary
 //! database seeded with the shipped history, a fake broker) and records every answer; this test replays the
 //! same script against the Rust desk and compares each answer (status, JSON values at rtol 1e-9 with an
@@ -31,7 +31,7 @@ const LOOSE_TOL: f64 = 1e-6;
 
 fn golden() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../golden/data/app.json");
-    let text = std::fs::read_to_string(&path).expect("golden/data/app.json (run rust/golden/gen_app.py)");
+    let text = std::fs::read_to_string(&path).expect("golden/data/app.json (run python/golden/gen_app.py)");
     serde_json::from_str(&text).expect("golden json")
 }
 

@@ -51,7 +51,7 @@ fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let dir = env::var("OPTIONSELLING_UI_STATIC")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| manifest.join("../../../optionselling/ui_static"));
+        .unwrap_or_else(|_| manifest.join("../../ui_static"));
     println!("cargo:rerun-if-env-changed=OPTIONSELLING_UI_STATIC");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut code = String::from("/// Files of ui_static embedded at build time.\npub static EMBEDDED: &[Embedded] = &[\n");

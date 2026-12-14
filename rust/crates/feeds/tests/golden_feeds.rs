@@ -1,4 +1,4 @@
-//! Golden test: the feeds crate against data/feeds.json, written by rust/golden/gen_feeds.py from the Python code.
+//! Golden test: the feeds crate against data/feeds.json, written by python/golden/gen_feeds.py from the Python code.
 mod common;
 
 use chrono::{NaiveDate, NaiveTime};

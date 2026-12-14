@@ -1,4 +1,4 @@
-//! Port of tests/test_nprules.py. The pandas rules' signals come from the Python desk via rust/golden/gen_misc.py
+//! Port of tests/test_nprules.py. The pandas rules' signals come from the Python desk via python/golden/gen_misc.py
 //! (synthetic minutes for the intraday rules, the stored daily history for the daily ones).
 mod common;
 

@@ -1,4 +1,4 @@
-//! Golden comparison with Python (rust/golden/gen_rank.py -> rust/golden/data/rank.json).
+//! Golden comparison with Python (python/golden/gen_rank.py -> rust/golden/data/rank.json).
 mod common;
 
 use common::*;

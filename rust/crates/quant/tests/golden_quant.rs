@@ -1,4 +1,4 @@
-//! Compares the quant crate with the Python desk on the data of rust/golden/gen_quant.py
+//! Compares the quant crate with the Python desk on the data of python/golden/gen_quant.py
 //! (rust/golden/data/quant.json) at a relative tolerance of 1e-9.
 mod common;
 

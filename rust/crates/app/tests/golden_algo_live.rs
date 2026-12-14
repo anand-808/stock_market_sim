@@ -1,4 +1,4 @@
-//! The profiles' live simulators against Python: rust/golden/gen_algo_live.py runs the real LiveSims (exported
+//! The profiles' live simulators against Python: python/golden/gen_algo_live.py runs the real LiveSims (exported
 //! models, trained estimator) through four seeded synthetic sessions around a holiday, one of them with no
 //! chain, once with the real models and once with stand-in linear models that take trades in every piece. This
 //! test replays the same bars, daily rows and chains (rebuilt from the stored prices) and compares what each
@@ -27,7 +27,7 @@ const ATOL: f64 = 1e-9;
 
 fn golden() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../golden/data/algo_live.json");
-    let text = std::fs::read_to_string(&path).expect("golden/data/algo_live.json (run rust/golden/gen_algo_live.py)");
+    let text = std::fs::read_to_string(&path).expect("golden/data/algo_live.json (run python/golden/gen_algo_live.py)");
     serde_json::from_str(&text).expect("golden json")
 }
 

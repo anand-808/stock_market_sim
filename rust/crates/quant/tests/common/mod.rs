@@ -1,5 +1,5 @@
 //! Shared test inputs: rust/golden/data/quant.json holds the frames and histories that other crates make in
-//! Python (SyntheticFeed, harness histories), stored compactly by rust/golden/gen_quant.py.
+//! Python (SyntheticFeed, harness histories), stored compactly by python/golden/gen_quant.py.
 #![allow(dead_code)]
 
 use chrono::NaiveDate;
@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 pub static DATA: Lazy<Value> = Lazy::new(|| {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/quant.json");
-    serde_json::from_str(&std::fs::read_to_string(p).expect("run rust/golden/gen_quant.py")).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(p).expect("run python/golden/gen_quant.py")).unwrap()
 });
 
 pub fn cfg() -> Settings {

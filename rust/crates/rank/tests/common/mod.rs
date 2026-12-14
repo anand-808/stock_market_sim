@@ -1,5 +1,5 @@
 //! Shared test inputs: rust/golden/data/rank.json holds the frames and histories that other modules make in
-//! Python, stored by rust/golden/gen_rank.py.
+//! Python, stored by python/golden/gen_rank.py.
 #![allow(dead_code)]
 
 use chrono::{NaiveDate, NaiveTime};
@@ -13,7 +13,7 @@ use store::news::NewsItem;
 
 pub static DATA: Lazy<Value> = Lazy::new(|| {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/rank.json");
-    serde_json::from_str(&std::fs::read_to_string(p).expect("run rust/golden/gen_rank.py")).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(p).expect("run python/golden/gen_rank.py")).unwrap()
 });
 
 pub fn cfg() -> Settings {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the three desk servers one after another through bench.py and write rust/bench/results/.
+# Run the three desk servers one after another through python/bench/bench.py and write rust/bench/results/.
 # Paths are this machine's; override with the environment variables below (see README.md).
 set -euo pipefail
 
@@ -16,7 +16,7 @@ CPU=${CPU:-0}                  # CPU to pin the server to; -1 = no pinning (a 1-
 PROBE=${PROBE:-1}              # 1 = also time a start on an empty database (Python: ~3.5 min of replay each)
 ONLY=${ONLY:-all}              # all | python-cloud-server | python-faster-desk | rust
 OUT=${OUT:-$REPO/rust/bench/results}
-BENCH="python3 $REPO/rust/bench/bench.py"
+BENCH="python3 $REPO/python/bench/bench.py"
 COMMON=(--tabs "$TABS" --duration "$DURATION" --repeats "$REPEATS" --tight "$TIGHT" --cpu "$CPU")
 [ "$PROBE" = 1 ] && COMMON+=(--fresh-probe)
 want() { [ "$ONLY" = all ] || [ "$ONLY" = "$1" ]; }

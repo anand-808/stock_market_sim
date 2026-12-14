@@ -15,7 +15,7 @@ macro_rules! embedded {
     ($($name:literal),* $(,)?) => {
         fn embedded(name: &str) -> Option<&'static str> {
             match name {
-                $($name => Some(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../optionselling/trained/", $name))),)*
+                $($name => Some(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/", $name))),)*
                 _ => None,
             }
         }
@@ -44,9 +44,12 @@ pub fn trained_dir() -> Option<PathBuf> {
             return Some(PathBuf::from(d));
         }
     }
-    let cwd = PathBuf::from("optionselling/trained");
-    if cwd.is_dir() {
-        return Some(cwd);
+    // the server's working directory has optionselling/trained; a checkout of the repository has it under python/
+    for rel in ["optionselling/trained", "python/optionselling/trained"] {
+        let cwd = PathBuf::from(rel);
+        if cwd.is_dir() {
+            return Some(cwd);
+        }
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {

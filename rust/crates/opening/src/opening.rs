@@ -35,7 +35,7 @@ pub const IV_VALID: f64 = 0.01;
 /// The adjusted IV never goes below this.
 pub const IV_FLOOR: f64 = 0.03;
 
-static OPENING_PY: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../optionselling/opening.py"));
+static OPENING_PY: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/opening.py"));
 
 static VERSION: Lazy<String> = Lazy::new(|| {
     use sha2::{Digest, Sha256};

@@ -1,4 +1,4 @@
-//! A fake desk for the HTTP tests: the golden generator's StubState (rust/golden/gen_server.py), method by
+//! A fake desk for the HTTP tests: the golden generator's StubState (python/golden/gen_server.py), method by
 //! method. Every method echoes what the router passed it; a few text arguments trigger errors, NaN payloads
 //! and a large body.
 #![allow(dead_code)]

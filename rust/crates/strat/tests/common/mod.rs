@@ -1,5 +1,5 @@
 //! Shared test inputs: rust/golden/data/strat.json holds the frames, histories, simulator positions and marks
-//! that other modules make in Python, stored by rust/golden/gen_strat.py.
+//! that other modules make in Python, stored by python/golden/gen_strat.py.
 #![allow(dead_code)]
 
 use chrono::{NaiveDate, NaiveTime};
@@ -18,7 +18,7 @@ use strat::strategies::StrategyBuild;
 
 pub static DATA: Lazy<Value> = Lazy::new(|| {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/strat.json");
-    serde_json::from_str(&std::fs::read_to_string(p).expect("run rust/golden/gen_strat.py")).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(p).expect("run python/golden/gen_strat.py")).unwrap()
 });
 
 /// Serializes the tests that set the global calibration scales (they would change other tests' gap draws).
