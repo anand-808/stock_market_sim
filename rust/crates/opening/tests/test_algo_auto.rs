@@ -167,6 +167,33 @@ fn preopen_check_reports_a_missing_token() {
 }
 
 #[test]
+fn first_report_after_a_restart_finishes() {
+    // A fresh AlgoAuto has no live simulators yet: building them inside the report used to lock the engine a
+    // second time on the same thread and freeze the desk (every later Algo request waited on it).
+    let dir = TempDir::new("report-restart");
+    let fake = Arc::new(FakeDesk::new(&dir));
+    let desk: Arc<dyn AlgoDesk> = fake.clone();
+    let auto = Arc::new(AlgoAuto::new(cfg(), None));
+    let now = localize_naive(naive("2026-12-14T15:40:05"), &cfg());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let (auto, desk) = (auto.clone(), desk.clone());
+        std::thread::spawn(move || {
+            auto.report(desk.as_ref(), &now);
+            let _ = tx.send(());
+        });
+    }
+    rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the report deadlocked");
+    assert!(auto.live_made());
+    let told = fake.told.lock();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].2, "algo-report-2026-12-14");
+    drop(told);
+    // and the Algo page still answers
+    auto.view(desk.as_ref()).unwrap();
+}
+
+#[test]
 fn stale_bars_alert_once_a_day() {
     let dir = TempDir::new("stale");
     let desk = FakeDesk::new(&dir);

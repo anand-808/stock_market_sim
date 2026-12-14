@@ -2152,9 +2152,14 @@ impl AlgoAuto {
         }
         let made = (|| -> PyResult<String> {
             self.ensure_engine(state)?;
-            let slot = self.engine.lock();
-            let eng = slot.as_ref().ok_or_else(|| PyErr::new("RuntimeError", "no engine"))?;
-            let mut text = report_text(&eng.day_summary(today)?, now);
+            // Release the engine before the live simulators: `live()` may build them and lock the engine
+            // itself (parking_lot mutexes are not re-entrant), which froze the desk on the first report after
+            // a restart.
+            let mut text = {
+                let slot = self.engine.lock();
+                let eng = slot.as_ref().ok_or_else(|| PyErr::new("RuntimeError", "no engine"))?;
+                report_text(&eng.day_summary(today)?, now)
+            };
             for line in self.live_report_lines(state, now) {
                 text.push('\n');
                 text.push_str(&line);
