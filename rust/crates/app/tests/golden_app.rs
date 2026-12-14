@@ -279,15 +279,16 @@ fn exclusions(method: &str, path: &str) -> Vec<&'static str> {
 }
 
 /// What a restart resets in Python too (none of it is in SESSION_ATTRS): the live stream's tick counter, the
-/// exit guard's last beat as the models page shows it and the algo engine's status (both filled in again by the
-/// next background beat), and the watchlist (the server's session leaves it out).
+/// exit guard's last beat as the models page shows it, the algo engine's status and the profile simulators'
+/// status (all filled in again by the next background beat), and the watchlist (the server's session leaves it
+/// out).
 fn after_restart_exclusions(method: &str, path: &str) -> Vec<&'static str> {
     match (method, path) {
         ("SNAP", _) => vec!["seq", "watched"],
         (_, p) if p.starts_with("/data/broker") || p.starts_with("/data/watch") => vec!["watched"],
         (_, p) if p.starts_with("/data/view") => vec!["broker.watched"],
         ("GET", p) if p.starts_with("/data/models") => vec!["exit_guard"],
-        (_, p) if p.starts_with("/data/algo") => vec!["status"],
+        (_, p) if p.starts_with("/data/algo") => vec!["status", "live.status"],
         _ => vec![],
     }
 }

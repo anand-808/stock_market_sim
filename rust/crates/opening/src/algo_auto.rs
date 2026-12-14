@@ -1466,9 +1466,18 @@ pub struct AlgoAuto {
     charts: Mutex<Option<(ChartBars, ChartBars)>>,
     /// `_frame`: the live chain the last quotes came from (the live simulators read it)
     frame: Mutex<Option<Arc<ChainFrame>>>,
-    // TODO(part 2): `live: Mutex<Option<algo_live::LiveSims>>` (made on first use, `_live`) and `_drows`
-    // (the day's 520 days of daily rows and the calendar for `_live_step`, read once a day).
+    /// the profiles' live simulators (algo_live), made on first use (`_live`)
+    live: Mutex<Option<crate::algo_live::LiveSims>>,
+    /// `_drows`: the day's 520 days of daily rows and the calendar for `_live_step`, read once a day
+    drows: Mutex<Option<LiveRows>>,
+    /// what the multi-day model reads from the ranker (the desk sets it; without it that model offers nothing)
+    kit: Mutex<Option<Arc<dyn crate::algo_live::RankKit>>>,
 }
+
+/// The engine's estimator, clock and holidays.
+type EngineParts = (Option<Arc<dyn StrikePicker>>, Option<Arc<dyn TauClock>>, Holidays);
+/// `_drows`: (day, daily rows, calendar events).
+type LiveRows = (NaiveDate, Arc<Vec<dcore::trained::HistoryBar>>, Arc<Vec<dcore::model::Event>>);
 
 impl AlgoAuto {
     pub fn new(cfg: Settings, clock: Option<Box<dyn Fn() -> Dt + Send + Sync>>) -> Self {
@@ -1493,7 +1502,15 @@ impl AlgoAuto {
             busy: Mutex::new(()),
             charts: Mutex::new(None),
             frame: Mutex::new(None),
+            live: Mutex::new(None),
+            drows: Mutex::new(None),
+            kit: Mutex::new(None),
         }
+    }
+
+    /// The ranker helpers the live simulators' multi-day model reads (set before the first step).
+    pub fn set_rank_kit(&self, kit: Arc<dyn crate::algo_live::RankKit>) {
+        *self.kit.lock() = Some(kit);
     }
 
     /// `live_status`: what the profile simulators did last.
@@ -1511,10 +1528,8 @@ impl AlgoAuto {
     }
 
     /// `self.live is not None`: whether the profile simulators were made.
-    // TODO(part 2): `self.live.lock().is_some()` once algo_live is ported; until then the half-minute check
-    // never starts.
     pub fn live_made(&self) -> bool {
-        false
+        self.live.lock().is_some()
     }
 
     pub fn status(&self) -> Value {
@@ -1948,55 +1963,177 @@ impl AlgoAuto {
 
     // ---- the profiles' live simulators (paper; trades are taken directly, nothing to approve)
 
+    /// `_live`: the profile simulators, made on first use (with the engine's holidays).
+    fn live<'a>(&'a self, state: &dyn AlgoDesk) -> PyResult<parking_lot::MappedMutexGuard<'a, crate::algo_live::LiveSims>> {
+        let mut slot = self.live.lock();
+        if slot.is_none() {
+            self.ensure_engine(state)?;
+            let holidays = self.engine.lock().as_ref().map(|e| e.holidays.clone()).unwrap_or_default();
+            let store = Self::store_of(state)?;
+            *slot = Some(crate::algo_live::LiveSims::new(store.shared_conn(), &self.cfg, holidays, self.kit.lock().clone())?);
+        }
+        Ok(parking_lot::MutexGuard::map(slot, |s| s.as_mut().expect("made above")))
+    }
+
+    /// The engine's estimator, clock and holidays.
+    fn engine_parts(&self) -> EngineParts {
+        match self.engine.lock().as_ref() {
+            Some(e) => (e.est.clone(), e.clock.clone(), e.holidays.clone()),
+            None => (None, None, Holidays::default()),
+        }
+    }
+
     /// `_live_step`: one minute of the profile simulators, every day whether or not the loop is on.
     #[allow(clippy::too_many_arguments)]
     pub fn live_step(
         &self,
-        _state: &dyn AlgoDesk,
-        _now: &Dt,
-        _m1: &Bars,
-        _vx: Option<&Bars>,
-        _daily: Option<&Resampled>,
-        _quote: QuoteFn<'_>,
-        _expiries: Option<&[NaiveDate]>,
+        state: &dyn AlgoDesk,
+        now: &Dt,
+        m1: &Bars,
+        vx: Option<&Bars>,
+        daily: Option<&Resampled>,
+        quote: QuoteFn<'_>,
+        expiries: Option<&[NaiveDate]>,
     ) {
-        // TODO(part 2): as Python: read `_drows` once a day (store.daily_bars of the last 520 days and
-        // store.events_between(today - 7, today + 40)), call algo_live::live_step(self._live(state), now, m1, vx,
-        // daily, self.frame(), quote, expiries, eng.est, eng.clock, drows, self.events(state, now), calendar,
-        // eng.holidays, cfg) and set live_status to {"state": "running", "at": ..., "message": out.skipped or
-        // ("" with a frame, else "no live option chain this minute: no entries")}, or {"state": "error", "at":
-        // ..., "message": "<Kind>: <text>"} when it fails. Until then live_status keeps its last value.
+        let status = match self.live_step_inner(state, now, m1, vx, daily, quote, expiries) {
+            Ok(skipped) => {
+                let message = skipped.unwrap_or_else(|| {
+                    if self.frame().is_some() { String::new() } else { "no live option chain this minute: no entries".into() }
+                });
+                json!({"state": "running", "at": dt_iso_seconds(now), "message": message})
+            }
+            Err(err) => {
+                log::error!("live simulators step failed: {}", err.described());
+                json!({"state": "error", "at": dt_iso_seconds(now), "message": err.described()})
+            }
+        };
+        self.set_live_status(status);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn live_step_inner(
+        &self,
+        state: &dyn AlgoDesk,
+        now: &Dt,
+        m1: &Bars,
+        vx: Option<&Bars>,
+        daily: Option<&Resampled>,
+        quote: QuoteFn<'_>,
+        expiries: Option<&[NaiveDate]>,
+    ) -> PyResult<Option<String>> {
+        let store = Self::store_of(state)?;
+        let today = now.naive_local().date();
+        let rows = {
+            let mut slot = self.drows.lock();
+            match slot.as_ref() {
+                Some(r) if r.0 == today => r.clone(),
+                _ => {
+                    let drows: Vec<dcore::trained::HistoryBar> = store
+                        .daily_bars(Some(today - Duration::days(520)), Some(today - Duration::days(1)))?
+                        .into_iter()
+                        .map(|b| dcore::trained::HistoryBar {
+                            day: b.day,
+                            open: b.open.unwrap_or(f64::NAN),
+                            high: b.high.unwrap_or(f64::NAN),
+                            low: b.low.unwrap_or(f64::NAN),
+                            close: b.close.unwrap_or(f64::NAN),
+                            vix_close: b.vix_close,
+                            source: b.source.unwrap_or_default(),
+                        })
+                        .collect();
+                    let cal = store.events_between(today - Duration::days(7), today + Duration::days(40), None)?;
+                    let got: LiveRows = (today, Arc::new(drows), Arc::new(cal));
+                    *slot = Some(got.clone());
+                    got
+                }
+            }
+        };
+        self.ensure_engine(state)?;
+        let (est, clock, holidays) = self.engine_parts();
+        let events = self.events(state, now);
+        let mut live = self.live(state)?;
+        let out = crate::algo_live::live_step(
+            &mut live,
+            now,
+            m1,
+            vx,
+            daily,
+            self.frame(),
+            quote,
+            expiries,
+            est.as_deref(),
+            clock.as_deref(),
+            &rows.1,
+            &events,
+            &rows.2,
+            &holidays,
+            &self.cfg,
+        )?;
+        Ok(out.skipped.filter(|s| !s.is_empty()))
     }
 
     /// `_half_check`: open trades of the profile simulators against the live Nifty price and chain, halfway
     /// through the minute (skipped while the minute's step runs: it checks them itself).
-    pub fn half_check(&self, state: &Arc<dyn AlgoDesk>, _now: &Dt) {
+    pub fn half_check(&self, state: &Arc<dyn AlgoDesk>, now: &Dt) {
         let Some(_busy) = self.busy.try_lock() else { return };
-        let (_quote, _) = self.quote_fn(&**state);
-        let Some(_frame) = self.frame() else { return };
-        // TODO(part 2): algo_live::exit_check(self._live(state), now, frame.spot, &frame, quote, eng.est,
-        // eng.clock, eng.holidays, cfg), logging (not raising) a failure.
+        let (quote, _) = self.quote_fn(&**state);
+        let Some(frame) = self.frame() else { return };
+        let got = (|| -> PyResult<()> {
+            self.ensure_engine(&**state)?;
+            let (est, clock, holidays) = self.engine_parts();
+            let live = self.live(&**state)?;
+            let spot = frame.spot;
+            crate::algo_live::exit_check(&live, now, spot, Some(frame), &*quote, est.as_deref(), clock.as_deref(), &holidays, &self.cfg)?;
+            Ok(())
+        })();
+        if let Err(err) = got {
+            log::error!("live simulators half-minute check failed: {}", err.described());
+        }
     }
 
     /// `live_view`: the profile simulators on the Algo page (the desk's view puts it under "live").
-    // TODO(part 2): `self._live(state).view(today)` with its "status" replaced by live_status. Until then the
-    // simulators are not there: no books, and the status.
-    pub fn live_view(&self, _state: &dyn AlgoDesk) -> PyResult<Value> {
-        Ok(json!({"sims": [], "status": self.live_status()}))
+    pub fn live_view(&self, state: &dyn AlgoDesk) -> PyResult<Value> {
+        let today = (self.clock)().with_timezone(&dcore::clock::market_zone(&self.cfg)).date_naive();
+        let mut view = self.live(state)?.view(today)?;
+        view["status"] = self.live_status();
+        Ok(view)
     }
 
     /// `_live_report_lines`: the profile simulators' lines of the day's report ([] when they cannot be read).
-    // TODO(part 2): "Profile simulators (paper):" then per book "{name}: {opened} opened today, today Rs
-    // {today:+,}, open {open} (Rs {open_pnl:+,}), total Rs {net:+,}" from `self._live(state).view(today)`.
-    pub fn live_report_lines(&self, _state: &dyn AlgoDesk, _now: &Dt) -> Vec<String> {
-        vec![]
+    pub fn live_report_lines(&self, state: &dyn AlgoDesk, now: &Dt) -> Vec<String> {
+        let view = match self.live(state).and_then(|l| l.view(now.naive_local().date())) {
+            Ok(v) => v,
+            Err(err) => {
+                log::error!("live simulators report failed: {}", err.described());
+                return vec![];
+            }
+        };
+        let lo = dcore::clock::combine(now.naive_local().date(), NaiveTime::MIN, &self.cfg).timestamp();
+        let mut lines = vec!["Profile simulators (paper):".to_string()];
+        let int = |v: &Value| v.as_i64().unwrap_or(0);
+        for s in view["sims"].as_array().into_iter().flatten() {
+            let opened = ["closed", "positions"]
+                .iter()
+                .flat_map(|k| s[*k].as_array().into_iter().flatten())
+                .filter(|r| r["entry_ts"].as_i64().unwrap_or(0) >= lo)
+                .count();
+            lines.push(format!(
+                "{}: {opened} opened today, today Rs {}, open {} (Rs {}), total Rs {}",
+                s["name"].as_str().unwrap_or(""),
+                crate::util::fmt(int(&s["today"]) as f64, "+,.0f"),
+                int(&s["open"]),
+                crate::util::fmt(int(&s["open_pnl"]) as f64, "+,.0f"),
+                crate::util::fmt(int(&s["net"]) as f64, "+,.0f"),
+            ));
+        }
+        lines
     }
 
-    /// `_live(state).report(sim_id, events)`: one profile book's full report (GET /data/algo/report).
-    // TODO(part 2): LiveSims.report. Until then there is no simulator, so every id is unknown (the ValueError
-    // LiveSims.report raises for one; the page gets a 400 with it).
-    pub fn live_report(&self, _state: &dyn AlgoDesk, sim_id: &str, _events: &Map<String, Value>) -> PyResult<Value> {
-        Err(PyErr::value(format!("no simulator {}", py_repr_str(sim_id))))
+    /// `_live(state).report(sim_id, events)`: one profile book's full report (GET /data/algo/report), today
+    /// from the loop's clock.
+    pub fn live_report(&self, state: &dyn AlgoDesk, sim_id: &str, events: &Map<String, Value>) -> PyResult<Value> {
+        let today = (self.clock)().with_timezone(&dcore::clock::market_zone(&self.cfg)).date_naive();
+        self.live(state)?.report(sim_id, events, today)
     }
 
     /// `_report`: the day's report after the close.

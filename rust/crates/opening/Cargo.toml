@@ -9,6 +9,7 @@ dcore = { path = "../core" }
 quant = { path = "../quant" }
 store = { path = "../store" }
 misc = { path = "../misc" }
+strat = { path = "../strat" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }

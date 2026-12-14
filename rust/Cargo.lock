@@ -612,6 +612,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "store",
+ "strat",
 ]
 
 [[package]]

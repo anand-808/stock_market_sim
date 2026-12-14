@@ -342,7 +342,11 @@ impl DeskState {
         };
         let state = Arc::new_cyclic(|me| DeskState {
             opening_auto: Arc::new(OpeningAuto::new(cfg.clone(), Some(boxed(&clock)))),
-            algo_auto: Arc::new(AlgoAuto::new(cfg.clone(), Some(boxed(&clock)))),
+            algo_auto: {
+                let a = AlgoAuto::new(cfg.clone(), Some(boxed(&clock)));
+                a.set_rank_kit(Arc::new(crate::algo_kit::DeskRankKit));
+                Arc::new(a)
+            },
             option_minutes: Arc::new(OptionMinutesAuto::new(&cfg, Some(boxed(&clock)))),
             credit_shadow: Arc::new(CreditShadow::new(&cfg, Some(boxed(&clock)))),
             credit_lock: Arc::new(Mutex::new(())),

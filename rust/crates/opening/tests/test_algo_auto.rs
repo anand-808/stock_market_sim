@@ -212,7 +212,13 @@ fn switched_off_loop_still_reads_the_bars_for_the_live_books() {
     let desk: Arc<dyn AlgoDesk> = fake.clone();
     let auto = AlgoAuto::new(cfg(), None);
     assert_eq!(auto.live_status(), json!({"state": "waiting", "message": "runs on trading days from 09:16"}));
-    assert_eq!(auto.live_view(desk.as_ref()).unwrap(), json!({"sims": [], "status": auto.live_status()}));
+    assert!(!auto.live_made());
+    // the page makes the books on first use: every profile's, empty, with the loop's status
+    let view = auto.live_view(desk.as_ref()).unwrap();
+    assert!(auto.live_made());
+    assert_eq!(view["sims"].as_array().unwrap().len(), opening::algo_live::sims().len());
+    assert_eq!(view["status"], auto.live_status());
+    assert_eq!(view["models"], Value::Null);
     auto.save_settings(&fake.store.conn(), Some(false), None, None).unwrap();
     let now = localize_naive(naive("2026-12-14T10:05:04"), &cfg());
     auto.run(&desk, &now);
@@ -223,10 +229,15 @@ fn switched_off_loop_still_reads_the_bars_for_the_live_books() {
     assert!(auto.frame().is_none());
     let view = auto.live_view(desk.as_ref()).unwrap();
     assert_eq!(view["status"], st);
-    assert_eq!(view["sims"], json!([]));
-    // until the books are ported every id is unknown (a ValueError: the page gets a 400)
-    let err = auto.live_report(desk.as_ref(), "p5m", &serde_json::Map::new()).unwrap_err();
-    assert_eq!(err.described(), "ValueError: no simulator 'p5m'");
-    assert!(auto.live_report_lines(desk.as_ref(), &now).is_empty());
-    assert!(!auto.live_made());
+    assert!(view["sims"].as_array().unwrap().iter().all(|s| s["trades"] == 0 && s["open"] == 0));
+    let rep = auto.live_report(desk.as_ref(), "p5m", &serde_json::Map::new()).unwrap();
+    assert_eq!(rep["id"], "p5m");
+    assert_eq!(rep["trades"], json!([]));
+    // an unknown book is a ValueError (the page gets a 400)
+    let err = auto.live_report(desk.as_ref(), "zz9", &serde_json::Map::new()).unwrap_err();
+    assert_eq!(err.described(), "ValueError: no simulator 'zz9'");
+    let lines = auto.live_report_lines(desk.as_ref(), &now);
+    assert_eq!(lines[0], "Profile simulators (paper):");
+    assert_eq!(lines[1], "Profile 1: 0 opened today, today Rs +0, open 0 (Rs +0), total Rs +0");
+    assert_eq!(lines.len(), 1 + opening::algo_live::sims().len());
 }
