@@ -80,6 +80,7 @@ def test_stop_first_when_both_inside_a_bar_and_gaps_fill_at_the_open():
     row = t.iloc[0]
     assert row["reason"] == "stop" and row["prem_out"] == 80.0
     mkt2 = market([24000.0, 24000.0, 23950.0])
+    mkt2.o, mkt2.h, mkt2.l = mkt2.o.copy(), mkt2.h.copy(), mkt2.l.copy()   # pandas 3 gives read-only views
     mkt2.o[33], mkt2.h[33], mkt2.l[33] = 23950.0, 23950.0, 23940.0   # bar 33 opens below the stop
     t2 = simulate(one_signal_rule(Exits(stop_atr=1.0, target_r=2.0, trail_after_r=None, premium_stop=None)),
                   mkt2, setup())
