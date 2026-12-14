@@ -44,7 +44,14 @@ def main(which) -> None:
         name = PROFILES[n]["name"] + (" · BTST v2" if v2 else "")
         others = [{"name": PROFILES[k]["name"], "net": PROFILES[k]["test"]["net"], "n": PROFILES[k]["test"]["trades"]}
                   for k in sorted(PROFILES) if k != n and PROFILES[k].get("test")]
-        out = {"name": name, "profile": PROFILES[n], "v1": P.get("v1"), "btst_model": P.get("btst_model", "BTST"), "profile1": PROFILES[1], "others": others,
+        prof = PROFILES[n]
+        if v2 and "btst" in prof.get("pieces", {}):
+            prof = dict(prof, pieces=dict(prof["pieces"], btst=dict(
+                prof["pieces"]["btst"], model="BTST v2 model, MLP",
+                what="the best choice at 15:00, 15:15 or 15:25 (first slot that clears the bar), reading the last hour, "
+                     "4-hour support and resistance zones, Fibonacci levels, global markets, events and streaks",
+                exits="stop half a daily ATR on Nifty, target 2-4R, out by 09:30 the next session")))
+        out = {"name": name, "profile": prof, "v1": P.get("v1"), "btst_model": P.get("btst_model", "BTST"), "profile1": PROFILES[1], "others": others,
                **{k: P[k] for k in ("chosen", "sel", "test", "periods", "alone", "grid_top", "combos", "trades", "all",
                                     "years")},
                "min_buying": P.get("min_buying", 0), "need_intraday": P.get("need_intraday", 0),

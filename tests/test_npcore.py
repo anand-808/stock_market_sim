@@ -65,3 +65,28 @@ def test_pandas_ewm_gaps_are_aged():
     ref = pd.Series(x).ewm(alpha=0.3, adjust=False, min_periods=2).mean().to_numpy()
     got = npcore._ewm_alpha(x, 0.3, 2)
     assert np.allclose(np.nan_to_num(ref, nan=-1), np.nan_to_num(got, nan=-1), atol=1e-12)
+
+
+def test_shared_feature_panel_is_computed_once_and_equal():
+    import numpy as np
+
+    from optionselling import npcore
+    ts = np.arange(np.datetime64("2026-12-10T09:15"), np.datetime64("2026-12-10T15:30"), np.timedelta64(1, "m"))
+    rng = np.random.default_rng(3)
+    c = 25000 + np.cumsum(rng.normal(0, 5, len(ts)))
+    b = npcore.Bars(ts, c, c + 3, c - 3, c)
+    calls = []
+    real = npcore.feature_panel
+    try:
+        npcore.feature_panel = lambda *a, **k: calls.append(1) or real(*a, **k)
+        p1 = npcore.shared_feature_panel(b)
+        p2 = npcore.shared_feature_panel(npcore.Bars(ts.copy(), c.copy(), c + 3, c - 3, c.copy()))
+        assert p1 is p2 and len(calls) == 1
+        c2 = c.copy()
+        c2[-1] += 1
+        npcore.shared_feature_panel(npcore.Bars(ts, c2, c2 + 3, c2 - 3, c2))
+        assert len(calls) == 2
+    finally:
+        npcore.feature_panel = real
+    ref = real(b)
+    assert all(np.array_equal(ref[k], p1[k], equal_nan=True) for k in ref)

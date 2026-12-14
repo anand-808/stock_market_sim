@@ -1216,7 +1216,7 @@ def _card(r: dict) -> dict:
 def live_step(sims_: LiveSims, now: datetime, m1: Bars, vix: Bars | None, daily: Resampled | None, frame, quote,
               expiries, est, clock, daily_rows, risk_events, cal_events, holidays, cfg: Settings = DEFAULT) -> dict:
     """One minute: bars cut to the last complete one (as AlgoEngine.step), the panel, then the simulators."""
-    from .npcore import feature_panel
+    from .npcore import shared_feature_panel
     now = localize(now, cfg)
     minute_now = np.datetime64(now.replace(tzinfo=None, second=0, microsecond=0), "m")
     done = np.flatnonzero(m1.ts < minute_now)
@@ -1230,7 +1230,7 @@ def live_step(sims_: LiveSims, now: datetime, m1: Bars, vix: Bars | None, daily:
     if vix is not None:
         keep = vix.ts + np.timedelta64(4, "m") < minute_now
         vix = Bars(vix.ts[keep], vix.o[keep], vix.h[keep], vix.l[keep], vix.c[keep]) if keep.any() else None
-    p = feature_panel(m1, vix, daily=daily)
+    p = shared_feature_panel(m1, vix, daily=daily)
     ctx = Ctx(now, m1, p, len(m1) - 1, spot, quote, expiries, frame, est, clock, daily, daily_rows, risk_events,
               holidays, cfg, cal_events)
     out = sims_.step(ctx)

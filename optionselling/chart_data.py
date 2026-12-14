@@ -37,6 +37,7 @@ NIFTY_CODE = "NIDX_40000001"
 VIX_CODE = "NIDX_40000107"
 FULL_DAY = 370                 # a stored day with at least this many 1-minute bars counts as complete
 TODAY_REFRESH_SECONDS = 20.0
+PAST_RETRY_SECONDS = 1800.0    # a past day the download left short is asked for again after this long, not every minute
 LINKS = {
     "groww": "https://groww.in/charts/indices/nifty",
     "groww_options": "https://groww.in/options/nifty",
@@ -59,6 +60,8 @@ class ChartBars:
         self.full_day = FULL_DAY // self.interval
         self.lock = lock if lock is not None else _NoLock()
         self._today_fetched = 0.0
+        self._past_tried: dict[date, float] = {}    # past day -> when its download last came back short
+        self._complete: dict[date, list[tuple]] = {}  # complete past days, kept in memory (they no longer change)
         with self.lock, self.conn:
             self.conn.executescript(SCHEMA)
 
@@ -124,15 +127,31 @@ class ChartBars:
         """(bars of the last `count` sessions as (ts, o, h, l, c), the sources they came from)."""
         now = now or now_local(self.cfg)
         out, sources = [], set()
-        for day in self.days(count, now):
-            have = self.stored(day)
+        wanted = self.days(count, now)
+        for day in list(self._complete):
+            if day not in wanted:
+                del self._complete[day]
+        for day in wanted:
             is_today = day == now.date()
-            stale = is_today and _time.monotonic() - self._today_fetched > TODAY_REFRESH_SECONDS
-            if len(have) < self.full_day and (not is_today or stale):
+            have = self._complete.get(day) if not is_today else None
+            if have is not None:
+                sources.add("indstocks")
+                out.extend(have)
+                continue
+            have = self.stored(day)
+            clock = _time.monotonic()
+            stale = is_today and clock - self._today_fetched > TODAY_REFRESH_SECONDS
+            retry = not is_today and clock - self._past_tried.get(day, -PAST_RETRY_SECONDS) >= PAST_RETRY_SECONDS
+            if len(have) < self.full_day and (stale or retry):
                 if is_today:
-                    self._today_fetched = _time.monotonic()
+                    self._today_fetched = clock
                 if self._fetch(day):
                     have = self.stored(day)
+                if not is_today and len(have) < self.full_day:
+                    self._past_tried[day] = clock
+            if not is_today and len(have) >= self.full_day:
+                self._complete[day] = have
+                self._past_tried.pop(day, None)
             if have:
                 sources.add("indstocks")
             else:

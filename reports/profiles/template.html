@@ -353,6 +353,12 @@ function choose() {
   const MN = {all: "", hedged: " hedged", buying: " buying only"};
   const ST = (x, k) => x === "intraday" && k[2] === "all" ? " (every signal)" : "";
   const nm = (g) => ["intraday", "btst", "multiday"].filter((x) => g[x] != null).map((x) => `${PN[x]}${MN[g[x][0]]}${ST(x, g[x])} ${g[x][1]}R`).join(" + ") + `, up to ${g.per_day} a day${g.md_open > 1 ? `, ${g.md_open} multi-day open` : ""}`;
+  if (D.v1) {                     // a BTST v2 version: the original's settings kept, nothing searched
+    const orig = D.name.replace(" · BTST v2", "");
+    $("howp").textContent = `Nothing was searched: ${orig}'s chosen settings are kept exactly (${nm(D.chosen)}); only its BTST trades come from BTST v2 (entry 15:00–15:30, out by 09:30 the next session) instead of the first BTST model (15:20, out by 15:15 next day). Both versions run on their own.`;
+    $("choose").innerHTML = `<thead><tr><th class="l">Version</th><th>Trades before</th><th>Net before</th><th>Deepest fall</th><th>Trades in test</th><th>Net in test</th><th>Deepest fall</th></tr></thead><tbody>${row(esc(orig) + " (first BTST model)", D.v1.sel, D.v1.test)}${row(esc(D.name), D.sel, D.test, true)}</tbody>`;
+    return;
+  }
   const g = D.grid_top[0];
   const isChosen = (a) => g[a.piece] && g[a.piece][0] === a.mode && g[a.piece][1] === a.bar && (a.piece !== "intraday" || g[a.piece][2] === a.style);
   const alone = Object.values(D.alone).filter((a) => isChosen(a) || (a.bar === 0 && (a.piece !== "intraday" || a.style === (g.intraday ? g.intraday[2] : "intraday"))))

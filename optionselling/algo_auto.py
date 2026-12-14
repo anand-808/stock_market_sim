@@ -36,7 +36,7 @@ from .algo_risk import AlgoRiskBook, ClosedTrade, EventTime, RiskLimits, TradePl
 from .charges import DEFAULT_CHARGES, DEFAULT_SLIPPAGE, Charges, Slippage
 from .clock import is_operating_day, localize, now_local
 from .config import DEFAULT, Settings
-from .npcore import Bars, Resampled, daily_bars, feature_panel
+from .npcore import Bars, Resampled, daily_bars, shared_feature_panel
 from .nprules import SIGNALS
 
 log = logging.getLogger(__name__)
@@ -235,7 +235,7 @@ class AlgoEngine:
         if vix is not None:
             keep = vix.ts + np.timedelta64(4, "m") < minute_now
             vix = Bars(vix.ts[keep], vix.o[keep], vix.h[keep], vix.l[keep], vix.c[keep]) if keep.any() else None
-        p = feature_panel(m1, vix, daily=daily)
+        p = shared_feature_panel(m1, vix, daily=daily)
         i = len(m1) - 1
         out["decision_bar"] = str(m1.ts[i])
         for pos in self.rows("status = 'open'"):
