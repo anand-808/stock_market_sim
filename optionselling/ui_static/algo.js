@@ -155,6 +155,7 @@
     pause_drawdown: ["Pause after a fall from the peak (%)", 100],
     max_intraday_trades: ["Trades a day, intraday and multi-day together", 1],
     max_btst_trades: ["BTST trades a day (on top)", 1], max_multiday_open: ["Multi-day positions open at once", 1],
+    max_intraday_open: ["Intraday positions open at once", 1], max_btst_open: ["BTST positions open at once", 1],
     min_reward_risk: ["Minimum reward : risk (every trade)", 1],
     risk_per_trade_overnight: ["Risk per BTST or multi-day trade (% of capital)", 100],
     max_premium_share: ["Premium of one trade, at most (% of capital)", 100],
@@ -178,8 +179,87 @@
     byId("algo-limits-approve").textContent = (d.settings || {}).limits_approved ? "Withdraw approval" : "Approve these limits";
   }
 
+  // ---- profile simulators (algo_live): one paper book per profile, Profile 5 split in five
+  let liveSel = null;
+  const PIECE = { intraday: "Intraday model", btst: "BTST model", multiday: "Multi-day model" };
+  const pct = (v) => (v === null || v === undefined ? "—" : num(v, 1) + "%");
+  const legsText = (r) => (r.legs || []).map((g) => esc(g.leg) + " @" + num(g.in, 2) +
+    (g.now !== null && g.now !== undefined ? " → " + num(g.now, 2) : "")).join("<br>");
+  const levels = (r) => r.stop !== null && r.stop !== undefined
+    ? `Nifty stop ${num(r.stop)} · target ${num(r.target)}${r.trail ? " · trailing" : ""}`
+    : `P&amp;L stop ${signed(r.pnl_stop)} · target ${signed(r.pnl_target)}`;
+  const what = (r) => `${esc(r.name)}${r.side ? (r.side > 0 ? " · up" : " · down") : ""}`;
+
+  function drawLive(lv) {
+    const st = byId("algo-live-state");
+    if (!st) return;
+    if (!lv || lv.error) {
+      st.textContent = "Error";
+      byId("algo-live-msg").textContent = lv && lv.error ? lv.error : "Not available.";
+      return;
+    }
+    const s = lv.status || {};
+    st.textContent = ({ running: "Running", waiting: "Waiting", error: "Error", "no data": "No data" }[s.state] || s.state || "—");
+    const models = lv.models ? Object.keys(lv.models).filter((k) => !lv.models[k]) : [];
+    byId("algo-live-msg").textContent = [s.message, s.at ? `checked ${String(s.at).slice(11, 19)}` : "",
+      models.length ? `model not loaded: ${models.join(", ")}` : ""].filter(Boolean).join(" · ");
+    const sims = lv.sims || [];
+    if (!sims.length) return;
+    if (!liveSel || !sims.some((x) => x.id === liveSel)) liveSel = sims[0].id;
+    byId("algo-live-summary").innerHTML = "<tr><th class=\"left\">Book</th><th>Trades</th><th>Won</th><th>Net</th>" +
+      "<th>Today</th><th>Open</th><th>Open P&amp;L</th><th>Worst fall</th><th class=\"left\">Report</th></tr>" + sims.map((x) => `<tr data-sim="${esc(x.id)}"
+        class="${x.id === liveSel ? "sel" : ""}"><td class="left"><a href="/algo-report?sim=${encodeURIComponent(x.id)}"><b>${esc(x.name)}</b></a></td><td>${num(x.trades)}</td>
+        <td>${pct(x.won)}</td><td class="${cls(x.net)}">${signed(x.net)}</td><td class="${cls(x.today)}">${signed(x.today)}</td>
+        <td>${num(x.open)}</td><td class="${cls(x.open_pnl)}">${x.open ? signed(x.open_pnl) : "—"}</td>
+        <td class="${cls(x.dd)}">${signed(x.dd)}</td><td class="left"><a href="/algo-report?sim=${encodeURIComponent(x.id)}">Full report →</a></td></tr>`).join("");
+    byId("algo-live-tabs").innerHTML = sims.map((x) => `<button type="button" role="tab" data-sim="${esc(x.id)}"
+      aria-selected="${x.id === liveSel}">${esc(x.name)}</button>`).join("");
+    const x = sims.find((y) => y.id === liveSel);
+    byId("algo-live-rules").innerHTML = `Rules: ${esc(x.rules)} · <a href="/algo-report?sim=${encodeURIComponent(x.id)}"><b>Open ${esc(x.name)}'s full report</b></a> (calendar, every trade's details, decisions by day)`;
+    byId("algo-live-tiles").innerHTML = [
+      tile("Capital", rs(x.capital)), tile("Net (closed)", signed(x.net), cls(x.net)),
+      tile("Today", signed(x.today), cls(x.today)), tile("Open P&L", signed(x.open_pnl), cls(x.open_pnl)),
+      tile("Trades closed", num(x.trades)), tile("Won", pct(x.won)), tile("Worst fall", signed(x.dd), cls(x.dd)),
+    ].join("");
+    const op = byId("algo-live-open");
+    op.innerHTML = x.positions.length ? "<tr><th class=\"left\">Opened</th><th class=\"left\">Model · signal</th>" +
+      "<th class=\"left\">Trade</th><th class=\"left\">Legs (in → now)</th><th>Lots</th><th>Risk</th><th>Margin</th>" +
+      "<th>Expected</th><th class=\"left\">Exits</th><th>P&amp;L</th><th class=\"left\">Out by</th></tr>" +
+      x.positions.map((r) => `<tr><td class="left">${hhmm(r.entry_ts)}</td>
+        <td class="left">${esc(PIECE[r.piece] || r.piece)} · ${esc(r.signal)}</td><td class="left">${what(r)}</td>
+        <td class="left algo-legs">${legsText(r)}</td><td>${num(r.lots)}</td><td>${rs(r.risk)}</td><td>${rs(r.margin)}</td>
+        <td>${num(r.pred, 2)}R</td><td class="left">${levels(r)}</td><td class="${cls(r.mark)}">${signed(r.mark)}</td>
+        <td class="left">${hhmm(r.last_ts)}</td></tr>`).join("")
+      : "<tr><td class=\"left note\">No open positions.</td></tr>";
+    const dec = byId("algo-live-decisions");
+    dec.innerHTML = x.decisions.length ? x.decisions.map((d) => `<li><b>${hhmm(d.ts)}</b> ${esc(PIECE[d.piece] || d.piece)}:
+      ${esc(d.text)}</li>`).join("") : "<li class=\"note\">No decision yet. No trade is a normal outcome.</li>";
+    const cl = byId("algo-live-closed");
+    cl.innerHTML = x.closed.length ? "<tr><th class=\"left\">Closed</th><th class=\"left\">Opened</th>" +
+      "<th class=\"left\">Model · signal</th><th class=\"left\">Trade</th><th class=\"left\">Legs (in → out)</th>" +
+      "<th>Lots</th><th class=\"left\">Why</th><th>Net</th><th>R</th></tr>" +
+      x.closed.map((r) => `<tr><td class="left">${hhmm(r.exit_ts)}</td><td class="left">${hhmm(r.entry_ts)}</td>
+        <td class="left">${esc(PIECE[r.piece] || r.piece)} · ${esc(r.signal)}</td><td class="left">${what(r)}</td>
+        <td class="left algo-legs">${legsText(r)}</td><td>${num(r.lots)}</td><td class="left">${esc(r.reason)}</td>
+        <td class="${cls(r.net)}">${signed(r.net)}</td><td>${num(r.r, 2)}</td></tr>`).join("")
+      : "<tr><td class=\"left note\">None yet.</td></tr>";
+  }
+
+  function pickLive(ev) {
+    if (ev.target.closest("a")) return;                 // the report link opens the report
+    const el = ev.target.closest("[data-sim]");
+    if (!el) return;
+    liveSel = el.dataset.sim;
+    if (data) drawLive(data.live);
+  }
+  if (byId("algo-live-tabs")) {
+    byId("algo-live-tabs").addEventListener("click", pickLive);
+    byId("algo-live-summary").addEventListener("click", pickLive);
+  }
+
   function draw(d) {
     data = d;
+    drawLive(d.live);
     drawStatus(d); drawOpen(d.open || []); drawClosed(d.closed || []); drawDecisions(d.decisions || []);
     drawBoard(d.scoreboard || []); drawCredit(d.credit); drawLimits(d);
   }

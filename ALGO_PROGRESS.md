@@ -230,6 +230,138 @@ reward : risk at least 1:2, chosen per trade.
   next to an intraday stop); only the rare multi-day signals were positive (buy +0.24R, sell +0.18R).
 - Not yet in the live engine: algo_auto still runs the old playbook (it gets the new limits).
 
+### 4.5 Free runs and the registered strategies (12 Dec 2026, the user asked: no trade limits, option buying, run the registered strategies, defined 1:2)
+- Free run, every signal (model picks instrument and target among 1:2+ plans, only sizing and margin limit):
+  302 trades, -Rs 74,920 (267 sells -18,067; 35 iron butterflies -56,853); 241 signals skipped for margin.
+- Free run, option buying only: 492 trades, -Rs 87,272 (costs 39,815); intraday buys lose, 2 BTST buys +2,740.
+- Registered strategies (`registered_track` in tools/test_report.py): 60 of the 61 built at every close on NSE
+  closing chains, held to weekly expiry, stop and target at 1:2 checked each close. Buying strategies +Rs 5.6L
+  together (strap +2.09L, long call +1.00L, long guts +0.92L), selling ones -Rs 7.7L; the ranker picked a short
+  straddle on 60 of 81 days (-71,647). The edge in this period was multi-day option buying, which matches the
+  evidence table (multi-day buys +0.24R since 2018). Idea: daily signals -> multi-day buying strategies.
+
+### 4.6 Multi-day strategy model and a BTST every day (12 Dec 2026, the user asked for both, and "any other test")
+- Why the old ranker always sold: ranker.manage() closes every buying strategy at the next close, so it never saw a
+  buy held for days. `optionselling/multiday_lab.py` holds every strategy (buying and selling) to the weekly expiry
+  with a 1:2 stop and target (risk floor 25 points a lot), on NSE closing chains since March 2019 (both F&O files in
+  Downloads\optionselling_training_data\premium): 91,983 cases over 1,894 sessions (`tools/run_multiday_lab.py
+  simulate|fit`, 2.5 min + 25 s). Walk-forward LightGBM/MLP by year 2021-2026.
+- Model (LightGBM, bar 0R, picked on 2021-25): 406 trades +Rs 2,93,056 in 2021-25 (4 of 5 years up, 2023 -12k),
+  2026 84 trades +24,920 (test window -25,937). 90% of picks selling (short strangle/guts/straddle). Buying only:
+  +42,070 then -2,883. Tests: intraday stops +3.49L / 2026 -10.9k; costs doubled +2.01L; no exits +33k; random
+  strategy -1.94L; always strap/straddle/call/put/short straddle/condor all negative over 2021-25. Bootstrap 5-95%
+  of the 2021-25 total: -16k to +5.6L. Model AUC 0.62 (LightGBM), 0.64 (DL) in the test window.
+- BTST every day (`tools/run_btst_lab.py simulate|fit|report` -> data/lab/btst/report.json, read by make_data):
+  both directions x 4 instruments x 3 targets x trailing at 15:20 on 2,200 sessions, exit by 15:15 next day.
+  DL model bar 0R (picked on 2020-25): +5.52L over 2020-25 (1,131 trades, all sells) but option prices before April
+  2025 are the estimator; 2025 +78.6k, 2026 -25,450 on recorded prices. Forced every day: +4.42L then -46.7k.
+  Buying every day -1.21L (2020-25), -40.7k (2026). Spreads lose (charges).
+- Report: views "Multi-day model", "Multi-day, buying only", "BTST model", "BTST every day" + their tables.
+
+### 4.6b Stops checked during the day (12 Dec 2026, the user saw a -45k multi-day loss on a 3.5k risk)
+- Cause: the multi-day test checked stops only at each close (end-of-day chains) and not on expiry day; a short
+  strangle (3 Nov, risk 3,512) lost 42,276 (-12R). Bad open/high/low prices on thin strikes also gave impossible
+  marks (-66R on a hedged structure).
+- Fix (multiday_lab): the model and the books now use the intraday-stop outcome (r_pess: stop judged at Nifty's day
+  extremes, filled 10% past it or at a gapped open); every booked loss is clamped at the structure's maximum loss
+  at expiry; gap_ok flags structures that cannot lose more than 2R even on a gap.
+- Result (average of LightGBM+MLP, bar 0R): 2021-25 240 trades +1,52,911 (worst -8R), 2026 47 trades +47,991
+  (worst -5R: the 3 Nov strangle, gapped through at the 5 Nov open). Bootstrap 5-95%: +19k to +2.85L. Gap-capped
+  structures only: 2 trades (the model expects no profit from them after costs). Close-only checks for reference:
+  worst -17R.
+
+### 4.7 Stop moved to cost on every model (12 Dec 2026, the user asked; ratio left to Claude)
+- Rule: once a trade is 0.5 / 1 / 1.5 R in profit, the stop moves to cost = the position's P and L back to 0 (the
+  option's entry price, not Nifty's entry level: that lost ~0.6R a fill to theta and slippage). Intraday/BTST
+  (trade_lab BE_LEVELS, columns *_be05/_be10/_be15): armed on the bar after the profit is reached. Multi-day
+  (multiday_lab BE_LEVELS): armed after a close in that profit, then a dip to 0 during a later day exits.
+- Same trades as each model chose; only the exit changes (`tools/run_breakeven_test.py` -> data/lab/breakeven.json).
+  Ratio chosen per model before the test: intraday +1R (free run valid -1.53L vs -1.57L; test -93k vs -75k),
+  BTST +1.5R (2020-25 +5.60L vs +5.52L; 2026 -28.8k vs -25.5k), multi-day +1R (2021-25 +1.90L vs +1.53L; 2026
+  +49.4k vs +48.0k). It helps only the multi-day model; gaps still decide the worst trades.
+
+### 4.8 Profiles (12 Dec 2026)
+- Multi-day model book now exits with the stop moved to cost after a close at +1R (`multiday_lab.BOOK_VARIANT`);
+  intraday and BTST keep no move (it hurt them in the test).
+- `optionselling/algo_profiles.py`: Profile 1 = intraday algo inside the user's limits, 0R bar (test 12 trades,
+  +8,560; saved at the user's request). Profile 2 = `tools/run_profiles.py`: every combination of intraday bar,
+  BTST bar, multi-day bar and trades a day on 1 Jan 2025 - 7 Aug 2026, most profit with deepest fall <= 25% of
+  capital -> multi-day 0R + BTST 0R (+ intraday 0.3R, which almost never fires), <= 2 trades a day: 257 trades
+  +1.41L before, test 51 trades +8,480 (BTST +5,384, multi-day +3,096). Writes data/lab/profiles.json.
+- Next: wire profiles into the desk algo (multi-day and BTST models are lab-only so far; paper only).
+
+### 4.9 Multi-day entries at any time of day; Profile 3 (12 Dec 2026)
+- Multi-day lab enters at 09:20, 11:00, 13:00 and the close (`multiday_lab.SLOTS`, `IntradayEntries`). Inside-day
+  chains are priced by the anchored estimator (yesterday's surface + live Nifty/VIX; checked against NSE closes:
+  median error 0%, middle half -7% to +7%). The entry day's P and L is measured on estimated prices only (entry
+  and that day's estimated close), stops at minute highs/lows; real closes from then on. Features: previous close
+  + gap/move/range/VIX change so far + minute. 366,545 cases; AUC ~0.59. Book picks in time order per slot.
+  2021-25 +3.79L (close-only was +1.90L); 2026 +7.1k (was +49.4k); stop to cost now +1.5R (best on 2021-25).
+  The 3 Feb 2026 gap made one sold strangle lose 24R (close entry, 1 day to expiry).
+  `predicted_close_only.parquet` keeps the old version.
+- Profile 2 rebuilt: multi-day 0.25R + BTST 0R, every instrument, <= 1 trade a day: before +1.61L, test 45 trades +7,711.
+- Profile 3 (`run_profiles.py 3`, data/lab/profile3.json): hedged only, >= 20% buying -> BTST buying only 0R +
+  multi-day hedged 0R, <= 2 a day: before 85 trades +76,186 (deepest fall -28k, worst -2R, 86% buying), test
+  8 trades +23,321 (two winners of +10k and +15.7k carry it). Reports: reports/profiles/make_data.py -> profile2/, profile3/.
+
+### 4.10 Profiles 1-4 with every year since 2021 (12 Dec 2026)
+- Intraday trade model now has walk-forward predictions for 2021-2024 too (`run_trade_lab.py years` ->
+  predicted_years.parquet, AUC 0.58-0.61), so every profile is booked from 2021 (`run_profiles.py`, years table).
+- Profile 1 (own report): each year booked fresh with the user's limits: 2021 +15.2k, 2022 -0.9k, 2023 +22.4k,
+  2024 +1.9k, 2025 +1.5k, 2026 -10.7k (test +8,560).
+- Profile 2 settings (chosen on 2025-Aug 2026) made money every year 2021-2025 (+1.76L, +94k, +1.18L, +82k, +1.56L);
+  2026 +13k. Profile 3 lost 2021-2024 (-37k): its test is probably luck.
+- Profile 4: Profile 2 + intraday model on every signal above 0.1R, <= 3 a day, chosen on 2021-Aug 2026 with a
+  deepest fall at most 10% deeper than Profile 2 alone (no intraday addition stays within 25% of capital):
+  +6.81L vs +6.20L, fall -66k vs -62k; 2026 -1.5k; test 48 trades +11,360. 2-3 multi-day positions open did not help.
+- Reports: reports/profiles/template.html + make_data.py -> reports/profile1..4 (artifacts in memory).
+
+## Roadmap after the model review (12 Dec 2026, the user asked to record every task)
+Review findings (out-of-sample, tools in this session): the intraday model has no edge (its best-scored tenth
+still -0.04R after costs; about 0 before costs; spreads cost 0.3-0.5R a trade intraday). BTST made +0.18R a trade
+on estimated option prices before April 2025 and -0.04R on real prices since: doubtful. The multi-day model ranks
+well on real closing prices: selling +0.38R a trade (best-scored fifth) but a gap cost 24R once; buying -0.16R.
+"Almost 0 loss" is not reachable; the aim is no single loss past 1-2R, capped bad stretches, and trading only where
+a model is proven.
+
+Tasks, in order (status in brackets):
+1. [done, not adopted] Open interest features from NSE's daily F&O files (optionselling/oi_features.py ->
+   data/lab/oi_features.parquet, 14 inputs: PCR, OI flow / build, call / put walls, fresh writing, max pain, wall
+   room, futures OI build-up; the close's OI for close / 15:20 entries, the session before's otherwise). Added to all
+   three models (fit_oi stages; tools/compare_oi.py). Result: no reliable edge. Multi-day with OI was no better than
+   the same OI shuffled across days (a placebo) once the network averaged 5 seeds; BTST got worse (5.2L -> 2.7L
+   before the test, the session before's OI no better, so not a leak); intraday unchanged. Simple rules agree: sold
+   strikes beyond the OI walls lose big less often (3.4% vs 5.0% of trades past -1.5R) but average less; PCR and
+   futures build-up move R by under 0.05R. Profiles 1-4 rerun with OI (OI=... run_profiles.py -> profile*_oi.json):
+   all worse (2021-25 P2 6.24L -> 2.92L, P4 6.94L -> 3.28L; test P1 -9.1k, P2 +4.9k, P3 1 trade, P4 +1.6k).
+   The saved profiles stay on the models without OI.
+   Found on the way: the multi-day book swings a lot with tiny input changes (the placebo alone moved its 2021-25 net
+   from 1.5L to 3.1L): its results carry much luck. fit_predict(dl_seeds=...) averages the network over seeds;
+   using it for every model and re-choosing the profiles on the steadier predictions is a candidate next task.
+2. [todo] Multi-day selling as the core, always hedged (strangle -> iron condor, straddle -> iron butterfly; test
+   wing widths), no entry the session before expiry.
+3. [todo] Nifty 50 breadth and heavyweight features (advances / declines, HDFC Bank, Reliance, ICICI, Infosys,
+   TCS moves); daily history from Kite.
+4. [todo] Volatility shape: IV skew across strikes, term structure across expiries, futures basis.
+5. [todo] Re-test BTST on real-price months only (April 2025 on) before trusting it; intraday model kept as research,
+   not traded.
+6. [todo] Risk guards: daily and monthly loss limits per profile, a kill-switch when the last 20-30 trades fall
+   below the tested range, regime gating.
+7. [todo] Shadow the chosen profile on the server (paper only) for 2-3 months; keep recording intraday option
+   prices and OI (the desk's recorder) so later tests run on real data.
+8. [low] Chart-pattern recognition: the models already see 67 indicator inputs; image / pattern models are unlikely
+   to add, try only after 1-4.
+
+### Exits on option prices instead of Nifty's level (12 Dec 2026, the user asked after a BTST sale gave back +2.3k)
+- Intraday and BTST directional trades set stop and target on Nifty (target 2-4 x the stop distance); the 15:20
+  condor / butterfly and the multi-day model already exit on the position's rupee P and L.
+- Test (`tools/run_px_exit_test.py`, outcomes_px.parquet from the labs' simulate_px; same trades the models chose,
+  only the exit changed): BTST (all sales) 2020-25 / 2026 to 7 Aug / test: Nifty level +5.52L / -29k / +3.9k;
+  option-level stop and target +5.17L / -38k / +16.3k; capped at 50% of the premium +5.37L / -49k / +10.2k; Nifty
+  stop + take profit at 50% of the premium +5.61L / -39k / +0.3k (wins more often, 59% vs 57%, but cuts the 647
+  sales that decay to the 15:15 exit). Intraday: no better (free run about the same, worse inside the limits).
+  Not adopted. The 21 Aug sale would have made +1,951 instead of -2,702 with the 50% take-profit.
+
 ## Where to resume (12 Dec 2026, 11:30 IST)
 - Report: `python tools/test_report.py --server-db <copy of desk.db>` then `python reports/algo_test_2026/make_data.py`;
   artifact https://claude.ai/artifact/De7opadChnPCV4DWzSGuRp (slug 665c60e7-043c-4b2d-a5bd-cc1b6088cab7).
@@ -240,3 +372,35 @@ reward : risk at least 1:2, chosen per trade.
 - After a few closes: `python tools/pull_option_minutes.py`, then rerun `tools/run_lab.py gate` with the new days.
 - Fixed 12 Dec: Telegram getUpdates sent `hedge` instead of `offset` (read messages came back again).
 - Then: the overnight plan for swing trades, a Telegram off command, Phase 5 after your compliance check (5.0).
+
+## Live profile simulators and Profile 5 (13 Dec 2026)
+
+The user asked for Profile 5 (every model on its own, no trade-count rules) and a live paper simulator for every
+profile on the Algo page, running every trading day from 14 Dec. Trades are taken directly (no Telegram approval);
+Telegram gets one line per book in the 15:35 report.
+
+* Models: the three final models were refitted on everything up to 12 Dec 2026 (stage `final` of each lab) and
+  exported to numpy (`optionselling/live_models.py`, files in `optionselling/trained/algo_models/`): the server has
+  no pandas, LightGBM or torch. Checked against the originals: LightGBM 0 difference, the networks within 3e-7.
+* Engine: `optionselling/algo_live.py`, called each minute from the algo loop (whether or not the main paper loop is
+  on). The intraday model scores the six intraday rules' signals 09:30-14:30 and at 15:20 the four daily rules (BTST
+  and multi-day holds) and the condor / butterfly; the BTST model scores both directions at 15:20; the multi-day
+  model scores the 61 strategies at 09:20, 11:00, 13:00 and 15:28 on the live chain. The numpy daily rules and daily
+  inputs were checked equal to the lab's pandas ones (40 of 40 signals on a test series).
+* Books: Profiles 1-4 by their saved rules (`algo_profiles.PROFILES[n]["live"]`); Profile 5 as five books of Rs 2.5
+  lakh each: intraday model, BTST model, multi-day model, naked selling (every model's single sold options) and naked
+  buying (single bought options). Tables live_trades / live_decisions / live_state in the desk database.
+* Exits: Nifty stop / target / trailing stop on the live 1-minute candles' highs and lows; premium stop, condor and
+  multi-day P and L stops on the live chain's mid each minute; multi-day target, move to cost (+1.5R) and expiry at
+  the close. Fills at the mid with the backtests' slippage and charges.
+* Differences from the backtests: entries at the live mid; the 15:20 daily rules read earlier days' full bars (the
+  lab cut every day at 15:20); the multi-day entries inside the day use the live chain (the lab used yesterday's
+  surface); exits at the mid of the minute the level was crossed.
+* Naked sales in the multi-day model need a credit of about 50 points (the lab's minimum stop of 25 points a lot
+  and a 2R target within the credit), so far-from-the-money one-day sales are skipped, as in the backtest.
+* 14 Dec 2026: exits are also checked halfway through every minute (user asked for every 30 seconds): open trades
+  against the live Nifty price (websocket tick) and the live chain's mid; Nifty stop / target, premium stop, condor and
+  multi-day P and L stops. Entries stay on the minute close (the models read completed candles). Multi-day trades now
+  use Nifty's 65 lot (the desk's default unit_multiple is still 75).
+* 14 Dec 2026: BTST v2 (entry 15:00-15:30, out by 09:30; last hour, 4-hour zones, Fibonacci, global/events/crisis,
+  streaks) tested and deployed as separate live books (p2v2, p3v2, p4v2, p5v). Results in BTST_V2_RESULTS.md.

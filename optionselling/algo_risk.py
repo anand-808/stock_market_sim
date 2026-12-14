@@ -33,6 +33,8 @@ class RiskLimits:
     max_intraday_trades: int = 3     # trades a day other than the BTST: intraday and multi-day together
     max_btst_trades: int = 1
     max_multiday_open: int = 1       # multi-day positions open at once
+    max_intraday_open: int = 1       # intraday positions open at once
+    max_btst_open: int = 1           # BTST positions open at once
     min_reward_risk: float = 2.0     # planned reward : risk of every trade
     risk_per_trade_overnight: float = 0.02
     max_premium_share: float = 0.25
@@ -153,14 +155,14 @@ class AlgoRiskBook:
         if plan.style == "btst":
             if self.opened_today.get("overnight", 0) >= lim.max_btst_trades:
                 return False, "today's BTST trade is already used"
-            if "btst" in self.open_styles:
+            if self.open_styles.count("btst") >= lim.max_btst_open:
                 return False, "a BTST position is already open"
         else:
             if self.opened_today.get("intraday", 0) >= lim.max_intraday_trades:
                 return False, f"already {lim.max_intraday_trades} trades today"
             if plan.style == "swing" and self.open_styles.count("swing") >= lim.max_multiday_open:
                 return False, "a multi-day position is already open"
-            if plan.style == "intraday" and "intraday" in self.open_styles:
+            if plan.style == "intraday" and self.open_styles.count("intraday") >= lim.max_intraday_open:
                 return False, "an intraday position is already open"
         if plan.gain_per_unit <= 0:
             return False, "no target: every trade needs a planned reward"
