@@ -4,6 +4,7 @@ year); 2026 is predicted once, for the chosen one.
   python tools/run_multiday_tune.py search            # every candidate, 2021-25 -> data/lab/multiday/tune.parquet
   python tools/run_multiday_tune.py table             # their scores
   python tools/run_multiday_tune.py final "NAME|NAME" [--fits]  # fresh seeds, 2021-26, against the live recipe -> multiday_tune.json
+  python tools/run_multiday_tune.py live              # the books with the desk's rules, and the desk's model (multiday_v2)
 
 Scores use the live exits and the live sizing (2% of Rs 2.5 lakh, whole lots; a pick whose lot risks more is skipped). Every
 candidate trades as often as the live model does at its bars 0 and 0.25: the bar is the prediction cleared by the same share of
@@ -129,6 +130,7 @@ def net_fit(X, K, Y, w, tr, va, al, cf, seed):
                 elif ep + 1 - best_ep >= 4:
                     break
         net.eval()
+        net.scale = (mu.double().cpu().numpy(), sd.double().cpu().numpy())        # for the export
         return net, inp, best_ep
     eps = fit(tr, 40, va)[2]
     net, inp, _ = fit(al, max(eps, 2))
@@ -137,6 +139,7 @@ def net_fit(X, K, Y, w, tr, va, al, cf, seed):
         i = torch.from_numpy(np.flatnonzero(mask)).to(dev)
         with torch.no_grad():
             return np.concatenate([net(inp(j))[:, 0].cpu().numpy() for j in i.split(65536)])
+    predict.net = net
     return predict, eps
 
 
@@ -318,8 +321,69 @@ def final(names: list[str], afford: bool) -> None:
     (LAB / "multiday_tune.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
 
 
+LIVE = "several exits"
+LIVE_BAR = 0.31                    # trades as often as the first model did above 0.25R
+
+
+def live() -> None:
+    """The books as the desk runs them, first model against the second, and the second one exported (multiday_v2)."""
+    df = load()
+    for tag, name in (("first", "live recipe"), ("second", LIVE)):
+        got = predict(df, name, range(2021, 2027), FRESH)
+        df[f"p_{tag}"] = np.mean(list(got.values()), axis=0)
+    df[["day", "slot", "key", "risk", "r_live", "p_first", "p_second"]].to_parquet(OUT / "predicted_v2.parquet")
+    one = df["legs_json"].map(lambda x: len(json.loads(x)) == 1 and json.loads(x)[0]["s"])
+    hedged = np.isfinite(df["max_loss"])
+    fits = df["risk"] <= LIMIT
+    for book, rows, old_bar, new_bar in (("Profiles 2 and 4", fits | True, 0.25, LIVE_BAR), ("Profile 5 multi-day", fits | True, 0.0, 0.0),
+                                         ("Profile 3 (hedged only)", hedged, 0.0, 0.0)):
+        for tag, bar in (("first", old_bar), ("second", new_bar)):
+            d = df[rows & (fits if tag == "second" else True)]
+            out = []
+            for per, (lo, hi) in PERIODS.items():
+                t = ml.run_book(d[d["day"].between(lo, hi)], f"p_{tag}", bar, variant="_live")
+                net = np.array([x["net"] for x in t]) if t else np.zeros(1)
+                eq = np.cumsum(net)
+                out.append(f"{per}: n {len(t):3d} net {eq[-1]:9,.0f} fall {(eq - np.maximum.accumulate(np.r_[0.0, eq])[1:]).min():8,.0f} worst {net.min():8,.0f}")
+            print(f"{book:24s} {tag:6s} bar {bar}: " + " | ".join(out), flush=True)
+    print("single sold / bought cases:", int((one == -1).sum()), int((one == 1).sum()))
+    # the desk's model: the same recipe on every case that has ended
+    from optionselling import live_models as lm
+    end = pd.Timestamp(2026, 12, 12)
+    cf = BASE | CANDS[LIVE]
+    X = df[list(ml.FEATURES)].astype(float).to_numpy(np.float32)
+    Y = np.nan_to_num(np.clip(df[list(cf["y"])].to_numpy(float), *cf["clip"]))
+    d, e = pd.to_datetime(df["day"]), pd.to_datetime(df["expiry"])
+    al, cut = (e < end).to_numpy(), end - pd.Timedelta(days=250)
+    tr, va = al & (d < cut).to_numpy() & (e < cut).to_numpy(), al & (d >= cut).to_numpy()
+    arrays, eps, refs = {}, [], []
+    sample = np.zeros(len(df), bool)
+    sample[np.random.default_rng(1).choice(len(df), 5000, replace=False)] = True
+    for j, s in enumerate(FRESH):
+        f, n = net_fit(X, df["key_code"].to_numpy(int), Y, np.ones(len(df)), tr, va, al, cf, s)
+        eps.append(n)
+        refs.append(f(sample))
+        mean, std = f.net.scale
+        assert std.min() > 1e-6, "a constant input"
+        lin = [m for m in f.net if m.__class__.__name__ == "Linear"]
+        arrays |= {f"{j}_mean": mean, f"{j}_std": std}
+        for i, m in enumerate(lin):
+            w, b = (x.detach().cpu().numpy().astype(np.float64) for x in (m.weight, m.bias))
+            if i == len(lin) - 1:
+                w, b = w[:1], b[:1]                   # the first output: the result under the live exits
+            arrays |= {f"{j}_w{i}": w, f"{j}_b{i}": b}
+    np.savez_compressed(lm.FOLDER / "multiday_v2.npz", **arrays)
+    meta = {"model": "multi-day strategy network, second version: learns the result under four kinds of exit, 10 seeds averaged",
+            "trained_until": "2026-12-12", "rows": int(al.sum()), "keys": ml.KEYS, "kind": "mlp", "features": list(ml.FEATURES),
+            "seeds": len(FRESH)}
+    (lm.FOLDER / "multiday_v2.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    diff = np.abs(lm.load("multiday_v2").predict(X[sample]) - np.mean(refs, axis=0))
+    print(f"exported multiday_v2: {al.sum():,} rows, epochs {eps}, numpy vs PyTorch max diff {diff.max():.2e}", flush=True)
+    assert diff.max() < 1e-3
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "final":
         final(sys.argv[2].split("|"), "--fits" in sys.argv)
     else:
-        {"search": search, "table": table}[sys.argv[1]]()
+        {"search": search, "table": table, "live": live}[sys.argv[1]]()

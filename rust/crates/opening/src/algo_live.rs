@@ -208,6 +208,12 @@ fn python_rules() -> bool {
 /// choice of 15 Dec 2026: in a wide market one lot never fits 2%).
 pub const BTST_ONE_LOT_RISK: f64 = 0.03;
 
+/// The multi-day model the books run since 15 Dec 2026 (run_multiday_tune.py); the first one is kept as "multiday".
+pub const MULTIDAY_MODEL: &str = "multiday_v2";
+
+/// The second multi-day model's bar that trades as often as the first one did above 0.25R.
+pub const MULTIDAY_BAR: f64 = 0.31;
+
 /// No exit waits for an option to go below this price, and no bought-back option is booked below it.
 pub const MIN_EXIT_PRICE: f64 = 1.0;
 
@@ -331,6 +337,13 @@ pub fn sims() -> Vec<Sim> {
             user_limits: live.get("user_limits").map(truthy).unwrap_or(false),
         });
     }
+    if !python_rules() {
+        for c in out.iter_mut().filter_map(|s| s.pieces.get_mut("multiday")) {
+            if conf_bar(c) == 0.25 {
+                c["bar"] = json!(MULTIDAY_BAR);
+            }
+        }
+    }
     out
 }
 
@@ -368,6 +381,7 @@ pub fn rules_text(s: &Sim) -> String {
         } else {
             " · every signal"
         };
+        let extra = if piece == "multiday" && !python_rules() { " · new model (15 Dec 2026), strategies whose lot fits 2% first" } else { extra };
         parts.push(format!("{} above {}R · {what}{extra}", piece_name(piece), format_g(conf_bar(c))));
     }
     if s.user_limits {
@@ -1161,7 +1175,7 @@ impl Models {
         Models {
             intraday,
             btst: load_model("btst"),
-            multiday: load_model("multiday"),
+            multiday: if python_rules() { load_model("multiday") } else { load_model(MULTIDAY_MODEL).or_else(|| load_model("multiday")) },
             btst2,
             world: None,
             stops,
@@ -1807,6 +1821,10 @@ impl LiveSims {
                     vs.retain(|v| v.legs.len() == 1 && (v.legs[0].q < 0) == (mode == "naked_sell"));
                 } else {
                     vs.retain(|v| mode == "all" || (v.hedged && (mode == "hedged" || v.family == "buying")));
+                }
+                // the model is asked for the best strategy it can trade: one whose lot stays within 2% of the capital
+                if !python_rules() && vs.iter().any(|v| v.pred.is_finite() && v.risk <= 0.02 * CAPITAL) {
+                    vs.retain(|v| v.risk <= 0.02 * CAPITAL);
                 }
             } else if let Some(allowed) = allowed {
                 vs.retain(|v| allowed.contains(&v.inst.as_str()));

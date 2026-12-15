@@ -37,7 +37,7 @@ macro_rules! embedded_models {
     };
 }
 
-embedded_models!("intraday", "btst", "btst_v2", "multiday");
+embedded_models!("intraday", "btst", "btst_v2", "multiday", "multiday_v2");
 
 /// `FOLDER`: trained/algo_models under the trained folder on disk, if there is one.
 pub fn folder() -> Option<PathBuf> {

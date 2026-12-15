@@ -610,3 +610,34 @@ fn test_nothing_trades_after_1528() {
     assert_eq!(slots(15, 28), (false, 0));
     assert_eq!(slots(15, 29), (false, 0));
 }
+
+#[test]
+fn test_every_book_runs_the_new_multiday_model() {
+    let models = Models::new(Some(Arc::new(DeskRankKit)));
+    let model = models.multiday.as_ref().expect("the multi-day model");
+    let meta = model.meta();
+    assert!(meta["model"].as_str().unwrap().contains("second version") && meta["seeds"] == 10);
+    // it reads the same inputs as the first one, and answers with usable numbers
+    let first = misc::live_models::cached("multiday").unwrap();
+    assert_eq!(model.features(), first.features());
+    let x: Vec<f64> = vec![0.5; model.features().len()];
+    assert!((model.predict(&x)[0] + 0.157_296_437_592_756_74).abs() < 1e-9); // as Python reads the same file
+    assert!(model.predict(&x)[0].is_finite() && model.predict(&x) != first.predict(&x));
+    for s in al::sims() {
+        if let Some(c) = s.pieces.get("multiday") {
+            let want = if matches!(s.profile, 2 | 4) { al::MULTIDAY_BAR } else { 0.0 };
+            assert_eq!(c["bar"].as_f64().unwrap(), want, "{}", s.id);
+            assert!(al::rules_text(&s).contains("new model (15 Dec 2026)"));
+        }
+    }
+    // a day of multi-day entries: no book outside Profile 5 is offered a lot over 2%, and a book that can trade within 2% does
+    let mk = &*MARKET;
+    let mut sims = new_sims();
+    for (h, m) in [(9, 21), (11, 1), (13, 1), (15, 27)] {
+        step(mk, &mut sims, day().and_time(t(h, m)));
+    }
+    let c = sims.conn.lock();
+    let mut st = c.prepare("SELECT text FROM live_decisions WHERE piece = 'multiday' AND sim IN ('p2', 'p4')").unwrap();
+    let said = st.query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+    assert!(!said.is_empty() && said.iter().all(|x| !x.contains("one lot would risk")), "{said:?}");
+}
