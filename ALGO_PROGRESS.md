@@ -435,3 +435,20 @@ Telegram gets one line per book in the 15:35 report.
   Bar 0.25 (Profiles 2 and 4): 88,344 -> 29,984; 5,068 -> 26,898; -6,462 -> 6,422. Single networks swing more than the difference.
 - The desk keeps its current model. On these prices the all-day target itself costs less than the first test showed (five networks,
   2021-25): bar 0 Rs 2,03,121 -> 1,81,957, bar 0.25 1,29,720 -> 88,344.
+
+### Every overnight trade hedged: tested 15 Dec 2026 (nothing live changed)
+
+`python/tools/run_hedge_test.py` (data/lab/hedge_test.json): same picks, entries, lots and levels; a bought option added beyond each
+sold one without cover. Jan 2021 to 11 Dec 2026, net and worst single trade:
+
+| Book | No hedge | Best hedge on the same trade | Model picks only hedged trades |
+|---|---|---|---|
+| Multi-day, bar 0.25 | Rs 86,950, worst -30,612 | 300 points out at 15:27: 25,193, worst -16,229 | no trades |
+| Multi-day, bar 0 | 2,06,669, worst -36,027 | 500 points out at the entry: 20,904, worst -37,069 | 1 trade |
+| BTST v2 | 7,87,831, worst -35,718 | 500 points out: 3,89,779, worst -18,910 | 3,77,010, worst -17,748 |
+| First BTST | 4,55,623, worst -30,903 | 500 points out: 1,931, worst -19,944 | -57,129, worst -13,931 |
+| Intraday model's overnight trades | 78,220, worst -10,312 | 500 points out: 49,224, worst -8,747 | 37,943, worst -7,568 |
+
+- Checked: the 100-point hedge agrees with the lab's own credit spreads (Rs -158 against -159 a lot on average). On every multi-day
+  signal, not only the booked ones, a 500-point hedge costs Rs 228 a lot and day (95%: 126 to 328), 300 points Rs 198 (-16 to 406).
+- The widths were compared on the same years, so the best one is picked in hindsight.
