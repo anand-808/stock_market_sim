@@ -1,0 +1,15 @@
+[package]
+name = "dcore"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Shared core of the desk: settings, clock, chain records, costs, Python/numpy-compatible numerics and RNGs."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true
+parking_lot.workspace = true
+once_cell.workspace = true
+log.workspace = true

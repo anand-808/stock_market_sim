@@ -1,0 +1,270 @@
+//! Port of tests/test_algo_auto.py: the paper loop must trade like the backtests, the book takes only passed
+//! sources inside the limits, events keep the book out, the desk's checks and alerts, switched off.
+//! The backtest itself (optionselling.backtest.simulate) is not ported here: its trades on the same bars are
+//! stored by gen_opening.py and the shadows are compared with them.
+mod common;
+
+use chrono::{Duration, NaiveDate};
+use common::*;
+use dcore::clock::{localize_naive, Dt};
+use misc::algo_risk::RiskLimits;
+use opening::algo_auto::{AlgoAuto, AlgoDesk};
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use store::history_days::BrokerGet;
+use store::telemetry::TelemetryStore;
+
+fn utc_ist(epoch: i64) -> chrono::NaiveDateTime {
+    ist(epoch)
+}
+
+#[test]
+fn shadow_trades_match_the_backtest() {
+    let m = minutes("m4");
+    let bt = golden()["algo_auto"]["backtest"].as_array().unwrap();
+    assert!(bt.len() >= 3);
+    let eng = run_engine(&m, source_for("ema_cross_5m", false, 0.0), None, &[], None);
+    let live = eng.rows("shadow = 1", &[]).unwrap();
+    assert_eq!(live.len(), bt.len());
+    for (b, r) in bt.iter().zip(&live) {
+        let entry = utc_ist(r["entry_ts"].as_i64().unwrap());
+        let entry = entry - Duration::seconds(entry.and_utc().timestamp() % 60);
+        assert_eq!(entry, naive(s(&b["entry_ts"])));
+        assert_eq!(r["side"].as_i64(), b["side"].as_i64());
+        assert_eq!(r["kind"], b["kind"]);
+        assert_eq!(r["status"], "closed");
+        assert!((f(&r["spot_in"]) - f(&b["spot_in"])).abs() < 1e-9);
+        assert!((f(&r["prem_in"]) - f(&b["prem_in"])).abs() < 1e-9);
+        assert_eq!(r["reason"], b["reason"]);
+        let out = utc_ist(r["exit_ts"].as_i64().unwrap());
+        let out = out - Duration::seconds(out.and_utc().timestamp() % 60);
+        let lag = (out - naive(s(&b["exit_ts"]))).num_minutes();
+        // the backtest fills a stop or target inside the bar that touches it; live acts when that bar closes
+        assert_eq!(lag, if b["reason"] == "time" { 0 } else { 1 }, "{}", b["reason"]);
+        if b["reason"] == "time" {
+            assert!((f(&r["prem_out"]) - f(&b["prem_out"])).abs() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn book_takes_only_passed_sources_and_respects_the_limits() {
+    let m = minutes("m3");
+    let eng = run_engine(&m, source_for("ema_cross_5m", false, 0.3), None, &[], None);
+    assert!(eng.rows("shadow = 0", &[]).unwrap().is_empty()); // not passed: shadow only
+    let eng = run_engine(&m, source_for("ema_cross_5m", true, 0.3), None, &[], None);
+    let book = eng.rows("shadow = 0", &[]).unwrap();
+    let shadow = eng.rows("shadow = 1", &[]).unwrap();
+    assert!(!book.is_empty() && book.len() <= shadow.len());
+    let lim = RiskLimits::default();
+    let budget = lim.risk_per_trade * lim.capital;
+    for r in &book {
+        // sized on the loss at the nearer of the Nifty stop and the premium stop
+        let loss_unit = (f(&r["delta"]).abs() * f(&r["stop_dist"])).min(0.5 * f(&r["prem_in_mid"]));
+        assert!(r["lots"].as_i64().unwrap() >= 1 && loss_unit * f(&r["qty"]) <= budget + 1e-6);
+    }
+    let mut per_day: BTreeMap<NaiveDate, i64> = BTreeMap::new();
+    for r in &book {
+        let d = chrono::DateTime::from_timestamp(r["entry_ts"].as_i64().unwrap(), 0).unwrap().date_naive();
+        *per_day.entry(d).or_default() += 1;
+    }
+    assert!(per_day.values().max().copied().unwrap() <= lim.max_intraday_trades);
+    // a tiny daily loss limit stops the book after its first losing trade of the day
+    let tight = RiskLimits { max_daily_loss: 0.0001, ..RiskLimits::default() };
+    let eng = run_engine(&m, source_for("ema_cross_5m", true, 0.3), Some(tight), &[], None);
+    let mut days: BTreeMap<NaiveDate, Vec<Value>> = BTreeMap::new();
+    for r in eng.rows("shadow = 0", &[]).unwrap() {
+        let d = chrono::DateTime::from_timestamp(r["entry_ts"].as_i64().unwrap(), 0).unwrap().date_naive();
+        days.entry(d).or_default().push(Value::Object(r));
+    }
+    for trades in days.values() {
+        let losses: Vec<usize> = trades.iter().enumerate().filter(|(_, t)| t["net"].as_f64().unwrap_or(0.0) < 0.0).map(|(k, _)| k).collect();
+        if let Some(first) = losses.first() {
+            assert_eq!(*first, trades.len() - 1); // nothing opened after the first loss
+        }
+    }
+}
+
+#[test]
+fn events_keep_the_book_out_but_not_the_shadows() {
+    let m = minutes("m3");
+    let src = source_for("ema_cross_5m", true, 0.3);
+    let plain = run_engine(&m, src.clone(), None, &[], None);
+    let first = plain.rows("shadow = 0", &[]).unwrap()[0].clone();
+    let at = ist(first["entry_ts"].as_i64().unwrap()) + Duration::minutes(30); // the first book trade falls in the hour before it
+    let ev = misc::algo_risk::EventTime { at, title: "RBI policy".into(), importance: 3 };
+    let blocked = run_engine(&m, src, None, &[ev], None);
+    assert_eq!(blocked.rows("shadow = 1", &[]).unwrap().len(), plain.rows("shadow = 1", &[]).unwrap().len());
+    for r in blocked.rows("shadow = 0", &[]).unwrap() {
+        let (t, until) = (ist(r["entry_ts"].as_i64().unwrap()), ist(r["last_ts"].as_i64().unwrap()));
+        assert!(!(at - Duration::minutes(60) <= t && t <= at + Duration::minutes(30)));
+        assert!(!(t < at && at <= until));
+    }
+    assert!(!blocked.rows("shadow = 0", &[]).unwrap().iter().any(|r| r["entry_ts"] == first["entry_ts"]));
+    let conn = blocked.conn.lock();
+    let mut st = conn.prepare("SELECT text FROM algo_events WHERE kind = 'decision'").unwrap();
+    let logged: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().map(|x| x.unwrap()).collect();
+    assert!(logged.iter().any(|t| t.contains("event blackout: RBI policy")));
+}
+
+/// Just enough of the desk for AlgoAuto's checks and alerts.
+struct FakeDesk {
+    store: TelemetryStore,
+    db: String,
+    told: Mutex<Vec<(String, String, String)>>,
+}
+
+impl FakeDesk {
+    fn new(dir: &TempDir) -> FakeDesk {
+        let db = dir.db("desk.db");
+        FakeDesk { store: TelemetryStore::open(Some(&db), &cfg()).unwrap(), db, told: Mutex::new(vec![]) }
+    }
+}
+
+impl AlgoDesk for FakeDesk {
+    fn store(&self) -> Option<&TelemetryStore> {
+        Some(&self.store)
+    }
+    fn background(&self) -> bool {
+        true
+    }
+    fn history_feed(&self) -> Option<Arc<dyn BrokerGet + Send + Sync>> {
+        None
+    }
+    fn live_frame(&self) -> opening::util::PyResult<Option<dcore::model::ChainFrame>> {
+        Ok(None)
+    }
+    fn notify(&self, kind: &str, text: &str, key: &str) -> Result<(), String> {
+        self.told.lock().push((kind.into(), text.into(), key.into()));
+        Ok(())
+    }
+    fn db_path(&self) -> Option<String> {
+        Some(self.db.clone())
+    }
+}
+
+#[test]
+fn preopen_check_reports_a_missing_token() {
+    let dir = TempDir::new("preopen");
+    let fake = Arc::new(FakeDesk::new(&dir));
+    let desk: Arc<dyn AlgoDesk> = fake.clone();
+    let auto = AlgoAuto::new(cfg(), None);
+    let now = localize_naive(naive("2026-12-14T09:00:05"), &cfg());
+    auto.run_preopen(&desk, &now);
+    let pre = auto.preopen().unwrap();
+    assert_eq!(pre["ok"], false);
+    assert!(s(&pre["problems"][0]).contains("INDstocks token"));
+    {
+        let told = fake.told.lock();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].0, "algo");
+        assert!(told[0].1.contains("pre-open"));
+    }
+    let view = auto.view(desk.as_ref()).unwrap();
+    assert!(!view["preopen"]["problems"].as_array().unwrap().is_empty() && view["playbook"]["sources"].as_i64().unwrap() >= 1);
+}
+
+#[test]
+fn first_report_after_a_restart_finishes() {
+    // A fresh AlgoAuto has no live simulators yet: building them inside the report used to lock the engine a
+    // second time on the same thread and freeze the desk (every later Algo request waited on it).
+    let dir = TempDir::new("report-restart");
+    let fake = Arc::new(FakeDesk::new(&dir));
+    let desk: Arc<dyn AlgoDesk> = fake.clone();
+    let auto = Arc::new(AlgoAuto::new(cfg(), None));
+    let now = localize_naive(naive("2026-12-14T15:40:05"), &cfg());
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let (auto, desk) = (auto.clone(), desk.clone());
+        std::thread::spawn(move || {
+            auto.report(desk.as_ref(), &now);
+            let _ = tx.send(());
+        });
+    }
+    rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the report deadlocked");
+    assert!(auto.live_made());
+    let told = fake.told.lock();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].2, "algo-report-2026-12-14");
+    drop(told);
+    // and the Algo page still answers
+    auto.view(desk.as_ref()).unwrap();
+}
+
+#[test]
+fn stale_bars_alert_once_a_day() {
+    let dir = TempDir::new("stale");
+    let desk = FakeDesk::new(&dir);
+    let auto = AlgoAuto::new(cfg(), None);
+    let at = |h: u32, m: u32| -> Dt { localize_naive(ymd(2026, 12, 14).and_time(hms(h, m, 4)), &cfg()) };
+    auto.watch_stale(&desk, &at(9, 40), Some("2026-12-14T09:39")); // fresh
+    for m in 41..47 {
+        auto.watch_stale(&desk, &at(9, m), Some("2026-12-14T09:39")); // stale from 09:42 (3 minutes old)
+    }
+    assert!(desk.told.lock().is_empty());
+    auto.watch_stale(&desk, &at(9, 47), Some("2026-12-14T09:39")); // 5 minutes stale
+    assert_eq!(desk.told.lock().len(), 1);
+    assert!(desk.told.lock()[0].1.contains("no fresh Nifty minute bar"));
+    for m in 48..59 {
+        auto.watch_stale(&desk, &at(9, m), None);
+    }
+    assert_eq!(desk.told.lock().len(), 1); // once a day
+    auto.watch_stale(&desk, &at(15, 45), None); // after the close: nothing
+    assert_eq!(desk.told.lock().len(), 1);
+}
+
+#[test]
+fn switched_off_opens_nothing_but_still_exits() {
+    let m = minutes("m3");
+    let src = source_for("ema_cross_5m", false, 0.0);
+    let plain = run_engine(&m, src.clone(), None, &[], None);
+    let first = plain.rows("1 = 1", &[]).unwrap()[0].clone();
+    let off_at = ist(first["entry_ts"].as_i64().unwrap() + 60); // just after the first entry
+    let eng = run_engine(&m, src, None, &[], Some(off_at));
+    let rows = eng.rows("1 = 1", &[]).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["status"], "closed"); // nothing new, and the open one exited
+    assert_eq!(rows[0]["reason"], first["reason"]);
+    assert_eq!(rows[0]["exit_ts"], first["exit_ts"]);
+}
+
+#[test]
+fn switched_off_loop_still_reads_the_bars_for_the_live_books() {
+    // The step reads the bars and the quotes before it looks at the switch (the profile books run every day):
+    // switched off with no minutes is "no data", not "off", and the live books' status says the same.
+    let dir = TempDir::new("offstep");
+    let fake = Arc::new(FakeDesk::new(&dir));
+    let desk: Arc<dyn AlgoDesk> = fake.clone();
+    let auto = AlgoAuto::new(cfg(), None);
+    assert_eq!(auto.live_status(), json!({"state": "waiting", "message": "runs on trading days from 09:16"}));
+    assert!(!auto.live_made());
+    // the page makes the books on first use: every profile's, empty, with the loop's status
+    let view = auto.live_view(desk.as_ref()).unwrap();
+    assert!(auto.live_made());
+    assert_eq!(view["sims"].as_array().unwrap().len(), opening::algo_live::sims().len());
+    assert_eq!(view["status"], auto.live_status());
+    assert_eq!(view["models"], Value::Null);
+    auto.save_settings(&fake.store.conn(), Some(false), None, None).unwrap();
+    let now = localize_naive(naive("2026-12-14T10:05:04"), &cfg());
+    auto.run(&desk, &now);
+    let st = auto.status();
+    assert_eq!(st["state"], "no data");
+    assert_eq!(st["at"], "2026-12-14T10:05:04+05:30");
+    assert_eq!(auto.live_status(), st);
+    assert!(auto.frame().is_none());
+    let view = auto.live_view(desk.as_ref()).unwrap();
+    assert_eq!(view["status"], st);
+    assert!(view["sims"].as_array().unwrap().iter().all(|s| s["trades"] == 0 && s["open"] == 0));
+    let rep = auto.live_report(desk.as_ref(), "p5m", &serde_json::Map::new()).unwrap();
+    assert_eq!(rep["id"], "p5m");
+    assert_eq!(rep["trades"], json!([]));
+    // an unknown book is a ValueError (the page gets a 400)
+    let err = auto.live_report(desk.as_ref(), "zz9", &serde_json::Map::new()).unwrap_err();
+    assert_eq!(err.described(), "ValueError: no simulator 'zz9'");
+    let lines = auto.live_report_lines(desk.as_ref(), &now);
+    assert_eq!(lines[0], "Profile simulators (paper):");
+    assert_eq!(lines[1], "Profile 1: 0 opened today, today Rs +0, open 0 (Rs +0), total Rs +0");
+    assert_eq!(lines.len(), 1 + opening::algo_live::sims().len());
+}

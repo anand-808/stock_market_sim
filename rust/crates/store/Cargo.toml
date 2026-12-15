@@ -1,0 +1,19 @@
+[package]
+name = "store"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Telemetry database, history days, minute store, chart data, option fetch, news and watchdog (telemetry.py, history_days.py, minute_store.py, chart_data.py, option_fetch.py, news.py, watchdog.py, trained seeding)."
+
+[dependencies]
+dcore = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+log.workspace = true
+ureq.workspace = true
+flate2.workspace = true
+indexmap = { version = "2", features = ["serde"] }

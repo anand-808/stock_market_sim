@@ -11,8 +11,6 @@ The real files live outside the project, in `~/.config/optionselling/` (or the f
 | `brokers/desk.broker.json` | `~/.config/optionselling/brokers/desk.broker.json` | desk, Live market tab, Save & Connect (INDstocks) |
 | `brokers/desk.groww.json` | `~/.config/optionselling/brokers/desk.groww.json` | desk, Groww tab, Save & Connect |
 | `telegram.json` | `~/.config/optionselling/telegram.json` | `python -m optionselling.cli telegram-setup` |
-| `deploy/deploy.env` | `~/.config/optionselling/deploy/deploy.env` | `./deploy_phone.sh` |
-| (none) | `~/.config/optionselling/deploy/relay_key` | `./deploy_phone.sh` |
 | (none) | `~/.config/optionselling/desk_login.json` | `python -m optionselling.cli set-login` |
 
 The broker file is named after the desk's database: `--db data/paper.db` uses `brokers/paper.broker.json`.

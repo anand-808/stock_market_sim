@@ -1,0 +1,270 @@
+//! SimLab on the desk: which chain seeds it, live monitoring, and `simlab_action`.
+
+use std::sync::Arc;
+
+use dcore::ChainFrame;
+use rank::desk::settings_with;
+use serde_json::Value;
+use server::DeskError;
+use sim::simlab::LabError;
+
+use crate::helpers::{bad, float_of, opt_float, opt_int, str_get, str_or, LIVE_CHAIN_TTL_SECONDS};
+use crate::live::{broker_err, open_legs, overlay_live_ticks, watch_simlab_open_legs, TickSnap};
+use crate::state::DeskState;
+
+pub fn lab_err(e: LabError) -> DeskError {
+    match e {
+        LabError::Value(m) => DeskError::BadRequest(m),
+        k @ LabError::Key(_) => DeskError::internal("KeyError", k.to_string()),
+    }
+}
+
+fn opt_bool(v: Option<&Value>) -> Option<bool> {
+    match v {
+        None | Some(Value::Null) => None,
+        Some(x) => Some(dcore::pyjson::truthy(x)),
+    }
+}
+
+fn legs_of(body: &Value) -> Vec<Value> {
+    match body.get("legs") {
+        Some(Value::Array(a)) => a.clone(),
+        _ => vec![],
+    }
+}
+
+impl DeskState {
+    /// The chain SimLab should use: the live one (with ticks) when there is one, else the practice market's.
+    fn active_chain_for_simlab(&self, prefer_mode: Option<&str>) -> (Arc<ChainFrame>, &'static str) {
+        let (lf, feed, frame) = {
+            let g = self.inner.lock();
+            (g.live_frame.clone(), g.live_feed.clone(), g.frame.clone())
+        };
+        let snap = feed.as_ref().map(|f| TickSnap::of(&**f));
+        let now = self.now();
+        if let Some(lf) = lf {
+            if prefer_mode == Some("live") {
+                return match &snap {
+                    Some(s) => (overlay_live_ticks(&lf, s, now), "live"),
+                    None => (lf, "live"),
+                };
+            }
+            if prefer_mode.is_none() {
+                if let Some(s) = &snap {
+                    return (overlay_live_ticks(&lf, s, now), "live");
+                }
+            }
+        }
+        (frame, "synthetic")
+    }
+
+    pub(crate) fn ensure_live_frame_for_simlab(&self) -> Result<Arc<ChainFrame>, DeskError> {
+        let feed = self.inner.lock().live_feed.clone();
+        let Some(feed) = feed else {
+            return Err(DeskError::bad("No live broker connected. Connect your data broker in Settings first."));
+        };
+        let now = self.now();
+        let stale = {
+            let g = self.inner.lock();
+            g.live_frame.is_none() || ((self.mono)() - g.live_last_fetch_wall) >= LIVE_CHAIN_TTL_SECONDS
+        };
+        if stale {
+            let fetched = Arc::new(feed.fetch_frame(&now).map_err(broker_err)?);
+            let mut g = self.inner.lock();
+            if let Some(lf) = g.live_frame.clone() {
+                if lf.ts.date_naive() == fetched.ts.date_naive() {
+                    g.live_prev = Some(lf);
+                }
+            }
+            g.live_frame = Some(fetched);
+            g.live_last_fetch_wall = (self.mono)();
+        }
+        let snap = TickSnap::of(&*feed);
+        let lf = self.inner.lock().live_frame.clone().expect("set above");
+        Ok(overlay_live_ticks(&lf, &snap, self.now()))
+    }
+
+    pub fn simlab_state_impl(&self, prefer_mode: Option<&str>) -> Result<Value, DeskError> {
+        if self.inner.lock().simlab.live_mode {
+            if let Ok(live) = self.ensure_live_frame_for_simlab() {
+                let mut g = self.inner.lock();
+                let feed = g.live_feed.clone();
+                if let Some(f) = &feed {
+                    watch_simlab_open_legs(&g, &**f);
+                }
+                if g.simlab.sync_live_frame(live, Some(&self.cfg)).is_ok() {
+                    return Ok(g.simlab.state());
+                }
+            }
+        }
+        let (frame, mode) = self.active_chain_for_simlab(prefer_mode);
+        let mut g = self.inner.lock();
+        g.simlab.ensure_seeded(frame, mode, Some(&self.cfg)).map_err(lab_err)?;
+        Ok(g.simlab.state())
+    }
+
+    pub fn simlab_action_impl(&self, body: &Value) -> Result<Value, DeskError> {
+        if !body.is_object() {
+            return Err(DeskError::bad("request body must be a JSON object"));
+        }
+        let action = str_or(body, "action", "state").trim().to_lowercase();
+        let cfg = settings_with(&self.cfg, body.get("settings")).map_err(bad)?;
+        let source_mode = body.get("source_mode").and_then(Value::as_str).map(str::to_string);
+        if action == "set_live_mode" {
+            let enabled = body.get("live_mode").map(dcore::pyjson::truthy).unwrap_or(false);
+            if enabled {
+                let live = self.ensure_live_frame_for_simlab()?;
+                let mut g = self.inner.lock();
+                g.simlab.set_live_mode(true);
+                if let Some(f) = g.live_feed.clone() {
+                    watch_simlab_open_legs(&g, &*f);
+                }
+                g.simlab.sync_live_frame(live, Some(&cfg)).map_err(lab_err)?;
+                return Ok(g.simlab.state());
+            }
+            let mut g = self.inner.lock();
+            g.simlab.set_live_mode(false);
+            return Ok(g.simlab.state());
+        }
+        let (frame, mode) = self.active_chain_for_simlab(source_mode.as_deref());
+        // ticks for a live re-sync after an execute, read before the desk's lock
+        let exec_snap = if action == "execute" && body.get("live_mode") == Some(&Value::Bool(true)) {
+            self.inner.lock().live_feed.clone().map(|f| TickSnap::of(&*f))
+        } else {
+            None
+        };
+        let now = self.now();
+        let mut g = self.inner.lock();
+        let st = &mut *g;
+        let lab = &mut st.simlab;
+        let tid = || str_get(body, "trade_id", "");
+        let rewatch = |st: &crate::state::Inner| {
+            if st.simlab.live_mode {
+                if let Some(f) = &st.live_feed {
+                    watch_simlab_open_legs(st, &**f);
+                }
+            }
+        };
+        match action.as_str() {
+            "seed" => lab.seed(frame, mode, Some(&cfg), true).map_err(lab_err)?,
+            "preview_basket" => {
+                lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?;
+                return lab
+                    .preview_basket(&legs_of(body), opt_int(body.get("unit_multiple"))?, opt_float(body.get("sl_multiple"))?, opt_float(body.get("target_fraction"))?)
+                    .map_err(lab_err);
+            }
+            "execute" => {
+                let reseed = body.get("reseed").map(dcore::pyjson::truthy).unwrap_or(false);
+                if reseed || lab.positions.is_empty() {
+                    lab.seed(frame.clone(), mode, Some(&cfg), true).map_err(lab_err)?;
+                }
+                lab.execute_basket(
+                    &str_or(body, "title", "Basket"),
+                    &legs_of(body),
+                    Some(frame),
+                    mode,
+                    opt_int(body.get("unit_multiple"))?,
+                    Some(&cfg),
+                    opt_float(body.get("sl_gd"))?,
+                    opt_float(body.get("target_gd"))?,
+                    opt_float(body.get("sl_multiple"))?,
+                    opt_float(body.get("target_fraction"))?,
+                    body.get("trailing_sl").map(dcore::pyjson::truthy).unwrap_or(true),
+                    false,
+                )
+                .map_err(lab_err)?;
+                if let (Some(snap), Some(lf)) = (exec_snap, st.live_frame.clone()) {
+                    st.simlab.set_live_mode(true);
+                    rewatch(st);
+                    st.simlab.sync_live_frame(overlay_live_ticks(&lf, &snap, now), Some(&cfg)).map_err(lab_err)?;
+                }
+            }
+            "place_gtt" => {
+                lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?;
+                let tv = match body.get("trigger_value") {
+                    Some(v) if dcore::pyjson::truthy(v) => float_of(v)?,
+                    _ => 0.0,
+                };
+                lab.place_gtt(
+                    &str_or(body, "title", "GTT Order"),
+                    &str_or(body, "trigger_type", "spot_above"),
+                    tv,
+                    &legs_of(body),
+                    opt_float(body.get("sl_gd"))?,
+                    opt_float(body.get("target_gd"))?,
+                    opt_float(body.get("sl_multiple"))?,
+                    opt_float(body.get("target_fraction"))?,
+                    body.get("trailing_sl").map(dcore::pyjson::truthy).unwrap_or(true),
+                    opt_int(body.get("unit_multiple"))?,
+                )
+                .map_err(lab_err)?;
+            }
+            "cancel_gtt" => {
+                lab.cancel_gtt(&str_get(body, "gtt_id", "")).map_err(lab_err)?;
+            }
+            "rearm_gtt" => {
+                lab.rearm_gtt(&str_get(body, "gtt_id", "")).map_err(lab_err)?;
+            }
+            "set_market" => {
+                lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?;
+                lab.set_market(opt_float(body.get("spot"))?, opt_float(body.get("vix"))?, opt_float(body.get("days_forward"))?).map_err(lab_err)?;
+            }
+            "reset_market" => {
+                lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?;
+                lab.reset_market();
+            }
+            "set_levels" => lab
+                .set_position_levels(&tid(), opt_float(body.get("sl_gd"))?, opt_float(body.get("target_gd"))?, opt_bool(body.get("trailing_sl")))
+                .map_err(lab_err)?,
+            "set_auto_exit" => {
+                let enabled = body.get("auto_exit").map(dcore::pyjson::truthy).unwrap_or(true);
+                lab.auto_exit_on_levels = enabled;
+                if enabled {
+                    for p in lab.positions.iter_mut() {
+                        p.auto_exit_armed = true;
+                    }
+                }
+                lab.evaluate_levels();
+            }
+            "exit_leg" => {
+                lab.exit_leg(&tid(), &str_get(body, "leg_id", "")).map_err(lab_err)?;
+            }
+            "exit_position" => {
+                lab.exit_position(&tid()).map_err(lab_err)?;
+            }
+            "exit_all" => {
+                lab.exit_all();
+            }
+            "remove_position" => {
+                let removed = lab.remove_position(&tid()).map_err(lab_err)?;
+                let tail = if removed.status() == "open" { " while open" } else { "" };
+                let text = format!("SimLab {} ({}) removed{tail}.", removed.trade_id, removed.title);
+                st.note(&now, "simlab", &text, vec![]);
+            }
+            "reopen_leg" => {
+                lab.reopen_leg(&tid(), &str_get(body, "leg_id", "")).map_err(lab_err)?;
+                rewatch(st);
+            }
+            "reopen_position" => {
+                lab.reopen_position(&tid()).map_err(lab_err)?;
+                rewatch(st);
+            }
+            "undo_exit" => {
+                lab.undo_exit();
+                rewatch(st);
+            }
+            "undo_all_exits" => {
+                lab.undo_all_exits();
+                rewatch(st);
+            }
+            "clear" => {
+                lab.clear();
+                lab.seed(frame, mode, Some(&cfg), true).map_err(lab_err)?;
+            }
+            "state" => lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?,
+            other => return Err(DeskError::bad(format!("unknown simlab action {}", misc::util::py_repr_str(other)))),
+        }
+        let _ = open_legs;
+        Ok(st.simlab.state())
+    }
+}

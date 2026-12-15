@@ -1,0 +1,519 @@
+//! `optionselling-rs`: the desk server and its companion processes, a drop-in for
+//! `python -m optionselling.cli {ui, exit-guard, watchdog, set-login, telegram-setup, telegram-test}`.
+//! Other subcommands point to the Python CLI.
+
+use std::collections::HashMap;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use app::state::{DeskOptions, DeskState};
+use dcore::Settings;
+use misc::desk_login::{load_login, login_file_path, save_login, LockoutRules, LoginSL, DEFAULT_ITERATIONS, MIN_PASSWORD_LENGTH};
+use misc::notify::{find_chat, load_telegram, save_telegram, Notifier, NotifierOptions, TelegramClient, TelegramConfig, CATEGORIES, TELEGRAM_BASE};
+use server::{serve, ServeOptions, ServerOptions};
+
+const PYTHON_ONLY: [&str; 37] = [
+    "demo", "collect", "replay", "gaps", "add-event", "import-bars", "import-chain", "study", "sim-demo", "add-cue",
+    "session-gap", "backtest", "volatility", "edge", "move-signals", "carry-test", "regime", "evaluate", "pick",
+    "pick-test", "exit-test", "overnight", "overnight-test", "fall-study", "premium-model", "train", "training-data",
+    "add-news", "import-news", "news", "news-test", "generate", "buyer-test", "generator-test", "paper", "review-trades",
+    "opening",
+];
+
+struct Args {
+    values: HashMap<String, String>,
+    switches: HashMap<String, bool>,
+    lists: HashMap<String, Vec<String>>,
+}
+
+impl Args {
+    fn get(&self, name: &str) -> Option<&str> {
+        self.values.get(name).map(String::as_str)
+    }
+    fn on(&self, name: &str) -> bool {
+        self.switches.get(name).copied().unwrap_or(false)
+    }
+    fn float(&self, name: &str, default: f64) -> f64 {
+        match self.get(name) {
+            Some(v) => v.trim().parse().unwrap_or_else(|_| usage_error(&format!("argument --{name}: invalid float value: '{v}'"))),
+            None => default,
+        }
+    }
+    fn int(&self, name: &str, default: i64) -> i64 {
+        match self.get(name) {
+            Some(v) => v.trim().parse().unwrap_or_else(|_| usage_error(&format!("argument --{name}: invalid int value: '{v}'"))),
+            None => default,
+        }
+    }
+}
+
+fn usage_error(msg: &str) -> ! {
+    eprintln!("usage: optionselling-rs [--config CONFIG] <command> ...");
+    eprintln!("optionselling-rs: error: {msg}");
+    std::process::exit(2);
+}
+
+/// argparse-style `--flag value`, `--flag=value` and switches; `flags` is (name, takes a value).
+fn parse(flags: &[(&str, bool)], argv: &[String], multi: &[&str]) -> Args {
+    let mut a = Args { values: HashMap::new(), switches: HashMap::new(), lists: HashMap::new() };
+    let mut i = 0;
+    while i < argv.len() {
+        let raw = &argv[i];
+        let Some(stripped) = raw.strip_prefix("--") else { usage_error(&format!("unrecognized arguments: {raw}")) };
+        let (name, inline) = match stripped.split_once('=') {
+            Some((n, v)) => (n.to_string(), Some(v.to_string())),
+            None => (stripped.to_string(), None),
+        };
+        let Some((_, takes)) = flags.iter().find(|(n, _)| *n == name) else { usage_error(&format!("unrecognized arguments: {raw}")) };
+        i += 1;
+        if !takes {
+            a.switches.insert(name, true);
+            continue;
+        }
+        if multi.contains(&name.as_str()) {
+            let mut items: Vec<String> = inline.into_iter().collect();
+            while i < argv.len() && !argv[i].starts_with("--") {
+                items.push(argv[i].clone());
+                i += 1;
+            }
+            if items.is_empty() {
+                usage_error(&format!("argument --{name}: expected at least one argument"));
+            }
+            a.lists.insert(name, items);
+            continue;
+        }
+        let value = match inline {
+            Some(v) => v,
+            None => {
+                let v = argv.get(i).cloned().unwrap_or_else(|| usage_error(&format!("argument --{name}: expected one argument")));
+                i += 1;
+                v
+            }
+        };
+        a.values.insert(name, value);
+    }
+    a
+}
+
+fn settings(config: Option<&str>) -> Settings {
+    match config {
+        Some(path) => Settings::from_json(path).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }),
+        None => Settings::default(),
+    }
+}
+
+/// (Notifier, TelegramConfig) when Telegram is set up and not switched off.
+fn load_notifier(args: &Args, label: &str) -> Option<(Arc<Notifier>, TelegramConfig)> {
+    if args.on("no-telegram") {
+        return None;
+    }
+    let tg = match load_telegram(args.get("telegram-file").map(Path::new), None) {
+        Ok(Some(tg)) => tg,
+        Ok(None) => return None,
+        Err(err) => {
+            println!("Telegram not used: {err}");
+            return None;
+        }
+    };
+    let opts = NotifierOptions { prefix: label.into(), ..Default::default() };
+    match Notifier::from_config(&tg, Some(args.get("bot-url").unwrap_or(TELEGRAM_BASE)), opts) {
+        Ok(n) => {
+            let cats: Vec<&str> = tg.categories.iter().map(String::as_str).collect();
+            println!("Telegram notifications on (chat {}): {}", tg.masked_chat(), cats.join(", "));
+            Some((Arc::new(n), tg))
+        }
+        Err(err) => {
+            println!("Telegram not used: {err}");
+            None
+        }
+    }
+}
+
+/// Run `on_signal` once on SIGINT or SIGTERM (blocked in every thread; waited for on a thread of its own).
+fn on_stop_signal(on_signal: impl FnOnce() + Send + 'static) {
+    // SAFETY: plain libc signal-mask calls on a zeroed sigset_t.
+    let set = unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        set
+    };
+    let _ = std::thread::Builder::new().name("signals".into()).spawn(move || {
+        let mut sig: libc::c_int = 0;
+        // SAFETY: waits on the set blocked above.
+        unsafe {
+            libc::sigwait(&set, &mut sig);
+        }
+        on_signal();
+    });
+}
+
+fn read_line() -> String {
+    let mut line = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut line);
+    line
+}
+
+/// `getpass.getpass(prompt)`: no echo on a terminal.
+fn read_hidden(prompt: &str) -> String {
+    print!("{prompt}");
+    let _ = std::io::stdout().flush();
+    // SAFETY: termios calls on stdin; the old settings are put back below.
+    let old = unsafe {
+        let mut t: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(0, &mut t) == 0 {
+            let old = t;
+            t.c_lflag &= !libc::ECHO;
+            libc::tcsetattr(0, libc::TCSANOW, &t);
+            Some(old)
+        } else {
+            None
+        }
+    };
+    let line = read_line();
+    if let Some(o) = old {
+        // SAFETY: restoring the settings read above.
+        unsafe {
+            libc::tcsetattr(0, libc::TCSANOW, &o);
+        }
+        println!();
+    }
+    line.trim_end_matches(['\r', '\n']).to_string()
+}
+
+const LOCAL_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
+
+fn cmd_ui(config: Option<&str>, argv: &[String]) {
+    let flags = [
+        ("host", true), ("port", true), ("db", true), ("seed", true), ("fill-days", true), ("login-file", true),
+        ("no-login", false), ("max-tries", true), ("lockout-seconds", true), ("session-hours", true),
+        ("allow-live-orders", false), ("telegram-file", true), ("no-telegram", false), ("bot-url", true),
+    ];
+    let args = parse(&flags, argv, &[]);
+    let cfg = settings(config);
+    let host = args.get("host").unwrap_or("127.0.0.1").to_string();
+    let mut sl = None;
+    if args.on("no-login") {
+        println!("warning: the desk is open without a login (--no-login)");
+    } else {
+        let login_file = args.get("login-file").map(Path::new);
+        let login = match load_login(login_file, None) {
+            Ok(l) => l,
+            Err(err) => {
+                println!("login not usable: {err}");
+                return;
+            }
+        };
+        let Some(login) = login else {
+            println!(
+                "no login is set. Trade:  python -m optionselling.cli set-login --username NAME\n(it is kept in {}, outside the project), or start with --no-login.",
+                login_file_path(login_file, None).display()
+            );
+            return;
+        };
+        let max_tries = args.int("max-tries", 5);
+        let lockout = args.float("lockout-seconds", 60.0);
+        let rules = LockoutRules { max_failures: max_tries, lockout_seconds: lockout, session_hours: args.float("session-hours", 12.0), ..Default::default() };
+        let rules = match rules.validate() {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        };
+        println!("login on (from {}): {max_tries} wrong tries lock it for {} s, doubling on each repeat", login.source, misc::util::format_g(lockout));
+        if !LOCAL_HOSTS.contains(&host.as_str()) {
+            println!("note: the desk is plain HTTP; on a shared network put it behind HTTPS");
+        }
+        sl = Some(LoginSL::new(login, rules));
+    }
+    let notifier = load_notifier(&args, "Option selling desk");
+    let settings_file = notifier.as_ref().map(|(_, tg)| tg.source.clone()).filter(|s| s != "environment").map(PathBuf::from);
+    let port: i64 = match std::env::var("PORT") {
+        Ok(p) => p.trim().parse().unwrap_or_else(|_| {
+            eprintln!("ValueError: invalid literal for int() with base 10: '{p}'");
+            std::process::exit(1)
+        }),
+        Err(_) => args.int("port", 8765),
+    };
+    let live_orders = args.on("allow-live-orders");
+    if live_orders {
+        println!("WARNING: real orders are ON (--allow-live-orders). The desk can place, change and cancel orders on Groww; each one still needs your confirmation on the page.");
+    } else {
+        println!("real orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)");
+    }
+    if sl.is_none() && !LOCAL_HOSTS.contains(&host.as_str()) {
+        eprintln!("Refusing to listen on {host} without a login: this desk can place real broker orders.\nSet one with: python -m optionselling.cli set-login --username NAME, or use --host 127.0.0.1.");
+        std::process::exit(1);
+    }
+    let db = args.get("db").map(str::to_string).unwrap_or_else(|| cfg.sqlite_path.clone());
+    let o = DeskOptions { db_path: Some(db), seed: Some(args.int("seed", 7)), live_orders, ..Default::default() };
+    let desk = DeskState::new(&cfg, o).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1)
+    });
+    desk.set_notifier(notifier.map(|(n, _)| n), settings_file);
+    let port = u16::try_from(port).unwrap_or_else(|_| {
+        eprintln!("OverflowError: port must be 0-65535.");
+        std::process::exit(1)
+    });
+    let opts = ServeOptions { host, port, fill_days: args.int("fill-days", 0), login_sl: sl, server: ServerOptions::default(), handle_signals: true };
+    if let Err(e) = serve(desk, opts) {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+
+fn cmd_exit_guard(argv: &[String]) {
+    let args = parse(&[("db", true), ("every", true), ("once", false)], argv, &[]);
+    let Some(db) = args.get("db") else { usage_error("the following arguments are required: --db") };
+    // Python's exit guard runs on the default settings (`ExitGuard(db_path)`), whatever --config says.
+    let cfg = Settings::default();
+    let notifier: Option<Box<dyn sim::exit_guard::GuardNotifier>> = match load_telegram(None, None) {
+        Ok(Some(tg)) => match Notifier::from_config(&tg, None, NotifierOptions::default()) {
+            Ok(n) => Some(Box::new(n)),
+            Err(e) => {
+                log::info!("exit guard: no Telegram alerts ({e})");
+                None
+            }
+        },
+        Ok(None) => None,
+        Err(e) => {
+            log::info!("exit guard: no Telegram alerts ({e})");
+            None
+        }
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let s2 = stop.clone();
+    on_stop_signal(move || s2.store(true, Ordering::SeqCst));
+    let o = sim::exit_guard::GuardOptions { notifier, ..Default::default() };
+    let every = args.float("every", sim::exit_guard::GUARD_BEAT_SECONDS);
+    match sim::exit_guard::run_main(db, &cfg, every, args.on("once"), o, &|| stop.load(Ordering::SeqCst)) {
+        Ok(code) => std::process::exit(code),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+struct WatchdogNotifier(Arc<Notifier>);
+
+impl store::watchdog::Notifier for WatchdogNotifier {
+    fn notify(&mut self, category: &str, text: &str, key: Option<&str>, cooldown: Option<f64>) -> bool {
+        self.0.notify(category, text, key, cooldown).unwrap_or(false)
+    }
+}
+
+fn cmd_watchdog(config: Option<&str>, argv: &[String]) {
+    let flags = [
+        ("db", true), ("max-silence", true), ("grace", true), ("repeat", true), ("every", true), ("once", false),
+        ("telegram-file", true), ("no-telegram", false), ("bot-url", true),
+    ];
+    let args = parse(&flags, argv, &[]);
+    let cfg = settings(config);
+    let db = args.get("db").map(str::to_string).unwrap_or_else(|| cfg.sqlite_path.clone());
+    let rules = store::watchdog::WatchdogRules {
+        max_silence_minutes: args.float("max-silence", 10.0),
+        grace_after_open_minutes: args.float("grace", 10.0),
+        repeat_minutes: args.float("repeat", 30.0),
+    };
+    let notifier = load_notifier(&args, "Data logger watchdog").map(|(n, _)| n);
+    if notifier.is_none() {
+        println!("Telegram is not set up: problems are only printed here");
+    }
+    let mut dog = store::watchdog::Watchdog::new(PathBuf::from(&db), &cfg, rules, notifier.clone().map(WatchdogNotifier));
+    let code = if args.on("once") {
+        let health = dog.tick(None);
+        println!("{}{}", if health.ok { "OK: " } else { "PROBLEM: " }, health.reason);
+        i32::from(!health.ok)
+    } else {
+        let every = args.float("every", 60.0);
+        println!(
+            "watching {db}: alert after {} min without a snapshot in market hours (checks every {} s, Ctrl-C to stop)",
+            misc::util::format_g(args.float("max-silence", 10.0)),
+            misc::util::format_g(every)
+        );
+        let _ = std::io::stdout().flush();
+        let stop = Arc::new(store::util::StopEvent::new());
+        let s2 = stop.clone();
+        on_stop_signal(move || s2.set());
+        dog.run(every, &stop);
+        0
+    };
+    if let Some(n) = notifier {
+        n.close(10.0);
+    }
+    std::process::exit(code);
+}
+
+fn cmd_set_login(argv: &[String]) {
+    let args = parse(&[("username", true), ("login-file", true), ("password-stdin", false)], argv, &[]);
+    let Some(username) = args.get("username") else { usage_error("the following arguments are required: --username") };
+    let password = if args.on("password-stdin") {
+        read_line().trim_end_matches(['\r', '\n']).to_string()
+    } else {
+        let p = read_hidden("New desk password: ");
+        if read_hidden("Again: ") != p {
+            println!("the two passwords differ; nothing saved");
+            return;
+        }
+        p
+    };
+    if password.chars().count() < MIN_PASSWORD_LENGTH {
+        println!("the password needs at least {MIN_PASSWORD_LENGTH} characters; nothing saved");
+        return;
+    }
+    match save_login(username, &password, args.get("login-file").map(Path::new), None, DEFAULT_ITERATIONS) {
+        Ok(path) => println!(
+            "login saved for {} in {} (password stored as a salted hash only); restart the desk to use it",
+            username.trim(),
+            path.display()
+        ),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn cmd_telegram_setup(argv: &[String]) {
+    let flags = [("chat-id", true), ("wait", true), ("categories", true), ("token-stdin", false), ("telegram-file", true), ("bot-url", true)];
+    let args = parse(&flags, argv, &["categories"]);
+    if let Some(cats) = args.lists.get("categories") {
+        for c in cats {
+            if !CATEGORIES.iter().any(|(k, _)| k == c) {
+                usage_error(&format!("argument --categories: invalid choice: '{c}'"));
+            }
+        }
+    }
+    let token = if args.on("token-stdin") { read_line().trim().to_string() } else { read_hidden("Bot token from @BotFather: ").trim().to_string() };
+    if token.is_empty() {
+        println!("no token given; nothing saved");
+        return;
+    }
+    let client = match TelegramClient::new(&token, args.get("bot-url").unwrap_or(TELEGRAM_BASE), 10.0) {
+        Ok(c) => c,
+        Err(e) => {
+            println!("the token did not work: {e}");
+            return;
+        }
+    };
+    let me = match client.get_me() {
+        Ok(m) => m,
+        Err(err) => {
+            println!("the token did not work: {err}");
+            return;
+        }
+    };
+    let wait = args.float("wait", 120.0);
+    let chat_id = match args.get("chat-id").filter(|c| !c.is_empty()) {
+        Some(c) => c.to_string(),
+        None => {
+            println!(
+                "Open Telegram, find @{} and send it any message (waiting up to {} s)...",
+                misc::util::py_str(me.get("username").unwrap_or(&serde_json::Value::Null)),
+                misc::util::format_g(wait)
+            );
+            let _ = std::io::stdout().flush();
+            match find_chat(&client, wait, &dcore::clock::monotonic) {
+                Err(err) => {
+                    println!("could not read the bot's messages: {err}");
+                    return;
+                }
+                Ok(None) => {
+                    println!("no message reached the bot in time; nothing saved. Trade this again, or give --chat-id.");
+                    return;
+                }
+                Ok(Some(found)) => {
+                    println!("found the chat with {}", found.name);
+                    found.id
+                }
+            }
+        }
+    };
+    let cats = args.lists.get("categories").map(Vec::as_slice);
+    let path = save_telegram(&token, &chat_id, args.get("telegram-file").map(Path::new), None, cats).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1)
+    });
+    if let Err(err) = client.send_message(
+        &chat_id,
+        "Option selling desk \u{b7} notifications are on. You will get trades, alerts, news alerts and trade generator events here.",
+    ) {
+        println!("saved in {}, but the confirmation message failed: {err}", path.display());
+        return;
+    }
+    println!("saved in {} (readable by you only, outside the project); a confirmation message was sent. Restart the desk to use it.", path.display());
+}
+
+fn cmd_telegram_test(argv: &[String]) {
+    let args = parse(&[("text", true), ("telegram-file", true), ("bot-url", true)], argv, &[]);
+    let tg = match load_telegram(args.get("telegram-file").map(Path::new), None) {
+        Ok(Some(tg)) => tg,
+        Ok(None) => {
+            println!("Telegram is not set up; trade: python -m optionselling.cli telegram-setup");
+            return;
+        }
+        Err(err) => {
+            println!("Telegram not usable: {err}");
+            return;
+        }
+    };
+    let opts = NotifierOptions { sync: true, ..Default::default() };
+    let n = match Notifier::from_config(&tg, Some(args.get("bot-url").unwrap_or(TELEGRAM_BASE)), opts) {
+        Ok(n) => n,
+        Err(e) => {
+            println!("not sent: {e}");
+            return;
+        }
+    };
+    match n.send_now(args.get("text").filter(|t| !t.is_empty()).unwrap_or("test message from the command line.")) {
+        Ok(()) => println!("sent to chat {}", tg.masked_chat()),
+        Err(err) => println!("not sent: {err}"),
+    }
+}
+
+fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let mut config = None;
+    let mut i = 0;
+    while i < argv.len() && argv[i].starts_with('-') {
+        let a = argv[i].as_str();
+        if a == "--config" {
+            config = Some(argv.get(i + 1).cloned().unwrap_or_else(|| usage_error("argument --config: expected one argument")));
+            i += 2;
+        } else if let Some(v) = a.strip_prefix("--config=") {
+            config = Some(v.to_string());
+            i += 1;
+        } else if a == "--help" || a == "-h" {
+            println!("usage: optionselling-rs [--config CONFIG] {{ui,exit-guard,watchdog,set-login,telegram-setup,telegram-test}} ...");
+            return;
+        } else {
+            usage_error(&format!("unrecognized arguments: {a}"));
+        }
+    }
+    let Some(cmd) = argv.get(i) else { usage_error("the following arguments are required: command") };
+    let rest = &argv[i + 1..];
+    let config = config.as_deref();
+    match cmd.as_str() {
+        "ui" => cmd_ui(config, rest),
+        "exit-guard" => cmd_exit_guard(rest),
+        "watchdog" => cmd_watchdog(config, rest),
+        "set-login" => cmd_set_login(rest),
+        "telegram-setup" => cmd_telegram_setup(rest),
+        "telegram-test" => cmd_telegram_test(rest),
+        other if PYTHON_ONLY.contains(&other) => {
+            println!("optionselling-rs does not run `{other}`; use: python -m optionselling.cli {other} ...");
+            std::process::exit(2);
+        }
+        other => usage_error(&format!("argument command: invalid choice: '{other}'")),
+    }
+}

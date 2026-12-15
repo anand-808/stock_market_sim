@@ -402,6 +402,8 @@ Telegram gets one line per book in the 15:35 report.
   against the live Nifty price (websocket tick) and the live chain's mid; Nifty stop / target, premium stop, condor and
   multi-day P and L stops. Entries stay on the minute close (the models read completed candles). Multi-day trades now
   use Nifty's 65 lot (the desk's default unit_multiple is still 75).
+* 14 Dec 2026: BTST v2 (entry 15:00-15:30, out by 09:30; last hour, 4-hour zones, Fibonacci, global/events/crisis,
+  streaks) tested and deployed as separate live books (p2v2, p3v2, p4v2, p5v). Results in BTST_V2_RESULTS.md.
 
 ## Bank Nifty (branch `banknifty`, started 14 Dec 2026 03:40 IST; plan in BANKNIFTY_PLAN.md)
 
