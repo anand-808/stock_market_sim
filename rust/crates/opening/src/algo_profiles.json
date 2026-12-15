@@ -302,53 +302,5 @@
    "multiday_open": null
   },
   "test": null
- },
- "6": {
-  "name": "Profile 6",
-  "summary": "Hedged overnight trades at full capital: every sold option gets a bought option further out, and each book uses all the margin its Rs 2.5 lakh allows instead of a risk limit. In the backtest BTST v2 made the most this way but once fell by almost the whole Rs 2.5 lakh; multi-day made little.",
-  "capital": 250000,
-  "live": {
-   "hedged_books": [
-    {
-     "tag": "b",
-     "name": "BTST v2 hedged",
-     "piece": "btst2",
-     "mode": "all",
-     "bar": 0.0,
-     "hedge": 500
-    },
-    {
-     "tag": "m",
-     "name": "Multi-day hedged",
-     "piece": "multiday",
-     "mode": "all",
-     "bar": 0.25,
-     "hedge": 300
-    }
-   ]
-  },
-  "pieces": {
-   "btst2": {
-    "model": "BTST v2 model, MLP",
-    "bar_r": 0.0,
-    "trades": "sold options with a hedge 500 points further out",
-    "what": "the model's best choice at 15:00, 15:15 or 15:25 when it is a sold option",
-    "exits": "stop and target on Nifty, the sold option doubling, out by 09:30 next session; the hedge is sold in the same minute"
-   },
-   "multiday": {
-    "model": "multi-day strategy model, MLP",
-    "bar_r": 0.25,
-    "trades": "strategies with uncovered sold options, hedged 300 points further out",
-    "what": "the model's best strategy at 09:20, 11:00, 13:00 or the close",
-    "exits": "stop 1R and target 2R on the position's profit and loss, both checked every 30 seconds; stop moved to cost after a close at +1.5R; out at 15:27 on the expiry day when neither is reached"
-   }
-  },
-  "limits": {
-   "btst_a_day": 1,
-   "multiday_open": 1,
-   "sizing": "all the margin the capital left allows, no risk limit",
-   "naked_selling": "never"
-  },
-  "test": null
  }
 }
