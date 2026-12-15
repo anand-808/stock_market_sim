@@ -435,3 +435,23 @@ Telegram gets one line per book in the 15:35 report.
   Bar 0.25 (Profiles 2 and 4): 88,344 -> 29,984; 5,068 -> 26,898; -6,462 -> 6,422. Single networks swing more than the difference.
 - The desk keeps its current model. On these prices the all-day target itself costs less than the first test showed (five networks,
   2021-25): bar 0 Rs 2,03,121 -> 1,81,957, bar 0.25 1,29,720 -> 88,344.
+
+### Multi-day model: a second try to beat it, 15 Dec 2026 (not adopted, live model unchanged)
+
+`python/tools/run_multiday_tune.py`: 21 recipes (strategy as a category, recent results per strategy, weight on trades one lot fits,
+live exits, several exits at once, network sizes, LightGBM) and 6 blends, five networks each, scored on 2021-25 only. Chosen there:
+"several exits", picking only from trades whose lot fits the 2% limit. Then ten fresh networks each, 2026 read once for this choice
+(book net, both trading as often as the live model does at that bar; data/lab/multiday_tune.json):
+
+| | 2021-25 | 1 Jan-7 Aug 2026 | Test (10 Aug-11 Dec) |
+|---|---|---|---|
+| Live recipe, like bar 0 | 3,05,949 | 13,608 | 8,359 |
+| Chosen, like bar 0 | 2,01,335 | -16,799 | 19,109 |
+| Live recipe, like bar 0.25 | 1,32,251 | -7,587 | 2,420 |
+| Chosen, like bar 0.25 | 2,15,464 | -3,847 | 9,146 |
+
+- Over every 2026 signal the chosen one earns Rs 216 less a signal at bar 0 (95%: -711 to 239) and Rs 82 less at bar 0.25 (-902 to
+  429). Its 2021-25 lead at bar 0 (332,307 against 196,127 in the search) was gone with fresh networks: the choice was luck.
+- Networks trained alike differ a lot: the live recipe's ten made 1,44,727 to 3,03,306 in 2021-25 at bar 0.
+- Strategy as a category ranks better (0.205 against 0.173 within a minute) but did not make more money.
+- 2026 has now been used for this choice too. The next honest test is live paper trades.
