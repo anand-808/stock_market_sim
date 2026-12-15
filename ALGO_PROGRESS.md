@@ -455,3 +455,17 @@ live exits, several exits at once, network sizes, LightGBM) and 6 blends, five n
 - Networks trained alike differ a lot: the live recipe's ten made 1,44,727 to 3,03,306 in 2021-25 at bar 0.
 - Strategy as a category ranks better (0.205 against 0.173 within a minute) but did not make more money.
 - 2026 has now been used for this choice too. The next honest test is live paper trades.
+
+### The second multi-day model is live in every book (15 Dec 2026, the user's decision)
+
+After the comparison above the user chose the new model for all profiles that trade multi-day (2, 3, 4 and 5). It is
+`trained/algo_models/multiday_v2` (`run_multiday_tune.py live`: ten networks, four kinds of exit, every case to 11 Dec 2026); the
+first one stays in the repository as `multiday` and for the golden tests. To go back: `MULTIDAY_MODEL` and `MULTIDAY_BAR` in
+algo_live.rs, and the "lot within 2% first" filter in `take`. Bar 0.31 in Profiles 2 and 4 (as often as the first model above 0.25),
+0 in Profiles 3 and 5. With the desk's rules, multi-day alone, walk-forward (first -> second):
+
+| | 2021-25 | 1 Jan-7 Aug 2026 | Test |
+|---|---|---|---|
+| Profiles 2 and 4 | 1,32,251 -> 2,17,787 | -7,587 -> -3,847 | 2,420 -> 6,841 |
+| Profile 5 | 3,05,949 -> 2,39,859 | 13,608 -> 7,766 | 8,359 -> 9,170 |
+| Profile 3 (hedged only) | -874 (1 trade) -> -59,857 (54) | 0 -> 10,898 (7) | 0 -> 12,093 (3) |
