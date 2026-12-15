@@ -341,6 +341,8 @@ fn cleaned(v: Value) -> Value {
 
 #[test]
 fn golden_algo_live() {
+    // recorded from the Python desk, before Profile 5 books sized on their own
+    opening::algo_live::PYTHON_SIZING.store(true, std::sync::atomic::Ordering::Relaxed);
     let all = golden();
     let inp = &all["inputs"];
     let mk = market(inp);

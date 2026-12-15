@@ -243,6 +243,26 @@ pub fn onum(x: Option<f64>) -> Value {
     x.map(fnum).unwrap_or(Value::Null)
 }
 
+/// Keys the Rust desk adds to answers that the Python version never had (the strategy expiry picker, the
+/// simulator's archive, per-position payoff curves and exit GTTs). The golden comparisons skip them when only
+/// one side has them; every other key still has to match.
+pub const RUST_EXTENSION_KEYS: &[&str] = &[
+    "strategy_expiry",
+    "strategy_days_to_expiry",
+    "strategy_expiries",
+    "archived",
+    "archived_on",
+    "archive",
+    "position_curves",
+    "exit_gtts",
+    "exit_gtt_seq",
+];
+
+/// Whether `key` is one of the Rust-only extension keys.
+pub fn is_extension_key(key: &str) -> bool {
+    RUST_EXTENSION_KEYS.contains(&key)
+}
+
 /// Compare two JSON documents with a relative/absolute float tolerance; returns the first differences found.
 pub fn json_diff(a: &Value, b: &Value, rtol: f64, atol: f64, path: &str, out: &mut Vec<String>, limit: usize) {
     if out.len() >= limit {
@@ -259,11 +279,12 @@ pub fn json_diff(a: &Value, b: &Value, rtol: f64, atol: f64, path: &str, out: &m
             for (k, xv) in x {
                 match y.get(k) {
                     Some(yv) => json_diff(xv, yv, rtol, atol, &format!("{path}.{k}"), out, limit),
+                    None if is_extension_key(k) => {}
                     None => out.push(format!("{path}.{k}: missing on the right")),
                 }
             }
             for k in y.keys() {
-                if !x.contains_key(k) {
+                if !x.contains_key(k) && !is_extension_key(k) {
                     out.push(format!("{path}.{k}: missing on the left"));
                 }
             }

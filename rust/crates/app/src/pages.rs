@@ -471,10 +471,18 @@ impl DeskState {
             }
             None => None,
         };
+        // the expiry the strategies are built on (the page's expiry picker on the Strategies page)
+        let strategy_expiry = match body.get("strategy_expiry").filter(|v| dcore::pyjson::truthy(v)) {
+            Some(v) => {
+                let s = misc::util::py_str(v);
+                Some(dcore::clock::parse_date(&s).ok_or_else(|| DeskError::bad(format!("Invalid isoformat string: {}", misc::util::py_repr_str(&s))))?)
+            }
+            None => None,
+        };
         let default_source = json!({"mode": "synthetic"});
         let source = body.get("source").filter(|v| dcore::pyjson::truthy(v)).unwrap_or(&default_source);
         let mode = source.get("mode").cloned().unwrap_or(json!("synthetic"));
-        let mut view = self.view_for(&mode, source, body, &cfg, &templates, custom, after_days, edge_window, carry_sessions, evaluate, picker, generator, chain_expiry)?;
+        let mut view = self.view_for(&mode, source, body, &cfg, &templates, custom, after_days, edge_window, carry_sessions, evaluate, picker, generator, chain_expiry, strategy_expiry)?;
         if view.is_object() {
             let exp = match view.get("expiries") {
                 Some(v) if dcore::pyjson::truthy(v) => v.clone(),
@@ -506,6 +514,7 @@ impl DeskState {
         picker: Option<&Value>,
         generator: Option<&Value>,
         chain_expiry: Option<NaiveDate>,
+        strategy_expiry: Option<NaiveDate>,
     ) -> Result<Value, DeskError> {
         let action = source.get("action").cloned().unwrap_or(json!("none"));
         match mode.as_str() {
@@ -537,7 +546,7 @@ impl DeskState {
                         Err(e) => return Err(e),
                     }
                 }
-                let mut view = self.synthetic_view_with(Some(cfg), Some(templates), custom, after_days, edge_window, carry_sessions, evaluate, picker, chain_expiry)?;
+                let mut view = self.synthetic_view_with(Some(cfg), Some(templates), custom, after_days, edge_window, carry_sessions, evaluate, picker, chain_expiry, strategy_expiry)?;
                 let show = generator.and_then(|g| g.get("show")).map(dcore::pyjson::truthy).unwrap_or(false);
                 let gv = self.generator_view(cfg, show)?;
                 view.as_object_mut().expect("object").insert("generator".into(), gv);
@@ -548,7 +557,7 @@ impl DeskState {
                 if a != "none" && a != "refresh" {
                     return Err(DeskError::bad("action must be none or refresh"));
                 }
-                self.live_view(Some(cfg), Some(templates), custom, after_days, edge_window, picker, evaluate, a == "refresh", chain_expiry)
+                self.live_view(Some(cfg), Some(templates), custom, after_days, edge_window, picker, evaluate, a == "refresh", chain_expiry, strategy_expiry)
             }
             Some("stored") => {
                 let when = match source.get("at").filter(|v| dcore::pyjson::truthy(v)) {
@@ -558,7 +567,7 @@ impl DeskState {
                     }
                     None => None,
                 };
-                let mut view = self.stored_view_with(when, Some(cfg), Some(templates), custom, after_days, edge_window, picker, chain_expiry)?;
+                let mut view = self.stored_view_with(when, Some(cfg), Some(templates), custom, after_days, edge_window, picker, chain_expiry, strategy_expiry)?;
                 view.as_object_mut().expect("object").insert("simulator".into(), json!({"available": false}));
                 Ok(view)
             }
@@ -579,6 +588,7 @@ impl DeskState {
         edge_window_days: Value,
         picker: Option<&Value>,
         chain_expiry: Option<NaiveDate>,
+        strategy_expiry: Option<NaiveDate>,
     ) -> Result<Value, DeskError> {
         let store = self.read_store().map_err(db_err)?;
         let at = match at {
@@ -612,6 +622,7 @@ impl DeskState {
             events: &events,
             pick_context: if enough { Some(&pick) } else { None },
             chain_expiry,
+            strategy_expiry,
             ..Default::default()
         };
         let mut view = desk_view(&hit.frame, use_cfg, &o).map_err(bad)?;
@@ -797,6 +808,103 @@ impl DeskState {
             }
         };
         bars.bars(days, Some(&self.now()), rule).map_err(db_err)
+    }
+
+    /// Candles of any instrument for the Charts page: `code` is the broker's REST code (as the search gives it,
+    /// e.g. `NSE_2885`), or for a Nifty option `expiry`, `strike` and `option_type` (CE or PE) look the contract
+    /// up in the live feed's list. `days` (1 to 365) picks the span and, unless `interval` says otherwise, the bar
+    /// size: 5-minute bars up to 5 days, hourly up to 30, daily beyond. Needs the live broker (INDstocks) with a
+    /// valid token; without it the answer has no bars and says so.
+    pub fn instrument_chart_impl(&self, query: &Query) -> Result<Value, DeskError> {
+        let first = |k: &str| query.get(k).and_then(|v| v.first()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let days = match first("days") {
+            Some(d) => d.parse::<i64>().map_err(|_| DeskError::bad("days must be a whole number"))?,
+            None => 5,
+        }
+        .clamp(1, 365);
+        let interval = match first("interval") {
+            Some(i) => {
+                const OK: [&str; 8] = ["1minute", "5minute", "15minute", "30minute", "60minute", "1day", "1week", "1month"];
+                if !OK.contains(&i.as_str()) {
+                    return Err(DeskError::bad(format!("interval must be one of {}", OK.join(", "))));
+                }
+                i
+            }
+            None if days <= 5 => "5minute".to_string(),
+            None if days <= 30 => "60minute".to_string(),
+            None => "1day".to_string(),
+        };
+        let mut code = first("code").unwrap_or_default().chars().take(40).collect::<String>();
+        if !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '-') {
+            return Err(DeskError::bad("code has characters a broker code never has"));
+        }
+        code = code.replace(':', "_");
+        if code.is_empty() {
+            if let (Some(e), Some(k), Some(t)) = (first("expiry"), first("strike"), first("option_type")) {
+                let expiry = dcore::clock::parse_date(&e).ok_or_else(|| DeskError::bad("expiry must be YYYY-MM-DD"))?;
+                let strike: f64 = k.parse().map_err(|_| DeskError::bad("strike must be a number"))?;
+                let kind = match t.to_uppercase().as_str() {
+                    "CE" | "U" => dcore::Kind::Upper,
+                    "PE" | "L" => dcore::Kind::Lower,
+                    _ => return Err(DeskError::bad("option_type must be CE or PE")),
+                };
+                let feed = self.inner.lock().live_feed.clone();
+                if let Some(m) = feed.and_then(|f| f.fno_contracts()) {
+                    if let Some(c) = m.get(&(expiry, dcore::model::strike_key(strike), kind)) {
+                        code = c.get("rest_code").map(misc::util::py_str).unwrap_or_default();
+                    }
+                }
+            }
+        }
+        let name = first("name").unwrap_or_else(|| code.clone()).chars().take(80).collect::<String>();
+        let tz = dcore::clock::market_zone(&self.cfg).local_minus_utc();
+        let empty = |note: &str| json!({"symbol": name, "code": code, "interval": interval, "days": days, "bars": [], "source": "none",
+                                        "tz_offset_seconds": tz, "note": note});
+        if code.is_empty() {
+            return Ok(empty("This contract is not in the live broker's list, so its history can't be fetched. Connect the live broker (INDstocks) or open the option from search."));
+        }
+        let Some(feed) = self.history_feed() else {
+            return Ok(empty("Charts of other instruments come from INDstocks history: set a valid INDstocks token in Settings. The Groww link still opens the chart there."));
+        };
+        let now = self.now();
+        let start = now - Duration::days(if interval.ends_with("minute") { days + 4 } else { days + days / 2 + 7 });
+        let params = [
+            ("scrip-codes", code.clone()),
+            ("start_time", (start.timestamp() * 1000).to_string()),
+            ("end_time", (now.timestamp() * 1000).to_string()),
+        ];
+        let body = match feed.get_json(&format!("/market/historical/{interval}"), &params, 20.0) {
+            Ok(b) => b,
+            Err(e) => return Ok(empty(&format!("The broker did not return history for this instrument: {e}"))),
+        };
+        let candles = body.get("data").and_then(|d| d.get(&code)).and_then(|c| c.get("candles")).and_then(|c| c.as_array()).cloned().unwrap_or_default();
+        let f = |c: &Value, k: &str| c.get(k).and_then(|v| v.as_f64()).map(Value::from).unwrap_or(Value::Null);
+        let mut bars: Vec<(i64, Value)> = candles
+            .iter()
+            .filter_map(|c| {
+                let ts = c.get("ts").and_then(|v| v.as_f64())?;
+                // seconds (the broker's minute bars) or milliseconds
+                let ts = if ts > 1e11 { (ts / 1000.0) as i64 } else { ts as i64 };
+                Some((ts, json!([ts, f(c, "o"), f(c, "h"), f(c, "l"), f(c, "c")])))
+            })
+            .collect();
+        bars.sort_by_key(|b| b.0);
+        bars.dedup_by_key(|b| b.0);
+        // keep the last `days` trading days of intraday bars
+        if interval.ends_with("minute") {
+            let mut seen: Vec<NaiveDate> = bars
+                .iter()
+                .filter_map(|(t, _)| chrono::DateTime::from_timestamp(*t + tz as i64, 0).map(|d| d.date_naive()))
+                .collect();
+            seen.dedup();
+            if seen.len() as i64 > days {
+                let keep_from = seen[seen.len() - days as usize];
+                bars.retain(|(t, _)| chrono::DateTime::from_timestamp(*t + tz as i64, 0).map(|d| d.date_naive() >= keep_from).unwrap_or(true));
+            }
+        }
+        let note = if bars.is_empty() { "The broker has no bars for this instrument in that span." } else { "" };
+        Ok(json!({"symbol": name, "code": code, "interval": interval, "days": days,
+                  "bars": bars.into_iter().map(|b| b.1).collect::<Vec<_>>(), "source": "indstocks", "tz_offset_seconds": tz, "note": note}))
     }
 
     // ---- History: real past days -----------------------------------------------------------------

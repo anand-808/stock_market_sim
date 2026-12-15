@@ -205,6 +205,26 @@ impl DeskState {
             "rearm_gtt" => {
                 lab.rearm_gtt(&str_get(body, "gtt_id", "")).map_err(lab_err)?;
             }
+            "place_exit_gtt" => {
+                // {"trade_id", "leg_id" (optional: the whole trade when missing), "triggers": [{"trigger_type",
+                // "trigger_value"}, ...]} (two triggers cancel each other when one fires)
+                let leg = body.get("leg_id").filter(|v| dcore::pyjson::truthy(v)).map(misc::util::py_str);
+                let mut triggers = vec![];
+                if let Some(Value::Array(a)) = body.get("triggers") {
+                    for t in a {
+                        let kind = str_get(t, "trigger_type", "");
+                        let value = match t.get("trigger_value") {
+                            Some(v) if !v.is_null() && v.as_str() != Some("") => float_of(v)?,
+                            _ => return Err(DeskError::bad("each trigger needs a trigger_value")),
+                        };
+                        triggers.push((kind, value));
+                    }
+                }
+                lab.place_exit_gtt(&tid(), leg.as_deref(), &triggers).map_err(lab_err)?;
+            }
+            "cancel_exit_gtt" => {
+                lab.cancel_exit_gtt(&str_get(body, "gtt_id", "")).map_err(lab_err)?;
+            }
             "set_market" => {
                 lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?;
                 lab.set_market(opt_float(body.get("spot"))?, opt_float(body.get("vix"))?, opt_float(body.get("days_forward"))?).map_err(lab_err)?;

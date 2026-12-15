@@ -271,6 +271,38 @@ pub struct GttOrder {
     pub trade_id: Option<String>,
 }
 
+/// What an exit GTT can watch: Nifty spot, the leg's premium, or the position's P and L (rupees).
+pub const EXIT_GTT_TRIGGERS: [&str; 6] = ["spot_above", "spot_below", "ltp_above", "ltp_below", "pnl_above", "pnl_below"];
+
+/// A good-till-triggered exit on a trade already in the lab: when the trigger is met, the leg (or every open
+/// leg of the trade) is exited at the simulated price. Two exits placed together form a one-cancels-other pair
+/// (a stop and a target): when one fires, the other is cancelled. Pending exits of a trade that closed another
+/// way are cancelled.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ExitGtt {
+    pub gtt_id: String,
+    pub trade_id: String,
+    /// one leg, or the whole trade when None
+    #[serde(default)]
+    pub leg_id: Option<String>,
+    pub trigger_type: String,
+    pub trigger_value: f64,
+    /// "pending" | "triggered" | "cancelled"
+    #[serde(default = "pending_status")]
+    pub status: String,
+    /// the one-cancels-other group (the GTTs placed together)
+    #[serde(default)]
+    pub oco: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<Dt>,
+    #[serde(default)]
+    pub triggered_at: Option<Dt>,
+    #[serde(default)]
+    pub triggered_spot: Option<f64>,
+    #[serde(default)]
+    pub note: String,
+}
+
 /// (max_profit, max_loss, net_premium, default_sl, default_target, margin_required) of a basket.
 type RiskAndLevels = (Option<f64>, Option<f64>, f64, f64, f64, f64);
 
@@ -300,6 +332,11 @@ pub struct SimulationSession {
     pub unit_multiple: i64,
     pub positions: Vec<SimPosition>,
     pub gtts: Vec<GttOrder>,
+    /// exit GTTs on trades already open (a session saved before they existed reads back with none)
+    #[serde(default)]
+    pub exit_gtts: Vec<ExitGtt>,
+    #[serde(default)]
+    exit_gtt_seq: i64,
     /// batches of (leg id, the leg before the exit)
     undo_stack: Vec<Vec<(String, LegSnapshot)>>,
     pub live_mode: bool,
@@ -343,6 +380,8 @@ impl SimulationSession {
             unit_multiple: cfg.unit_multiple,
             positions: vec![],
             gtts: vec![],
+            exit_gtts: vec![],
+            exit_gtt_seq: 0,
             undo_stack: vec![],
             live_mode: false,
             auto_exit_on_levels: true,
@@ -753,7 +792,160 @@ impl SimulationSession {
                 g.trade_id = Some(trade_id);
             }
         }
+        self.evaluate_exit_gtts();
         Ok(())
+    }
+
+    // ---- exit GTTs ------------------------------------------------------------------------------------------
+
+    /// Place exit GTTs on an open trade (or one open leg of it). One trigger is a plain GTT; two placed together
+    /// (a stop and a target) cancel each other when one fires.
+    pub fn place_exit_gtt(&mut self, trade_id: &str, leg_id: Option<&str>, triggers: &[(String, f64)]) -> LabResult<Vec<ExitGtt>> {
+        let pi = self.find_pos(trade_id)?;
+        if !self.positions[pi].is_open() {
+            return Err(LabError::Value("this trade is closed: an exit GTT needs an open trade".into()));
+        }
+        if let Some(lid) = leg_id {
+            let (_, li) = self.find_leg(trade_id, lid)?;
+            if self.positions[pi].legs[li].status != LegStatus::Open {
+                return Err(LabError::Value(format!("leg {} is already exited", misc::util::py_repr_str(lid))));
+            }
+        }
+        if triggers.is_empty() || triggers.len() > 2 {
+            return Err(LabError::Value("give one trigger, or two (a stop and a target)".into()));
+        }
+        for (t, v) in triggers {
+            if !EXIT_GTT_TRIGGERS.contains(&t.as_str()) {
+                return Err(LabError::Value(format!("trigger_type must be one of {}", EXIT_GTT_TRIGGERS.join(", "))));
+            }
+            if !v.is_finite() {
+                return Err(LabError::Value("trigger price must be a number".into()));
+            }
+            if !t.starts_with("pnl") && *v <= 0.0 {
+                return Err(LabError::Value("spot and premium triggers must be positive".into()));
+            }
+        }
+        let now = self.now();
+        let oco = (triggers.len() == 2).then(|| format!("O{:04}", self.exit_gtt_seq + 1));
+        let mut placed = vec![];
+        for (t, v) in triggers {
+            self.exit_gtt_seq += 1;
+            let g = ExitGtt {
+                gtt_id: format!("X{:04}", self.exit_gtt_seq),
+                trade_id: trade_id.to_string(),
+                leg_id: leg_id.map(|l| l.to_string()),
+                trigger_type: t.clone(),
+                trigger_value: *v,
+                status: "pending".into(),
+                oco: oco.clone(),
+                created_at: Some(now),
+                triggered_at: None,
+                triggered_spot: None,
+                note: String::new(),
+            };
+            self.exit_gtts.push(g.clone());
+            placed.push(g);
+        }
+        // a trigger already met fires at once, as a broker GTT would
+        self.evaluate_exit_gtts();
+        Ok(placed)
+    }
+
+    pub fn cancel_exit_gtt(&mut self, gtt_id: &str) -> LabResult<ExitGtt> {
+        for g in self.exit_gtts.iter_mut() {
+            if g.gtt_id == gtt_id {
+                if g.status == "pending" {
+                    g.status = "cancelled".into();
+                    g.note = "cancelled by you".into();
+                }
+                return Ok(g.clone());
+            }
+        }
+        Err(LabError::Key(format!("unknown exit GTT {}", misc::util::py_repr_str(gtt_id))))
+    }
+
+    /// The value an exit GTT watches, now: Nifty spot, the leg's premium (the trade's first open leg when the
+    /// GTT is on the whole trade) or the trade's P and L.
+    fn exit_gtt_watch(&self, g: &ExitGtt, pi: usize) -> Option<f64> {
+        let pos = &self.positions[pi];
+        match g.trigger_type.as_str() {
+            "spot_above" | "spot_below" => Some(self.sim_spot),
+            "ltp_above" | "ltp_below" => {
+                let leg = match &g.leg_id {
+                    Some(id) => pos.legs.iter().find(|l| &l.leg_id == id),
+                    None => pos.legs.iter().find(|l| l.status == LegStatus::Open),
+                }?;
+                Some(self.leg_price_and_greeks(leg, None, None, None).0)
+            }
+            "pnl_above" | "pnl_below" => Some(self.position_pnl(pos)),
+            _ => None,
+        }
+    }
+
+    /// Fire the pending exit GTTs whose trigger is met, and cancel those whose trade or leg closed another way.
+    pub fn evaluate_exit_gtts(&mut self) {
+        let now = self.now();
+        for i in 0..self.exit_gtts.len() {
+            if self.exit_gtts[i].status != "pending" {
+                continue;
+            }
+            let g = self.exit_gtts[i].clone();
+            let Some(pi) = self.positions.iter().position(|p| p.trade_id == g.trade_id) else {
+                let x = &mut self.exit_gtts[i];
+                x.status = "cancelled".into();
+                x.note = "trade removed".into();
+                continue;
+            };
+            let targets: Vec<(usize, usize)> = self.positions[pi]
+                .legs
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.status == LegStatus::Open && g.leg_id.as_ref().map(|id| id == &l.leg_id).unwrap_or(true))
+                .map(|(li, _)| (pi, li))
+                .collect();
+            if targets.is_empty() {
+                let x = &mut self.exit_gtts[i];
+                x.status = "cancelled".into();
+                x.note = "already exited another way".into();
+                continue;
+            }
+            let Some(value) = self.exit_gtt_watch(&g, pi) else { continue };
+            let hit = match g.trigger_type.as_str() {
+                "spot_above" | "ltp_above" | "pnl_above" => value >= g.trigger_value,
+                "spot_below" | "ltp_below" | "pnl_below" => value <= g.trigger_value,
+                _ => false,
+            };
+            if !hit {
+                continue;
+            }
+            self.exit_legs(&targets, true, None, None, None);
+            let spot = self.sim_spot;
+            let what = match g.trigger_type.as_str() {
+                "spot_above" => format!("Nifty at or above {}", format!("{:.2}", g.trigger_value)),
+                "spot_below" => format!("Nifty at or below {}", format!("{:.2}", g.trigger_value)),
+                "ltp_above" => format!("premium at or above {}", format!("{:.2}", g.trigger_value)),
+                "ltp_below" => format!("premium at or below {}", format!("{:.2}", g.trigger_value)),
+                "pnl_above" => format!("P&L at or above {}", format!("{:.0}", g.trigger_value)),
+                _ => format!("P&L at or below {}", format!("{:.0}", g.trigger_value)),
+            };
+            {
+                let x = &mut self.exit_gtts[i];
+                x.status = "triggered".into();
+                x.triggered_at = Some(now);
+                x.triggered_spot = Some(spot);
+                x.note = format!("exited: {what}");
+            }
+            self.positions[pi].sl_note = format!("exit GTT {} triggered: {what}", g.gtt_id);
+            if let Some(group) = &g.oco {
+                for j in 0..self.exit_gtts.len() {
+                    let y = &mut self.exit_gtts[j];
+                    if j != i && y.status == "pending" && y.oco.as_ref() == Some(group) {
+                        y.status = "cancelled".into();
+                        y.note = format!("the other side {} fired", g.gtt_id);
+                    }
+                }
+            }
+        }
     }
 
     pub fn set_live_mode(&mut self, enabled: bool) {
@@ -895,6 +1087,26 @@ impl SimulationSession {
             if exit_all {
                 let targets: Vec<(usize, usize)> = (0..self.positions[pi].legs.len()).map(|li| (pi, li)).collect();
                 self.exit_legs(&targets, false, None, None, None);
+            }
+        }
+        self.cancel_stale_exit_gtts();
+    }
+
+    /// Cancel the pending exit GTTs whose trade or leg is no longer open (exited by hand, by its SL or target, or
+    /// removed).
+    fn cancel_stale_exit_gtts(&mut self) {
+        for i in 0..self.exit_gtts.len() {
+            if self.exit_gtts[i].status != "pending" {
+                continue;
+            }
+            let g = &self.exit_gtts[i];
+            let open = self.positions.iter().find(|p| p.trade_id == g.trade_id).map(|p| {
+                p.legs.iter().any(|l| l.status == LegStatus::Open && g.leg_id.as_ref().map(|id| id == &l.leg_id).unwrap_or(true))
+            });
+            if open != Some(true) {
+                let x = &mut self.exit_gtts[i];
+                x.status = "cancelled".into();
+                x.note = if open.is_none() { "trade removed".into() } else { "already exited another way".into() };
             }
         }
     }
@@ -1135,24 +1347,31 @@ impl SimulationSession {
             _ => hit_note(&pos.level_status, pos.sl_gd, pos.target_gd),
         };
         pos.sl_note = format!("{note} (exit guard)");
+        self.cancel_stale_exit_gtts();
         "applied".into()
     }
 
     pub fn exit_leg(&mut self, trade_id: &str, leg_id: &str) -> LabResult<usize> {
         let target = self.find_leg(trade_id, leg_id)?;
-        Ok(self.exit_legs(&[target], true, None, None, None))
+        let n = self.exit_legs(&[target], true, None, None, None);
+        self.cancel_stale_exit_gtts();
+        Ok(n)
     }
 
     pub fn exit_position(&mut self, trade_id: &str) -> LabResult<usize> {
         let pi = self.find_pos(trade_id)?;
         let targets: Vec<(usize, usize)> = (0..self.positions[pi].legs.len()).map(|li| (pi, li)).collect();
-        Ok(self.exit_legs(&targets, true, None, None, None))
+        let n = self.exit_legs(&targets, true, None, None, None);
+        self.cancel_stale_exit_gtts();
+        Ok(n)
     }
 
     pub fn exit_all(&mut self) -> usize {
         let targets: Vec<(usize, usize)> =
             self.positions.iter().enumerate().flat_map(|(pi, p)| (0..p.legs.len()).map(move |li| (pi, li))).collect();
-        self.exit_legs(&targets, true, None, None, None)
+        let n = self.exit_legs(&targets, true, None, None, None);
+        self.cancel_stale_exit_gtts();
+        n
     }
 
     /// Pause auto-exit if reopened while SL/Target is breached so ticks or nudges don't re-exit immediately.
@@ -1296,17 +1515,24 @@ impl SimulationSession {
             .filter(|b| !b.is_empty())
             .collect();
         self.guarded.shift_remove(trade_id);
+        self.cancel_stale_exit_gtts();
         Ok(pos)
     }
 
     pub fn clear(&mut self) {
         self.positions.clear();
         self.gtts.clear();
+        self.exit_gtts.clear();
         self.undo_stack.clear();
     }
 
     /// The lab's view for the page.
     pub fn state(&self) -> Value {
+        // Trades closed on an earlier day than today move to the archive: the page shows them in their own panel,
+        // and the main P and L counts only the active trades and those closed today.
+        let today = self.now().date_naive();
+        let mut archive_days: std::collections::BTreeMap<NaiveDate, (f64, i64)> = std::collections::BTreeMap::new();
+        let (mut active_open_gd, mut active_real_gd, mut archived_gd, mut archived_n) = (0.0, 0.0, 0.0, 0i64);
         let (mut open_gd, mut realized_gd) = (0.0, 0.0);
         let (mut net_delta, mut net_gamma, mut net_theta, mut net_vega) = (0.0, 0.0, 0.0, 0.0);
         let mut open_legs: Vec<(&SimPosition, &SimLeg)> = vec![];
@@ -1356,6 +1582,19 @@ impl SimulationSession {
             }
             open_gd += p_open_gd;
             realized_gd += p_real_gd;
+            let closed_on = self.closed_on(pos);
+            let archived = matches!(closed_on, Some(d) if d < today);
+            if archived {
+                let d = closed_on.unwrap();
+                let e = archive_days.entry(d).or_insert((0.0, 0));
+                e.0 += p_real_gd;
+                e.1 += 1;
+                archived_gd += p_real_gd;
+                archived_n += 1;
+            } else {
+                active_open_gd += p_open_gd;
+                active_real_gd += p_real_gd;
+            }
             net_delta += p_delta;
             net_gamma += p_gamma;
             net_theta += p_theta;
@@ -1387,6 +1626,8 @@ impl SimulationSession {
                 json!({"delta": fnum(p_delta), "gamma": fnum(p_gamma), "theta": fnum(p_theta), "vega": fnum(p_vega)}),
             );
             m.insert("legs".into(), Value::Array(leg_views));
+            m.insert("archived".into(), json!(archived));
+            m.insert("archived_on".into(), closed_on.map(|d| json!(dcore::clock::date_iso(d))).unwrap_or(Value::Null));
             pos_views.push(Value::Object(m));
         }
 
@@ -1397,13 +1638,29 @@ impl SimulationSession {
         let grid = np_linspace(lo, hi, 81);
         let mut curve_now = vec![realized_gd; grid.len()];
         let mut curve_exp = vec![realized_gd; grid.len()];
+        // each open trade's own curve on the same grid (its realized part included), for the page's trade picker
+        let mut per_pos: indexmap::IndexMap<&str, (Vec<f64>, Vec<f64>)> = indexmap::IndexMap::new();
+        for pos in self.positions.iter().filter(|p| p.is_open()) {
+            let real = py_sum(
+                pos.legs
+                    .iter()
+                    .filter(|l| l.status != LegStatus::Open)
+                    .map(|l| ((l.side * l.units * pos.multiple) as f64) * (l.exit_price.unwrap_or(l.entry) - l.entry)),
+            );
+            per_pos.insert(pos.trade_id.as_str(), (vec![real; grid.len()], vec![real; grid.len()]));
+        }
         for (pos, leg) in &open_legs {
             let qty = (leg.side * leg.units * pos.multiple) as f64;
+            let mut mine = per_pos.get_mut(pos.trade_id.as_str());
             for (idx, &sp) in grid.iter().enumerate() {
                 let (px_now, _, _) = self.leg_price_and_greeks(leg, Some(sp), None, None);
                 let px_exp = intrinsic(leg.kind, sp, leg.strike);
                 curve_now[idx] += qty * (px_now - leg.entry);
                 curve_exp[idx] += qty * (px_exp - leg.entry);
+                if let Some((n, e)) = mine.as_deref_mut() {
+                    n[idx] += qty * (px_now - leg.entry);
+                    e[idx] += qty * (px_exp - leg.entry);
+                }
             }
         }
 
@@ -1488,6 +1745,64 @@ impl SimulationSession {
                 "at_expiry": curve_exp.iter().map(|x| fnum(*x)).collect::<Vec<_>>(),
             }),
         );
+        let mut curves = Map::new();
+        for (id, (n, e)) in &per_pos {
+            curves.insert(
+                id.to_string(),
+                json!({"now": n.iter().map(|x| fnum(*x)).collect::<Vec<_>>(), "at_expiry": e.iter().map(|x| fnum(*x)).collect::<Vec<_>>()}),
+            );
+        }
+        m.insert("position_curves".into(), Value::Object(curves));
+        m.insert("exit_gtts".into(), Value::Array(self.exit_gtts.iter().map(|g| self.exit_gtt_view(g)).collect()));
+        m.insert(
+            "archive".into(),
+            json!({
+                "today": dcore::clock::date_iso(today),
+                "count": archived_n,
+                "realized_pnl": fnum(py_round(archived_gd, 2)),
+                "active_open_pnl": fnum(active_open_gd),
+                "active_realized_pnl": fnum(active_real_gd),
+                "active_total_pnl": fnum(active_open_gd + active_real_gd),
+                "days": archive_days.iter().rev().map(|(d, (pnl, n))| json!({"date": dcore::clock::date_iso(*d), "pnl": fnum(py_round(*pnl, 2)), "count": n})).collect::<Vec<_>>(),
+            }),
+        );
+        Value::Object(m)
+    }
+
+    /// The day a closed trade's last leg was exited (None while any leg is open, or with no exit time).
+    pub fn closed_on(&self, pos: &SimPosition) -> Option<NaiveDate> {
+        if pos.is_open() || pos.legs.is_empty() {
+            return None;
+        }
+        pos.legs.iter().filter_map(|l| l.exit_ts).max().map(|t| localize(t, &self.cfg).date_naive())
+    }
+
+    fn exit_gtt_view(&self, g: &ExitGtt) -> Value {
+        let pos = self.positions.iter().find(|p| p.trade_id == g.trade_id);
+        let leg = g.leg_id.as_ref().and_then(|id| pos.and_then(|p| p.legs.iter().find(|l| &l.leg_id == id)));
+        let what = match leg {
+            Some(l) => format!(
+                "{} {} {}",
+                if l.side == DIRECT { "BUY" } else { "SELL" },
+                format!("{:.0}", l.strike),
+                if l.kind == Kind::Upper { "CE" } else { "PE" }
+            ),
+            None => "whole trade".into(),
+        };
+        let mut m = Map::new();
+        m.insert("gtt_id".into(), json!(g.gtt_id));
+        m.insert("trade_id".into(), json!(g.trade_id));
+        m.insert("title".into(), json!(pos.map(|p| p.title.clone()).unwrap_or_default()));
+        m.insert("leg_id".into(), g.leg_id.as_ref().map(|l| json!(l)).unwrap_or(Value::Null));
+        m.insert("applies_to".into(), json!(what));
+        m.insert("trigger_type".into(), json!(g.trigger_type));
+        m.insert("trigger_value".into(), fnum(g.trigger_value));
+        m.insert("status".into(), json!(g.status));
+        m.insert("oco".into(), g.oco.as_ref().map(|o| json!(o)).unwrap_or(Value::Null));
+        m.insert("created_at".into(), g.created_at.map(|t| json!(dt_iso(&t))).unwrap_or(Value::Null));
+        m.insert("triggered_at".into(), g.triggered_at.map(|t| json!(dt_iso(&t))).unwrap_or(Value::Null));
+        m.insert("triggered_spot".into(), onum(g.triggered_spot));
+        m.insert("note".into(), json!(g.note));
         Value::Object(m)
     }
 }

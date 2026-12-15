@@ -88,6 +88,8 @@
     if (window.deskRedraw) requestAnimationFrame(() => window.deskRedraw());
   }
 
+  window.deskShowPage = (name) => showPage(name);   // trade.js and charts.js move to a page
+
   function openNav() {
     app.classList.add("nav-open");
     byId("nav-scrim").hidden = false;

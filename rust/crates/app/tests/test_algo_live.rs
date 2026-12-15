@@ -270,8 +270,16 @@ fn test_steps_take_and_manage_trades() {
         let s = al::sims().into_iter().find(|x| x.id == sid).unwrap();
         assert!(of(sid).len() as i64 <= s.per_day.unwrap());
     }
+    // Margin stays within the book's capital, except in Profile 5's independent books, which are never held back
+    // by margin or capital (each sizes at 2% of its own Rs 2.5 lakh, at least one lot).
+    let independent: Vec<String> = al::sims().into_iter().filter(|s| al::is_independent(s)).map(|s| s.id.clone()).collect();
+    assert!(!independent.is_empty());
     for r in &trades {
-        assert!(r["margin"].as_f64().unwrap() <= al::CAPITAL + 1e-6 && r["lots"].as_i64().unwrap() >= 1);
+        assert!(r["lots"].as_i64().unwrap() >= 1);
+        let sid = r["sim"].as_str().or_else(|| r["sim_id"].as_str()).unwrap_or("");
+        if !independent.iter().any(|i| i == sid) {
+            assert!(r["margin"].as_f64().unwrap() <= al::CAPITAL + 1e-6, "{r:?}");
+        }
     }
     // the page
     let view = sims.view(day()).unwrap();
@@ -433,4 +441,20 @@ fn test_btst_v2_books() {
     assert_eq!(count("p2v2"), 1); // one BTST a day in a profile's book
     assert!(count("p5v") >= 2); // Profile 5: no count rules
     assert!(!again.iter().any(|r| r["sim"] == "p2" || r["sim"] == "p4"));
+}
+
+#[test]
+fn test_profile_5_books_are_independent() {
+    // every Profile 5 book sizes on its own capital, with no margin or capital checks and nothing shared
+    let sims = al::sims();
+    let p5: Vec<_> = sims.iter().filter(|s| s.profile == 5).collect();
+    assert!(!p5.is_empty());
+    for s in &p5 {
+        assert!(al::is_independent(s), "{} should be independent", s.id);
+        assert!(al::rules_text(s).contains("independent book"), "{}", al::rules_text(s));
+    }
+    // the other profiles keep their limits
+    for s in sims.iter().filter(|s| s.profile != 5) {
+        assert!(!al::is_independent(s), "{} should keep its limits", s.id);
+    }
 }

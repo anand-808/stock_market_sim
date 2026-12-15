@@ -225,8 +225,12 @@ fn compare(a: &Value, b: &Value, path: &str, loose: &[String], out: &mut Vec<Str
             }
         }
         (Value::Object(x), Value::Object(y)) => {
-            let kx: Vec<&String> = x.keys().collect();
-            let ky: Vec<&String> = y.keys().collect();
+            // keys only the Rust desk has (see dcore::pyjson::RUST_EXTENSION_KEYS) are left out of the comparison
+            let ext = |k: &&String, other: &serde_json::Map<String, Value>| {
+                dcore::pyjson::is_extension_key(k.as_str()) && !other.contains_key(k.as_str())
+            };
+            let kx: Vec<&String> = x.keys().filter(|k| !ext(k, y)).collect();
+            let ky: Vec<&String> = y.keys().filter(|k| !ext(k, x)).collect();
             if kx != ky {
                 let missing: Vec<&&String> = kx.iter().filter(|k| !y.contains_key(k.as_str())).collect();
                 let extra: Vec<&&String> = ky.iter().filter(|k| !x.contains_key(k.as_str())).collect();
@@ -408,6 +412,8 @@ fn replay(restarts: &[usize]) -> (usize, Vec<String>, [f64; 2]) {
 
 #[test]
 fn golden_app_session() {
+    // recorded from the Python desk, before Profile 5 books sized on their own
+    opening::algo_live::PYTHON_SIZING.store(true, std::sync::atomic::Ordering::Relaxed);
     let (n, failures, worst) = replay(&[]);
     eprintln!("{n} records, worst relative difference {:e} (in GJR-fit parts of practice resets: {:e})", worst[0], worst[1]);
     assert!(failures.is_empty(), "{} of {n} records differ:\n{}", failures.len(), failures.join("\n"));
@@ -418,6 +424,8 @@ fn golden_app_session() {
 /// open: Python never restarted, so every later answer equal to Python's means the restart lost nothing.
 #[test]
 fn golden_app_session_with_restarts() {
+    // recorded from the Python desk, before Profile 5 books sized on their own
+    opening::algo_live::PYTHON_SIZING.store(true, std::sync::atomic::Ordering::Relaxed);
     let restarts = [29, 34, 41, 45, 49, 63, 84, 89, 92, 103, 106, 110, 125, 160];
     let (n, failures, _) = replay(&restarts);
     assert!(failures.is_empty(), "{} of {n} records differ after restarts at {restarts:?}:\n{}", failures.len(), failures.join("\n"));

@@ -32,6 +32,36 @@ fn summarize(body: &[u8]) -> Value {
     }
 }
 
+/// The page's own files (index.html, app.js, ...) are the desk's now, not Python's: the answer for one of them
+/// is the file as it is in ui_static, whatever it was when the Python answers were recorded. The rest of the
+/// recorded answer (status, headers, their order) still has to match.
+fn with_current_ui_file(want: &Value, first_line: &str) -> Value {
+    let mut parts = first_line.split(' ');
+    let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    if method != "GET" || want["code"] != 200 || want["gzip"] == true {
+        return want.clone();
+    }
+    let name = match path.split('?').next().unwrap_or("") {
+        "/" => "index.html".to_string(),
+        p => p.trim_start_matches('/').to_string(),
+    };
+    if name.is_empty() || name.contains('/') || name.contains("..") {
+        return want.clone();
+    }
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui_static").join(&name);
+    let Ok(bytes) = std::fs::read(&file) else { return want.clone() };
+    let mut out = want.clone();
+    out["body"] = summarize(&bytes);
+    if let Some(Value::Array(hs)) = out.get_mut("headers") {
+        for h in hs.iter_mut() {
+            if h[0] == "Content-Length" {
+                h[1] = json!(bytes.len().to_string());
+            }
+        }
+    }
+    out
+}
+
 /// gen_server.py's parse_response.
 fn parse_response(data: &[u8]) -> Value {
     if !data.starts_with(b"HTTP/") {
@@ -110,11 +140,12 @@ fn run_scenario(sc: &Value) -> usize {
             }
         }
         let got = parse_response(&data);
-        if got != ex["response"] {
+        let want = with_current_ui_file(&ex["response"], &latin1(first_line));
+        if got != want {
             failures.push(format!(
                 "#{n} {}\n   want {}\n   got  {}",
                 recorded.lines().next().unwrap_or(""),
-                ex["response"],
+                want,
                 got
             ));
         }
