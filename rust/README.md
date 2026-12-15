@@ -143,6 +143,30 @@ no change. To go back to Python: `sudo systemctl revert optionselling-desk optio
 them. Back up `/opt/optionselling/data` first; the database format is unchanged, but the Rust session file
 replaces the Python one (see Known differences).
 
+## Bank Nifty
+
+One process trades one index. Start the desk on Bank Nifty with `--underlying banknifty` (or
+`OPTIONSELLING_UNDERLYING=banknifty`, as the Python study used); without either it is the Nifty desk, unchanged.
+
+```bash
+optionselling-rs --underlying banknifty ui --port 8766 --db data/telemetry_banknifty.db
+```
+
+On Bank Nifty the desk uses lot 30, strike step 100, spread wings 200 / condor 300 / butterfly 400 points, a
+multi-day stop floor of 50 points, and its own default database (`data/telemetry_banknifty.db`). Models come from
+`python/optionselling/trained/banknifty/` (built into the binary; a copy on disk wins as for Nifty): volatility
+(GJR-GARCH), regime, fall, gap and the option estimator, plus the live intraday, BTST and multi-day models the
+algo profiles use. Premium, move and ranker files are there too but their own files mark them as not used (no
+edge after costs). There is no Bank Nifty starter-rule playbook (nothing passed the gate), no BTST v2 model and no
+retrained opening model, so those parts stay off. Expiries come from the recorded bhavcopy calendar, then the
+last-Tuesday monthly rule. The live feed (INDstocks) asks for BANKNIFTY options and index 40000003, and the
+charts use Bank Nifty's own index candles.
+
+`python/golden/gen_banknifty.py` writes `golden/data/banknifty.json` from the Python study (numpy only), and
+`crates/app/tests/golden_banknifty.rs` checks the Rust desk against it. Still Python only: training, the labs,
+the data tools and the option-history download (`option_fetch`, Nifty only). The practice lab (SimLab)
+still simulates a Nifty-sized market.
+
 ## Benchmarks
 
 `python/bench/bench.py` starts a desk, logs in, plays N browser tabs doing what app.js does and samples the server

@@ -64,8 +64,12 @@ fn day_of(bar: &Bar) -> NaiveDate {
 }
 
 /// Index of the weekly expiry after day t (the Thursday, Tuesday from September 2025, after it, or the last
-/// session before that when it is a holiday).
+/// session before that when it is a holiday). Bank Nifty: its next real expiry after day t (weekly to Nov 2024,
+/// monthly since), from the bhavcopy calendar.
 pub fn expiry_index(days: &[NaiveDate], t: usize) -> Option<usize> {
+    if !dcore::underlyings::active().is_nifty() {
+        return calendar_expiry_index(days, t);
+    }
     let d = days[t];
     let wd: i64 = if d >= tuesday_from() { 1 } else { 3 };
     let mut ahead = (wd - weekday(d) as i64).rem_euclid(7);
@@ -81,6 +85,32 @@ pub fn expiry_index(days: &[NaiveDate], t: usize) -> Option<usize> {
         nominal += Duration::days(7);
     }
     None
+}
+
+type CalendarKey = (NaiveDate, NaiveDate, usize);
+static CAL: once_cell::sync::Lazy<parking_lot::Mutex<std::collections::HashMap<CalendarKey, Arc<Vec<NaiveDate>>>>> =
+    once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
+
+/// `_calendar_expiry_index`: the session index of the first Bank Nifty expiry strictly after day t.
+pub fn calendar_expiry_index(days: &[NaiveDate], t: usize) -> Option<usize> {
+    let (first, last) = (days[0], days[days.len() - 1]);
+    let key = (first, last, days.len());
+    let cal = {
+        let mut map = CAL.lock();
+        Arc::clone(map.entry(key).or_insert_with(|| {
+            Arc::new(dcore::underlyings::banknifty_expiry_calendar(days, Some(first), Some(last + Duration::days(60))))
+        }))
+    };
+    let k = cal.partition_point(|e| *e <= days[t]); // first expiry strictly after day t
+    if k >= cal.len() || cal[k] > last {
+        return None;
+    }
+    let i = days.partition_point(|d| *d <= cal[k]) as i64 - 1;
+    if i > t as i64 {
+        Some(i as usize)
+    } else {
+        None
+    }
 }
 
 pub fn smile_iv(strike: f64, fwd: f64, vix: f64) -> f64 {
@@ -704,6 +734,16 @@ pub fn build_dataset(bars: &[Bar], events: &[Event], cfg: &Settings, every: usiz
 pub const CORE: [&str; 6] = ["short_straddle", "short_strangle", "iron_condor", "iron_butterfly", "bull_put_spread", "bear_call_spread"];
 pub const LABEL_CLIP: f64 = 1.5;
 pub const FIRST_TEST_YEAR: i32 = 2014;
+
+/// `FIRST_TEST_YEAR` for the process's underlying: walk-forward scores every year from here (Bank Nifty 2017:
+/// weekly options from mid 2016).
+pub fn first_test_year() -> i32 {
+    if dcore::underlyings::active().is_nifty() {
+        FIRST_TEST_YEAR
+    } else {
+        2017
+    }
+}
 
 pub fn tree_params() -> TreeParams {
     TreeParams {

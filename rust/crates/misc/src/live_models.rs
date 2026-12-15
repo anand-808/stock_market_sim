@@ -5,7 +5,8 @@
 //! * [`MlpModel`]: the trade labs' network (Linear 128 - ReLU - Linear 64 - ReLU - Linear 1, dropout off) with
 //!   its input scaler, one or more seeds averaged.
 //!
-//! The files are `optionselling/trained/algo_models/<name>.json` (meta) and `<name>.npz` (arrays). A copy on
+//! The files are `optionselling/trained/algo_models/<name>.json` (meta) and `<name>.npz` (arrays); Bank Nifty's
+//! are under `trained/banknifty/algo_models/`. A copy on
 //! disk under the trained folder wins; otherwise the copies built into the binary are read. [`cached`] loads
 //! each model once. Left out: `export_tree` and `export_mlp` (laptop only: they read a LightGBM booster or
 //! PyTorch networks).
@@ -23,13 +24,13 @@ use std::sync::Arc;
 pub const NAMES: [&str; 4] = ["intraday", "btst", "btst_v2", "multiday"];
 
 macro_rules! embedded_models {
-    ($($name:literal),* $(,)?) => {
+    ($fn_name:ident, $dir:literal, $($name:literal),* $(,)?) => {
         /// The built-in copy of (`<name>.json`, `<name>.npz`).
-        fn embedded(name: &str) -> Option<(&'static str, &'static [u8])> {
+        fn $fn_name(name: &str) -> Option<(&'static str, &'static [u8])> {
             match name {
                 $($name => Some((
-                    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/algo_models/", $name, ".json")),
-                    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/algo_models/", $name, ".npz")),
+                    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/", $dir, "algo_models/", $name, ".json")),
+                    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/", $dir, "algo_models/", $name, ".npz")),
                 )),)*
                 _ => None,
             }
@@ -37,11 +38,23 @@ macro_rules! embedded_models {
     };
 }
 
-embedded_models!("intraday", "btst", "btst_v2", "multiday");
+embedded_models!(embedded_nifty, "", "intraday", "btst", "btst_v2", "multiday");
+// Bank Nifty: no BTST v2 model (it was built and tested on Nifty only).
+embedded_models!(embedded_banknifty, "banknifty/", "intraday", "btst", "multiday");
 
-/// `FOLDER`: trained/algo_models under the trained folder on disk, if there is one.
+/// The built-in copy for the process's underlying.
+fn embedded(name: &str) -> Option<(&'static str, &'static [u8])> {
+    if dcore::underlyings::active().is_nifty() {
+        embedded_nifty(name)
+    } else {
+        embedded_banknifty(name)
+    }
+}
+
+/// `FOLDER`: algo_models under the underlying's model folder on disk (trained/algo_models for Nifty,
+/// trained/banknifty/algo_models for Bank Nifty), if there is one.
 pub fn folder() -> Option<PathBuf> {
-    dcore::trained::trained_dir().map(|d| d.join("algo_models"))
+    dcore::trained::models_dir().map(|d| d.join("algo_models"))
 }
 
 // ---- npz (a zip of .npy files) ---------------------------------------------------------------------------

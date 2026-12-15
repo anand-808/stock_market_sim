@@ -45,9 +45,23 @@ pub const LINKS: [(&str, &str); 3] = [
     ("tradingview", "https://www.tradingview.com/chart/?symbol=NSE%3ANIFTY"),
 ];
 
-/// trained/algo_backtest_trades.json (None when the trained folder cannot be found).
+/// The chart links of the process's index (Nifty: [`LINKS`]).
+pub fn links() -> [(&'static str, &'static str); 3] {
+    if dcore::underlyings::active().is_nifty() {
+        LINKS
+    } else {
+        [
+            ("groww", "https://groww.in/charts/indices/nifty-bank"),
+            ("groww_options", "https://groww.in/options/nifty-bank"),
+            ("tradingview", "https://www.tradingview.com/chart/?symbol=NSE%3ABANKNIFTY"),
+        ]
+    }
+}
+
+/// trained/algo_backtest_trades.json of the process's index (None when its model folder cannot be found;
+/// Bank Nifty has none: no rule passed its gate).
 pub fn backtest_trades_path() -> Option<PathBuf> {
-    dcore::trained::trained_dir().map(|d| d.join("algo_backtest_trades.json"))
+    dcore::trained::models_dir().map(|d| d.join("algo_backtest_trades.json"))
 }
 
 /// One bar: epoch seconds of its start, then open, high, low, close.
@@ -138,9 +152,15 @@ impl ChartBars {
         d
     }
 
-    /// Nifty 1-minute bars (the defaults of the Python constructor).
+    /// The index's 1-minute bars (the defaults of the Python constructor): Nifty's, or Bank Nifty's when the
+    /// desk runs on Bank Nifty (stored under their own symbol, so the two never mix).
     pub fn nifty(conn: Arc<Mutex<Connection>>, feed_getter: FeedGetter, cfg: &Settings, holidays: Holidays) -> Result<ChartBars> {
-        Self::new(conn, feed_getter, cfg, holidays, "NIFTY", NIFTY_CODE, 1)
+        let u = dcore::underlyings::active();
+        if u.is_nifty() {
+            Self::new(conn, feed_getter, cfg, holidays, "NIFTY", NIFTY_CODE, 1)
+        } else {
+            Self::new(conn, feed_getter, cfg, holidays, u.fo_symbol, &u.index_code(), 1)
+        }
     }
 
     fn window(&self, day: NaiveDate) -> (i64, i64) {
@@ -202,7 +222,8 @@ impl ChartBars {
     }
 
     fn from_ticks(&self, day: NaiveDate) -> Vec<Bar> {
-        if self.symbol != "NIFTY" || self.interval != 1 {
+        // the stored ticks are the spot of the desk's own index
+        if self.symbol != dcore::underlyings::active().fo_symbol || self.interval != 1 {
             return vec![];
         }
         let (lo, hi) = self.window(day);
@@ -306,10 +327,10 @@ impl ChartBars {
         let since = out.first().map(|b| b.ts);
         let markers = self.markers(since);
         let (names, built, tested) = shipped_backtest_trades(since, rule);
-        let links: Map<String, Value> = LINKS.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+        let links: Map<String, Value> = links().iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
         let source = if sources.is_empty() { "none".to_string() } else { sources.iter().cloned().collect::<Vec<_>>().join(", ") };
         Ok(json!({
-            "symbol": "NIFTY 50",
+            "symbol": dcore::underlyings::active().name,
             "bars": out.iter().map(Bar::to_json).collect::<Vec<_>>(),
             "source": source,
             "tz_offset_seconds": market_zone(&self.cfg).local_minus_utc(),

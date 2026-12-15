@@ -1353,7 +1353,9 @@ fn run_server<D: Desk>(server: &DeskHttpServer<D>, host: &str, fill_days: i64) -
     if db_path.is_some() {
         let (added, events, cues) = state.seed_trained().map_err(|e| e.with_kind())?;
         if added != 0 {
-            println!("added {added} days of Nifty and VIX history to the stored daily bars");
+            let u = dcore::underlyings::active();
+            let index = if u.is_nifty() { "Nifty" } else { u.label };
+            println!("added {added} days of {index} and VIX history to the stored daily bars");
         }
         if events != 0 || cues != 0 {
             println!("added {events} scheduled events (FOMC, RBI, Budget, elections) and the US close for {cues} days");

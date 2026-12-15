@@ -266,11 +266,11 @@ pub fn build_samples<V: AsRegime>(
         let mut pcr_prev = f64::NAN;
         if let Some(pf) = prev_frame {
             // analyze(prev_frame, expiry).pcr_oi
+            // the expiry had no traded rows the session before (a new contract): no previous PCR
             let prow = pf.rows_for(expiry, None);
-            if prow.is_empty() {
-                return Err(format!("no rows for expiry {}", date_iso(expiry)));
+            if !prow.is_empty() {
+                pcr_prev = put_call_ratio(&prow, "oi");
             }
-            pcr_prev = put_call_ratio(&prow, "oi");
         }
         let iso = date_iso(*day);
         let last_past = &past[n - 1].day;

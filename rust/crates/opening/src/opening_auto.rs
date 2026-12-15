@@ -503,7 +503,7 @@ pub fn prints_from_candles(
     let first = dcore::clock::combine(open_date, cfg.market_open, cfg).timestamp();
     let mut out = Prints::new();
     for (expiry, tags) in wanted {
-        let codes = hist.contracts_for(*expiry, today, "NIFTY").map_err(hist_err)?;
+        let codes = hist.contracts_for(*expiry, today, dcore::underlyings::active().fo_symbol).map_err(hist_err)?;
         let mut need: BTreeMap<String, String> = BTreeMap::new();
         for tag in tags {
             let (strike, kind) = parse_tag(tag)?;

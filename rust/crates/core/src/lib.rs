@@ -13,6 +13,7 @@ pub mod private_files;
 pub mod pyjson;
 pub mod pyrand;
 pub mod trained;
+pub mod underlyings;
 mod ziggurat;
 
 pub use chrono;

@@ -16,7 +16,7 @@ fn basket_options(b: &Value) -> Result<BasketOptions, DeskError> {
         product: str_or(b, "product", "NRML"),
         order_type: str_or(b, "order_type", "MARKET"),
         unit_multiple: opt_int(b.get("unit_multiple"))?,
-        underlying: str_or(b, "underlying", "NIFTY"),
+        underlying: str_or(b, "underlying", dcore::underlyings::active().fo_symbol),
         limit_buffer_pct: buf,
     })
 }

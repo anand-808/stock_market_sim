@@ -508,9 +508,11 @@ impl DeskState {
         let q_up = q.to_uppercase();
         let terms: Vec<&str> = q_up.split_whitespace().collect();
         let mut results: Vec<Value> = vec![];
-        if terms.iter().all(|t| "NIFTY SPOT INDEX".contains(t)) {
+        let und = dcore::underlyings::active();
+        let spot_terms = if und.is_nifty() { "NIFTY SPOT INDEX".to_string() } else { format!("{} {} SPOT INDEX", und.fo_symbol, und.label.to_uppercase()) };
+        if terms.iter().all(|t| spot_terms.contains(t)) {
             results.push(json!({
-                "id": "SYNTH_SPOT", "symbol": "NIFTY (Synthetic)", "name": "Synthetic Nifty spot", "segment": "SYNTHETIC",
+                "id": "SYNTH_SPOT", "symbol": format!("{} (Synthetic)", und.fo_symbol), "name": format!("Synthetic {} spot", if und.is_nifty() { "Nifty" } else { und.label }), "segment": "SYNTHETIC",
                 "exchange": "SIM", "instrument_type": "INDEX", "expiry": null, "strike": null, "option_type": null,
                 "ws_code": "SIM:SPOT", "rest_code": "SIM_SPOT",
             }));
@@ -519,7 +521,7 @@ impl DeskState {
             let opt = if row.kind == Kind::Upper { "CE" } else { "PE" };
             let exp = date_iso(row.expiry);
             let k = format_g(row.strike);
-            let sym = format!("NIFTY {exp} {k} {opt}");
+            let sym = format!("{} {exp} {k} {opt}", und.fo_symbol);
             let up = sym.to_uppercase();
             if terms.iter().all(|t| up.contains(t)) {
                 results.push(json!({
@@ -551,7 +553,7 @@ impl DeskState {
     pub fn synthetic_quote(&self, ws_code: &str) -> Result<Value, DeskError> {
         let f = self.inner.lock().frame.clone();
         if ws_code == "SIM:SPOT" {
-            return Ok(json!({"id": "SYNTH_SPOT", "symbol": "NIFTY (Synthetic)", "segment": "SYNTHETIC", "ws_code": ws_code,
+            return Ok(json!({"id": "SYNTH_SPOT", "symbol": format!("{} (Synthetic)", dcore::underlyings::active().fo_symbol), "segment": "SYNTHETIC", "ws_code": ws_code,
                              "ltp": f.spot, "bid": null, "ask": null, "volume": null, "oi": null, "ts": dt_iso(&f.ts),
                              "stream": "synthetic"}));
         }
@@ -566,7 +568,7 @@ impl DeskState {
         let row = f.lookup(exp, strike, kind);
         let g = |x: Option<f64>| x.map(dcore::pyjson::fnum).unwrap_or(Value::Null);
         Ok(json!({
-            "id": ws_code, "symbol": format!("NIFTY {p1} {} {p3}", format_g(strike)), "segment": "SYNTHETIC", "expiry": p1,
+            "id": ws_code, "symbol": format!("{} {p1} {} {p3}", dcore::underlyings::active().fo_symbol, format_g(strike)), "segment": "SYNTHETIC", "expiry": p1,
             "strike": strike, "option_type": p3, "ws_code": ws_code,
             "ltp": g(row.map(|r| r.ltp)), "bid": g(row.map(|r| r.bid)), "ask": g(row.map(|r| r.ask)),
             "volume": g(row.map(|r| r.volume)), "oi": g(row.map(|r| r.oi)), "ts": dt_iso(&f.ts), "stream": "synthetic",
@@ -923,20 +925,24 @@ impl DeskState {
             .collect();
         let spot = view.get("spot").and_then(Value::as_f64).filter(|x| x.is_finite());
         let prev = view.get("prev_spot").and_then(Value::as_f64);
+        // the view's spot is the desk's own index (Nifty, or Bank Nifty)
+        let und = dcore::underlyings::active();
+        let at = items.iter().position(|it| it.get("key").and_then(Value::as_str) == Some(und.fo_symbol)).unwrap_or(0);
         if let Some(spot) = spot {
-            items[0].insert("ltp".into(), view.get("spot").cloned().unwrap_or(Value::Null));
+            items[at].insert("ltp".into(), view.get("spot").cloned().unwrap_or(Value::Null));
             if let Some(prev) = prev.filter(|p| p.is_finite() && *p > 0.0) {
-                items[0].insert("prev_close".into(), view.get("prev_spot").cloned().unwrap_or(Value::Null));
-                items[0].insert("change".into(), json!(spot - prev));
-                items[0].insert("change_pct".into(), json!((spot - prev) / prev * 100.0));
+                items[at].insert("prev_close".into(), view.get("prev_spot").cloned().unwrap_or(Value::Null));
+                items[at].insert("change".into(), json!(spot - prev));
+                items[at].insert("change_pct".into(), json!((spot - prev) / prev * 100.0));
             }
         }
+        let name = if und.is_nifty() { "Nifty" } else { und.label };
         let extra = if mode == "synthetic" {
-            " Nifty here is the practice market's."
-        } else if mode == "simlab" && !items[0]["ltp"].is_null() {
-            " Nifty here is the simulation's."
+            format!(" {name} here is the practice market's.")
+        } else if mode == "simlab" && !items[at]["ltp"].is_null() {
+            format!(" {name} here is the simulation's.")
         } else {
-            ""
+            String::new()
         };
         Ok(json!({"live": false, "items": items, "note": format!("Connect a broker in Settings for live index prices.{extra}")}))
     }
@@ -995,12 +1001,13 @@ impl DeskState {
         self.store.holidays().unwrap_or_default()
     }
 
-    /// History: Nifty 50 on the day on screen.
+    /// History: the desk's index (Nifty 50, or Bank Nifty) on the day on screen.
     fn history_index_strip(&self, view: &Value) -> Result<Value, DeskError> {
         let ts_text = view.get("ts").map(py_str).unwrap_or_default();
         let ts = localize(server::pystd::datetime_fromisoformat(&ts_text).map_err(DeskError::BadRequest)?.localize(&self.cfg), &self.cfg);
         let day = ts.date_naive();
-        let mut item = obj(json!({"key": "NIFTY", "name": "Nifty 50", "ltp": null, "prev_close": null, "change": null,
+        let und = dcore::underlyings::active();
+        let mut item = obj(json!({"key": und.fo_symbol, "name": und.label, "ltp": null, "prev_close": null, "change": null,
                                   "change_pct": null, "open": null, "high": null, "low": null, "close": null}));
         if let Some(s) = view.get("spot").filter(|v| v.as_f64().map(f64::is_finite).unwrap_or(false)) {
             item.insert("ltp".into(), s.clone());

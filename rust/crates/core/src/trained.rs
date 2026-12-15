@@ -4,18 +4,23 @@
 //! still updates the Rust desk), else from copies built into the binary.
 //! Folder: `$OPTIONSELLING_TRAINED_DIR`, else `optionselling/trained` under the working directory, else next
 //! to the executable.
+//!
+//! Model files and the daily history belong to the process's underlying ([`crate::underlyings::active`]):
+//! Nifty's sit in the trained folder itself, Bank Nifty's in its `banknifty/` sub-folder. The scheduled-events
+//! calendar and the overseas closes are shared by every index.
 
 use crate::model::Event;
+use crate::underlyings::{active, Underlying};
 use serde_json::Value;
 use std::path::PathBuf;
 
 pub const HISTORY_SOURCE: &str = "kite";
 
 macro_rules! embedded {
-    ($($name:literal),* $(,)?) => {
-        fn embedded(name: &str) -> Option<&'static str> {
+    ($fn_name:ident, $dir:literal, $($name:literal),* $(,)?) => {
+        fn $fn_name(name: &str) -> Option<&'static str> {
             match name {
-                $($name => Some(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/", $name))),)*
+                $($name => Some(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/", $dir, $name))),)*
                 _ => None,
             }
         }
@@ -23,6 +28,8 @@ macro_rules! embedded {
 }
 
 embedded!(
+    embedded,
+    "",
     "algo_backtest_trades.json",
     "algo_playbook.json",
     "events_history.csv",
@@ -37,6 +44,35 @@ embedded!(
     "regime.json",
     "volatility.json",
 );
+
+// Bank Nifty's own files (no playbook, backtest trades or opening model: nothing passed the gate there).
+embedded!(
+    embedded_banknifty,
+    "banknifty/",
+    "banknifty_vix_daily.csv",
+    "expiries.csv",
+    "fall.json",
+    "gap.json",
+    "move.json",
+    "option_estimator.json",
+    "premium.json",
+    "ranker.json",
+    "regime.json",
+    "volatility.json",
+);
+
+/// Files every index shares (they live in the trained folder itself).
+pub fn is_shared(name: &str) -> bool {
+    matches!(name, "events_history.csv" | "global_daily.csv")
+}
+
+fn embedded_of(u: &Underlying, name: &str) -> Option<&'static str> {
+    if is_shared(name) || u.trained_subdir.is_none() {
+        embedded(name)
+    } else {
+        embedded_banknifty(name)
+    }
+}
 
 pub fn trained_dir() -> Option<PathBuf> {
     if let Ok(d) = std::env::var("OPTIONSELLING_TRAINED_DIR") {
@@ -62,9 +98,25 @@ pub fn trained_dir() -> Option<PathBuf> {
     None
 }
 
-/// The text of a shipped file, from disk when present, else the built-in copy.
-pub fn read_file(name: &str) -> Option<String> {
-    if let Some(dir) = trained_dir() {
+/// `MODELS`: the folder of `u`'s model files on disk (the trained folder for Nifty, its sub-folder for another
+/// index; None when that folder is not on disk, so the built-in copies are read).
+pub fn models_dir_of(u: &Underlying) -> Option<PathBuf> {
+    let base = trained_dir()?;
+    match u.trained_subdir {
+        None => Some(base),
+        Some(sub) => Some(base.join(sub)).filter(|d| d.is_dir()),
+    }
+}
+
+/// [`models_dir_of`] for the process's underlying.
+pub fn models_dir() -> Option<PathBuf> {
+    models_dir_of(active())
+}
+
+/// The text of a shipped file of `u` (or a shared one), from disk when present, else the built-in copy.
+pub fn read_file_of(u: &Underlying, name: &str) -> Option<String> {
+    let dir = if is_shared(name) { trained_dir() } else { models_dir_of(u) };
+    if let Some(dir) = dir {
         let p = dir.join(name);
         if p.exists() {
             return std::fs::read_to_string(p).ok();
@@ -74,11 +126,16 @@ pub fn read_file(name: &str) -> Option<String> {
             return None;
         }
     }
-    embedded(name).map(str::to_string)
+    embedded_of(u, name).map(str::to_string)
+}
+
+/// The text of a shipped file of the process's underlying (or a shared one).
+pub fn read_file(name: &str) -> Option<String> {
+    read_file_of(active(), name)
 }
 
 pub fn model_path(name: &str) -> Option<PathBuf> {
-    trained_dir().map(|d| d.join(format!("{name}.json")))
+    models_dir().map(|d| d.join(format!("{name}.json")))
 }
 
 /// The stored file of a trained model, or None when it has not been trained.
@@ -88,7 +145,13 @@ pub fn load_model_json(name: &str) -> Option<Value> {
 
 /// Writes a trained model's file (indent 1, like the Python desk).
 pub fn save_model_json(name: &str, payload: &Value) -> std::io::Result<PathBuf> {
-    let dir = trained_dir().unwrap_or_else(|| PathBuf::from("optionselling/trained"));
+    let dir = models_dir().unwrap_or_else(|| {
+        let base = trained_dir().unwrap_or_else(|| PathBuf::from("optionselling/trained"));
+        match active().trained_subdir {
+            Some(sub) => base.join(sub),
+            None => base,
+        }
+    });
     std::fs::create_dir_all(&dir)?;
     let p = dir.join(format!("{name}.json"));
     std::fs::write(&p, crate::pyjson::py_dumps(payload, Some(1)) + "\n")?;
@@ -146,7 +209,7 @@ pub struct HistoryBar {
 
 /// The shipped history as daily bars (vix_close None where the day has no VIX close).
 pub fn history_bars() -> Vec<HistoryBar> {
-    let Some(text) = read_file("nifty_vix_daily.csv") else { return vec![] };
+    let Some(text) = read_file(active().history_name) else { return vec![] };
     csv_rows(&text)
         .iter()
         .map(|r| HistoryBar {

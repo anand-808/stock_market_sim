@@ -365,7 +365,7 @@ fn test_every_book_uses_the_current_lot() {
     assert!(!rows.is_empty() && opened == rows.len());
     for r in &rows {
         for g in leg_list(r) {
-            assert_eq!(g["q"].as_i64().unwrap().abs() % al::LOT, 0, "{} {g}", r["name"]);
+            assert_eq!(g["q"].as_i64().unwrap().abs() % al::lot(), 0, "{} {g}", r["name"]);
         }
     }
 }

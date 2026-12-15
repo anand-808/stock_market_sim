@@ -50,7 +50,7 @@ impl Args {
 }
 
 fn usage_error(msg: &str) -> ! {
-    eprintln!("usage: optionselling-rs [--config CONFIG] <command> ...");
+    eprintln!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty}}] <command> ...");
     eprintln!("optionselling-rs: error: {msg}");
     std::process::exit(2);
 }
@@ -234,7 +234,11 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         }
         sl = Some(LoginSL::new(login, rules));
     }
-    let notifier = load_notifier(&args, "Option selling desk");
+    let desk_label = match dcore::underlyings::active() {
+        u if u.is_nifty() => "Option selling desk".to_string(),
+        u => format!("Option selling desk ({})", u.label),
+    };
+    let notifier = load_notifier(&args, &desk_label);
     let settings_file = notifier.as_ref().map(|(_, tg)| tg.source.clone()).filter(|s| s != "environment").map(PathBuf::from);
     let port: i64 = match std::env::var("PORT") {
         Ok(p) => p.trim().parse().unwrap_or_else(|_| {
@@ -484,6 +488,7 @@ fn cmd_telegram_test(argv: &[String]) {
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut config = None;
+    let mut underlying_flag = false;
     let mut i = 0;
     while i < argv.len() && argv[i].starts_with('-') {
         let a = argv[i].as_str();
@@ -493,18 +498,54 @@ fn main() {
         } else if let Some(v) = a.strip_prefix("--config=") {
             config = Some(v.to_string());
             i += 1;
+        } else if a == "--underlying" || a.starts_with("--underlying=") {
+            let v = match a.strip_prefix("--underlying=") {
+                Some(v) => {
+                    i += 1;
+                    v.to_string()
+                }
+                None => {
+                    let v = argv.get(i + 1).cloned().unwrap_or_else(|| usage_error("argument --underlying: expected one argument"));
+                    i += 2;
+                    v
+                }
+            };
+            if let Err(e) = dcore::underlyings::set_active(&v) {
+                usage_error(&format!("argument --underlying: {e}"));
+            }
+            underlying_flag = true;
         } else if a == "--help" || a == "-h" {
-            println!("usage: optionselling-rs [--config CONFIG] {{ui,exit-guard,watchdog,set-login,telegram-setup,telegram-test}} ...");
+            println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty}}] {{ui,exit-guard,watchdog,set-login,telegram-setup,telegram-test}} ...");
+            println!("  --underlying: the index this process trades (default: $OPTIONSELLING_UNDERLYING, else nifty)");
             return;
         } else {
             usage_error(&format!("unrecognized arguments: {a}"));
         }
     }
+    // One process, one index: fixed here, before anything reads a lot, a strike step or a model file.
+    let und = match underlying_flag {
+        true => dcore::underlyings::active(),
+        false => match dcore::underlyings::from_env() {
+            Ok(_) => dcore::underlyings::active(),
+            Err(e) => usage_error(&format!("OPTIONSELLING_UNDERLYING: {e}")),
+        },
+    };
     let Some(cmd) = argv.get(i) else { usage_error("the following arguments are required: command") };
     let rest = &argv[i + 1..];
     let config = config.as_deref();
     match cmd.as_str() {
-        "ui" => cmd_ui(config, rest),
+        "ui" => {
+            if !und.is_nifty() {
+                println!(
+                    "underlying: {} (lot {}, strike step {}, models from trained/{}/)",
+                    und.label,
+                    und.lot,
+                    misc::util::format_g(und.strike_step),
+                    und.trained_subdir.unwrap_or("")
+                );
+            }
+            cmd_ui(config, rest)
+        }
         "exit-guard" => cmd_exit_guard(rest),
         "watchdog" => cmd_watchdog(config, rest),
         "set-login" => cmd_set_login(rest),

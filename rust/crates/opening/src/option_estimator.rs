@@ -176,7 +176,7 @@ impl TradingClock {
     /// A clock on the regular sessions of the minute store (Muhurat and Saturday drills left out).
     pub fn from_store(holidays: &[NaiveDate]) -> Result<Self, String> {
         let ms = store::minute_store::MinuteStore::new(store::minute_store::default_store());
-        let days = store::minute_store::session_days(&ms, "nifty_1m").map_err(|e| e.to_string())?;
+        let days = store::minute_store::session_days(&ms, dcore::underlyings::active().minute_series).map_err(|e| e.to_string())?;
         let days: Vec<NaiveDate> = days.into_iter().collect();
         Ok(Self::with_holidays(&days, holidays))
     }

@@ -469,7 +469,7 @@ pub struct BasketOptions {
 
 impl Default for BasketOptions {
     fn default() -> Self {
-        BasketOptions { product: "NRML".into(), order_type: "MARKET".into(), unit_multiple: None, underlying: "NIFTY".into(), limit_buffer_pct: 0.0 }
+        BasketOptions { product: "NRML".into(), order_type: "MARKET".into(), unit_multiple: None, underlying: dcore::underlyings::active().fo_symbol.into(), limit_buffer_pct: 0.0 }
     }
 }
 
@@ -768,7 +768,7 @@ impl GrowwTrader {
         }
         let exp_day = as_day(expiry)?;
         let opt = kind_to_option_type(kind)?;
-        let u = py_strip(if underlying.is_empty() { "NIFTY" } else { underlying }).to_uppercase();
+        let u = py_strip(if underlying.is_empty() { dcore::underlyings::active().fo_symbol } else { underlying }).to_uppercase();
         let key = py_round(strike, 2);
         let idx = self.ensure_instruments(None, false)?;
         let k: FnoKey = (Arc::from(u.as_str()), exp_day, strike_bits(key), opt);

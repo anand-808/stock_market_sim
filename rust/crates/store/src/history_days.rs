@@ -212,7 +212,7 @@ pub fn nse_bhavcopy(day: NaiveDate, http_get: HttpGet) -> std::result::Result<Op
             Some(r) if !r.is_empty() => r,
             _ => continue,
         };
-        match parse_bhavcopy(&raw, "NIFTY") {
+        match parse_bhavcopy(&raw, dcore::underlyings::active().fo_symbol) {
             Err(err) => {
                 log::warn!("NSE file {url} could not be read: {err}");
                 continue;
@@ -275,7 +275,8 @@ pub fn nse_index_close(day: NaiveDate, http_get: HttpGet) -> std::result::Result
         let g = |k: &str| r.get(k).and_then(|v| v.as_deref());
         let name = g("Index Name").unwrap_or("").trim().to_uppercase();
         let slot = match name.as_str() {
-            "NIFTY 50" => &mut out.nifty,
+            // the desk's index: "NIFTY 50", or "NIFTY BANK" for Bank Nifty
+            n if n == dcore::underlyings::active().name => &mut out.nifty,
             "INDIA VIX" => &mut out.vix,
             _ => continue,
         };
@@ -485,7 +486,7 @@ impl HistorySource for IndstocksHistory<'_> {
         self.get(path, params)
     }
     fn contracts(&self, expiry: NaiveDate, today: NaiveDate) -> std::result::Result<Contracts, String> {
-        self.contracts_for(expiry, today, "NIFTY")
+        self.contracts_for(expiry, today, dcore::underlyings::active().fo_symbol)
     }
     fn expired_candles(&self, symbols: &[String], day: NaiveDate, interval: i64) -> std::result::Result<Candles, String> {
         IndstocksHistory::expired_candles(self, symbols, day, interval)
@@ -660,7 +661,7 @@ pub fn fetch_day(
     }
     if expiry.is_none() {
         if let Some(h) = &hist {
-            match h.expiries(day, today, "NIFTY") {
+            match h.expiries(day, today, dcore::underlyings::active().fo_symbol) {
                 Ok(list) => expiry = list.first().copied(),
                 Err(err) => out.notes.push(format!("INDstocks expiry list failed: {err}")),
             }
@@ -672,16 +673,17 @@ pub fn fetch_day(
     };
     out.available.insert("expiry".into(), json!(date_iso(expiry)));
 
-    // Index candles.
+    // Index candles (the desk's index: Nifty, or Bank Nifty).
+    let index_code = dcore::underlyings::active().index_code();
     let mut index_candles = Candles::new();
     if let Some(h) = &hist {
-        match h.candles(&[NIFTY_CODE.to_string(), VIX_CODE.to_string()], day, interval) {
+        match h.candles(&[index_code.clone(), VIX_CODE.to_string()], day, interval) {
             Ok(got) => index_candles = got,
             Err(err) => out.notes.push(format!("INDstocks index candles failed: {err}")),
         }
     }
     let empty: Vec<Value> = vec![];
-    let nifty = by_bucket(index_candles.get(NIFTY_CODE).unwrap_or(&empty), cfg);
+    let nifty = by_bucket(index_candles.get(&index_code).unwrap_or(&empty), cfg);
     let vix = by_bucket(index_candles.get(VIX_CODE).unwrap_or(&empty), cfg);
     out.available.insert("nifty_intraday".into(), json!(!nifty.is_empty()));
     out.available.insert("vix_intraday".into(), json!(!vix.is_empty()));
@@ -705,7 +707,7 @@ pub fn fetch_day(
     let mut contracts = Contracts::new();
     if let Some(h) = &hist {
         if !nifty.is_empty() {
-            match h.contracts_for(expiry, today, "NIFTY") {
+            match h.contracts_for(expiry, today, dcore::underlyings::active().fo_symbol) {
                 Ok(c) => contracts = c,
                 Err(err) => out.notes.push(format!("INDstocks contract list failed: {err}")),
             }
@@ -870,13 +872,23 @@ fn mark(v: Option<&Value>) -> &'static str {
 }
 
 /// One line for the page, e.g. "Nifty 5-min ✓ · options 5-min 82/82 · NSE closing chain ✓".
+/// "Nifty", or the desk's other index ("Bank Nifty").
+fn index_word() -> &'static str {
+    let u = dcore::underlyings::active();
+    if u.is_nifty() {
+        "Nifty"
+    } else {
+        u.label
+    }
+}
+
 pub fn describe(available: &Map<String, Value>) -> String {
     if available.is_empty() {
         return String::new();
     }
     let step = available.get("interval").map(py_str).unwrap_or_else(|| "5".into());
     let mut parts = vec![
-        format!("Nifty {step}-min {}", mark(available.get("nifty_intraday"))),
+        format!("{} {step}-min {}", index_word(), mark(available.get("nifty_intraday"))),
         format!("VIX {step}-min {}", mark(available.get("vix_intraday"))),
     ];
     let or0 = |k: &str| available.get(k).filter(|v| dcore::pyjson::truthy(v)).map(py_str).unwrap_or_else(|| "0".into());

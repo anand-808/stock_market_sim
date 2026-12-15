@@ -142,7 +142,7 @@ impl SynthMarket {
                 m.adjust(
                     g("spot"),
                     g("vix"),
-                    g("strike_step").unwrap_or(50.0),
+                    g("strike_step").unwrap_or(dcore::underlyings::active().strike_step),
                     a.get("strikes_each_side").and_then(Value::as_i64).unwrap_or(20),
                     (lead[0].as_i64().unwrap_or(2), lead[1].as_i64().unwrap_or(9)),
                     g("slope").unwrap_or(-0.6),

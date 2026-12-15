@@ -42,15 +42,25 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use strat::strategies::{build, extremes, StrategyBuild, FULL_LIBRARY};
 
-pub const LOT: i64 = 65;
+/// `LOT`: the underlying's lot (Nifty 65, Bank Nifty 30).
+pub fn lot() -> i64 {
+    dcore::underlyings::active().lot
+}
 pub const CAPITAL: f64 = 250_000.0;
 pub const IST: i64 = 19_800;
-pub const WIDTH: f64 = 100.0;
+/// `width()`: the spread width, 100 Nifty points in the underlying's points (Bank Nifty 200).
+pub fn width() -> f64 {
+    dcore::underlyings::active().points(100.0, true)
+}
 pub const TARGETS: [f64; 3] = [2.0, 3.0, 4.0];
 pub const TRAIL_AFTER: f64 = 1.5;
 pub const TRAIL_ATR: f64 = 1.0;
 pub const INSTRUMENTS: [&str; 4] = ["buy", "sell", "debit_spread", "credit_spread"];
-pub const NEUTRALS: [(&str, f64); 2] = [("iron_condor", 150.0), ("iron_butterfly", 200.0)];
+/// `NEUTRALS`: condor and butterfly wings, 150 and 200 Nifty points in the underlying's points.
+pub fn neutrals() -> [(&'static str, f64); 2] {
+    let u = dcore::underlyings::active();
+    [("iron_condor", u.points(150.0, true)), ("iron_butterfly", u.points(200.0, true))]
+}
 pub const NEUTRAL_EXITS: [(f64, f64); 4] = [(0.5, 2.0), (0.5, 3.0), (0.8, 2.0), (0.8, 3.0)];
 pub const EOD_STOPS: [(&str, f64); 2] = [("btst", 0.5), ("swing", 1.0)];
 pub const SELL_MARGIN_SHARE: f64 = 0.08;
@@ -69,7 +79,13 @@ pub const MD_BE: f64 = 1.5;
 /// BTST v2: entry 15:00-15:30, out by 09:30 the next session
 pub const V2_STYLE: &str = "btst_am";
 pub const V2_SLOTS: [&str; 3] = ["15:00", "15:15", "15:25"];
+/// the smallest multi-day stop, in Nifty points a lot (25); see `min_risk_points`
 pub const MIN_RISK_POINTS: f64 = 25.0;
+/// The smallest multi-day stop for the process's index, as multiday_lab.py tested it: 25 points on Nifty, 50 on
+/// Bank Nifty (algo_live.py on the Bank Nifty branch still used 25 there; the lab's floor is the one the models saw).
+pub fn min_risk_points() -> f64 {
+    dcore::underlyings::active().points(MIN_RISK_POINTS, false)
+}
 /// the 15:20 bar: daily rules, BTST, condor / butterfly
 pub const EOD_BAR: &str = "15:20";
 /// the multi-day "close" entry and its closing checks
@@ -653,7 +669,7 @@ pub struct Leg {
 impl Leg {
     /// The leg as stored (the Python dict's keys in order), its quantity times `lots` and the multiplier.
     fn stored(&self, lots: i64) -> Value {
-        let q = self.q * lots * self.mult.filter(|m| *m != 0).unwrap_or(LOT);
+        let q = self.q * lots * self.mult.filter(|m| *m != 0).unwrap_or(lot());
         let mut m = Map::new();
         m.insert("q".into(), json!(q));
         m.insert("k".into(), json!(self.k));
@@ -739,8 +755,8 @@ fn leg(ctx: &Ctx, sign: i64, strike: f64, call: bool, expiry: NaiveDate, tau: f6
 
 fn strike_at(ctx: &Ctx, tau: f64, call: bool, target: f64) -> f64 {
     match ctx.est {
-        None => dcore::num::py_round0(ctx.spot / 50.0) * 50.0,
-        Some(est) => est.strike_for_delta(ctx.spot, tau, ctx.vix, call, target, 50.0),
+        None => dcore::underlyings::active().round_strike(ctx.spot),
+        Some(est) => est.strike_for_delta(ctx.spot, tau, ctx.vix, call, target, dcore::underlyings::active().strike_step),
     }
 }
 
@@ -760,34 +776,34 @@ pub fn directional_variants(ctx: &Ctx, side: i64, dist: f64, expiry: NaiveDate, 
             ("buy", false) => vec![(1, kp, false)],
             ("sell", true) => vec![(-1, kp, false)],
             ("sell", false) => vec![(-1, kc, true)],
-            ("debit_spread", true) => vec![(1, kc, true), (-1, kc + WIDTH, true)],
-            ("debit_spread", false) => vec![(1, kp, false), (-1, kp - WIDTH, false)],
-            ("credit_spread", true) => vec![(-1, kp, false), (1, kp - WIDTH, false)],
-            _ => vec![(-1, kc, true), (1, kc + WIDTH, true)],
+            ("debit_spread", true) => vec![(1, kc, true), (-1, kc + width(), true)],
+            ("debit_spread", false) => vec![(1, kp, false), (-1, kp - width(), false)],
+            ("credit_spread", true) => vec![(-1, kp, false), (1, kp - width(), false)],
+            _ => vec![(-1, kc, true), (1, kc + width(), true)],
         };
         let Some(legs) = legs_of(ctx, &spec, expiry, tau) else { continue };
         let net_delta = py_sum(legs.iter().map(|g| g.q as f64 * g.delta.unwrap_or(0.0))).abs();
-        let mut risk = net_delta * dist * LOT as f64;
+        let mut risk = net_delta * dist * lot() as f64;
         let prem = py_sum(legs.iter().map(|g| g.q as f64 * g.fill));
         let (max_profit, margin);
         match inst {
             "buy" => {
                 max_profit = f64::INFINITY;
-                margin = prem * LOT as f64;
+                margin = prem * lot() as f64;
             }
             "sell" => {
-                max_profit = -prem * LOT as f64;
-                margin = SELL_MARGIN_SHARE * u * LOT as f64;
+                max_profit = -prem * lot() as f64;
+                margin = SELL_MARGIN_SHARE * u * lot() as f64;
             }
             "debit_spread" => {
-                max_profit = (WIDTH - prem) * LOT as f64;
-                margin = prem * LOT as f64;
-                risk = py_min(risk, prem * LOT as f64);
+                max_profit = (width() - prem) * lot() as f64;
+                margin = prem * lot() as f64;
+                risk = py_min(risk, prem * lot() as f64);
             }
             _ => {
-                let max_loss = (WIDTH + prem) * LOT as f64;
-                max_profit = -prem * LOT as f64;
-                margin = max_loss + EXPOSURE_MARGIN * u * LOT as f64;
+                let max_loss = (width() + prem) * lot() as f64;
+                max_profit = -prem * lot() as f64;
+                margin = max_loss + EXPOSURE_MARGIN * u * lot() as f64;
                 risk = py_min(risk, max_loss);
             }
         }
@@ -796,7 +812,7 @@ pub fn directional_variants(ctx: &Ctx, side: i64, dist: f64, expiry: NaiveDate, 
         }
         let legs = Arc::new(legs);
         for r in TARGETS {
-            let rr = py_min(r * net_delta * dist * LOT as f64, max_profit) / risk;
+            let rr = py_min(r * net_delta * dist * lot() as f64, max_profit) / risk;
             for trail in [false, true] {
                 out.push(Variant {
                     inst: inst.to_string(),
@@ -827,9 +843,9 @@ pub fn directional_variants(ctx: &Ctx, side: i64, dist: f64, expiry: NaiveDate, 
 pub fn neutral_variants(ctx: &Ctx, expiry: NaiveDate, tau: f64) -> Vec<Variant> {
     let u = ctx.spot;
     let mut out = vec![];
-    for (name, wing) in NEUTRALS {
+    for (name, wing) in neutrals() {
         let (kc, kp) = if name == "iron_butterfly" {
-            let k = dcore::num::py_round0(u / 50.0) * 50.0;
+            let k = dcore::underlyings::active().round_strike(u);
             (k, k)
         } else {
             (strike_at(ctx, tau, true, 0.2), strike_at(ctx, tau, false, 0.2))
@@ -840,8 +856,8 @@ pub fn neutral_variants(ctx: &Ctx, expiry: NaiveDate, tau: f64) -> Vec<Variant> 
         if credit <= 0.5 {
             continue;
         }
-        let (max_profit, max_loss) = (credit * LOT as f64, (wing - credit) * LOT as f64);
-        let margin = max_loss + EXPOSURE_MARGIN * u * LOT as f64;
+        let (max_profit, max_loss) = (credit * lot() as f64, (wing - credit) * lot() as f64);
+        let margin = max_loss + EXPOSURE_MARGIN * u * lot() as f64;
         let legs = Arc::new(legs);
         for (share, r) in NEUTRAL_EXITS {
             let tgt = share * max_profit;
@@ -1385,7 +1401,7 @@ impl Models {
         let mut variants: Vec<Variant> = vec![];
         for (k, key) in keys.iter().enumerate() {
             let Some(tpl) = FULL_LIBRARY.get(key) else { continue };
-            let b = match build(tpl, &priced, Some(expiry), 1, Some(LOT), "mid", ctx.cfg) {
+            let b = match build(tpl, &priced, Some(expiry), 1, Some(lot()), "mid", ctx.cfg) {
                 Ok(b) => b,
                 Err(_) => continue,
             };
@@ -1477,7 +1493,7 @@ pub fn rr_exit(b: &StrategyBuild, reward_risk: f64) -> Result<Option<(f64, f64)>
         tgt = 0.5 * if mp.is_finite() && mp > 0.0 { mp } else { prem };
         loss = tgt / reward_risk;
     }
-    let floor = MIN_RISK_POINTS * mult;
+    let floor = min_risk_points() * mult;
     if loss < floor {
         loss = floor;
         tgt = reward_risk * floor;
@@ -1922,9 +1938,9 @@ impl LiveSims {
             side: c.side,
             buying: v.inst == "buy" || v.inst == "debit_spread",
             premium: prem,
-            loss_per_unit: v.risk / LOT as f64,
-            gain_per_unit: v.rr * v.risk / LOT as f64,
-            lot_size: LOT,
+            loss_per_unit: v.risk / lot() as f64,
+            gain_per_unit: v.rr * v.risk / lot() as f64,
+            lot_size: lot(),
             margin_per_lot: v.margin,
             expected_r: v.pred,
             until: Some(ist(c.last_ts)),

@@ -114,7 +114,7 @@ pub struct TradePlan {
 }
 
 impl TradePlan {
-    /// The required fields; the rest take the Python defaults (lot 65, no margin, no edge, no planned exit).
+    /// The required fields; the rest take the Python defaults (the underlying's lot: Nifty 65, Bank Nifty 30; no margin, no edge, no planned exit).
     #[allow(clippy::too_many_arguments)]
     pub fn new(source: &str, style: &str, side: i64, buying: bool, premium: f64, loss_per_unit: f64, gain_per_unit: f64) -> Self {
         TradePlan {
@@ -125,7 +125,7 @@ impl TradePlan {
             premium,
             loss_per_unit,
             gain_per_unit,
-            lot_size: 65,
+            lot_size: dcore::underlyings::active().lot,
             margin_per_lot: 0.0,
             expected_r: 0.0,
             until: None,

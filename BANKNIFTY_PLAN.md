@@ -113,3 +113,8 @@ Nifty's, what passed, what didn't, and what runs live.
   the active index (NIDX 40000003, F&O symbol BANKNIFTY). No starter-rule playbook is exported for Bank Nifty
   (sources 0): nothing passed the gate. Not deployed, not pushed (user rule). Running it on the server would need
   a second service with its own db and port; left for the user to decide.
+- 15 Dec: ported to the Rust desk on this branch (main's Rust-first layout merged in first; the study now lives in
+  python/). `optionselling-rs --underlying banknifty ui` runs the desk on Bank Nifty; details in rust/README.md,
+  "Bank Nifty". The Rust port also fixes three Bank Nifty slips of the Python desk: chart and algo minute bars
+  used Nifty's index code, Groww orders defaulted to NIFTY, and history fetch was Nifty only. The multi-day stop
+  floor is 50 points on Bank Nifty as the lab tested it (Python's live desk still had 25). Not deployed.

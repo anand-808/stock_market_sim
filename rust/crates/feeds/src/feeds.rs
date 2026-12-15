@@ -1239,8 +1239,9 @@ impl Default for IndstocksOptions {
     fn default() -> Self {
         IndstocksOptions {
             token: None,
-            underlying: "NIFTY".into(),
-            underlying_id: IndstocksFeed::NIFTY_INDEX_ID.into(),
+            // the process's index (Nifty unless the desk runs on Bank Nifty)
+            underlying: dcore::underlyings::active().fo_symbol.into(),
+            underlying_id: dcore::underlyings::active().indstocks_id.into(),
             expiries: 2,
             strikes_each_side: 20,
             cache_dir: PathBuf::from("data/instruments"),
@@ -1332,6 +1333,8 @@ impl IndstocksFeed {
     pub const BASE_URL: &'static str = "https://api.indstocks.com";
     pub const WS_URL: &'static str = "wss://ws-prices.indstocks.com/api/v1/ws/prices";
     pub const NIFTY_INDEX_ID: &'static str = "40000001";
+    /// NIDX scrip ids of the option underlyings.
+    pub const INDEX_IDS: [(&'static str, &'static str); 2] = [("NIFTY", "40000001"), ("BANKNIFTY", "40000003")];
     /// Seconds to wait after each HTTP 429 before trying again.
     pub const RATE_LIMIT_RETRIES: [f64; 3] = [1.0, 2.5, 5.0];
     /// Pause between the option-chain calls of one snapshot.
@@ -2022,11 +2025,11 @@ impl IndstocksFeed {
 
     // ---- single quote lookup -------------------------------------------------------------
 
-    /// Nifty's day open/high/low/last and the India VIX last price from `/market/quotes/full`.
+    /// The underlying index's day open/high/low/last and the India VIX last price from `/market/quotes/full`.
     pub fn day_bar(&self) -> FeedResult<Option<DayBar>> {
         self.require_token(None)?;
         let vix_id = self.vix_id().unwrap_or_else(|| "40000107".into());
-        let nifty = format!("NIDX_{}", Self::NIFTY_INDEX_ID);
+        let nifty = format!("NIDX_{}", self.sh.underlying_id);
         let vix = format!("NIDX_{vix_id}");
         let body = self.get_json("/market/quotes/full", &json_params(&[("scrip-codes", json!(format!("{nifty},{vix}")))]), 15.0)?;
         let empty = Value::Object(Map::new());
@@ -2848,12 +2851,15 @@ pub struct SyntheticOptions {
 
 impl Default for SyntheticOptions {
     fn default() -> Self {
+        // a practice market near the desk's index (Bank Nifty: its level and 100-point strikes)
+        let und = dcore::underlyings::active();
+        let (spot, strike_step) = if und.is_nifty() { (24000.0, 50.0) } else { (55000.0, und.strike_step) };
         SyntheticOptions {
-            spot: 24000.0,
+            spot,
             vix: 13.0,
             expiries: None,
             expiry_lead_days: vec![2, 9],
-            strike_step: 50.0,
+            strike_step,
             strikes_each_side: 20,
             slope: -0.6,
             curvature: 3.0,

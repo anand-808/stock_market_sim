@@ -34,8 +34,15 @@ use store::history_days::{BrokerGet, IndstocksHistory};
 use store::telemetry::TelemetryStore;
 use store::util::fmt_thousands;
 
-pub const LOT_SIZE: i64 = 65;
-pub const STRIKE_STEP: f64 = 50.0;
+/// `LOT_SIZE`: the underlying's lot (Nifty 65, Bank Nifty 30).
+pub fn lot_size() -> i64 {
+    dcore::underlyings::active().lot
+}
+
+/// `STRIKE_STEP`: the underlying's strike step (Nifty 50, Bank Nifty 100).
+pub fn strike_step() -> f64 {
+    dcore::underlyings::active().strike_step
+}
 /// seconds east of UTC
 pub const IST: i64 = 19_800;
 /// 1-minute sessions read for the intraday indicators
@@ -439,7 +446,7 @@ impl AlgoEngine {
             holidays,
             charges: DEFAULT_CHARGES,
             slippage: DEFAULT_SLIPPAGE,
-            lot_size: LOT_SIZE,
+            lot_size: lot_size(),
             last_decision: None,
             decisions: vec![],
         })
@@ -922,10 +929,10 @@ impl AlgoEngine {
         };
         let (strike, delta) = match &self.est {
             Some(est) => {
-                let strike = est.strike_for_delta(spot, tau, vix, is_call, src.delta, STRIKE_STEP);
+                let strike = est.strike_for_delta(spot, tau, vix, is_call, src.delta, strike_step());
                 (strike, est.delta(spot, strike, tau, vix, is_call).abs())
             }
-            None => (py_round0(spot / STRIKE_STEP) * STRIKE_STEP, 0.5),
+            None => (py_round0(spot / strike_step()) * strike_step(), 0.5),
         };
         let q = match quote(expiry, strike, is_call) {
             Some(q) if q.mid.is_finite() && q.mid >= 0.5 => q,
