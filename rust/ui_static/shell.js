@@ -80,7 +80,7 @@
       else b.removeAttribute("aria-current");
     });
     byId("page-title").textContent = PAGES[name];
-    document.title = PAGES[name] + " · Option desk";
+    document.title = PAGES[name] + " · Option Desk";
     app.dataset.current = name;
     closeNav();
     if (!o.keepScroll) window.scrollTo(0, 0);

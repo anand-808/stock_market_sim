@@ -234,7 +234,7 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         }
         sl = Some(LoginSL::new(login, rules));
     }
-    let notifier = load_notifier(&args, "Option selling desk");
+    let notifier = load_notifier(&args, "Option Desk");
     let settings_file = notifier.as_ref().map(|(_, tg)| tg.source.clone()).filter(|s| s != "environment").map(PathBuf::from);
     let port: i64 = match std::env::var("PORT") {
         Ok(p) => p.trim().parse().unwrap_or_else(|_| {
@@ -452,7 +452,7 @@ fn cmd_telegram_setup(argv: &[String]) {
     });
     if let Err(err) = client.send_message(
         &chat_id,
-        "Option selling desk \u{b7} notifications are on. You will get trades, alerts, news alerts and trade generator events here.",
+        "Option Desk \u{b7} notifications are on. You will get trades, alerts, news alerts and trade generator events here.",
     ) {
         println!("saved in {}, but the confirmation message failed: {err}", path.display());
         return;

@@ -41,9 +41,10 @@ fn with_current_ui_file(want: &Value, first_line: &str) -> Value {
     if method != "GET" || want["code"] != 200 || want["gzip"] == true {
         return want.clone();
     }
-    let name = match path.split('?').next().unwrap_or("") {
-        "/" => "index.html".to_string(),
-        p => p.trim_start_matches('/').to_string(),
+    // the file the desk serves at this path (so /login is login.html and /algo-report algo_report.html)
+    let name = match server::assets::static_name(path.split('?').next().unwrap_or("")) {
+        Some(n) => n.to_string(),
+        None => return want.clone(),
     };
     if name.is_empty() || name.contains('/') || name.contains("..") {
         return want.clone();

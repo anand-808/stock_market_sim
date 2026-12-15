@@ -103,7 +103,7 @@ impl DeskState {
         let file = self.notify_settings_file.lock().clone().or_else(|| self.notify_default_file.lock().clone());
         let path = misc::notify::save_telegram(&token, &chat, file.as_deref(), None, Some(&current))
             .map_err(|e| DeskError::bad(e.to_string()))?;
-        let opts = misc::notify::NotifierOptions { prefix: "Option selling desk".into(), ..Default::default() };
+        let opts = misc::notify::NotifierOptions { prefix: "Option Desk".into(), ..Default::default() };
         let n = misc::notify::Notifier::new(client, &chat, Some(&current), opts).map_err(|e| DeskError::bad(e.to_string()))?;
         let n = Arc::new(n);
         n.send_now("notifications are on. You will get the kinds of alerts you pick in the desk's Settings here.")

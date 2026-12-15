@@ -1331,3 +1331,10 @@ body:not(.paper-old-open) .paper-old { display: none !important; }
 .algo-basket-pnl.pos { color: var(--good-text); }
 .algo-basket-pnl.neg { color: var(--critical); }
 .algo-basket-item .row-btn { align-self: flex-start; }
+
+/* ---- Option Desk logo */
+img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; flex: none; background: none; padding: 0; }
+.top-logo { width: 30px; height: 30px; border-radius: 8px; flex: none; }
+/* the side menu shows the logo on wide screens; the header shows it when the menu is folded away */
+@media (min-width: 960px) { .top-logo { display: none; } }
+.login-logo { width: 56px; height: 56px; border-radius: 14px; display: block; margin-bottom: 8px; }

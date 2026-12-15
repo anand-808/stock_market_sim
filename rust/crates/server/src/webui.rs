@@ -30,7 +30,11 @@ use crate::pystd::{date_fromisoformat, datetime_fromisoformat, py_int, urlparse,
 use dcore::{Dt, Settings};
 
 /// Paths open without a login.
-pub const OPEN_PATHS: [&str; 7] = ["/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"];
+pub const OPEN_PATHS: [&str; 14] = [
+    "/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout",
+    // the logo and icons: the login page shows them, and a phone fetches the manifest without cookies
+    "/logo.svg", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest",
+];
 pub const MAX_BODY_BYTES: usize = 1_000_000;
 /// desk_merge.MAX_IMPORT_BYTES (the /data/import body limit).
 pub const MAX_IMPORT_BYTES: usize = 20_000_000;
@@ -1395,7 +1399,7 @@ fn run_server<D: Desk>(server: &DeskHttpServer<D>, host: &str, fill_days: i64) -
     }
     server.shared.assets.warm();
     server.start_background(session_path, Duration::from_secs(1));
-    println!("Option selling desk on http://{host}:{}/  (Ctrl-C to stop)", server.server_address().port());
+    println!("Option Desk on http://{host}:{}/  (Ctrl-C to stop)", server.server_address().port());
     server.serve_forever();
     server.server_close();
     Ok(())
