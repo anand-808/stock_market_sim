@@ -1,0 +1,1627 @@
+{
+ "meta": {
+  "label": "rust-banknifty",
+  "cmd": "/home/claude/stock_market_sim/rust/target/release/optionselling-rs --underlying banknifty ui --host {host} --port {port} --db {db} --login-file {login} --no-telegram",
+  "set_login": "/home/claude/stock_market_sim/rust/target/release/optionselling-rs set-login --username {user} --login-file {login} --password-stdin",
+  "cwd": "/home/claude/stock_market_sim",
+  "git_rev": "22faacf4ec5817103d0a58a4964daf32634345e8",
+  "machine": {
+   "cpu_model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "cpus": 4,
+   "mem_mb": 16087,
+   "kernel": "6.18.44-fc-v1782",
+   "arch": "x86_64",
+   "harness_python": "3.13.18",
+   "clk_tck": 100
+  },
+  "started": "2026-12-15T18:39:25+0000",
+  "network_namespace": true,
+  "params": {
+   "scenario": "autorun",
+   "tabs": [
+    1,
+    5,
+    10,
+    25
+   ],
+   "duration": 60.0,
+   "repeats": 1,
+   "idle": 10.0,
+   "poll_seconds": 4.0,
+   "cpu": 0,
+   "tight": 20.0,
+   "tight_tabs": [
+    1
+   ],
+   "accept_encoding": "gzip, deflate",
+   "stagger": true,
+   "login": true,
+   "companions": [],
+   "env": []
+  },
+  "db": "fresh (empty) for every run"
+ },
+ "runs": [
+  {
+   "tabs": 1,
+   "repeat": 1,
+   "scenario": "autorun",
+   "port": 50373,
+   "startup": {
+    "listen_s": 0.071,
+    "first_view_s": 0.249,
+    "login_ms": 99.122,
+    "cold_view_ms": 76.046,
+    "cold_view_cpu_ms": 80.0,
+    "cpu_ms_to_first_view": 230.0,
+    "rss_mb_at_first_view": 43.957,
+    "hwm_mb_at_first_view": 43.957,
+    "threads_at_first_view": 6,
+    "procs": 1
+   },
+   "settle": {
+    "seconds": 35.012,
+    "cpu_ms": 2270.0,
+    "rss_mb": 65.152,
+    "settled": true
+   },
+   "idle": {
+    "seconds": 10.001,
+    "cpu_ms": 10.0,
+    "cpu_pct": 0.1,
+    "rss_mb": 65.152
+   },
+   "autorun_on": true,
+   "load": {
+    "seconds": 60.074,
+    "requests": 43,
+    "views": 14,
+    "views_per_min": 13.983,
+    "cpu_ms": 530.0,
+    "cpu_pct": 0.882,
+    "cpu_ms_per_view": 37.857,
+    "cpu_ms_per_view_net_of_idle": 33.567,
+    "rss_mb_steady": 84.672,
+    "rss_mb_max_sampled": 84.699,
+    "hwm_mb": 84.688,
+    "threads_max": 6,
+    "view_latency": {
+     "count": 14,
+     "ok": 14,
+     "errors": 0,
+     "p50_ms": 27.985,
+     "p95_ms": 41.417,
+     "max_ms": 49.005,
+     "mean_ms": 29.55,
+     "wire_bytes_mean": 131720.214,
+     "raw_bytes_mean": 566232.929,
+     "encodings": [
+      "gzip"
+     ],
+     "reused_conn_pct": 100.0
+    },
+    "view_latency_by_kind": {
+     "after_step": {
+      "count": 14,
+      "ok": 14,
+      "errors": 0,
+      "p50_ms": 27.985,
+      "p95_ms": 41.417,
+      "max_ms": 49.005,
+      "mean_ms": 29.55,
+      "wire_bytes_mean": 131720.214,
+      "raw_bytes_mean": 566232.929,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "endpoints": {
+     "GET /": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.67,
+      "p95_ms": 0.67,
+      "max_ms": 0.67,
+      "mean_ms": 0.67,
+      "wire_bytes_mean": 16783.0,
+      "raw_bytes_mean": 79744.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 0.0
+     },
+     "GET /auth/status": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.208,
+      "p95_ms": 0.208,
+      "max_ms": 0.208,
+      "mean_ms": 0.208,
+      "wire_bytes_mean": 100.0,
+      "raw_bytes_mean": 100.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/autorun": {
+      "count": 15,
+      "ok": 15,
+      "errors": 0,
+      "p50_ms": 1.543,
+      "p95_ms": 2.209,
+      "max_ms": 2.495,
+      "mean_ms": 1.467,
+      "wire_bytes_mean": 339.067,
+      "raw_bytes_mean": 339.067,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/broker": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.283,
+      "p95_ms": 0.283,
+      "max_ms": 0.283,
+      "mean_ms": 0.283,
+      "wire_bytes_mean": 1593.0,
+      "raw_bytes_mean": 1593.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/groww": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.248,
+      "p95_ms": 0.248,
+      "max_ms": 0.248,
+      "mean_ms": 0.248,
+      "wire_bytes_mean": 286.0,
+      "raw_bytes_mean": 286.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/indices": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.23,
+      "p95_ms": 0.23,
+      "max_ms": 0.23,
+      "mean_ms": 0.23,
+      "wire_bytes_mean": 455.0,
+      "raw_bytes_mean": 455.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/notify": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.215,
+      "p95_ms": 0.215,
+      "max_ms": 0.215,
+      "mean_ms": 0.215,
+      "wire_bytes_mean": 888.0,
+      "raw_bytes_mean": 888.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/simlab": {
+      "count": 1,
+      "ok": 1,
+      "errors": 0,
+      "p50_ms": 0.918,
+      "p95_ms": 0.918,
+      "max_ms": 0.918,
+      "mean_ms": 0.918,
+      "wire_bytes_mean": 939.0,
+      "raw_bytes_mean": 2790.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET static": {
+      "count": 7,
+      "ok": 7,
+      "errors": 0,
+      "p50_ms": 0.349,
+      "p95_ms": 0.547,
+      "max_ms": 0.556,
+      "mean_ms": 0.384,
+      "wire_bytes_mean": 23109.143,
+      "raw_bytes_mean": 82822.143,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "POST /data/view[none]": {
+      "count": 14,
+      "ok": 14,
+      "errors": 0,
+      "p50_ms": 27.985,
+      "p95_ms": 41.417,
+      "max_ms": 49.005,
+      "mean_ms": 29.55,
+      "wire_bytes_mean": 131720.214,
+      "raw_bytes_mean": 566232.929,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "sse": [
+     {
+      "tab": 1,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     }
+    ],
+    "cpu_ms_per_view_incl_companions": null
+   },
+   "tight": [
+    {
+     "action": "none",
+     "seconds": 20.004,
+     "requests": 961,
+     "ok": 961,
+     "views_per_s": 48.041,
+     "cpu_ms": 17940.0,
+     "cpu_ms_per_view": 18.668,
+     "cpu_pct": 89.683,
+     "latency": {
+      "count": 961,
+      "ok": 961,
+      "errors": 0,
+      "p50_ms": 18.398,
+      "p95_ms": 20.745,
+      "max_ms": 29.49,
+      "mean_ms": 18.69,
+      "wire_bytes_mean": 130756.0,
+      "raw_bytes_mean": 565439.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 99.896
+     }
+    },
+    {
+     "action": "step",
+     "seconds": 20.007,
+     "requests": 665,
+     "ok": 665,
+     "views_per_s": 33.238,
+     "cpu_ms": 18480.0,
+     "cpu_ms_per_view": 27.789,
+     "cpu_pct": 92.367,
+     "latency": {
+      "count": 665,
+      "ok": 665,
+      "errors": 0,
+      "p50_ms": 27.871,
+      "p95_ms": 31.973,
+      "max_ms": 71.673,
+      "mean_ms": 27.694,
+      "wire_bytes_mean": 124621.313,
+      "raw_bytes_mean": 563626.394,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 99.85
+     }
+    }
+   ],
+   "peak": {
+    "hwm_mb": 86.82,
+    "rss_mb_max_sampled": 86.82,
+    "threads_max": 6,
+    "total_cpu_s": 39.47,
+    "wall_s": 146.363
+   },
+   "gzip5_bytes_mean": {
+    "POST /auth/login": 32.0,
+    "GET /": 17132.0,
+    "POST /data/view[none]": 132255.0,
+    "POST /data/autorun": 209.0,
+    "GET static": 31098.667,
+    "GET /auth/status": 98.0,
+    "GET /data/notify": 503.0,
+    "GET /data/broker": 575.0,
+    "GET /data/groww": 193.0,
+    "GET /data/indices": 224.0,
+    "GET /data/simlab": 940.0,
+    "GET /data/autorun": 214.667,
+    "POST /data/view[step]": 132413.333
+   },
+   "ok": true,
+   "stop": {
+    "stop_s": 0.032,
+    "needed_sigkill": false,
+    "exit_code": 0
+   },
+   "server_log_tail": "underlying: Bank Nifty (lot 30, strike step 100, models from trained/banknifty/)\nlogin on (from /tmp/desk-bench-7i5_0tm9/run-t1-r1-msvvcjcr/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nfootprint bars recorded to /tmp/desk-bench-7i5_0tm9/run-t1-r1-msvvcjcr/footprint (0 of today's loaded back)\nadded 4680 days of Bank Nifty and VIX history to the stored daily bars\nadded 259 scheduled events (FOMC, RBI, Budget, elections) and the US close for 4678 days\nOption Desk on http://127.0.0.1:50373/  (Ctrl-C to stop)"
+  },
+  {
+   "tabs": 5,
+   "repeat": 1,
+   "scenario": "autorun",
+   "port": 40405,
+   "startup": {
+    "listen_s": 0.074,
+    "first_view_s": 0.255,
+    "login_ms": 99.962,
+    "cold_view_ms": 77.658,
+    "cold_view_cpu_ms": 70.0,
+    "cpu_ms_to_first_view": 220.0,
+    "rss_mb_at_first_view": 43.707,
+    "hwm_mb_at_first_view": 43.707,
+    "threads_at_first_view": 6,
+    "procs": 1
+   },
+   "settle": {
+    "seconds": 35.013,
+    "cpu_ms": 2390.0,
+    "rss_mb": 64.984,
+    "settled": true
+   },
+   "idle": {
+    "seconds": 10.001,
+    "cpu_ms": 20.0,
+    "cpu_pct": 0.2,
+    "rss_mb": 64.984
+   },
+   "autorun_on": true,
+   "load": {
+    "seconds": 60.082,
+    "requests": 218,
+    "views": 73,
+    "views_per_min": 72.9,
+    "cpu_ms": 1870.0,
+    "cpu_pct": 3.112,
+    "cpu_ms_per_view": 25.616,
+    "cpu_ms_per_view_net_of_idle": 23.971,
+    "rss_mb_steady": 114.984,
+    "rss_mb_max_sampled": 115.043,
+    "hwm_mb": 115.023,
+    "threads_max": 14,
+    "view_latency": {
+     "count": 73,
+     "ok": 73,
+     "errors": 0,
+     "p50_ms": 21.427,
+     "p95_ms": 32.419,
+     "max_ms": 50.235,
+     "mean_ms": 23.493,
+     "wire_bytes_mean": 131680.589,
+     "raw_bytes_mean": 566200.301,
+     "encodings": [
+      "gzip"
+     ],
+     "reused_conn_pct": 100.0
+    },
+    "view_latency_by_kind": {
+     "after_step": {
+      "count": 15,
+      "ok": 15,
+      "errors": 0,
+      "p50_ms": 29.577,
+      "p95_ms": 41.734,
+      "max_ms": 50.235,
+      "mean_ms": 31.228,
+      "wire_bytes_mean": 131655.933,
+      "raw_bytes_mean": 566180.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "repeat": {
+      "count": 58,
+      "ok": 58,
+      "errors": 0,
+      "p50_ms": 20.949,
+      "p95_ms": 26.384,
+      "max_ms": 31.957,
+      "mean_ms": 21.492,
+      "wire_bytes_mean": 131686.966,
+      "raw_bytes_mean": 566205.552,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "endpoints": {
+     "GET /": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 1.029,
+      "p95_ms": 1.145,
+      "max_ms": 1.146,
+      "mean_ms": 1.047,
+      "wire_bytes_mean": 16783.0,
+      "raw_bytes_mean": 79744.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 0.0
+     },
+     "GET /auth/status": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.28,
+      "p95_ms": 0.44,
+      "max_ms": 0.474,
+      "mean_ms": 0.308,
+      "wire_bytes_mean": 100.0,
+      "raw_bytes_mean": 100.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/autorun": {
+      "count": 75,
+      "ok": 75,
+      "errors": 0,
+      "p50_ms": 1.447,
+      "p95_ms": 1.892,
+      "max_ms": 2.262,
+      "mean_ms": 1.309,
+      "wire_bytes_mean": 339.107,
+      "raw_bytes_mean": 339.107,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/broker": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.314,
+      "p95_ms": 0.383,
+      "max_ms": 0.397,
+      "mean_ms": 0.322,
+      "wire_bytes_mean": 1593.0,
+      "raw_bytes_mean": 1593.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/groww": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.282,
+      "p95_ms": 0.309,
+      "max_ms": 0.313,
+      "mean_ms": 0.254,
+      "wire_bytes_mean": 286.0,
+      "raw_bytes_mean": 286.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/indices": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.251,
+      "p95_ms": 0.396,
+      "max_ms": 0.429,
+      "mean_ms": 0.258,
+      "wire_bytes_mean": 455.8,
+      "raw_bytes_mean": 455.8,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/notify": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.266,
+      "p95_ms": 0.418,
+      "max_ms": 0.43,
+      "mean_ms": 0.291,
+      "wire_bytes_mean": 888.0,
+      "raw_bytes_mean": 888.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/simlab": {
+      "count": 5,
+      "ok": 5,
+      "errors": 0,
+      "p50_ms": 0.603,
+      "p95_ms": 0.797,
+      "max_ms": 0.801,
+      "mean_ms": 0.565,
+      "wire_bytes_mean": 939.0,
+      "raw_bytes_mean": 2790.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET static": {
+      "count": 35,
+      "ok": 35,
+      "errors": 0,
+      "p50_ms": 0.372,
+      "p95_ms": 0.559,
+      "max_ms": 0.991,
+      "mean_ms": 0.389,
+      "wire_bytes_mean": 23109.143,
+      "raw_bytes_mean": 82822.143,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "POST /data/view[none]": {
+      "count": 73,
+      "ok": 73,
+      "errors": 0,
+      "p50_ms": 21.427,
+      "p95_ms": 32.419,
+      "max_ms": 50.235,
+      "mean_ms": 23.493,
+      "wire_bytes_mean": 131680.589,
+      "raw_bytes_mean": 566200.301,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "sse": [
+     {
+      "tab": 1,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 2,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 3,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 4,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 5,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     }
+    ],
+    "cpu_ms_per_view_incl_companions": null
+   },
+   "peak": {
+    "hwm_mb": 115.043,
+    "rss_mb_max_sampled": 115.043,
+    "threads_max": 14,
+    "total_cpu_s": 4.5,
+    "wall_s": 105.363
+   },
+   "gzip5_bytes_mean": {
+    "POST /auth/login": 32.0,
+    "GET /": 17132.0,
+    "POST /data/view[none]": 132879.0,
+    "POST /data/autorun": 209.0,
+    "GET static": 31098.667,
+    "GET /auth/status": 98.0,
+    "GET /data/notify": 503.0,
+    "GET /data/broker": 575.0,
+    "GET /data/groww": 193.0,
+    "GET /data/indices": 224.667,
+    "GET /data/simlab": 940.0,
+    "GET /data/autorun": 209.0
+   },
+   "ok": true,
+   "stop": {
+    "stop_s": 0.016,
+    "needed_sigkill": false,
+    "exit_code": 0
+   },
+   "server_log_tail": "underlying: Bank Nifty (lot 30, strike step 100, models from trained/banknifty/)\nlogin on (from /tmp/desk-bench-7i5_0tm9/run-t5-r1-780hev3n/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nfootprint bars recorded to /tmp/desk-bench-7i5_0tm9/run-t5-r1-780hev3n/footprint (0 of today's loaded back)\nadded 4680 days of Bank Nifty and VIX history to the stored daily bars\nadded 259 scheduled events (FOMC, RBI, Budget, elections) and the US close for 4678 days\nOption Desk on http://127.0.0.1:40405/  (Ctrl-C to stop)"
+  },
+  {
+   "tabs": 10,
+   "repeat": 1,
+   "scenario": "autorun",
+   "port": 38063,
+   "startup": {
+    "listen_s": 0.073,
+    "first_view_s": 0.249,
+    "login_ms": 101.129,
+    "cold_view_ms": 71.71,
+    "cold_view_cpu_ms": 70.0,
+    "cpu_ms_to_first_view": 230.0,
+    "rss_mb_at_first_view": 44.09,
+    "hwm_mb_at_first_view": 44.09,
+    "threads_at_first_view": 6,
+    "procs": 1
+   },
+   "settle": {
+    "seconds": 35.012,
+    "cpu_ms": 2350.0,
+    "rss_mb": 65.105,
+    "settled": true
+   },
+   "idle": {
+    "seconds": 10.002,
+    "cpu_ms": 20.0,
+    "cpu_pct": 0.2,
+    "rss_mb": 65.105
+   },
+   "autorun_on": true,
+   "load": {
+    "seconds": 60.081,
+    "requests": 437,
+    "views": 147,
+    "views_per_min": 146.802,
+    "cpu_ms": 3440.0,
+    "cpu_pct": 5.726,
+    "cpu_ms_per_view": 23.401,
+    "cpu_ms_per_view_net_of_idle": 22.584,
+    "rss_mb_steady": 138.324,
+    "rss_mb_max_sampled": 138.438,
+    "hwm_mb": 138.422,
+    "threads_max": 24,
+    "view_latency": {
+     "count": 147,
+     "ok": 147,
+     "errors": 0,
+     "p50_ms": 20.602,
+     "p95_ms": 28.333,
+     "max_ms": 57.169,
+     "mean_ms": 21.794,
+     "wire_bytes_mean": 131674.299,
+     "raw_bytes_mean": 566195.122,
+     "encodings": [
+      "gzip"
+     ],
+     "reused_conn_pct": 100.0
+    },
+    "view_latency_by_kind": {
+     "after_step": {
+      "count": 15,
+      "ok": 15,
+      "errors": 0,
+      "p50_ms": 28.201,
+      "p95_ms": 39.601,
+      "max_ms": 57.169,
+      "mean_ms": 29.653,
+      "wire_bytes_mean": 131655.933,
+      "raw_bytes_mean": 566180.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "repeat": {
+      "count": 132,
+      "ok": 132,
+      "errors": 0,
+      "p50_ms": 20.459,
+      "p95_ms": 24.996,
+      "max_ms": 29.792,
+      "mean_ms": 20.9,
+      "wire_bytes_mean": 131676.386,
+      "raw_bytes_mean": 566196.841,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "endpoints": {
+     "GET /": {
+      "count": 10,
+      "ok": 10,
+      "errors": 0,
+      "p50_ms": 0.979,
+      "p95_ms": 3.744,
+      "max_ms": 5.634,
+      "mean_ms": 1.504,
+      "wire_bytes_mean": 16783.0,
+      "raw_bytes_mean": 79744.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 0.0
+     },
+     "GET /auth/status": {
+      "count": 10,
+      "ok": 10,
+      "errors": 0,
+      "p50_ms": 0.28,
+      "p95_ms": 0.519,
+      "max_ms": 0.601,
+      "mean_ms": 0.317,
+      "wire_bytes_mean": 100.0,
+      "raw_bytes_mean": 100.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/autorun": {
+      "count": 150,
+      "ok": 150,
+      "errors": 0,
+      "p50_ms": 1.399,
+      "p95_ms": 2.27,
+      "max_ms": 3.783,
+      "mean_ms": 1.368,
+      "wire_bytes_mean": 339.113,
+      "raw_bytes_mean": 339.113,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/broker": {
+      "count": 10,
+      "ok": 10,
+      "errors": 0,
+      "p50_ms": 0.362,
+      "p95_ms": 0.477,
+      "max_ms": 0.497,
+      "mean_ms": 0.346,
+      "wire_bytes_mean": 1593.0,
+      "raw_bytes_mean": 1593.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/groww": {
+      "count": 10,
+      "ok": 10,
+      "errors": 0,
+      "p50_ms": 0.261,
+      "p95_ms": 0.328,
+      "max_ms": 0.339,
+      "mean_ms": 0.257,
+      "wire_bytes_mean": 286.0,
+      "raw_bytes_mean": 286.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/indices": {
+      "count": 10,
+      "ok": 10,
+      "errors": 0,
+      "p50_ms": 0.226,
+      "p95_ms": 0.461,
+      "max_ms": 0.487,
+      "mean_ms": 0.274,
+      "wire_bytes_mean": 455.9,
+      "raw_bytes_mean": 455.9,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/notify": {
+      "count": 10,
+      "ok": 10,
+      "errors": 0,
+      "p50_ms": 0.266,
+      "p95_ms": 0.486,
+      "max_ms": 0.546,
+      "mean_ms": 0.292,
+      "wire_bytes_mean": 888.0,
+      "raw_bytes_mean": 888.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/simlab": {
+      "count": 10,
+      "ok": 10,
+      "errors": 0,
+      "p50_ms": 0.558,
+      "p95_ms": 0.904,
+      "max_ms": 0.944,
+      "mean_ms": 0.592,
+      "wire_bytes_mean": 939.0,
+      "raw_bytes_mean": 2790.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET static": {
+      "count": 70,
+      "ok": 70,
+      "errors": 0,
+      "p50_ms": 0.398,
+      "p95_ms": 0.55,
+      "max_ms": 0.938,
+      "mean_ms": 0.404,
+      "wire_bytes_mean": 23109.143,
+      "raw_bytes_mean": 82822.143,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "POST /data/view[none]": {
+      "count": 147,
+      "ok": 147,
+      "errors": 0,
+      "p50_ms": 20.602,
+      "p95_ms": 28.333,
+      "max_ms": 57.169,
+      "mean_ms": 21.794,
+      "wire_bytes_mean": 131674.299,
+      "raw_bytes_mean": 566195.122,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "sse": [
+     {
+      "tab": 1,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 2,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 3,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 4,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 5,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 6,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 7,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 8,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 9,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 10,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     }
+    ],
+    "cpu_ms_per_view_incl_companions": null
+   },
+   "peak": {
+    "hwm_mb": 138.438,
+    "rss_mb_max_sampled": 138.438,
+    "threads_max": 24,
+    "total_cpu_s": 6.04,
+    "wall_s": 105.353
+   },
+   "gzip5_bytes_mean": {
+    "POST /auth/login": 32.0,
+    "GET /": 17132.0,
+    "POST /data/view[none]": 132879.0,
+    "POST /data/autorun": 209.0,
+    "GET static": 31098.667,
+    "GET /auth/status": 98.0,
+    "GET /data/notify": 503.0,
+    "GET /data/broker": 575.0,
+    "GET /data/groww": 193.0,
+    "GET /data/indices": 224.667,
+    "GET /data/simlab": 940.0,
+    "GET /data/autorun": 209.0
+   },
+   "ok": true,
+   "stop": {
+    "stop_s": 0.016,
+    "needed_sigkill": false,
+    "exit_code": 0
+   },
+   "server_log_tail": "underlying: Bank Nifty (lot 30, strike step 100, models from trained/banknifty/)\nlogin on (from /tmp/desk-bench-7i5_0tm9/run-t10-r1-mixfi_h8/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nfootprint bars recorded to /tmp/desk-bench-7i5_0tm9/run-t10-r1-mixfi_h8/footprint (0 of today's loaded back)\nadded 4680 days of Bank Nifty and VIX history to the stored daily bars\nadded 259 scheduled events (FOMC, RBI, Budget, elections) and the US close for 4678 days\nOption Desk on http://127.0.0.1:38063/  (Ctrl-C to stop)"
+  },
+  {
+   "tabs": 25,
+   "repeat": 1,
+   "scenario": "autorun",
+   "port": 48767,
+   "startup": {
+    "listen_s": 0.076,
+    "first_view_s": 0.26,
+    "login_ms": 101.105,
+    "cold_view_ms": 81.342,
+    "cold_view_cpu_ms": 70.0,
+    "cpu_ms_to_first_view": 230.0,
+    "rss_mb_at_first_view": 44.012,
+    "hwm_mb_at_first_view": 44.012,
+    "threads_at_first_view": 6,
+    "procs": 1
+   },
+   "settle": {
+    "seconds": 35.012,
+    "cpu_ms": 2240.0,
+    "rss_mb": 65.359,
+    "settled": true
+   },
+   "idle": {
+    "seconds": 10.001,
+    "cpu_ms": 10.0,
+    "cpu_pct": 0.1,
+    "rss_mb": 65.359
+   },
+   "autorun_on": true,
+   "load": {
+    "seconds": 60.137,
+    "requests": 1093,
+    "views": 368,
+    "views_per_min": 367.162,
+    "cpu_ms": 8230.0,
+    "cpu_pct": 13.685,
+    "cpu_ms_per_view": 22.364,
+    "cpu_ms_per_view_net_of_idle": 22.201,
+    "rss_mb_steady": 159.91,
+    "rss_mb_max_sampled": 171.199,
+    "hwm_mb": 171.203,
+    "threads_max": 54,
+    "view_latency": {
+     "count": 368,
+     "ok": 368,
+     "errors": 0,
+     "p50_ms": 20.271,
+     "p95_ms": 27.189,
+     "max_ms": 47.459,
+     "mean_ms": 21.127,
+     "wire_bytes_mean": 131673.052,
+     "raw_bytes_mean": 566194.095,
+     "encodings": [
+      "gzip"
+     ],
+     "reused_conn_pct": 100.0
+    },
+    "view_latency_by_kind": {
+     "after_step": {
+      "count": 15,
+      "ok": 15,
+      "errors": 0,
+      "p50_ms": 28.066,
+      "p95_ms": 42.168,
+      "max_ms": 47.459,
+      "mean_ms": 30.407,
+      "wire_bytes_mean": 131655.933,
+      "raw_bytes_mean": 566180.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "repeat": {
+      "count": 353,
+      "ok": 353,
+      "errors": 0,
+      "p50_ms": 20.192,
+      "p95_ms": 25.068,
+      "max_ms": 29.539,
+      "mean_ms": 20.732,
+      "wire_bytes_mean": 131673.779,
+      "raw_bytes_mean": 566194.694,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "endpoints": {
+     "GET /": {
+      "count": 25,
+      "ok": 25,
+      "errors": 0,
+      "p50_ms": 1.485,
+      "p95_ms": 3.078,
+      "max_ms": 6.58,
+      "mean_ms": 1.724,
+      "wire_bytes_mean": 16783.0,
+      "raw_bytes_mean": 79744.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 0.0
+     },
+     "GET /auth/status": {
+      "count": 25,
+      "ok": 25,
+      "errors": 0,
+      "p50_ms": 0.29,
+      "p95_ms": 0.435,
+      "max_ms": 0.845,
+      "mean_ms": 0.312,
+      "wire_bytes_mean": 100.0,
+      "raw_bytes_mean": 100.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/autorun": {
+      "count": 375,
+      "ok": 375,
+      "errors": 0,
+      "p50_ms": 1.484,
+      "p95_ms": 2.09,
+      "max_ms": 3.363,
+      "mean_ms": 1.435,
+      "wire_bytes_mean": 339.117,
+      "raw_bytes_mean": 339.117,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/broker": {
+      "count": 25,
+      "ok": 25,
+      "errors": 0,
+      "p50_ms": 0.266,
+      "p95_ms": 0.345,
+      "max_ms": 0.404,
+      "mean_ms": 0.272,
+      "wire_bytes_mean": 1593.0,
+      "raw_bytes_mean": 1593.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/groww": {
+      "count": 25,
+      "ok": 25,
+      "errors": 0,
+      "p50_ms": 0.207,
+      "p95_ms": 0.492,
+      "max_ms": 0.903,
+      "mean_ms": 0.261,
+      "wire_bytes_mean": 286.0,
+      "raw_bytes_mean": 286.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/indices": {
+      "count": 25,
+      "ok": 25,
+      "errors": 0,
+      "p50_ms": 0.184,
+      "p95_ms": 0.471,
+      "max_ms": 0.707,
+      "mean_ms": 0.234,
+      "wire_bytes_mean": 455.96,
+      "raw_bytes_mean": 455.96,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/notify": {
+      "count": 25,
+      "ok": 25,
+      "errors": 0,
+      "p50_ms": 0.243,
+      "p95_ms": 0.41,
+      "max_ms": 0.453,
+      "mean_ms": 0.261,
+      "wire_bytes_mean": 888.0,
+      "raw_bytes_mean": 888.0,
+      "encodings": [
+       "identity"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET /data/simlab": {
+      "count": 25,
+      "ok": 25,
+      "errors": 0,
+      "p50_ms": 0.504,
+      "p95_ms": 0.682,
+      "max_ms": 0.795,
+      "mean_ms": 0.479,
+      "wire_bytes_mean": 939.0,
+      "raw_bytes_mean": 2790.0,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "GET static": {
+      "count": 175,
+      "ok": 175,
+      "errors": 0,
+      "p50_ms": 0.369,
+      "p95_ms": 0.628,
+      "max_ms": 1.371,
+      "mean_ms": 0.389,
+      "wire_bytes_mean": 23109.143,
+      "raw_bytes_mean": 82822.143,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     },
+     "POST /data/view[none]": {
+      "count": 368,
+      "ok": 368,
+      "errors": 0,
+      "p50_ms": 20.271,
+      "p95_ms": 27.189,
+      "max_ms": 47.459,
+      "mean_ms": 21.127,
+      "wire_bytes_mean": 131673.052,
+      "raw_bytes_mean": 566194.095,
+      "encodings": [
+       "gzip"
+      ],
+      "reused_conn_pct": 100.0
+     }
+    },
+    "sse": [
+     {
+      "tab": 1,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 2,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 3,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 4,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 5,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 6,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 7,
+      "events": 14,
+      "bytes": 7018,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 8,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 9,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 10,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 11,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 12,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 13,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 14,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 15,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 16,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 17,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 18,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 19,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 20,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 21,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 22,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 23,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 24,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     },
+     {
+      "tab": 25,
+      "events": 15,
+      "bytes": 7520,
+      "connects": 1,
+      "errors": []
+     }
+    ],
+    "cpu_ms_per_view_incl_companions": null
+   },
+   "peak": {
+    "hwm_mb": 171.203,
+    "rss_mb_max_sampled": 171.199,
+    "threads_max": 54,
+    "total_cpu_s": 10.72,
+    "wall_s": 105.421
+   },
+   "gzip5_bytes_mean": {
+    "POST /auth/login": 32.0,
+    "GET /": 17132.0,
+    "POST /data/view[none]": 132879.0,
+    "POST /data/autorun": 209.0,
+    "GET static": 31098.667,
+    "GET /auth/status": 98.0,
+    "GET /data/notify": 503.0,
+    "GET /data/broker": 575.0,
+    "GET /data/groww": 193.0,
+    "GET /data/indices": 224.667,
+    "GET /data/simlab": 940.0,
+    "GET /data/autorun": 209.0
+   },
+   "ok": true,
+   "stop": {
+    "stop_s": 0.032,
+    "needed_sigkill": false,
+    "exit_code": 0
+   },
+   "server_log_tail": "underlying: Bank Nifty (lot 30, strike step 100, models from trained/banknifty/)\nlogin on (from /tmp/desk-bench-7i5_0tm9/run-t25-r1-03zh4lhs/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nfootprint bars recorded to /tmp/desk-bench-7i5_0tm9/run-t25-r1-03zh4lhs/footprint (0 of today's loaded back)\nadded 4680 days of Bank Nifty and VIX history to the stored daily bars\nadded 259 scheduled events (FOMC, RBI, Budget, elections) and the US close for 4678 days\nOption Desk on http://127.0.0.1:48767/  (Ctrl-C to stop)"
+  }
+ ],
+ "summary": {
+  "1": {
+   "repeats": 1,
+   "views": 14.0,
+   "cpu_ms_per_view": 37.857,
+   "cpu_ms_per_view_each": [
+    37.857
+   ],
+   "cpu_ms_per_view_net_of_idle": 33.567,
+   "cpu_pct": 0.882,
+   "cpu_pct_each": [
+    0.882
+   ],
+   "idle_cpu_pct": 0.1,
+   "view_p50_ms": 27.985,
+   "view_p95_ms": 41.417,
+   "view_max_ms": 49.005,
+   "view_after_step_p50_ms": 27.985,
+   "view_repeat_p50_ms": null,
+   "view_wire_kb": 128.633,
+   "view_raw_kb": 552.962,
+   "rss_mb_steady": 84.672,
+   "hwm_mb_peak": 86.82,
+   "threads_max": 6,
+   "startup_s": 0.249,
+   "listen_s": 0.071,
+   "cold_view_ms": 76.046,
+   "cold_view_cpu_ms": 80.0,
+   "rss_mb_at_first_view": 43.957,
+   "login_ms": 99.122,
+   "settle_s": 35.012,
+   "settle_cpu_ms": 2270.0,
+   "stop_s": 0.032,
+   "needed_sigkill": 0,
+   "failed_requests": 0,
+   "sse_events": 14.0,
+   "sse_errors": 0,
+   "tight_none_views_per_s": 48.041,
+   "tight_none_cpu_ms_per_view": 18.668,
+   "tight_none_p50_ms": 18.398,
+   "tight_step_views_per_s": 33.238,
+   "tight_step_cpu_ms_per_view": 27.789,
+   "tight_step_p50_ms": 27.871
+  },
+  "5": {
+   "repeats": 1,
+   "views": 73.0,
+   "cpu_ms_per_view": 25.616,
+   "cpu_ms_per_view_each": [
+    25.616
+   ],
+   "cpu_ms_per_view_net_of_idle": 23.971,
+   "cpu_pct": 3.112,
+   "cpu_pct_each": [
+    3.112
+   ],
+   "idle_cpu_pct": 0.2,
+   "view_p50_ms": 21.427,
+   "view_p95_ms": 32.419,
+   "view_max_ms": 50.235,
+   "view_after_step_p50_ms": 29.577,
+   "view_repeat_p50_ms": 20.949,
+   "view_wire_kb": 128.594,
+   "view_raw_kb": 552.93,
+   "rss_mb_steady": 114.984,
+   "hwm_mb_peak": 115.043,
+   "threads_max": 14,
+   "startup_s": 0.255,
+   "listen_s": 0.074,
+   "cold_view_ms": 77.658,
+   "cold_view_cpu_ms": 70.0,
+   "rss_mb_at_first_view": 43.707,
+   "login_ms": 99.962,
+   "settle_s": 35.013,
+   "settle_cpu_ms": 2390.0,
+   "stop_s": 0.016,
+   "needed_sigkill": 0,
+   "failed_requests": 0,
+   "sse_events": 73.0,
+   "sse_errors": 0
+  },
+  "10": {
+   "repeats": 1,
+   "views": 147.0,
+   "cpu_ms_per_view": 23.401,
+   "cpu_ms_per_view_each": [
+    23.401
+   ],
+   "cpu_ms_per_view_net_of_idle": 22.584,
+   "cpu_pct": 5.726,
+   "cpu_pct_each": [
+    5.726
+   ],
+   "idle_cpu_pct": 0.2,
+   "view_p50_ms": 20.602,
+   "view_p95_ms": 28.333,
+   "view_max_ms": 57.169,
+   "view_after_step_p50_ms": 28.201,
+   "view_repeat_p50_ms": 20.459,
+   "view_wire_kb": 128.588,
+   "view_raw_kb": 552.925,
+   "rss_mb_steady": 138.324,
+   "hwm_mb_peak": 138.438,
+   "threads_max": 24,
+   "startup_s": 0.249,
+   "listen_s": 0.073,
+   "cold_view_ms": 71.71,
+   "cold_view_cpu_ms": 70.0,
+   "rss_mb_at_first_view": 44.09,
+   "login_ms": 101.129,
+   "settle_s": 35.012,
+   "settle_cpu_ms": 2350.0,
+   "stop_s": 0.016,
+   "needed_sigkill": 0,
+   "failed_requests": 0,
+   "sse_events": 147.0,
+   "sse_errors": 0
+  },
+  "25": {
+   "repeats": 1,
+   "views": 368.0,
+   "cpu_ms_per_view": 22.364,
+   "cpu_ms_per_view_each": [
+    22.364
+   ],
+   "cpu_ms_per_view_net_of_idle": 22.201,
+   "cpu_pct": 13.685,
+   "cpu_pct_each": [
+    13.685
+   ],
+   "idle_cpu_pct": 0.1,
+   "view_p50_ms": 20.271,
+   "view_p95_ms": 27.189,
+   "view_max_ms": 47.459,
+   "view_after_step_p50_ms": 28.066,
+   "view_repeat_p50_ms": 20.192,
+   "view_wire_kb": 128.587,
+   "view_raw_kb": 552.924,
+   "rss_mb_steady": 159.91,
+   "hwm_mb_peak": 171.203,
+   "threads_max": 54,
+   "startup_s": 0.26,
+   "listen_s": 0.076,
+   "cold_view_ms": 81.342,
+   "cold_view_cpu_ms": 70.0,
+   "rss_mb_at_first_view": 44.012,
+   "login_ms": 101.105,
+   "settle_s": 35.012,
+   "settle_cpu_ms": 2240.0,
+   "stop_s": 0.032,
+   "needed_sigkill": 0,
+   "failed_requests": 0,
+   "sse_events": 368.0,
+   "sse_errors": 0
+  }
+ }
+}
