@@ -9,7 +9,7 @@ use server::DeskError;
 use sim::simlab::LabError;
 
 use crate::helpers::{bad, float_of, opt_float, opt_int, str_get, str_or, LIVE_CHAIN_TTL_SECONDS};
-use crate::live::{broker_err, open_legs, overlay_live_ticks, watch_simlab_open_legs, TickSnap};
+use crate::live::{broker_err, open_legs, overlay_live_ticks, watch_simlab_open_legs, with_far_legs, TickSnap};
 use crate::state::DeskState;
 
 pub fn lab_err(e: LabError) -> DeskError {
@@ -80,7 +80,10 @@ impl DeskState {
             g.live_last_fetch_wall = (self.mono)();
         }
         let snap = TickSnap::of(&*feed);
-        let lf = self.inner.lock().live_frame.clone().expect("set above");
+        let lf = {
+            let g = self.inner.lock();
+            with_far_legs(g.live_frame.as_ref().expect("set above"), &*feed, &g.simlab, &[])
+        };
         Ok(overlay_live_ticks(&lf, &snap, self.now()))
     }
 
@@ -136,6 +139,10 @@ impl DeskState {
         let now = self.now();
         let mut g = self.inner.lock();
         let st = &mut *g;
+        let frame = match &st.live_feed {
+            Some(f) if mode == "live" => with_far_legs(&frame, &**f, &st.simlab, &legs_of(body)),
+            _ => frame,
+        };
         let lab = &mut st.simlab;
         let tid = || str_get(body, "trade_id", "");
         let rewatch = |st: &crate::state::Inner| {
@@ -179,6 +186,10 @@ impl DeskState {
                 if let (Some(snap), Some(lf)) = (exec_snap, st.live_frame.clone()) {
                     st.simlab.set_live_mode(true);
                     rewatch(st);
+                    let lf = match &st.live_feed {
+                        Some(f) => with_far_legs(&lf, &**f, &st.simlab, &[]),
+                        None => lf,
+                    };
                     st.simlab.sync_live_frame(overlay_live_ticks(&lf, &snap, now), Some(&cfg)).map_err(lab_err)?;
                 }
             }

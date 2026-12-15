@@ -23,7 +23,7 @@ use once_cell::sync::Lazy;
 use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -1218,6 +1218,10 @@ pub struct IndstocksOptions {
     pub underlying_id: String,
     pub expiries: usize,
     pub strikes_each_side: i64,
+    /// Strikes each side to ask the broker for when the page's option chain should reach further than
+    /// `strikes_each_side` (INDstocks allows 50). The frame, which the models read, keeps `strikes_each_side`; the
+    /// rest is kept apart in [`ChainExtra`]. 0: ask for `strikes_each_side` only.
+    pub display_each_side: i64,
     pub cache_dir: PathBuf,
     pub token_set_at: Option<Dt>,
     pub cfg: Settings,
@@ -1243,6 +1247,7 @@ impl Default for IndstocksOptions {
             underlying_id: IndstocksFeed::NIFTY_INDEX_ID.into(),
             expiries: 2,
             strikes_each_side: 20,
+            display_each_side: 0,
             cache_dir: PathBuf::from("data/instruments"),
             token_set_at: None,
             cfg: Settings::default(),
@@ -1259,6 +1264,17 @@ impl Default for IndstocksOptions {
     }
 }
 
+/// What the broker sent about one expiry's chain besides the frame's rows: for the page, not for the models.
+#[derive(Clone, Debug, Default)]
+pub struct ChainExtra {
+    /// the strikes beyond the frame's window
+    pub far: Vec<ChainRow>,
+    /// the previous day's close by strike key and kind
+    pub prev_close: HashMap<(i64, Kind), f64>,
+    /// the previous day's open interest by strike key and kind
+    pub prev_oi: HashMap<(i64, Kind), f64>,
+}
+
 type FnoMap = HashMap<(NaiveDate, i64, Kind), Arc<Instrument>>;
 
 struct IndState {
@@ -1273,6 +1289,7 @@ struct IndState {
     ticks: HashMap<String, Arc<Tick>>,
     watched: HashSet<String>,
     extra_expiries: BTreeSet<NaiveDate>,
+    chain_extra: BTreeMap<NaiveDate, Arc<ChainExtra>>,
     index_prev: HashMap<String, f64>,
     /// Messages for the stream thread to send (Python sends from the caller's thread).
     outbox: Vec<String>,
@@ -1291,6 +1308,7 @@ struct IndShared {
     underlying_id: String,
     expiries: usize,
     strikes_each_side: i64,
+    display_each_side: i64,
     cache_dir: PathBuf,
     base_url: String,
     ws_url: String,
@@ -1359,6 +1377,7 @@ impl IndstocksFeed {
             ticks: HashMap::new(),
             watched,
             extra_expiries: BTreeSet::new(),
+            chain_extra: BTreeMap::new(),
             index_prev: HashMap::new(),
             outbox: vec![],
             stream_connected: false,
@@ -1374,6 +1393,7 @@ impl IndstocksFeed {
             underlying_id: opts.underlying_id.clone(),
             expiries: opts.expiries,
             strikes_each_side: opts.strikes_each_side,
+            display_each_side: opts.display_each_side,
             cache_dir: opts.cache_dir.clone(),
             base_url: opts.base_url.clone(),
             ws_url: opts.ws_url.clone(),
@@ -1450,6 +1470,10 @@ impl IndstocksFeed {
     }
     pub fn set_extra_expiries(&self, wanted: BTreeSet<NaiveDate>) {
         self.sh.st.lock().extra_expiries = wanted;
+    }
+    /// The last fetch's far strikes and previous closes of one expiry.
+    pub fn chain_extra(&self, expiry: NaiveDate) -> Option<Arc<ChainExtra>> {
+        self.sh.st.lock().chain_extra.get(&expiry).cloned()
     }
     pub fn token(&self) -> String {
         self.sh.st.lock().token.clone()
@@ -2324,6 +2348,7 @@ impl IndstocksFeed {
         expiry: NaiveDate,
         rows_out: &mut Vec<ChainRow>,
         watch_list: &mut Vec<Arc<Instrument>>,
+        extra: &mut ChainExtra,
     ) -> FeedResult<(f64, f64, f64)> {
         let Value::Object(data) = data else {
             return Err(BrokerError::Other(format!("'{}' object has no attribute 'get'", json_type(data))));
@@ -2426,6 +2451,14 @@ impl IndstocksFeed {
             let volume = tv(|t| t.volume).unwrap_or_else(|| first_number(item, &["volume", "vol", "volume_traded"]));
             let oi = tv(|t| t.oi).unwrap_or_else(|| first_number(item, &["oi", "open_interest"]));
             let iv = tv(|t| t.iv).unwrap_or_else(|| normalize_iv(pick(item, &["iv", "implied_volatility"])));
+            let before = first_number(item, &["previous_close_price", "prev_close", "previous_close"]);
+            if finite(before) && before > 0.0 {
+                extra.prev_close.insert((strike_key(strike_val), kind), before);
+            }
+            let oi_before = first_number(item, &["previous_oi", "prev_oi"]);
+            if finite(oi_before) && oi_before > 0.0 {
+                extra.prev_oi.insert((strike_key(strike_val), kind), oi_before);
+            }
             let z = |x: f64| if finite(x) { x } else { 0.0 };
             rows_out.push(ChainRow {
                 expiry,
@@ -2475,6 +2508,7 @@ impl IndstocksFeed {
         }
         let mut rows: Vec<ChainRow> = vec![];
         let mut watch_contracts: Vec<Arc<Instrument>> = vec![];
+        let mut extras: BTreeMap<NaiveDate, Arc<ChainExtra>> = BTreeMap::new();
         let (mut spot, mut futures, mut vix) = (f64::NAN, f64::NAN, f64::NAN);
         for (n, expiry) in expiries.iter().enumerate() {
             if n > 0 {
@@ -2485,10 +2519,18 @@ impl IndstocksFeed {
                 ("segment", json!("INDEX")),
                 ("underlying-scrip", json!(self.sh.underlying_id)),
                 ("expiry", json!(date_iso(*expiry))),
-                ("strike_count", json!(self.sh.strikes_each_side)),
+                ("strike_count", json!(self.sh.strikes_each_side.max(self.sh.display_each_side))),
             ]);
             let body = self.get_json("/market/option-chain", &params, 20.0)?;
-            let (s, f, v) = self.extract_chain_payload(&body, *expiry, &mut rows, &mut watch_contracts)?;
+            let mut got: Vec<ChainRow> = vec![];
+            let mut extra = ChainExtra::default();
+            let (s, f, v) = self.extract_chain_payload(&body, *expiry, &mut got, &mut watch_contracts, &mut extra)?;
+            if self.sh.display_each_side > self.sh.strikes_each_side {
+                let wide = (2 * self.sh.display_each_side + 1) as usize;
+                (got, extra.far) = split_window(got, self.sh.strikes_each_side.max(0) as usize, wide, s);
+            }
+            rows.append(&mut got);
+            extras.insert(*expiry, Arc::new(extra));
             if !finite(spot) && finite(s) {
                 spot = s;
             }
@@ -2498,6 +2540,12 @@ impl IndstocksFeed {
             if !finite(vix) && finite(v) {
                 vix = v;
             }
+        }
+        {
+            let mut st = self.sh.st.lock();
+            let today = now.date_naive();
+            st.chain_extra.retain(|e, _| *e >= today);
+            st.chain_extra.append(&mut extras);
         }
         // Overlay fresher WebSocket spot / VIX / futures ticks if available.
         let (spot_tick, vix_tick, fut_tick, vix_id, fut_id) = {
@@ -2582,6 +2630,25 @@ impl IndstocksFeed {
     pub fn ticks(&self) -> HashMap<String, Arc<Tick>> {
         self.sh.st.lock().ticks.clone()
     }
+}
+
+/// One expiry's rows as (the `each_side` strikes around the money, the rest). The broker centres its answer on
+/// the at-the-money strike, so a full answer (`full` strikes) is split around its middle one, which gives the rows
+/// a request for `each_side` strikes would have given; a shorter one around the strike nearest the spot.
+fn split_window(rows: Vec<ChainRow>, each_side: usize, full: usize, spot: f64) -> (Vec<ChainRow>, Vec<ChainRow>) {
+    let mut strikes: Vec<f64> = rows.iter().map(|r| r.strike).collect();
+    strikes.sort_by(f64::total_cmp);
+    strikes.dedup();
+    if strikes.len() <= 2 * each_side + 1 {
+        return (rows, vec![]);
+    }
+    let mid = if strikes.len() == full || !finite(spot) {
+        strikes.len() / 2
+    } else {
+        (0..strikes.len()).min_by(|&a, &b| (strikes[a] - spot).abs().total_cmp(&(strikes[b] - spot).abs())).unwrap_or(0)
+    };
+    let (low, high) = (strikes[mid.saturating_sub(each_side)], strikes[(mid + each_side).min(strikes.len() - 1)]);
+    rows.into_iter().partition(|r| r.strike >= low && r.strike <= high)
 }
 
 fn json_type(v: &Value) -> &'static str {

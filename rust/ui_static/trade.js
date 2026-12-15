@@ -123,7 +123,7 @@
     const a = app();
     const d = a && a.ui.data;
     if (!d || !d.chain || (d.chain_expiry || d.expiry) !== expiry) return null;
-    const row = d.chain.find((r) => r.strike === strike);
+    const row = d.chain.concat(d.chain_far || []).find((r) => r.strike === strike);
     return row ? (kind === "U" ? row.upper : row.lower) : null;
   }
 

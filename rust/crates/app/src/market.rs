@@ -25,6 +25,7 @@ use strat::exits::{ExitManager, ExitManagerRules};
 use strat::buyer::PositionView as _;
 use strat::strategies::{build, pick_expiry, with_holding, Leg, FULL_LIBRARY, HOLDINGS};
 
+use crate::live::add_chain_extras;
 use crate::helpers::{bad, default_market, market_params, session_start};
 use crate::state::{py_max_all, py_min_all, DeskState, Inner, SynthMarket};
 
@@ -769,6 +770,7 @@ impl DeskState {
             ..Default::default()
         };
         let mut view = desk_view(&frame, use_cfg, &o).map_err(bad)?;
+        add_chain_extras(&mut view, &frame, None, use_cfg);
         let m = view.as_object_mut().expect("the view is an object");
         m.insert("news".into(), news_panel);
         // Spot and VIX as the market stands now (they move with every step), so editing starts from there.

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use dcore::clock::{date_iso, dt_iso, Dt, Holidays};
 use dcore::config::Settings;
-use dcore::model::{finite, ChainFrame, Event, Kind};
+use dcore::model::{finite, ChainFrame, ChainRow, Event, Kind};
 use dcore::num::{np_linspace, py_max, py_round, py_round0};
 use dcore::pyjson::{fnum, truthy};
 use decide::evaluator::{evaluate_entry, Book, EvalInputs, EvaluatorSettings, HardRules, PremiumModel as PremiumModelTrait};
@@ -1157,6 +1157,30 @@ fn base(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions, key: u128) -> Resul
 
 fn near_strikes(frame: &ChainFrame, expiry: NaiveDate, center: f64, each_side: i64, step: f64) -> Vec<f64> {
     frame.strikes(expiry).into_iter().filter(|n| (n - center).abs() <= each_side as f64 * step + 1e-9).collect()
+}
+
+/// The option chain's strikes beyond the ones in `view["chain"]`, for the page to show above and below them: the
+/// frame's other strikes and `far`, the strikes the broker sent outside the frame. Their IV and Greeks are worked out
+/// here, on a copy: the features, the models and the IV curve never see the far strikes.
+pub fn far_chain(frame: &ChainFrame, far: &[ChainRow], view: &Value, cfg: &Settings) -> Vec<Value> {
+    let Some(expiry) = view.get("chain_expiry").and_then(Value::as_str).and_then(dcore::clock::parse_date) else { return vec![] };
+    let shown: Vec<f64> =
+        view.get("chain").and_then(Value::as_array).into_iter().flatten().filter_map(|r| r.get("strike").and_then(Value::as_f64)).collect();
+    let mut rows: Vec<ChainRow> = frame.rows.iter().filter(|r| r.expiry == expiry).cloned().collect();
+    rows.extend(far.iter().filter(|r| r.expiry == expiry && frame.lookup(expiry, r.strike, r.kind).is_none()).cloned());
+    let wide = ChainFrame { ts: frame.ts, spot: frame.spot, rows, futures: frame.futures, vix: frame.vix, source: frame.source.clone() };
+    let strikes: Vec<f64> = wide.strikes(expiry).into_iter().filter(|k| !shown.contains(k)).collect();
+    if strikes.is_empty() {
+        return vec![];
+    }
+    let Ok(priced) = price_chain(&wide, cfg, Some(frame.ts), "black-76") else { return vec![] };
+    strikes
+        .into_iter()
+        .map(|k| {
+            json!({"strike": fnum(k), "upper": option_cell(&priced, expiry, k, Kind::Upper, None),
+                   "lower": option_cell(&priced, expiry, k, Kind::Lower, None)})
+        })
+        .collect()
 }
 
 /// Everything the desk page shows for one snapshot, with the page's inputs applied. `chain_expiry` picks the

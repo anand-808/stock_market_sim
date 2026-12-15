@@ -22,6 +22,7 @@ use store::telemetry::{TelemetryStore, CAPTURE_KINDS};
 
 use crate::background::AlgoAdapter;
 use crate::feed::OpeningFeed;
+use crate::live::add_chain_extras;
 use crate::helpers::{bad, db_err, float_of, int_of, risk_limits_with};
 use crate::state::DeskState;
 
@@ -709,6 +710,7 @@ impl DeskState {
             ..Default::default()
         };
         let mut view = desk_view(&hit.frame, use_cfg, &o).map_err(bad)?;
+        add_chain_extras(&mut view, &hit.frame, None, use_cfg);
         let m = view.as_object_mut().expect("object");
         m.insert("news".into(), news_view(&news_items, &events, &hit.frame.ts, use_cfg, None, 20));
         m.insert("mode".into(), json!("stored"));

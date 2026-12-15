@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use dcore::{ChainFrame, Dt, Kind, Settings};
-use feeds::feeds::{BrokerError, BrokerFeed, DayBar, FeedResult, IndstocksFeed, IndstocksHttp, IndstocksOptions, InstrumentRef, Sleeper, Tick, UreqIndstocksHttp};
+use feeds::feeds::{BrokerError, BrokerFeed, ChainExtra, DayBar, FeedResult, IndstocksFeed, IndstocksHttp, IndstocksOptions, InstrumentRef, Sleeper, Tick, UreqIndstocksHttp};
 use parking_lot::Mutex;
 use serde_json::{Map, Value};
 use store::history_days::BrokerGet;
@@ -79,6 +79,10 @@ pub trait DeskFeed: Send + Sync {
         None
     }
     fn set_extra_expiries(&self, _wanted: BTreeSet<NaiveDate>) {}
+    /// What the broker sent about an expiry's chain besides the frame (far strikes, previous closes), for the page.
+    fn chain_extra(&self, _expiry: NaiveDate) -> Option<Arc<ChainExtra>> {
+        None
+    }
     /// `feed.available_expiries(now)`
     fn available_expiries(&self, _now: &Dt) -> Option<FeedResult<Vec<NaiveDate>>> {
         None
@@ -243,6 +247,9 @@ impl DeskFeed for IndDesk {
     fn set_extra_expiries(&self, wanted: BTreeSet<NaiveDate>) {
         self.feed.set_extra_expiries(wanted);
     }
+    fn chain_extra(&self, expiry: NaiveDate) -> Option<Arc<ChainExtra>> {
+        self.feed.chain_extra(expiry)
+    }
     fn available_expiries(&self, now: &Dt) -> Option<FeedResult<Vec<NaiveDate>>> {
         Some(self.feed.available_expiries(now))
     }
@@ -315,10 +322,13 @@ pub struct FeedRequest<'a> {
 
 pub type FeedFactory = Arc<dyn Fn(&FeedRequest) -> FeedResult<Arc<dyn DeskFeed>> + Send + Sync>;
 
+/// Strikes each side on the page's option chain (the most INDstocks sends).
+pub const CHAIN_DISPLAY_EACH_SIDE: i64 = 50;
+
 /// `create_broker_feed`: the real broker feeds.
 pub fn default_feed_factory() -> FeedFactory {
     Arc::new(|req: &FeedRequest| {
-        let mut opts = IndstocksOptions { token_set_at: req.token_set_at, ..Default::default() };
+        let mut opts = IndstocksOptions { token_set_at: req.token_set_at, display_each_side: CHAIN_DISPLAY_EACH_SIDE, ..Default::default() };
         if let Some(cb) = req.on_tick.clone() {
             opts.on_tick = Some(Arc::new(move |t: &Tick| cb(&t.to_json())));
         }

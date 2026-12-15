@@ -9,7 +9,7 @@ use dcore::clock::{date_iso, dt_iso, is_operating_day, localize, session_bounds}
 use dcore::model::finite;
 use dcore::private_files::{broker_file, write_private};
 use dcore::{ChainFrame, ChainRow, Dt, Holidays, Kind, Settings};
-use feeds::feeds::{available_brokers, BrokerError, BROKER_SPECS};
+use feeds::feeds::{available_brokers, BrokerError, ChainExtra, BROKER_SPECS};
 use feeds::groww::GrowwOptions;
 use misc::util::{format_g, py_str};
 use quant::util::Bar;
@@ -72,6 +72,59 @@ impl TickSnap {
 }
 
 /// The chain with the stream's latest prices laid over it.
+/// `frame` with the far strikes (beyond the window the models read) that SimLab's open legs and pending GTTs are on, so
+/// those are marked and triggered at their own price too, and the ones a new order names (`order`, raw legs). The frame
+/// itself when there are none.
+pub fn with_far_legs(frame: &Arc<ChainFrame>, feed: &dyn DeskFeed, lab: &sim::simlab::SimulationSession, order: &[Value]) -> Arc<ChainFrame> {
+    let open = lab.positions.iter().flat_map(|p| &p.legs).filter(|l| l.status.as_str() == "open").map(|l| (l.expiry, l.strike, l.kind));
+    let pending = lab.gtts.iter().filter(|g| g.status == "pending").flat_map(|g| &g.legs).chain(order).filter_map(sim::simlab::leg_contract);
+    let mut rows: Vec<ChainRow> = vec![];
+    for (expiry, strike, kind) in open.chain(pending) {
+        if frame.lookup(expiry, strike, kind).is_some() || rows.iter().any(|r| (r.expiry, r.strike, r.kind) == (expiry, strike, kind)) {
+            continue;
+        }
+        if let Some(x) = feed.chain_extra(expiry) {
+            rows.extend(x.far.iter().find(|r| r.strike == strike && r.kind == kind).cloned());
+        }
+    }
+    if rows.is_empty() {
+        return frame.clone();
+    }
+    let mut out = (**frame).clone();
+    out.rows.extend(rows);
+    Arc::new(out)
+}
+
+/// The page's extras on a view's option chain: the strikes beyond the usual ones (`chain_far`) and, where the broker
+/// gives the day before's numbers, each option's change on the day in percent, price (`day_change_pct`) and OI
+/// (`day_oi_change_pct`).
+pub fn add_chain_extras(view: &mut Value, frame: &ChainFrame, extra: Option<(&ChainExtra, &TickSnap)>, cfg: &Settings) {
+    let far = match extra {
+        Some((x, snap)) => {
+            let f = Arc::new(ChainFrame { rows: x.far.clone(), ..frame.clone() });
+            overlay_live_ticks(&f, snap, frame.ts).rows.clone()
+        }
+        None => vec![],
+    };
+    let more = rank::desk::far_chain(frame, &far, view, cfg);
+    let Some(m) = view.as_object_mut() else { return };
+    m.insert("chain_far".into(), Value::Array(more));
+    let Some((x, _)) = extra else { return };
+    for part in ["chain", "chain_far"] {
+        for row in m.get_mut(part).and_then(Value::as_array_mut).into_iter().flatten() {
+            let Some(strike) = row.get("strike").and_then(Value::as_f64) else { continue };
+            for (side, kind) in [("upper", Kind::Upper), ("lower", Kind::Lower)] {
+                let key = (dcore::model::strike_key(strike), kind);
+                let Some(cell) = row.get_mut(side).and_then(Value::as_object_mut) else { continue };
+                let now = |k: &str| cell.get(k).and_then(Value::as_f64);
+                let price = now("ltp").filter(|v| *v > 0.0).zip(x.prev_close.get(&key)).map(|(v, b)| (v - b) / b * 100.0);
+                let oi = now("oi").zip(x.prev_oi.get(&key)).map(|(v, b)| (v - b) / b * 100.0);
+                cell.extend([("day_change_pct", price), ("day_oi_change_pct", oi)].into_iter().filter_map(|(k, v)| Some((k.to_string(), json!(v?)))));
+            }
+        }
+    }
+}
+
 pub fn overlay_live_ticks(frame: &Arc<ChainFrame>, snap: &TickSnap, now: Dt) -> Arc<ChainFrame> {
     if snap.ticks.is_empty() {
         return frame.clone();
@@ -634,7 +687,7 @@ impl DeskState {
             let st = &mut *g;
             if st.simlab.live_mode {
                 if let Some(lf) = st.live_frame.clone() {
-                    let overlaid = overlay_live_ticks(&lf, snap, now);
+                    let overlaid = overlay_live_ticks(&with_far_legs(&lf, &**feed, &st.simlab, &[]), snap, now);
                     let prev_open = open_legs(&st.simlab);
                     if let Err(e) = st.simlab.sync_live_frame(overlaid, Some(&self.cfg)) {
                         return Err(crate::simlab::lab_err(e));
@@ -862,6 +915,10 @@ impl DeskState {
             ..Default::default()
         };
         let mut view = desk_view(&frame, use_cfg, &o).map_err(bad)?;
+        let shown = view.get("chain_expiry").and_then(Value::as_str).and_then(dcore::clock::parse_date);
+        let extra = shown.and_then(|e| feed.chain_extra(e));
+        let snap = TickSnap::of(&*feed);
+        add_chain_extras(&mut view, &frame, extra.as_deref().map(|x| (x, &snap)), use_cfg);
         let later = match feed.available_expiries(&now) {
             Some(Ok(l)) => l,
             _ => vec![],

@@ -1850,6 +1850,11 @@ fn or_entry(exit_price: Option<f64>, entry: f64) -> f64 {
     }
 }
 
+/// The contract a raw leg dict names (None when it doesn't read as one).
+pub fn leg_contract(raw: &Value) -> Option<(NaiveDate, f64, Kind)> {
+    Some((as_day_v(raw.get("expiry")?).ok()?, py_float_v(raw.get("strike")?).ok()?, kind_of(raw).ok()?))
+}
+
 /// `Kind.parse(raw.get("kind", "U"))`.
 fn kind_of(raw: &Value) -> LabResult<Kind> {
     match raw.get("kind") {

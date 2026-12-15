@@ -1173,16 +1173,17 @@
     return td;
   }
 
-  // The Prices view, laid out like a broker's option chain: calls on the left (OI with a bar and its change,
-  // then LTP), the strike in the middle, puts mirrored on the right. In-the-money sides are shaded and a line marks
-  // where spot sits. Hover a row (tap it on a phone) for Buy, Sell and Chart on either side; Buy and Sell open the
-  // order gateway.
-  function oiChangePct(c) {
-    if (!c || !isNum(c.oi) || !isNum(c.oi_change)) return null;
-    const before = c.oi - c.oi_change;
-    return before > 0 ? (c.oi_change / before) * 100 : null;
+  // Every strike the desk has for the expiry on show: the ones around the money and, above and below them, the rest
+  // the broker sent.
+  function chainRows(d) {
+    return d.chain.concat(d.chain_far || []).sort((a, b) => a.strike - b.strike);
   }
 
+  // The Prices view, laid out like a broker's option chain: calls on the left, the strike in the middle, puts mirrored
+  // on the right, each with its price and the change on the day. OI and its change sit on the outside and as two bars
+  // under the strike (calls left, puts right); a phone leaves OI out. Tap or
+  // hover a row for Buy, Sell and Chart, at the outer edges so they never cover a price; tap it again, tap elsewhere or
+  // scroll and they go. Buy and Sell open the order gateway.
   function chainTrade(d, strike, kind, cell, side) {
     const exp = d.chain_expiry || d.expiry;
     const entry = isNum(cell.value) ? cell.value : (isNum(cell.ltp) ? cell.ltp : 0);
@@ -1203,100 +1204,158 @@
     }
   }
 
+  // The row whose Buy and Sell are open (kept over redraws), and where the page stood when it was opened.
+  const chainSel = { strike: null, top: 0, page: 0 };
+  let chainShown = "";
+
+  function closeChainRow() {
+    if (chainSel.strike === null) return;
+    chainSel.strike = null;
+    byId("chain").querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
+  }
+
+  function setupChainRows() {
+    const wrap = byId("chain-wrap");
+    const moved = () => {
+      if (Math.abs(wrap.scrollTop - chainSel.top) > 12 || Math.abs(window.scrollY - chainSel.page) > 12) closeChainRow();
+    };
+    wrap.addEventListener("scroll", moved, { passive: true });
+    window.addEventListener("scroll", moved, { passive: true });
+    document.addEventListener("click", (e) => { if (!e.target.closest("#chain .gc-row")) closeChainRow(); });
+  }
+
   function drawGrowwChain(d) {
     const table = byId("chain");
+    const wrap = byId("chain-wrap");
+    // the strike at the top of the list now, to come back to it when strikes were added or the spot line moved
+    const headH = table.tHead ? table.tHead.offsetHeight : 0;
+    const topRow = [...table.querySelectorAll("tr.gc-row")].find((x) => x.offsetTop + x.offsetHeight > wrap.scrollTop + headH);
+    const anchor = topRow ? { strike: topRow.dataset.strike, off: topRow.offsetTop - wrap.scrollTop } : null;
     table.replaceChildren();
-    table.className = "num gchain";
-    const narrow = table.parentElement.clientWidth < 520;
+    const narrow = wrap.clientWidth < 520;
+    table.className = "num gchain" + (narrow ? " narrow" : "");
     const head = table.createTHead().insertRow();
-    for (const h of [narrow ? "Call OI" : "Call OI (chg %)", "Call LTP", "Strike", "Put LTP", narrow ? "Put OI" : "Put OI (chg %)"]) addTh(head, h);
+    const mid = narrow ? "Strike" : `NIFTY · ${expiryLabel(d.chain_expiry || d.expiry)}`;
+    for (const h of [narrow ? "" : "Call OI", narrow ? "Call" : "Call LTP", mid, narrow ? "Put" : "Put LTP", narrow ? "" : "Put OI"]) addTh(head, h);
+    const rows = chainRows(d);
+    const maxOi = Math.max(1, ...rows.flatMap((r) => [r.upper && r.upper.oi, r.lower && r.lower.oi].filter(isNum)));
+    const inr = (v, n) => (isNum(v) ? v.toLocaleString("en-IN", { minimumFractionDigits: n, maximumFractionDigits: n }) : "–");
+    const change = (td, pct) => {
+      if (!isNum(pct)) return;
+      const sub = document.createElement("small");
+      const flat = Math.abs(pct) < 0.005;
+      sub.className = "gc-chg " + (flat ? "muted" : (pct > 0 ? "up" : "down"));
+      sub.textContent = flat ? "0.00%" : `${signed(pct, narrow ? 1 : 2)}%`;
+      td.append(sub);
+    };
     const body = table.createTBody();
     const spot = d.spot;
     const f = d.chain_walls || d.features || {};
-    const maxOi = Math.max(1, ...d.chain.flatMap((r) => [r.upper && r.upper.oi, r.lower && r.lower.oi].filter(isNum)));
-    let spotDrawn = false;
+    let spotTr = null;
     const spotRow = () => {
-      const tr = body.insertRow();
-      tr.className = "gchain-spot";
-      const td = tr.insertCell();
+      spotTr = body.insertRow();
+      spotTr.className = "gchain-spot";
+      const td = spotTr.insertCell();
       td.colSpan = 5;
-      const fut = d.chain_futures !== undefined ? d.chain_futures : d.futures;
-      const chg = isNum(d.prev_spot) ? ` · ${signed(d.spot - d.prev_spot, 2)} since last snapshot` : "";
-      td.innerHTML = `<span>Nifty ${num(spot, 2)}${chg}${isNum(fut) ? ` · futures ${num(fut, 1)}` : ""}</span>`;
+      const tag = document.createElement("span");
+      const ix = ((d.indices && d.indices.items) || []).find((x) => x.key === "NIFTY");
+      const move = ix && isNum(ix.change) && isNum(ix.change_pct) ? `${signed(ix.change, 2)} (${num(Math.abs(ix.change_pct), 2)}%)` : "";
+      tag.textContent = move ? `${num(spot, 2)}  |  ${move}` : `Nifty ${num(spot, 2)}`;
+      td.append(tag);
     };
-    const oiCell = (tr, c, sideCls, wall) => {
+    const edgeCell = (tr, r, kind, c, wall) => {
       const td = tr.insertCell();
-      td.className = `gc-oi ${sideCls}` + (wall ? " hl" : "");
-      if (!c) { td.textContent = "–"; return td; }
-      const bar = document.createElement("span");
-      bar.className = "gc-bar";
-      bar.style.width = `${Math.min(100, (100 * (c.oi || 0)) / maxOi).toFixed(1)}%`;
-      const val = document.createElement("span");
-      val.className = "gc-val";
-      val.textContent = num(c.oi, 0);
-      const pct = oiChangePct(c);
-      const sub = document.createElement("small");
-      sub.className = pct === null ? "muted" : (pct >= 0 ? "up" : "down");
-      sub.textContent = pct === null ? "" : `${signed(pct, 1)}%`;
-      td.append(bar, val, sub);
-      if (c.label) td.title = c.label;
-      return td;
-    };
-    const ltpCell = (tr, r, kind, c) => {
-      const td = tr.insertCell();
-      td.className = "gc-ltp";
-      if (!c) { td.textContent = "–"; return td; }
-      const val = document.createElement("span");
-      val.className = "gc-val";
-      val.textContent = num(isNum(c.ltp) ? c.ltp : c.value, 2);
-      const sub = document.createElement("small");
-      sub.className = "muted";
-      sub.textContent = isNum(c.iv) ? `IV ${ivPct(c.iv, 1)}%` : "";
+      td.className = `gc-edge ${kind === "U" ? "call" : "put"}`;
+      if (!narrow) {
+        const val = document.createElement("span");
+        val.className = "gc-oi" + (wall ? " wall" : "");
+        val.textContent = c ? inr(c.oi, 0) : "–";
+        const box = document.createElement("div");
+        box.className = "gc-oibox";
+        box.append(val);
+        if (c) change(box, c.day_oi_change_pct);
+        td.append(box);
+      }
+      if (!c) return;
       const acts = document.createElement("span");
       acts.className = "chain-acts";
+      const name = `NIFTY ${num(r.strike)} ${KINDS[kind]}`;
       const mk = (text, cls, title, fn) => {
         const b = document.createElement("button");
         b.type = "button";
         b.className = `chain-bs ${cls}`;
         b.textContent = text;
         b.title = title;
-        b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+        b.setAttribute("aria-label", title);
+        b.addEventListener("click", (e) => { e.stopPropagation(); closeChainRow(); fn(); });
         return b;
       };
       acts.append(
-        mk("B", "buy", `Buy NIFTY ${num(r.strike)} ${KINDS[kind]}`, () => chainTrade(d, r.strike, kind, c, "direct")),
-        mk("S", "sell", `Sell NIFTY ${num(r.strike)} ${KINDS[kind]}`, () => chainTrade(d, r.strike, kind, c, "inverse")),
-        mk("↗", "chart", `Chart of NIFTY ${num(r.strike)} ${KINDS[kind]}`, () => chainChart(d, r.strike, kind)),
+        mk("B", "buy", `Buy ${name}`, () => chainTrade(d, r.strike, kind, c, "direct")),
+        mk("S", "sell", `Sell ${name}`, () => chainTrade(d, r.strike, kind, c, "inverse")),
+        mk(narrow ? "Chart" : "↗", "chart", `Chart of ${name}`, () => chainChart(d, r.strike, kind)),
       );
-      td.append(acts, val, sub);
-      return td;
+      td.append(acts);
     };
-    for (const r of d.chain) {
-      if (!spotDrawn && isNum(spot) && r.strike > spot) {
-        spotRow();
-        spotDrawn = true;
+    const ltpCell = (tr, c) => {
+      const td = tr.insertCell();
+      td.className = "gc-ltp";
+      if (!c) { td.textContent = "–"; return; }
+      const val = document.createElement("span");
+      val.className = "gc-val";
+      val.textContent = (narrow ? "" : "₹") + inr(isNum(c.ltp) ? c.ltp : c.value, 2);
+      td.append(val);
+      change(td, c.day_change_pct);
+    };
+    const oiBars = (td, r) => {
+      const box = document.createElement("div");
+      box.className = "gc-bars";
+      for (const [c, cls] of [[r.upper, "call"], [r.lower, "put"]]) {
+        const half = document.createElement("span");
+        const bar = document.createElement("i");
+        bar.className = cls;
+        bar.style.width = `${c && isNum(c.oi) ? Math.max(c.oi > 0 ? 2 : 0, (100 * c.oi) / maxOi).toFixed(1) : 0}%`;
+        half.append(bar);
+        box.append(half);
       }
+      td.append(box);
+    };
+    for (const r of rows) {
+      if (!spotTr && isNum(spot) && r.strike > spot) spotRow();
       const tr = body.insertRow();
-      tr.className = "gc-row" + (r.strike === (d.chain_central_strike !== undefined ? d.chain_central_strike : d.central_strike) ? " center" : "");
-      const callItm = isNum(spot) && r.strike < spot;
-      const putItm = isNum(spot) && r.strike > spot;
-      const a = oiCell(tr, r.upper, "call", r.strike === f.call_wall);
-      const b = ltpCell(tr, r, "U", r.upper);
-      if (callItm) { a.classList.add("itm"); b.classList.add("itm"); }
+      tr.className = "gc-row" + (r.strike === chainSel.strike ? " sel" : "");
+      tr.dataset.strike = r.strike;
+      edgeCell(tr, r, "U", r.upper, r.strike === f.call_wall);
+      ltpCell(tr, r.upper);
       const st = tr.insertCell();
       st.className = "strike-cell";
       st.textContent = num(r.strike);
-      const c = ltpCell(tr, r, "L", r.lower);
-      const e = oiCell(tr, r.lower, "put", r.strike === f.put_wall);
-      if (putItm) { c.classList.add("itm"); e.classList.add("itm"); }
+      if (!narrow) oiBars(st, r);
+      ltpCell(tr, r.lower);
+      edgeCell(tr, r, "L", r.lower, r.strike === f.put_wall);
       tr.addEventListener("click", () => {
-        const was = tr.classList.contains("sel");
-        body.querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
-        if (!was) tr.classList.add("sel");
+        const was = chainSel.strike === r.strike;
+        closeChainRow();
+        if (was) return;
+        Object.assign(chainSel, { strike: r.strike, top: wrap.scrollTop, page: window.scrollY });
+        tr.classList.add("sel");
       });
     }
-    if (!spotDrawn && isNum(spot)) spotRow();
-    byId("chain-note").textContent = "Shaded cells are in the money. Bold OI marks the call and put walls. Hover a row (tap on a phone) for B (buy), S (sell) and ↗ (chart); Buy and Sell open the order gateway.";
+    if (!spotTr && isNum(spot)) spotRow();
+    // A new expiry or market opens with the spot in the middle; a refresh stays where you scrolled to.
+    const shown = `${d.mode}|${d.chain_expiry || d.expiry}`;
+    if (shown !== chainShown && wrap.clientHeight && spotTr) {
+      chainShown = shown;
+      closeChainRow();
+      wrap.scrollTop = spotTr.offsetTop - wrap.clientHeight / 2;
+    } else if (anchor) {
+      const back = table.querySelector(`tr.gc-row[data-strike="${anchor.strike}"]`);
+      if (back) wrap.scrollTop = back.offsetTop - anchor.off;
+      if (chainSel.strike !== null) chainSel.top = wrap.scrollTop;
+    }
+    byId("chain-note").textContent = (narrow ? "Tap a strike for B (buy), S (sell) and its chart; tap it again or scroll to close."
+      : "Hover a strike for B (buy), S (sell) and ↗ (chart). The bars show OI, calls left and puts right; bold OI marks the call and put walls.")
+      + " Scroll the list for further strikes.";
   }
 
   function drawChain(d) {
@@ -1321,7 +1380,7 @@
     const body = table.createTBody();
     const f = d.chain_walls || d.features;
     const center = d.chain_central_strike !== undefined ? d.chain_central_strike : d.central_strike;
-    for (const r of d.chain) {
+    for (const r of chainRows(d)) {
       const tr = body.insertRow();
       if (r.strike === center) tr.className = "center";
       cols.forEach((c) => {
@@ -2265,6 +2324,7 @@
     }
   }
 
+  setupChainRows();
   byId("chain-expiries").addEventListener("click", (e) => {
     const b = e.target.closest("[data-exp]");
     if (!b || !ui.data) return;
