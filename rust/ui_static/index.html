@@ -1327,6 +1327,13 @@
         <div class="group-title">Risk, SL and target</div>
         <div id="gw-risk"></div>
         <div class="modal-controls">
+          <label class="inp"><span>Holding for</span>
+            <select id="gw-hold" title="Sets the SL and target and how far ahead the order is judged. It does not close the trade by itself.">
+              <option value="intraday">Today only</option>
+              <option value="btst">Till tomorrow</option>
+              <option value="swing">Up to 3 days</option>
+            </select>
+          </label>
           <label class="inp"><span>SL (₹ on the whole order)</span><input id="gw-sl" type="number" step="100"></label>
           <label class="inp"><span>Target (₹)</span><input id="gw-target" type="number" step="100" min="1"></label>
           <label class="check"><input id="gw-trail" type="checkbox" checked> Trail the SL</label>

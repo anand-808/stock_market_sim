@@ -2,11 +2,15 @@
 
 use std::sync::Arc;
 
-use dcore::ChainFrame;
+use dcore::pyjson::fnum;
+use dcore::{ChainFrame, Settings};
+use decide::levels::swing_levels;
+use quant::pricing::price_chain_arc;
 use rank::desk::settings_with;
 use serde_json::{json, Map, Value};
 use server::DeskError;
-use sim::simlab::LabError;
+use sim::simlab::{leg_contract, LabError};
+use strat::strategies::Leg;
 
 use crate::helpers::{bad, float_of, opt_float, opt_int, str_get, str_or, LIVE_CHAIN_TTL_SECONDS};
 use crate::live::{broker_err, open_legs, overlay_live_ticks, watch_simlab_open_legs, with_far_legs, TickSnap};
@@ -30,6 +34,29 @@ fn legs_of(body: &Value) -> Vec<Value> {
     match body.get("legs") {
         Some(Value::Array(a)) => a.clone(),
         _ => vec![],
+    }
+}
+
+/// The order gateway's SL and target from Nifty's normal swing over the hold, in place of a share of the premium. An
+/// order the chain cannot price keeps the old ones (no `levels` in the answer).
+fn put_swing_levels(out: &mut Value, raw: &[Value], frame: &Arc<ChainFrame>, holding: &str, cfg: &Settings) {
+    let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64);
+    let mut legs = vec![];
+    for r in raw {
+        let Some((expiry, strike, kind)) = leg_contract(r) else { return };
+        let side = if ["inverse", "sell", "-1"].contains(&str_or(r, "side", "inverse").trim().to_lowercase().as_str()) { -1 } else { 1 };
+        legs.push(Leg::new(kind, strike, expiry, side, num(r, "units").unwrap_or(1.0).max(1.0) as i64, num(r, "entry").unwrap_or(0.0), num(r, "entry_iv").unwrap_or(f64::NAN)));
+    }
+    let Ok(priced) = price_chain_arc(frame.clone(), cfg, Some(frame.ts), "black-76") else { return };
+    let mult = num(out, "unit_multiple").unwrap_or(1.0) as i64;
+    match swing_levels(&legs, mult, &priced, holding, num(out, "max_profit"), num(out, "max_loss"), &frame.ts, cfg) {
+        Ok(l) => {
+            let Some(m) = out.as_object_mut() else { return };
+            m.insert("sl_gd".into(), fnum(l.sl_gd));
+            m.insert("target_gd".into(), fnum(l.target_gd));
+            m.insert("levels".into(), l.to_json(holding));
+        }
+        Err(e) => log::debug!("order levels: {e}"),
     }
 }
 
@@ -155,10 +182,14 @@ impl DeskState {
         match action.as_str() {
             "seed" => lab.seed(frame, mode, Some(&cfg), true).map_err(lab_err)?,
             "preview_basket" => {
-                lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?;
-                return lab
+                lab.ensure_seeded(frame.clone(), mode, Some(&cfg)).map_err(lab_err)?;
+                let mut out = lab
                     .preview_basket(&legs_of(body), opt_int(body.get("unit_multiple"))?, opt_float(body.get("sl_multiple"))?, opt_float(body.get("target_fraction"))?)
-                    .map_err(lab_err);
+                    .map_err(lab_err)?;
+                if let Some(holding) = body.get("holding").and_then(Value::as_str) {
+                    put_swing_levels(&mut out, &legs_of(body), &frame, holding, &cfg);
+                }
+                return Ok(out);
             }
             "execute" => {
                 let reseed = body.get("reseed").map(dcore::pyjson::truthy).unwrap_or(false);

@@ -504,6 +504,7 @@ pub fn suggest(priced: &PricedChain, bars: &[Bar], cfg: &Settings, o: &SuggestOp
                     fall_table,
                     fall_rules: None,
                     premium_model,
+                    plan: None,
                 },
             );
             match v {

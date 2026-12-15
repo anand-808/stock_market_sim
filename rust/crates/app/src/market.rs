@@ -25,7 +25,7 @@ use strat::exits::{ExitManager, ExitManagerRules};
 use strat::buyer::PositionView as _;
 use strat::strategies::{build, pick_expiry, with_holding, Leg, FULL_LIBRARY, HOLDINGS};
 
-use crate::live::add_chain_extras;
+use crate::live::{add_chain_extras, order_levels};
 use crate::helpers::{bad, default_market, market_params, session_start};
 use crate::state::{py_max_all, py_min_all, DeskState, Inner, SynthMarket};
 
@@ -748,6 +748,7 @@ impl DeskState {
             holding: Some(&eval_holding),
             book: Some(&book),
             news: &news_items,
+            levels: order_levels(evaluate),
             ..Default::default()
         });
         let flag = |k: &str| picker.and_then(|p| p.get(k)).map(dcore::pyjson::truthy).unwrap_or(false);

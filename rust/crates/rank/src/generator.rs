@@ -640,6 +640,7 @@ impl TradeGenerator {
                 fall_table: table.as_deref(),
                 fall_rules: None,
                 premium_model,
+                plan: None,
             },
         )
     }

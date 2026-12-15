@@ -23,6 +23,7 @@ use dcore::model::{finite, ChainFrame, ChainRow, Event, Kind};
 use dcore::num::{np_linspace, py_max, py_round, py_round0};
 use dcore::pyjson::{fnum, truthy};
 use decide::evaluator::{evaluate_entry, Book, EvalInputs, EvaluatorSettings, HardRules, PremiumModel as PremiumModelTrait};
+use decide::levels::HoldPlan;
 use decide::picker::{pick_view, sessions_to_expiry, PickerRules};
 use indexmap::IndexMap;
 use once_cell::sync::Lazy;
@@ -910,6 +911,8 @@ pub struct EvaluationContext<'a> {
     pub fall_table: Option<&'a FallResponseTable>,
     /// None: the trained model (when usable)
     pub premium_model: Option<&'a dyn PremiumModelTrait>,
+    /// the order's own SL and target in rupees (the order gateway), judged over `holding`
+    pub levels: Option<(f64, f64)>,
 }
 
 /// Step 11 verdict for the selected strategy.
@@ -935,7 +938,11 @@ fn evaluation_view(
         Err(err) if err.starts_with(KEY_ERROR) => return Err(err),
         Err(err) => return Ok(Some(json!({"key": key, "error": err}))),
     };
-    let holding = if side_of(&b) == "buying" { holding } else { "intraday" };
+    let plan = match ctx.levels {
+        Some((sl, target)) => Some((sl, target, HoldPlan::new(&priced.now, holding, b.expiry()?, cfg)?)),
+        None => None,
+    };
+    let holding = if plan.is_some() || side_of(&b) == "buying" { holding } else { "intraday" };
     let cached_table;
     let fall_table = match ctx.fall_table {
         Some(t) => Some(t),
@@ -973,6 +980,7 @@ fn evaluation_view(
             fall_table,
             fall_rules: None,
             premium_model,
+            plan,
         },
     )?;
     let mut out = verdict.summary();
@@ -1321,6 +1329,7 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                 .add(&ctx.key)
                 .add(&bar_keys.of(ctx.bars))
                 .add(&ctx.holding)
+                .add(&ctx.levels)
                 .add(&ctx.paths)
                 .add(&ctx.hard)
                 .add(&ctx.book)

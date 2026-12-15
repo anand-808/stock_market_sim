@@ -3,6 +3,7 @@
 //! track_record}.py`).
 
 pub mod evaluator;
+pub mod levels;
 pub mod picker;
 pub mod overnight;
 pub mod models_view;

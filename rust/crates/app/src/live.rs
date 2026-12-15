@@ -125,6 +125,13 @@ pub fn add_chain_extras(view: &mut Value, frame: &ChainFrame, extra: Option<(&Ch
     }
 }
 
+/// `evaluate.levels`: the order gateway's SL and target, to judge the order on.
+pub fn order_levels(evaluate: Option<&Value>) -> Option<(f64, f64)> {
+    let l = evaluate?.get("levels")?;
+    let (sl, target) = (l.get("sl_gd")?.as_f64()?, l.get("target_gd")?.as_f64()?);
+    (sl < 0.0 && target > 0.0).then_some((sl, target))
+}
+
 pub fn overlay_live_ticks(frame: &Arc<ChainFrame>, snap: &TickSnap, now: Dt) -> Arc<ChainFrame> {
     if snap.ticks.is_empty() {
         return frame.clone();
@@ -896,7 +903,7 @@ impl DeskState {
         };
         let eval_key = evaluate.and_then(|e| e.get("key")).filter(|k| dcore::pyjson::truthy(k)).map(py_str);
         let eval_holding = evaluate.and_then(|e| e.get("holding")).map(py_str).unwrap_or_else(|| "intraday".into());
-        let eval_ctx = eval_key.as_deref().map(|k| EvaluationContext { key: Some(k), bars: &bars, holding: Some(&eval_holding), news: &news_items, ..Default::default() });
+        let eval_ctx = eval_key.as_deref().map(|k| EvaluationContext { key: Some(k), bars: &bars, holding: Some(&eval_holding), news: &news_items, levels: order_levels(evaluate), ..Default::default() });
         let flag = |k: &str| picker.and_then(|p| p.get(k)).map(dcore::pyjson::truthy).unwrap_or(false);
         let pick_ctx = PickContext { bars: &bars, rank: flag("rank"), suggest: flag("suggest"), news: &news_items, ..Default::default() };
         let o = DeskOptions {

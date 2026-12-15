@@ -25,12 +25,15 @@ use serde_json::{json, Map, Value};
 use store::news::{news_features, NewsItem, NewsRules};
 use strat::buyer::{days, hours};
 use strat::edge::forecast_move_points;
+use crate::levels::HoldPlan;
 use strat::strategies::{
     exit_levels, extremes, margin_estimate, payoff_today, side_of, ExitRules, Leg, PayoffOpts, StrategyBuild, DIRECT,
     INVERSE,
 };
 
 pub const SESSION_HOURS: f64 = 6.25;
+/// Steps a session when an order is judged on its own SL and target.
+const PLAN_STEPS: usize = 25;
 pub const CARRY: [&str; 2] = ["btst", "swing"];
 
 fn is_carry(holding: &str) -> bool {
@@ -461,6 +464,9 @@ pub struct EvalInputs<'a> {
     pub fall_table: Option<&'a FallResponseTable>,
     pub fall_rules: Option<&'a FallRules>,
     pub premium_model: Option<&'a dyn PremiumModel>,
+    /// The order's own SL (negative) and target in rupees, and how long it is held: judged on these instead of the
+    /// strategy's exit rules and, for a sold option, the hold to expiry.
+    pub plan: Option<(f64, f64, HoldPlan)>,
 }
 
 /// Take or skip for one proposed order, with the numbers, the checks, any hard-rule breaches and the reasons.
@@ -516,7 +522,10 @@ pub fn evaluate_entry(
     let premium_paid = py_max(-b.net_premium(), 0.0);
 
     let mut risk_r = 0.0;
-    let (sl, target) = if side == "buying" {
+    let (sl, target) = if let Some((sl, target, _)) = o.plan {
+        risk_r = sl.abs();
+        (-sl.abs(), target)
+    } else if side == "buying" {
         risk_r = settings.premium_sl_pct * premium_paid;
         (-risk_r, settings.target_r * risk_r)
     } else {
@@ -524,7 +533,19 @@ pub fn evaluate_entry(
         (levels.sl_gd, levels.target_gd)
     };
 
-    let sessions = holding_sessions(b, &now, holding, cfg)?;
+    let sessions = match &o.plan {
+        Some((_, _, p)) => p.variance_days(),
+        None => holding_sessions(b, &now, holding, cfg)?,
+    };
+    let fine;
+    let settings = match &o.plan {
+        // an SL close to the price needs a closer look than four steps a session
+        Some(_) => {
+            fine = EvaluatorSettings { steps_per_session: settings.steps_per_session.max(PLAN_STEPS), ..settings.clone() };
+            &fine
+        }
+        None => settings,
+    };
     let default_fall_rules = FallRules::default();
     let fall_rules = o.fall_rules.unwrap_or(&default_fall_rules);
     let mut fall: Option<FallResponse> = None;
@@ -547,7 +568,10 @@ pub fn evaluate_entry(
     let mut taus = Vec::with_capacity(steps);
     let mut acc = 0.0;
     for &y in &paths.step_years {
-        acc += y;
+        acc += match &o.plan {
+            Some((_, _, p)) => p.years() / steps as f64,
+            None => y,
+        };
         taus.push(np_maximum(tau - acc, 0.0));
     }
     let mut gd = path_values(b, &paths, &taus, ratio, rate, &ivs);

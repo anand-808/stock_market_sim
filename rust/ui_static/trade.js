@@ -269,6 +269,8 @@
     gw.sl = null;
     gw.target = null;
     gw.trail = true;
+    const hold = (app() && app().ui.holding) || "intraday";
+    byId("gw-hold").value = ["intraday", "btst", "swing"].includes(hold) ? hold : "intraday";
     gw.preview = null;
     gw.verdict = null;
     const why = byId("gw-why");
@@ -293,6 +295,14 @@
     byId("gw-backdrop").hidden = true;
   }
 
+  // A different order: an SL or target typed for the old one no longer fits.
+  function orderChanged() {
+    gw.sl = null;
+    gw.target = null;
+    renderGateway();
+    refreshGateway();
+  }
+
   function renderLegs() {
     const t = byId("gw-legs");
     t.replaceChildren();
@@ -303,7 +313,7 @@
     gw.legs.forEach((l, i) => {
       const tr = tb.insertRow();
       const s = tr.insertCell();
-      s.append(btn(l.side === "direct" ? "BUY" : "SELL", () => { l.side = l.side === "direct" ? "inverse" : "direct"; renderGateway(); refreshGateway(); },
+      s.append(btn(l.side === "direct" ? "BUY" : "SELL", () => { l.side = l.side === "direct" ? "inverse" : "direct"; orderChanged(); },
         "quiet row-btn " + (l.side === "direct" ? "act-buy" : "act-sell"), "Switch buy or sell"));
       const c = tr.insertCell();
       c.className = "text";
@@ -311,7 +321,7 @@
       const u = tr.insertCell();
       const ui = el("input");
       ui.type = "number"; ui.min = "1"; ui.max = "1000"; ui.step = "1"; ui.value = String(l.units); ui.style.width = "4.5em";
-      ui.addEventListener("change", () => { l.units = Math.max(1, Math.round(Number(ui.value) || 1)); renderGateway(); refreshGateway(); });
+      ui.addEventListener("change", () => { l.units = Math.max(1, Math.round(Number(ui.value) || 1)); orderChanged(); });
       u.append(ui);
       tr.insertCell().textContent = String(l.units * mult);
       const p = tr.insertCell();
@@ -320,7 +330,7 @@
       pi.addEventListener("change", () => { l.entry = Math.max(0, Number(pi.value) || 0); refreshGateway(); });
       p.append(pi);
       const x = tr.insertCell();
-      if (gw.legs.length > 1) x.append(btn("×", () => { gw.legs.splice(i, 1); renderGateway(); refreshGateway(); }, "quiet row-btn", "Remove leg"));
+      if (gw.legs.length > 1) x.append(btn("×", () => { gw.legs.splice(i, 1); orderChanged(); }, "quiet row-btn", "Remove leg"));
     });
   }
 
@@ -355,7 +365,7 @@
       stat("Worst case", num(n.worst_case)),
     );
     box.append(stats);
-    const why = [].concat(v.breaches || [], (!v.take && v.reasons) || []).slice(0, 4);
+    const why = [...new Set([].concat(v.breaches || [], (!v.take && v.reasons) || []))].slice(0, 4);
     if (why.length) box.append(el("div", "note", why.join(" · ")));
   }
 
@@ -363,7 +373,14 @@
     const p = gw.preview;
     const risk = byId("gw-risk");
     risk.replaceChildren();
-    if (!p) { risk.append(el("div", "note", "Working out margin, max profit and loss…")); return; }
+    if (!p) {
+      risk.append(el("div", "note", "Working out margin, max profit and loss…"));
+      // never leave the last order's levels in the boxes
+      byId("gw-sl").value = gw.sl !== null ? String(Math.round(gw.sl)) : "";
+      byId("gw-target").value = gw.target !== null ? String(Math.round(gw.target)) : "";
+      byId("gw-levels-note").textContent = "";
+      return;
+    }
     const stat = (label, value) => { const s = el("div", "stat"); s.append(el("div", "label", label), el("div", "value", value)); return s; };
     const stats = el("div", "stats");
     stats.append(
@@ -377,7 +394,21 @@
     const tg = byId("gw-target");
     if (document.activeElement !== sl) sl.value = String(Math.round(gw.sl !== null ? gw.sl : p.sl_gd));
     if (document.activeElement !== tg) tg.value = String(Math.round(gw.target !== null ? gw.target : p.target_gd));
-    byId("gw-levels-note").textContent = `Suggested from the combined max profit and loss: SL ${signed(p.sl_gd)} and target ${signed(p.target_gd)} rupees on the whole order. Change them before you send.`;
+    byId("gw-levels-note").textContent = levelsNote(p);
+  }
+
+  // Where the suggested SL and target come from, in a sentence or two.
+  function levelsNote(p) {
+    const l = p.levels;
+    if (!l) return `Suggested from the combined max profit and loss: SL ${signed(p.sl_gd)} and target ${signed(p.target_gd)} rupees on the whole order. Change them before you send.`;
+    const over = l.to_expiry ? "by expiry" : { intraday: l.next_session ? "in the next session" : "in what is left of today",
+      btst: l.next_session ? "by the end of the session after next" : "by tomorrow's close", swing: "over the next 3 sessions" }[l.holding];
+    const swing = `Nifty normally moves about ${num(l.swing_points)} points either way ${over}. `;
+    const oneWay = isNum(l.nifty_sl) && isNum(l.nifty_target);
+    const why = oneWay
+      ? `SL ${signed(p.sl_gd)} (Nifty near ${num(l.nifty_sl)}) is half of what that move costs if it goes against you; target ${signed(p.target_gd)} (Nifty near ${num(l.nifty_target)}) is what it makes if it goes your way. `
+      : `SL ${signed(p.sl_gd)} is half of the worst result between that move and a quiet market; target ${signed(p.target_gd)} is the best result. `;
+    return `${swing}${why}Charges and slippage are about ₹${num(l.costs)}. You can type your own.`;
   }
 
   async function refreshGateway() {
@@ -389,11 +420,22 @@
     renderVerdict();
     renderLevels();
     const rules = gw.exit || {};
-    const previewP = a.getJson("/data/simlab", {
+    const holding = byId("gw-hold").value || "intraday";
+    const preview = await a.getJson("/data/simlab", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "preview_basket", legs: gw.legs, unit_multiple: lotSize(), sl_multiple: rules.sl_multiple, target_fraction: rules.target_fraction }),
+      body: JSON.stringify({ action: "preview_basket", legs: gw.legs, unit_multiple: lotSize(), holding, sl_multiple: rules.sl_multiple, target_fraction: rules.target_fraction }),
     }).catch((e) => ({ error: e.message }));
-    // The verdict: the desk's entry evaluator on these legs as a custom strategy, on their own expiry.
+    if (seq !== gw.seq) return;
+    gw.preview = preview && !preview.error ? preview : null;
+    if (preview && preview.error) gwAlert("Could not size the order: " + preview.error, "err");
+    renderLevels();
+    await refreshVerdict(seq);
+  }
+
+  // The verdict: the desk's entry evaluator on these legs as a custom strategy, on their own expiry, judged on the SL
+  // and target shown and the holding time chosen.
+  async function refreshVerdict(seq) {
+    const a = app();
     const expiry = gw.legs[0].expiry;
     const body = a.requestBody("none");
     // On the Simulation and Groww pages the desk's own source is not a market: judge on the market the
@@ -403,9 +445,13 @@
     }
     body.custom = { legs: gw.legs.map((l) => ({ kind: l.kind, side: l.side, strike: l.strike, units: l.units, entry: isNum(l.entry) && l.entry > 0 ? l.entry : "" })),
       exit: Object.assign({ sl_multiple: 0.5, target_fraction: 0.5, time_exit_minutes: 30 }, gw.exit || {}) };
-    body.evaluate = { key: "custom", holding: (a.ui.holding || "intraday") };
+    body.evaluate = { key: "custom", holding: byId("gw-hold").value || "intraday" };
+    if (gw.preview) {
+      const lv = levelsNow();
+      body.evaluate.levels = { sl_gd: lv.sl_gd, target_gd: lv.target_gd };
+    }
     body.strategy_expiry = expiry;
-    const verdictP = a.getJson("/data/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    const verdict = await a.getJson("/data/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then((d) => {
         const mixed = gw.legs.some((l) => l.expiry !== expiry);
         if (!d.evaluation) return { error: "The evaluator needs some market history first (practice or live market with history)." };
@@ -414,19 +460,24 @@
         return v;
       })
       .catch((e) => ({ error: "Evaluator: " + e.message }));
-    const [preview, verdict] = await Promise.all([previewP, verdictP]);
     if (seq !== gw.seq) return;
-    gw.preview = preview && !preview.error ? preview : null;
-    if (preview && preview.error) gwAlert("Could not size the order: " + preview.error, "err");
     gw.verdict = verdict;
     renderVerdict();
-    renderLevels();
+  }
+
+  // The SL or target was typed over: judge the order again on them.
+  function levelsEdited() {
+    if (!gw.preview) return;
+    gw.verdict = null;
+    renderVerdict();
+    refreshVerdict(++gw.seq);
   }
 
   function levelsNow() {
-    const sl = Number(byId("gw-sl").value);
-    const tg = Number(byId("gw-target").value);
-    return { sl_gd: Number.isFinite(sl) ? sl : null, target_gd: Number.isFinite(tg) && tg > 0 ? tg : null, trailing_sl: byId("gw-trail").checked };
+    const p = gw.preview || {};
+    const sl = -Math.abs(Number(byId("gw-sl").value)) || p.sl_gd;
+    const tg = Math.abs(Number(byId("gw-target").value)) || p.target_gd;
+    return { sl_gd: isNum(sl) ? sl : null, target_gd: isNum(tg) ? tg : null, trailing_sl: byId("gw-trail").checked };
   }
 
   // What the gateway said when the trade was taken, kept with the trade for the journal.
@@ -442,7 +493,7 @@
       out.take = v.take;
       if (v.side) out.side = v.side;
       for (const k of ["prob_profit", "prob_sl", "expected_value", "worst_case"]) if (isNum(n[k])) out[k] = n[k];
-      const rs = [].concat(v.breaches || [], v.reasons || []).filter((r) => typeof r === "string").slice(0, 5);
+      const rs = [...new Set([].concat(v.breaches || [], v.reasons || []))].filter((r) => typeof r === "string").slice(0, 5);
       if (rs.length) out.reasons = rs;
     }
     if (isNum(p.sl_gd)) out.suggested_sl = p.sl_gd;
@@ -514,8 +565,10 @@
       const v = byId("gw-gtt-value");
       if (!v.value && a && a.ui.data) v.placeholder = String(Math.round(a.ui.data.spot || 0));
     });
-    byId("gw-sl").addEventListener("change", () => { gw.sl = Number(byId("gw-sl").value); });
-    byId("gw-target").addEventListener("change", () => { gw.target = Number(byId("gw-target").value); });
+    // an SL is a loss: 1500 means -1500; an emptied box goes back to the suggestion
+    byId("gw-sl").addEventListener("change", () => { const v = Number(byId("gw-sl").value); gw.sl = v ? -Math.abs(v) : null; renderLevels(); levelsEdited(); });
+    byId("gw-target").addEventListener("change", () => { const v = Number(byId("gw-target").value); gw.target = v > 0 ? v : null; renderLevels(); levelsEdited(); });
+    byId("gw-hold").addEventListener("change", () => { gw.sl = null; gw.target = null; refreshGateway(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !byId("gw-backdrop").hidden) closeGateway(); });
     byId("gw-backdrop").addEventListener("pointerdown", (e) => { if (e.target === byId("gw-backdrop")) closeGateway(); });
   }
