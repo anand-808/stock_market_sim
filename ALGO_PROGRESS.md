@@ -452,3 +452,22 @@ sold one without cover. Jan 2021 to 11 Dec 2026, net and worst single trade:
 - Checked: the 100-point hedge agrees with the lab's own credit spreads (Rs -158 against -159 a lot on average). On every multi-day
   signal, not only the booked ones, a 500-point hedge costs Rs 228 a lot and day (95%: 126 to 328), 300 points Rs 198 (-16 to 406).
 - The widths were compared on the same years, so the best one is picked in hindsight.
+
+### Profile 6: hedged overnight trades at full capital (15 Dec 2026, the user asked)
+
+"For the hedge version remove the 3% risk one, it can take full capital but hedged": two paper books in the Rust desk,
+`hedged_books` in algo_profiles.json. p6b: BTST v2, sold options with a bought one 500 points further out. p6m: multi-day (bar
+0.25), strategies with uncovered sold options, hedged 300 points further out, one position at a time. The hedge is bought with the
+entry. Lots: all the margin allows on Rs 2.5 lakh, less what the book has lost; no limit on the risk at the stop. A trade with
+nothing to hedge is not taken (at full capital a bought option can lose everything). The expected R is the model's, without the hedge.
+
+`python/tools/run_hedge_capital_test.py`, Jan 2021 to 11 Dec 2026, costs included:
+
+| Book | Net | Deepest fall | Worst trade | Lots | A jump past the hedge can cost |
+|---|---|---|---|---|---|
+| BTST v2, 500 points | Rs 13,25,819 (2026: 92,793) | -2,48,307 | -75,640 | 4.4 (max 6) | up to 1,43,715 |
+| Multi-day, 300 points | -19,352 (2026: -1,14,248) | -1,26,210 | -48,686 | 3.0 (max 6) | up to 85,763 |
+| First BTST, 500 points (not built) | -1,41,767 | -5,97,844 | -79,775 | 4.2 (max 6) | up to 1,46,982 |
+
+BTST v2 started in each of 66 months: below its start 12 months later (or at the end of the data) in 8% of them, lowest point
+Rs 1.64 lakh under the start. The hedge distances were picked on the same years.
