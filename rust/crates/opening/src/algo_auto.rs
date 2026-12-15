@@ -1137,7 +1137,7 @@ pub fn by_source(rows: &[Row]) -> Value {
 /// `USER_MAXIMA`: your numbers, 12 Dec 2026.
 pub fn user_maxima(key: &str) -> Option<f64> {
     match key {
-        "capital" => Some(250_000.0),
+        "capital" => Some(dcore::underlyings::algo_capital()),
         "max_intraday_trades" => Some(3.0),
         "max_btst_trades" => Some(1.0),
         "max_multiday_open" => Some(1.0),

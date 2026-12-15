@@ -1410,3 +1410,8 @@ img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; fl
 /* the side menu shows the logo on wide screens; the header shows it when the menu is folded away */
 @media (min-width: 960px) { .top-logo { display: none; } }
 .login-logo { width: 56px; height: 56px; border-radius: 14px; display: block; margin-bottom: 8px; }
+
+/* Nifty | Bank Nifty switch (desk.js): in the top bar, and under the title on the login page */
+.desk-switch { flex: none; }
+.login-head .desk-switch { margin-top: 10px; }
+@media (max-width: 720px) { .top-actions .desk-switch button { padding: 4px 6px; font-size: 11px; } }

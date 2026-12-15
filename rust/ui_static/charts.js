@@ -235,7 +235,7 @@
     }
     const last = bars[bars.length - 1];
     byId("chart-legend").textContent = last
-      ? `${inst ? inst.name : "Nifty 50"} · ${st.tf === "D" ? "daily" : st.tf + "-minute"} · last ${last.c.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+      ? `${inst ? inst.name : `${IXN}`} · ${st.tf === "D" ? "daily" : st.tf + "-minute"} · last ${last.c.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
       : "No bars yet.";
     if (fit) { main.timeScale().fitContent(); lower.timeScale().fitContent(); }
   }
@@ -276,7 +276,8 @@
 
   // ---------------------------------------------------------------- another instrument
 
-  const GROWW_NIFTY = "https://groww.in/charts/indices/nifty";
+  const BN = window.DESK && window.DESK.key === "banknifty";
+  const GROWW_NIFTY = BN ? "https://groww.in/charts/indices/nifty-bank" : "https://groww.in/charts/indices/nifty";
   function growwLink(spec) {
     if (spec.kind === "option" && /NIFTY/i.test(spec.underlying || spec.name || "") && !/BANK|FIN|MID/i.test(spec.underlying || spec.name || "")) {
       return "https://groww.in/options/nifty";
@@ -287,7 +288,7 @@
   function tvLink(spec) {
     const sym = String(spec.symbol || "").replace(/[^A-Za-z0-9_&-]/g, "");
     return spec.kind === "stock" && sym ? `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(sym)}`
-      : "https://www.tradingview.com/chart/?symbol=NSE%3ANIFTY";
+      : `https://www.tradingview.com/chart/?symbol=NSE%3A${BN ? "BANKNIFTY" : "NIFTY"}`;
   }
   function isNiftyOptionSpec(spec) {
     return spec && spec.kind === "option" && spec.expiry && spec.strike !== null && spec.option_type &&
@@ -296,7 +297,7 @@
 
   function drawHead() {
     const bar = byId("chart-inst-bar");
-    byId("chart-title").textContent = inst ? inst.name : "Nifty 50";
+    byId("chart-title").textContent = inst ? inst.name : `${IXN}`;
     byId("chart-sub").hidden = !!inst;
     bar.hidden = !inst;
     // Algo overlays belong to the Nifty chart only.
@@ -338,7 +339,7 @@
   }
 
   function openInstrument(spec) {
-    if (!spec || (spec.kind === "index" && /^NIFTY( 50)?$/i.test(spec.name || spec.symbol || ""))) {
+    if (!spec || (spec.kind === "index" && (BN ? /^(BANKNIFTY|NIFTY BANK|BANK NIFTY)$/i : /^NIFTY( 50)?$/i).test(spec.name || spec.symbol || ""))) {
       inst = null;
     } else {
       inst = Object.assign({}, spec);

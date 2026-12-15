@@ -629,7 +629,7 @@
     rows.push(tdRow("Exit guard", esc(g.running ? "running" : "not running"), g.running ? g.status : "the desk checks SL and target itself"));
     if (auto) rows.push(tdRow("Paper trader", `${auto.open_trades} open`, `closed P and L ${rupees(auto.realized_total)}`));
     const h = models.history || {};
-    rows.push(tdRow("Model history", `${fmt(h.days, 0)} days`, h.source === "stored" ? `real Nifty ${h.first} to ${h.last}` : "practice history only"));
+    rows.push(tdRow("Model history", `${fmt(h.days, 0)} days`, h.source === "stored" ? `real ${IXL} ${h.first} to ${h.last}` : "practice history only"));
     byId("td-desk").innerHTML = rows.join("");
   }
 
@@ -724,7 +724,7 @@
       tline("Widening in use now", ag ? `×${fmt(ag.scale, 2)} (last ${ag.nights} nights)` : "none yet") + "</div>");
     const v = sum.volatility;
     if (v) cards.push(`<div class="mdl-card"><div class="mdl-q">Volatility forecast</div>${verdictPill(v.verdict)}` +
-      tline(`Nifty inside ±1 sd over ${v.sessions} sessions (about 68%)`, `${pp(v.inside)} of ${v.n} days`) +
+      tline(`${IXL} inside ±1 sd over ${v.sessions} sessions (about 68%)`, `${pp(v.inside)} of ${v.n} days`) +
       tline("Average forecast / what happened", `${pp(v.forecast_avg, 1)} / ${pp(v.realized_rms, 1)}`) +
       tline("Error against the 20-day average (QLIKE)", signedShare(v.better_than_20d)) +
       tline("Error against VIX as the forecast", signedShare(v.better_than_vix)) +
@@ -825,7 +825,7 @@
           rich ? "options priced above the forecast: selling has the edge" : "options priced at or below the forecast",
           rich ? "tile-pos" : ""));
       }
-      t.push(mtile("Realized (20 days)", pct(v.realized_20), "what Nifty actually moved"));
+      t.push(mtile("Realized (20 days)", pct(v.realized_20), `what ${IXL} actually moved`));
     }
     const f = m.fall;
     if (f) t.push(mtile("Today's move", signedPct(f.move_pct), f.is_fall ? f.text : "not a fall: no fall warning",
@@ -845,7 +845,7 @@
         (g.events_tonight.length ? " Tonight: " + g.events_tonight.join("; ") + "." : "");
     }
     byId("mdl-now").innerHTML = t.join("");
-    byId("mdl-now-note").textContent = `Nifty ${fmt(m.spot, 2)}, VIX ${fmt(m.vix, 2)} at ${String(m.at).slice(11, 16)}, ` +
+    byId("mdl-now-note").textContent = `${IXL} ${fmt(m.spot, 2)}, VIX ${fmt(m.vix, 2)} at ${String(m.at).slice(11, 16)}, ` +
       (hist && hist.source === "stored" ? `from the real daily history ${hist.first} to ${hist.last} (${fmt(m.bars, 0)} days).`
         : `from the practice market's made-up history (${fmt(m.bars, 0)} days): no real history stored yet.`);
     const ev = m.events_ahead || [];
@@ -878,7 +878,7 @@
     table.innerHTML = `<thead><tr>${head.map((h, i) => `<th class="${i ? "" : "text"}">${esc(h)}</th>`).join("")}</tr></thead>` +
       `<tbody>${body.join("")}</tbody>`;
     const notes = rows.flatMap((p) => (p.notes || []).map((n) => `${p.trade_id}: ${n}`));
-    byId("mdl-pos-notes").innerHTML = (d.simlab_live ? "" : "SimLab is not on the live market: positions are valued at the lab's own Nifty price.<br>") +
+    byId("mdl-pos-notes").innerHTML = (d.simlab_live ? "" : `SimLab is not on the live market: positions are valued at the lab's own ${IXL} price.<br>`) +
       (notes.length ? notes.map(esc).join("<br>") : "No warnings from the models.");
   }
 

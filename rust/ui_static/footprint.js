@@ -62,7 +62,7 @@
   function fillInstruments(d) {
     const sel = byId("fp-code");
     const opts = d.instruments.map((i) => [i.code, `${i.symbol} · ${i.bars} min`]);
-    opts.push(["DEMO", "Demo: Nifty futures (practice)"]);
+    opts.push(["DEMO", `Demo: ${IXL} futures (practice)`]);
     const html = opts.map(([v, t]) => `<option value="${v.replace(/"/g, "&quot;")}">${t.replace(/</g, "&lt;")}</option>`).join("");
     if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
     sel.value = d.code;

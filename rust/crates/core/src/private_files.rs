@@ -53,7 +53,12 @@ pub fn broker_file(db_path: &str, kind: &str) -> Option<PathBuf> {
         return None;
     }
     let db = Path::new(db_path);
-    let stem = db.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    // OPTIONSELLING_BROKER_STEM: share another desk's broker files (the Bank Nifty desk uses the Nifty desk's
+    // tokens: one INDstocks and Groww login for both indices)
+    let stem = match std::env::var("OPTIONSELLING_BROKER_STEM") {
+        Ok(v) if !v.trim().is_empty() && !v.contains('/') && !v.contains("..") => v.trim().to_string(),
+        _ => db.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+    };
     let target = secrets_dir().join("brokers").join(format!("{stem}.{kind}.json"));
     let legacy = db.with_extension(format!("{kind}.json"));
     if legacy.exists() {

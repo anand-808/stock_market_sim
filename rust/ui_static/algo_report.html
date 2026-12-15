@@ -138,6 +138,7 @@ th:first-child,td:first-child,td.l,th.l{text-align:left}
   <div class="scroll"><table id="months_t"></table></div>
 </div></section>
 
+<script src="/desk.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -175,7 +176,7 @@ function header() {
   let run = 0, peak = 0, dd = 0;
   for (const t of C.slice().sort((a, b) => a.exit < b.exit ? -1 : 1)) { run += t.net; peak = Math.max(peak, run); dd = Math.min(dd, run - peak); }
   const start = D.sessions.length ? D.sessions[0] : D.today;
-  $("trackline").textContent = `Nifty options algo · ${D.name} · live paper since ${fd(start)} ${start.slice(0, 4)} · capital ₹2,50,000 · nothing is sent to a broker`;
+  $("trackline").textContent = `${IXL} options algo · ${D.name} · live paper since ${fd(start)} ${start.slice(0, 4)} · capital ₹${(window.DESK && DESK.algo_capital ? DESK.algo_capital : 250000).toLocaleString("en-IN")} · nothing is sent to a broker`;
   $("headline").textContent = C.length ? `${D.name} has made ${srs(net)} on ${C.length} closed trade${C.length === 1 ? "" : "s"} since ${fd(start)}`
     : `${D.name}: no closed trade yet since ${fd(start)}`;
   $("sub").textContent = D.summary;
@@ -191,8 +192,8 @@ function header() {
 }
 
 function setup() {
-  const exits = {intraday: "Directional trades: stop and target on Nifty's 1-minute highs and lows, trailing stop where chosen, premium stop on single options (half the entry mid for a bought one, twice for a sold one), time exit at 15:15 (next session's for a next-day hold). Condor / butterfly: P and L stop and target at the live mid, held to expiry at most.",
-    btst: "Stop and target on Nifty's 1-minute highs and lows, trailing stop where chosen, premium stop on single options, time exit 15:15 next session.",
+  const exits = {intraday: `Directional trades: stop and target on ${IXL}'s 1-minute highs and lows, trailing stop where chosen, premium stop on single options (half the entry mid for a bought one, twice for a sold one), time exit at 15:15 (next session's for a next-day hold). Condor / butterfly: P and L stop and target at the live mid, held to expiry at most.`,
+    btst: `Stop and target on ${IXL}'s 1-minute highs and lows, trailing stop where chosen, premium stop on single options, time exit 15:15 next session.`,
     multiday: "Stop on the position's P and L at the live mid every minute; target checked at the close; stop moved to cost after a close at +1.5R; closed on the expiry day."};
   const what = {intraday: "Six intraday rules' signals 09:30–14:30, and at 15:20 the four daily rules (next-day and multi-day holds) and an iron condor / butterfly; each priced in every instrument and exit and scored by the LightGBM trade model.",
     btst: "At 15:20 both directions in every instrument and exit, scored by the BTST network.",
@@ -243,14 +244,14 @@ function card(t) {
   const open = t.status === "open";
   const sellish = t.legs.some((l) => l.side < 0);
   const legs = t.legs.map((l) => `<tr><td class="l">${l.side > 0 ? "Buy" : "Sell"} ${l.qty} × ${num(l.strike, 0)} ${esc(l.kind)} ${fd(l.expiry)}</td><td>${num(l.in, 2)}</td><td>${open ? (l.now == null ? "—" : num(l.now, 2)) : (l.out == null ? "—" : num(l.out, 2))}</td></tr>`).join("");
-  const dir = t.side ? `Nifty ${t.side > 0 ? "up" : "down"}` : "";
+  const dir = t.side ? `${IXL} ${t.side > 0 ? "up" : "down"}` : "";
   const exitTxt = t.kind === "directional" ? ` · ${t.target_r}R target${t.trail ? ", trailing" : ""}` : t.kind === "neutral" ? ` · ${Math.round((t.tshare || 0) * 100)}% of the credit, ${t.target_r}R` : "";
   const levels = t.kind === "directional"
-    ? `<div><span>Stop / target on Nifty</span><b>${num(t.stop)} / ${num(t.target)}${t.moved ? " (trailed)" : ""}</b></div>`
+    ? `<div><span>Stop / target on ${IXL}</span><b>${num(t.stop)} / ${num(t.target)}${t.moved ? " (trailed)" : ""}</b></div>`
     : `<div><span>Stop / target on P&amp;L</span><b>${srs(t.pnl_stop)} / ${srs(t.pnl_target)}${t.armed ? " (stop at cost)" : ""}</b></div>`;
   const qty = t.legs.length ? t.legs[0].qty : 0;
   return `<article class="trade${open ? " isopen" : ""}"><div class="top"><b class="${cls(t.net)}">${srs(t.net)}</b>${open ? '<span class="tag op">Open</span>' : ""}<span class="tag">${esc(PN[t.piece])}</span>${t.piece === "intraday" ? `<span class="tag">${esc(STYLE[t.style] || t.style)}</span>` : ""}<span class="tag ${t.buying ? "buy" : sellish ? "sell" : ""}">${esc(t.name)}</span><span>${esc(dir)}${esc(exitTxt)}</span>${open ? "" : `<span class="${cls(t.r)}">${t.r >= 0 ? "+" : ""}${num(t.r, 2)}R</span><span class="mut">${esc(EXIT[t.reason] || t.reason || "")}</span>`}</div>
-    <div class="kv"><div><span>Entry</span><b>${fd(t.entry)}</b></div><div><span>${open ? "Out by" : "Exit"}</span><b>${fd(open ? t.out_by : t.exit)}</b></div><div><span>Nifty in → ${open ? "entry" : "out"}</span><b>${num(t.spot_in)}${open ? "" : " → " + num(t.spot_out)}</b></div>${levels}
+    <div class="kv"><div><span>Entry</span><b>${fd(t.entry)}</b></div><div><span>${open ? "Out by" : "Exit"}</span><b>${fd(open ? t.out_by : t.exit)}</b></div><div><span>${IXL} in → ${open ? "entry" : "out"}</span><b>${num(t.spot_in)}${open ? "" : " → " + num(t.spot_out)}</b></div>${levels}
     <div><span>Lots (qty)</span><b>${t.lots} (${qty})</b></div><div><span>Risk</span><b>${rs(t.risk)}</b></div><div><span>Margin</span><b>${rs(t.margin)}</b></div><div><span>Costs</span><b>${open ? "at exit" : rs(t.costs)}</b></div><div><span>Gross</span><b class="${cls(open ? t.mark : t.gross)}">${srs(open ? t.mark : t.gross)}</b></div>
     <div><span>Model's expected R</span><b>${num(t.pred, 2)}</b></div><div><span>Choices compared</span><b>${t.choices ?? "—"}</b></div><div><span>Expiry</span><b>${fd(t.expiry)}</b></div><div><span>VIX at entry</span><b>${num(t.vix)}</b></div><div><span>Signal</span><b>${esc(t.signal)}</b></div></div>
     <p class="why"><b>Why it was taken.</b> ${esc(t.why_in)}</p>${open ? "" : `<p class="why mut"><b>Why it closed.</b> ${esc(t.why_out)}</p>`}

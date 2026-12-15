@@ -18,7 +18,18 @@ static PROFILES_JSON: &str = include_str!("algo_profiles.json");
 /// `PROFILES`: profile number -> its settings, in number order.
 pub static PROFILES: Lazy<IndexMap<i64, Value>> = Lazy::new(|| {
     let raw: serde_json::Map<String, Value> = serde_json::from_str(PROFILES_JSON).expect("algo_profiles.json");
-    raw.into_iter().map(|(k, v)| (k.parse::<i64>().expect("a profile number"), v)).collect()
+    // every profile trades within this process's own capital (each index has its own; Rs 2.5 lakh by default)
+    let cap = dcore::underlyings::algo_capital();
+    raw.into_iter()
+        .map(|(k, mut v)| {
+            if cap != dcore::underlyings::DEFAULT_ALGO_CAPITAL {
+                if let Some(o) = v.as_object_mut().filter(|o| o.contains_key("capital")) {
+                    o.insert("capital".into(), serde_json::json!(cap));
+                }
+            }
+            (k.parse::<i64>().expect("a profile number"), v)
+        })
+        .collect()
 });
 
 /// `profile(n)`: one profile's settings (None for an unknown number, Python's KeyError).

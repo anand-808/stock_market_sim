@@ -14,6 +14,7 @@
   // The desk's own index (one process, one underlying): Nifty unless the server says otherwise. Only its options
   // are traded through the simulator and the order gateway; anything else is charted and watched only.
   const desk = { key: "nifty", symbol: "NIFTY", label: "Nifty", strike_step: 50 };
+  if (window.DESK) Object.assign(desk, { key: window.DESK.key, symbol: window.DESK.symbol, label: window.DESK.label, strike_step: window.DESK.strike_step });
   const deskReady = fetch("/data/underlying", { credentials: "same-origin" })
     .then((r) => (r.ok ? r.json() : null))
     .then((u) => { if (u && u.symbol) Object.assign(desk, u); })

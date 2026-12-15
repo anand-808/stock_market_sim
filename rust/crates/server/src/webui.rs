@@ -30,8 +30,8 @@ use crate::pystd::{date_fromisoformat, datetime_fromisoformat, py_int, urlparse,
 use dcore::{Dt, Settings};
 
 /// Paths open without a login.
-pub const OPEN_PATHS: [&str; 14] = [
-    "/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout",
+pub const OPEN_PATHS: [&str; 15] = [
+    "/login", "/login.html", "/login.js", "/desk.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout",
     // the logo and icons: the login page shows them, and a phone fetches the manifest without cookies
     "/logo.svg", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest",
 ];
@@ -286,6 +286,9 @@ pub fn underlying_info() -> Value {
         "label": if u.is_nifty() { "Nifty" } else { u.label },
         "lot": u.lot,
         "strike_step": u.strike_step,
+        "algo_capital": dcore::underlyings::algo_capital(),
+        "desks": dcore::underlyings::all().iter().map(|d| json!({"key": d.key, "symbol": d.fo_symbol,
+            "label": if d.is_nifty() { "Nifty" } else { d.label }})).collect::<Vec<_>>(),
     })
 }
 

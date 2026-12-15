@@ -788,7 +788,7 @@
       return "Ranked by rules: how each strategy's exposures fit the market now, and the entry evaluator's simulation.";
     }
     const yr = (s) => (s || "").slice(0, 4);
-    let text = `Ranked by a model trained on Nifty history ${yr(m.first_day)}–${yr(m.last_day)}: it ranks the six core ` +
+    let text = `Ranked by a model trained on ${IXL} history ${yr(m.first_day)}–${yr(m.last_day)}: it ranks the six core ` +
       "credit trades by their expected result and says when to stand aside. Tested year by year on unseen years, it beat " +
       `the rule-based pick in ${m.beats_rules_years} of ${m.years} years and always selling a straddle in ` +
       `${m.beats_straddle_years}`;
@@ -3830,7 +3830,7 @@
       ? `Live monitoring · ${s.last_live_ts ? s.last_live_ts.slice(11, 19) : stamp(s.base_ts)}`
       : `What-if from ${s.source_mode} (${stamp(s.base_ts)})`;
     byId("simlab-seed-note").textContent = isLive
-      ? `Live market ON: Nifty ${num(s.sim_spot, 2)} & option premiums update from real-time ticks, and SL trails automatically. Uncheck Live market to edit Nifty manually.`
+      ? `Live market ON: ${IXL} ${num(s.sim_spot, 2)} & option premiums update from real-time ticks, and SL trails automatically. Uncheck Live market to edit ${IXL} manually.`
       : `Manual what-if ON: Entry spot ${num(s.base_spot, 2)} · Base VIX ${num(s.base_vix, 2)} · Lot size ${s.unit_multiple}. Check Live market to monitor real-time prices.`;
 
     const spotMin = Math.max(100, Math.round(s.base_spot * 0.9 / 50) * 50);
@@ -3908,14 +3908,14 @@
         mkItem("Open P and L", fmtInr(act.open), act.open >= 0 ? "gd-pos" : "gd-neg"),
         mkItem(arc ? "Realized today" : "Realized P and L", fmtInr(act.realized), act.realized >= 0 ? "gd-pos" : "gd-neg"),
         mkItem("Entry premium value", `₹${num(entryNotional)}`),
-        mkItem(isLive ? "Live Nifty" : "Simulated Nifty", `${num(s.sim_spot, 2)} (${signed(s.spot_change_pct, 2)}%)`),
+        mkItem(isLive ? `Live ${IXL}` : `Simulated ${IXL}`, `${num(s.sim_spot, 2)} (${signed(s.spot_change_pct, 2)}%)`),
       );
       hero.replaceChildren(mainDiv, subDiv);
     }
 
     const g = s.net_greeks || {};
     byId("simlab-tiles").replaceChildren(
-      tile(isLive ? "Live Nifty" : "Simulated Nifty", num(s.sim_spot, 2), `${signed(s.spot_change, 2)} pts (${signed(s.spot_change_pct, 2)}%) from entry`),
+      tile(isLive ? `Live ${IXL}` : `Simulated ${IXL}`, num(s.sim_spot, 2), `${signed(s.spot_change, 2)} pts (${signed(s.spot_change_pct, 2)}%) from entry`),
       pnlTile("Total P and L", act.total, `Open ${signed(act.open)} · Realized ${signed(act.realized)}` + (arc && arc.count ? " · archive apart" : "")),
       pnlTile("Open P and L", act.open, s.has_open ? (isLive ? "live broker mark" : "Black-76 what-if mark") : "no open legs"),
       pnlTile(arc ? "Realized today" : "Realized P and L", act.realized, s.has_exited ? "locked in from exits" : "no exits yet"),
@@ -4088,11 +4088,11 @@
 
   const XGTT_WATCH = {
     pnl: { low: "Stop: exit when P&L ≤", high: "Target: exit when P&L ≥", lowT: "pnl_below", highT: "pnl_above" },
-    spot: { low: "Exit if Nifty falls to", high: "Exit if Nifty rises to", lowT: "spot_below", highT: "spot_above" },
+    spot: { low: `Exit if ${IXL} falls to`, high: `Exit if ${IXL} rises to`, lowT: "spot_below", highT: "spot_above" },
     ltp: { low: "Exit if premium falls to", high: "Exit if premium rises to", lowT: "ltp_below", highT: "ltp_above" },
   };
   const XGTT_TEXT = {
-    pnl_below: "P&L ≤ ", pnl_above: "P&L ≥ ", spot_below: "Nifty ≤ ", spot_above: "Nifty ≥ ",
+    pnl_below: "P&L ≤ ", pnl_above: "P&L ≥ ", spot_below: `${IXL} ≤ `, spot_above: `${IXL} ≥ `,
     ltp_below: "Premium ≤ ", ltp_above: "Premium ≥ ",
   };
 
@@ -4144,7 +4144,7 @@
       addTd(tr, `${g.trade_id} · ${g.title || ""}`, "text");
       addTd(tr, g.applies_to || (g.leg_id ? g.leg_id : "whole trade"), "text");
       addTd(tr, (XGTT_TEXT[g.trigger_type] || g.trigger_type + " ") + num(g.trigger_value, 2), "text");
-      const st = g.status === "triggered" ? `Fired${g.triggered_spot ? " at Nifty " + num(g.triggered_spot, 0) : ""}`
+      const st = g.status === "triggered" ? `Fired${g.triggered_spot ? ` at ${IXL} ` + num(g.triggered_spot, 0) : ""}`
         : g.status === "pending" ? "Waiting" : "Cancelled";
       addTd(tr, st + (g.note ? ` · ${g.note}` : ""), g.status === "pending" ? "text status-open" : "text");
       const bt = tr.insertCell();
@@ -4235,8 +4235,8 @@
   }
 
   const GTT_LABELS = {
-    spot_above: "Nifty >= ",
-    spot_below: "Nifty <= ",
+    spot_above: `${IXL} >= `,
+    spot_below: `${IXL} <= `,
     ltp_above: "Option LTP >= ",
     ltp_below: "Option LTP <= ",
   };
@@ -4365,7 +4365,7 @@
     const ts = pick ? pick.now || [] : c.now || [];
     if (!xs.length) { box.replaceChildren(); byId("simlab-drag-read").textContent = ""; return; }
     const narrow = box.clientWidth < 520;
-    const { svg, w, h } = newChart(box, pick ? `Payoff of ${ui.simlabCurve} across Nifty spot` : "Simulated portfolio payoff across Nifty spot", 0.42, narrow ? 200 : 220, 320);
+    const { svg, w, h } = newChart(box, pick ? `Payoff of ${ui.simlabCurve} across ${IXL} spot` : `Simulated portfolio payoff across ${IXL} spot`, 0.42, narrow ? 200 : 220, 320);
     const pad = { l: narrow ? 46 : 56, r: 10, t: 18, b: 30 };
     const vals = hs.concat(ts).filter(isNum);
     let lo = Math.min(0, ...vals);
@@ -4412,8 +4412,8 @@
       d1.setAttribute("cx", px); d1.setAttribute("cy", y(a));
       d2.setAttribute("cx", px); d2.setAttribute("cy", y(n));
       handle.setAttribute("x", px - 8);
-      read.textContent = `Nifty ${num(spot, 0)} (${signed(((spot / s.sim_spot) - 1) * 100, 2)}% from now): ` +
-        `now ${signed(n)} · at expiry ${signed(a)}` + (live ? " · live market on, so the marker only reads" : " · drag and let go to move the simulated Nifty here");
+      read.textContent = `${IXL} ${num(spot, 0)} (${signed(((spot / s.sim_spot) - 1) * 100, 2)}% from now): ` +
+        `now ${signed(n)} · at expiry ${signed(a)}` + (live ? " · live market on, so the marker only reads" : ` · drag and let go to move the simulated ${IXL} here`);
     };
     place(ui.simlabDragSpot && ui.simlabDragKeep ? ui.simlabDragSpot : s.sim_spot);
     ui.simlabDragKeep = false;

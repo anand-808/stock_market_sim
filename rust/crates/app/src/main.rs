@@ -50,7 +50,7 @@ impl Args {
 }
 
 fn usage_error(msg: &str) -> ! {
-    eprintln!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty}}] <command> ...");
+    eprintln!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty}}] [--algo-capital RUPEES] <command> ...");
     eprintln!("optionselling-rs: error: {msg}");
     std::process::exit(2);
 }
@@ -274,7 +274,12 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
     let fp_dir = args
         .get("footprint-dir")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(&db).parent().unwrap_or(Path::new(".")).join("footprint"));
+        .unwrap_or_else(|| {
+            // each index's desk keeps its own folder, so two desks side by side never share a day file
+            let u = dcore::underlyings::active();
+            let name = if u.is_nifty() { "footprint".to_string() } else { format!("footprint_{}", u.key) };
+            Path::new(&db).parent().unwrap_or(Path::new(".")).join(name)
+        });
     let loaded = desk.footprint.record_to(&fp_dir, desk.now().date_naive());
     println!("footprint bars recorded to {} ({loaded} of today's loaded back)", fp_dir.display());
     let port = u16::try_from(port).unwrap_or_else(|_| {
@@ -527,9 +532,26 @@ fn main() {
                 usage_error(&format!("argument --underlying: {e}"));
             }
             underlying_flag = true;
+        } else if a == "--algo-capital" || a.starts_with("--algo-capital=") {
+            let v = match a.strip_prefix("--algo-capital=") {
+                Some(v) => {
+                    i += 1;
+                    v.to_string()
+                }
+                None => {
+                    let v = argv.get(i + 1).cloned().unwrap_or_else(|| usage_error("argument --algo-capital: expected one argument"));
+                    i += 2;
+                    v
+                }
+            };
+            let n = v.trim().replace(',', "").parse::<f64>().unwrap_or(f64::NAN);
+            if let Err(e) = dcore::underlyings::set_algo_capital(n) {
+                usage_error(&format!("argument --algo-capital: {e}"));
+            }
         } else if a == "--help" || a == "-h" {
-            println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty}}] {{ui,exit-guard,watchdog,set-login,telegram-setup,telegram-test}} ...");
+            println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty}}] [--algo-capital RUPEES] {{ui,exit-guard,watchdog,set-login,telegram-setup,telegram-test}} ...");
             println!("  --underlying: the index this process trades (default: $OPTIONSELLING_UNDERLYING, else nifty)");
+            println!("  --algo-capital: the capital the algo books of this index trade within (default: $OPTIONSELLING_ALGO_CAPITAL, else 250000)");
             return;
         } else {
             usage_error(&format!("unrecognized arguments: {a}"));

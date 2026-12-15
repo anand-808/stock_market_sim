@@ -46,7 +46,12 @@ use strat::strategies::{build, extremes, StrategyBuild, FULL_LIBRARY};
 pub fn lot() -> i64 {
     dcore::underlyings::active().lot
 }
-pub const CAPITAL: f64 = 250_000.0;
+pub const CAPITAL: f64 = dcore::underlyings::DEFAULT_ALGO_CAPITAL;
+
+/// The capital the books trade within: this process's index's own (`--algo-capital`, default `CAPITAL`).
+pub fn capital() -> f64 {
+    dcore::underlyings::algo_capital()
+}
 pub const IST: i64 = 19_800;
 /// `width()`: the spread width, 100 Nifty points in the underlying's points (Bank Nifty 200).
 pub fn width() -> f64 {
@@ -166,7 +171,7 @@ pub fn piece_name(piece: &str) -> &'static str {
 }
 
 fn over_risk(risk: f64, share: f64) -> String {
-    format!("one lot would risk Rs {}, over the Rs {} ({}%) limit", fmt(risk, ",.0f"), fmt(share * CAPITAL, ",.0f"), format_g(share * 100.0))
+    format!("one lot would risk Rs {}, over the Rs {} ({}%) limit", fmt(risk, ",.0f"), fmt(share * capital(), ",.0f"), format_g(share * 100.0))
 }
 
 /// `MODES[mode]`: the instruments a mode allows (None: all). Err for an unknown mode (Python's KeyError).
@@ -420,11 +425,10 @@ pub fn rules_text(s: &Sim) -> String {
         }
     } else if is_independent(s) {
         parts.push(
-            "independent book: its own Rs 2.5 lakh, sized at 2% risk per trade (at least 1 lot), no margin or capital checks, not affected by any other book"
-                .into(),
+            format!("independent book: its own {}, sized at 2% risk per trade (at least 1 lot), no margin or capital checks, not affected by any other book", dcore::underlyings::lakh_text(capital())),
         );
     } else {
-        parts.push("no trade-count limits: only the risk per trade and margin within its own Rs 2.5 lakh".into());
+        parts.push(format!("no trade-count limits: only the risk per trade and margin within its own {}", dcore::underlyings::lakh_text(capital())));
     }
     parts.join("; ")
 }
@@ -989,7 +993,7 @@ pub fn design_rows(ctx: &Ctx, cand: &Cand, variants: &[Variant], features: &[Str
                 "trail" => Some(v.trail.unwrap_or(false) as i64 as f64),
                 "tshare" => Some(v.tshare.unwrap_or(f64::NAN)),
                 "days_left" => Some(v.days_left),
-                "risk_pct" => Some(100.0 * v.risk / CAPITAL),
+                "risk_pct" => Some(100.0 * v.risk / capital()),
                 "planned_rr" => Some(v.rr),
                 "prem_pct" => Some(v.prem_pct),
                 s if s.starts_with("inst_") && ALL_INST.contains(&&s[5..]) => Some((v.inst == s[5..]) as i64 as f64),
@@ -1846,8 +1850,8 @@ impl LiveSims {
                     vs.retain(|v| mode == "all" || (v.hedged && (mode == "hedged" || v.family == "buying")));
                 }
                 // the model is asked for the best strategy it can trade: one whose lot stays within 2% of the capital
-                if multiday_v2() && vs.iter().any(|v| v.pred.is_finite() && v.risk <= 0.02 * CAPITAL) {
-                    vs.retain(|v| v.risk <= 0.02 * CAPITAL);
+                if multiday_v2() && vs.iter().any(|v| v.pred.is_finite() && v.risk <= 0.02 * capital()) {
+                    vs.retain(|v| v.risk <= 0.02 * capital());
                 }
             } else if let Some(allowed) = allowed {
                 vs.retain(|v| allowed.contains(&v.inst.as_str()));
@@ -1943,7 +1947,7 @@ impl LiveSims {
         if is_independent(s) {
             // An independent book (Profile 5) takes every trade its model picks: 2% of its own capital at risk,
             // never less than one lot, and no margin, capital-in-use or risk-book refusals.
-            let lots = if v.risk > 0.0 && v.risk.is_finite() { py_floordiv(0.02 * CAPITAL, v.risk) as i64 } else { 1 };
+            let lots = if v.risk > 0.0 && v.risk.is_finite() { py_floordiv(0.02 * capital(), v.risk) as i64 } else { 1 };
             return Ok((lots.max(1), String::new()));
         }
         let mine = self.rows("sim = ? AND status = 'open'", &[json!(s.id)])?;
@@ -1980,25 +1984,25 @@ impl LiveSims {
             }
             lots = book.lots(&plans[0]);
         } else if c.piece == "btst" || c.piece == "btst2" {
-            lots = if v.risk > 0.0 { floordiv(0.02 * CAPITAL, v.risk) } else { 0 };
+            lots = if v.risk > 0.0 { floordiv(0.02 * capital(), v.risk) } else { 0 };
             if lots < 1 && !python_rules() && v.risk > 0.0 {
-                if v.risk > BTST_ONE_LOT_RISK * CAPITAL {
+                if v.risk > BTST_ONE_LOT_RISK * capital() {
                     return Ok((0, over_risk(v.risk, BTST_ONE_LOT_RISK)));
                 }
                 lots = 1;
             }
-            lots = lots.min(floordiv(CAPITAL, py_max(v.margin, 1.0)));
+            lots = lots.min(floordiv(capital(), py_max(v.margin, 1.0)));
         } else {
-            lots = if v.risk > 0.0 { floordiv(0.02 * CAPITAL, v.risk) } else { 0 };
+            lots = if v.risk > 0.0 { floordiv(0.02 * capital(), v.risk) } else { 0 };
             if lots < 1 && !python_rules() && v.risk > 0.0 {
                 return Ok((0, over_risk(v.risk, 0.02)));
             }
-            if lots as f64 * v.margin + used > CAPITAL && v.margin > 0.0 {
-                lots = floordiv(CAPITAL - used, v.margin);
+            if lots as f64 * v.margin + used > capital() && v.margin > 0.0 {
+                lots = floordiv(capital() - used, v.margin);
                 if lots < 1 && !python_rules() {
                     return Ok((0, format!(
                         "one lot needs Rs {} of margin and Rs {} of the Rs {} is free",
-                        fmt(v.margin, ",.0f"), fmt(py_max(CAPITAL - used, 0.0), ",.0f"), fmt(CAPITAL, ",.0f")
+                        fmt(v.margin, ",.0f"), fmt(py_max(capital() - used, 0.0), ",.0f"), fmt(capital(), ",.0f")
                     )));
                 }
             }
@@ -2011,8 +2015,8 @@ impl LiveSims {
         }
         let Some(per_day) = s.per_day else {
             // no count limits: only margin within the book's own capital
-            if c.piece != "intraday" && used + lots as f64 * v.margin > CAPITAL {
-                lots = if v.margin > 0.0 { floordiv(CAPITAL - used, v.margin) } else { 0 };
+            if c.piece != "intraday" && used + lots as f64 * v.margin > capital() {
+                lots = if v.margin > 0.0 { floordiv(capital() - used, v.margin) } else { 0 };
             }
             return Ok(if lots >= 1 { (lots, String::new()) } else { (0, "not enough margin left with the open positions".into()) });
         };
@@ -2033,7 +2037,7 @@ impl LiveSims {
         if (c.piece == "btst" || c.piece == "btst2") && today.iter().any(|r| rs(r, "piece") == c.piece) {
             return Ok((0, "today's BTST is already taken".into()));
         }
-        if used + lots as f64 * v.margin > CAPITAL {
+        if used + lots as f64 * v.margin > capital() {
             return Ok((0, "not enough margin left with the open positions".into()));
         }
         Ok((lots, String::new()))
@@ -2553,7 +2557,7 @@ impl LiveSims {
         let summary = prof.and_then(|p| p.get("summary")).cloned().unwrap_or_else(|| json!(""));
         let evs: Map<String, Value> = events.iter().filter(|(d, _)| sessions.contains(*d)).map(|(d, v)| (d.clone(), v.clone())).collect();
         Ok(json!({"id": s.id, "name": s.name, "profile": s.profile, "summary": summary,
-                  "rules": rules_text(s), "pieces": s.pieces.keys().collect::<Vec<_>>(), "capital": CAPITAL,
+                  "rules": rules_text(s), "pieces": s.pieces.keys().collect::<Vec<_>>(), "capital": capital(),
                   "today": date_iso(today), "sessions": sessions.into_iter().collect::<Vec<_>>(), "events": evs,
                   "trades": trades, "decisions": by_day,
                   "books": self.sims.iter().map(|x| json!({"id": x.id, "name": x.name})).collect::<Vec<_>>()}))
@@ -2597,7 +2601,7 @@ impl LiveSims {
             let start = closed.len().saturating_sub(60);
             out.push(json!({
                 "id": s.id, "profile": s.profile, "name": s.name, "rules": rules_text(s),
-                "capital": CAPITAL, "net": py_round_int(py_sum(nets.iter().copied())),
+                "capital": capital(), "net": py_round_int(py_sum(nets.iter().copied())),
                 "open_pnl": py_round_int(py_sum(open_.iter().map(|r| rf0(r, "mark")))),
                 "today": py_round_int(day_net), "trades": closed.len(), "open": open_.len(),
                 "won": won, "dd": py_round_int(dd),

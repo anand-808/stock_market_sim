@@ -47,7 +47,7 @@ pub struct RiskLimits {
 impl Default for RiskLimits {
     fn default() -> Self {
         RiskLimits {
-            capital: 250_000.0,
+            capital: dcore::underlyings::algo_capital(),
             risk_per_trade: 0.01,
             max_daily_loss: 0.03,
             max_weekly_loss: 0.06,

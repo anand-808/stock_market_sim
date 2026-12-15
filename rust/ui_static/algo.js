@@ -70,7 +70,7 @@
     const el = byId("algo-open");
     if (!rows.length) { el.innerHTML = "<tr><td class=\"left note\">No open trades.</td></tr>"; return; }
     el.innerHTML = "<tr><th class=\"left\">Rule</th><th class=\"left\">In</th><th class=\"left\">Option</th><th>Qty</th>" +
-      "<th>Entry</th><th>Now</th><th>P&amp;L</th><th>Stop (Nifty)</th><th>Target</th><th class=\"left\">Out by</th></tr>" +
+      `<th>Entry</th><th>Now</th><th>P&amp;L</th><th>Stop (${IXL})</th><th>Target</th><th class=\"left\">Out by</th></tr>` +
       rows.map((r) => `<tr><td class="left">${esc(r.source)}</td><td class="left">${r.shadow ? "shadow" : "<b>book</b>"}</td>
         <td class="left">${r.trade === "buy" ? "Buy" : "Sell"} ${contract(r)}</td><td>${num(r.qty)}</td>
         <td>${num(r.prem_in, 2)}</td><td>${num(r.mark, 2)}</td><td class="${cls(r.open_pnl)}">${signed(r.open_pnl)}</td>
@@ -186,7 +186,7 @@
   const legsText = (r) => (r.legs || []).map((g) => esc(g.leg) + " @" + num(g.in, 2) +
     (g.now !== null && g.now !== undefined ? " → " + num(g.now, 2) : "")).join("<br>");
   const levels = (r) => r.stop !== null && r.stop !== undefined
-    ? `Nifty stop ${num(r.stop)} · target ${num(r.target)}${r.trail ? " · trailing" : ""}`
+    ? `${IXL} stop ${num(r.stop)} · target ${num(r.target)}${r.trail ? " · trailing" : ""}`
     : `P&amp;L stop ${signed(r.pnl_stop)} · target ${signed(r.pnl_target)}`;
   const what = (r) => `${esc(r.name)}${r.side ? (r.side > 0 ? " · up" : " · down") : ""}`;
 

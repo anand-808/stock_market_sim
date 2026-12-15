@@ -171,6 +171,45 @@ pub fn set_active(key: &str) -> Result<&'static Underlying, String> {
     }
 }
 
+// ---- the algo's capital (each index's own) ----------------------------------------------------------------
+
+/// The algo books' capital when nothing sets it: Rs 2.5 lakh (the user's limit of 12 Dec 2026).
+pub const DEFAULT_ALGO_CAPITAL: f64 = 250_000.0;
+static ALGO_CAPITAL: OnceCell<f64> = OnceCell::new();
+
+/// Sets this process's algo capital (`--algo-capital`) before anything reads it.
+pub fn set_algo_capital(v: f64) -> Result<f64, String> {
+    if !(v.is_finite() && v >= 10_000.0) {
+        return Err(format!("algo capital must be a number of rupees, at least 10000 (got {v})"));
+    }
+    let got = *ALGO_CAPITAL.get_or_init(|| v);
+    if got == v {
+        Ok(v)
+    } else {
+        Err(format!("the algo capital is already Rs {got}"))
+    }
+}
+
+/// The capital (margin) the algo books of this process trade within: `--algo-capital`, else
+/// `OPTIONSELLING_ALGO_CAPITAL`, else Rs 2.5 lakh. One process runs one index, so each index has its own.
+pub fn algo_capital() -> f64 {
+    *ALGO_CAPITAL.get_or_init(|| {
+        std::env::var("OPTIONSELLING_ALGO_CAPITAL")
+            .ok()
+            .and_then(|v| v.trim().replace(',', "").parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v >= 10_000.0)
+            .unwrap_or(DEFAULT_ALGO_CAPITAL)
+    })
+}
+
+/// "Rs 2.5 lakh" style text for an amount of rupees.
+pub fn lakh_text(v: f64) -> String {
+    let l = v / 100_000.0;
+    let t = format!("{:.2}", l);
+    let t = t.trim_end_matches('0').trim_end_matches('.');
+    format!("Rs {t} lakh")
+}
+
 // ---- Bank Nifty expiries ---------------------------------------------------------------------------------
 
 static RECORDED: Lazy<Vec<NaiveDate>> = Lazy::new(|| {

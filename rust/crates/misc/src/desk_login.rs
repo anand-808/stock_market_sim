@@ -21,6 +21,17 @@ pub const USER_ENV: &str = "OPTIONSELLING_DESK_USER";
 pub const HASH_ENV: &str = "OPTIONSELLING_DESK_PASSWORD_HASH";
 pub const DEFAULT_LOGIN_FILE: &str = "~/.config/optionselling/desk_login.json";
 pub const COOKIE_NAME: &str = "desk_session";
+
+/// The session cookie of this process's desk: `desk_session` on Nifty, `desk_session_banknifty` on Bank Nifty,
+/// so one browser keeps a login to each desk when both sit behind one address (Caddy picks by `desk_index`).
+pub fn cookie_name() -> String {
+    let u = dcore::underlyings::active();
+    if u.is_nifty() {
+        COOKIE_NAME.to_string()
+    } else {
+        format!("{COOKIE_NAME}_{}", u.key)
+    }
+}
 pub const HASH_SCHEME: &str = "pbkdf2_sha256";
 pub const DEFAULT_ITERATIONS: u32 = 600_000;
 pub const MIN_PASSWORD_LENGTH: usize = 8;
@@ -373,7 +384,7 @@ pub fn cookie_token(header: Option<&str>) -> Option<String> {
     for part in header.unwrap_or("").split(';') {
         let part = util::py_strip(part);
         let (name, value) = part.split_once('=').unwrap_or((part, ""));
-        if name == COOKIE_NAME && !value.is_empty() {
+        if name == cookie_name() && !value.is_empty() {
             return Some(value.to_string());
         }
     }
@@ -390,9 +401,9 @@ fn secure() -> &'static str {
 }
 
 pub fn session_cookie(token: &str, max_age: i64) -> String {
-    format!("{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{}", secure())
+    format!("{}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{}", cookie_name(), secure())
 }
 
 pub fn cleared_cookie() -> String {
-    format!("{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{}", secure())
+    format!("{}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{}", cookie_name(), secure())
 }
