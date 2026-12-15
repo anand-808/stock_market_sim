@@ -4,6 +4,7 @@
 //! (above 0.25R) and the BTST model (above 0R), at most 1 trade a day. Profile 3: hedged trades only, mostly
 //! option buying. Profile 4: Profile 2 plus the intraday model's trades (above 0.1R, up to 3 a day). Profile 5:
 //! every model on its own capital with no trade-count rules, plus naked selling and naked buying books.
+//! Profile 6: hedged overnight trades at full capital (BTST v2 and multi-day; only in the Rust desk).
 //!
 //! Each profile's "live" entry is what the desk's live simulators (algo_live) run. Paper only: no profile
 //! places orders. The data is the Python dict, kept as JSON (algo_profiles.json, written from the Python module)

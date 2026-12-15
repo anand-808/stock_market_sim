@@ -181,6 +181,11 @@ pub struct Sim {
 }
 
 impl Sim {
+    /// How far beyond a sold option this book buys its hedge, in points (None: the book trades as the model picks).
+    pub fn hedge(&self, piece: &str) -> Option<f64> {
+        self.pieces.get(piece).and_then(|c| c.get("hedge")).and_then(|v| v.as_f64()).filter(|w| *w > 0.0)
+    }
+
     pub fn to_json(&self) -> Value {
         json!({"id": self.id, "profile": self.profile, "name": self.name,
                "pieces": self.pieces.iter().map(|(k, v)| (k.clone(), v.clone())).collect::<Map<String, Value>>(),
@@ -246,6 +251,22 @@ pub fn sims() -> Vec<Sim> {
             Some(Value::Object(m)) if !m.is_empty() => m,
             _ => continue,
         };
+        if let Some(Value::Array(books)) = live.get("hedged_books") {
+            // the Python desk had no such books: its recorded sessions are compared without them
+            for b in books.iter().filter(|_| !python_rules()) {
+                let text = |k: &str| b.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                out.push(Sim {
+                    id: format!("p{n}{}", text("tag")),
+                    profile: *n,
+                    name: format!("{name} · {}", text("name")),
+                    pieces: IndexMap::from([(text("piece"), b.clone())]),
+                    per_day: None,
+                    md_open: None,
+                    user_limits: false,
+                });
+            }
+            continue;
+        }
         let int_of = |k: &str| live.get(k).and_then(|v| v.as_i64());
         if live.get("independent").map(truthy).unwrap_or(false) {
             for piece in PIECES {
@@ -352,6 +373,24 @@ fn plural(n: i64) -> &'static str {
 
 pub fn rules_text(s: &Sim) -> String {
     let mut parts = vec![];
+    for (piece, c) in &s.pieces {
+        if let Some(width) = s.hedge(piece) {
+            parts.push(format!(
+                "{} above {}R · sold options only, each hedged with a bought option {} points further out, bought with the entry",
+                piece_name(piece),
+                format_g(conf_bar(c)),
+                format_g(width)
+            ));
+            parts.push(
+                "full capital: as many lots as the margin allows on Rs 2.5 lakh, less what the book has lost; no limit on the risk at the stop"
+                    .into(),
+            );
+            parts.push(if piece == "multiday" { "one position open at a time".into() } else { "1 BTST a day".into() });
+        }
+    }
+    if !parts.is_empty() {
+        return parts.join("; ");
+    }
     for (piece, c) in &s.pieces {
         let what = match conf_mode(c).as_str() {
             "all" => "every instrument",
@@ -878,6 +917,97 @@ pub fn directional_variants(ctx: &Ctx, side: i64, dist: f64, expiry: NaiveDate, 
         }
     }
     out
+}
+
+/// Rupees one lot of these legs can lose at expiry (entry prices included); infinite when a sold option is uncovered.
+pub fn most_it_can_lose(legs: &[Leg]) -> f64 {
+    if legs.iter().any(|g| g.e != legs[0].e) || ["CE", "PE"].iter().any(|k| legs.iter().filter(|g| g.k == *k).map(|g| g.q).sum::<i64>() < 0) {
+        return f64::INFINITY;
+    }
+    let pay = |u: f64| -> f64 {
+        legs.iter()
+            .map(|g| {
+                let worth = if g.k == "CE" { py_max(u - g.x, 0.0) } else { py_max(g.x - u, 0.0) };
+                g.q as f64 * g.mult.filter(|m| *m != 0).unwrap_or(LOT) as f64 * (worth - g.fill)
+            })
+            .sum()
+    };
+    let worst = legs.iter().map(|g| pay(g.x)).chain([pay(0.0)]).fold(f64::INFINITY, f64::min);
+    py_max(-worst, 0.0)
+}
+
+/// The same trade with every uncovered sold option covered by a bought one `width` points further out (the nearest
+/// strike inside that when it has no price). Err: why the trade cannot be taken hedged.
+pub fn hedged_variant(ctx: &Ctx, c: &Cand, v: &Variant, width: f64) -> Result<Variant, String> {
+    let mut legs = v.legs.as_ref().clone();
+    if legs.iter().any(|g| g.e != v.expiry) {
+        return Err("its options expire on different days, so a hedge cannot cover it".into());
+    }
+    let mut extra_costs = 0.0;
+    for k in ["CE", "PE"] {
+        let net: i64 = v.legs.iter().filter(|g| g.k == k).map(|g| g.q).sum();
+        if net >= 0 {
+            continue;
+        }
+        let call = k == "CE";
+        let sold = v.legs.iter().filter(|g| g.k == k && g.q < 0).map(|g| g.x);
+        let (from, away) = if call { (sold.fold(f64::MIN, f64::max), 1.0) } else { (sold.fold(f64::MAX, f64::min), -1.0) };
+        let mult = v.legs[0].mult;
+        let mut far = width;
+        let found = loop {
+            if far < 100.0 {
+                break None;
+            }
+            let x = from + away * far;
+            match (ctx.quote)(v.expiry, x, call) {
+                Some(q) if q.mid.is_finite() && q.mid > 0.0 => break Some((x, q.mid)),
+                _ => far -= 50.0,
+            }
+        };
+        let Some((x, mid)) = found else {
+            return Err(format!("no price for a {k} hedge within {} points of the sold {}", format_g(width), format_g(from)));
+        };
+        let n = -net;
+        let multi = c.piece == "multiday";
+        if multi {
+            let m = CostModel::from_settings(ctx.cfg);
+            let options = (n * mult.filter(|m| *m != 0).unwrap_or(LOT)) as f64;
+            extra_costs += 2.0 * m.order_cost(mid, options) + 2.0 * m.slippage_points * options;
+        }
+        legs.push(Leg {
+            q: n,
+            k: if call { "CE" } else { "PE" },
+            x,
+            e: v.expiry,
+            mid0: mid,
+            fill: if multi { mid } else { DEFAULT_SLIPPAGE.fill(mid, true, false) },
+            delta: ctx.est.map(|est| est.delta(ctx.spot, x, v.days_left / 252.0, ctx.vix, call)),
+            mult,
+        });
+    }
+    if legs.len() == v.legs.len() {
+        return Err("it has no uncovered sold option to hedge, and this book trades hedged selling only".into());
+    }
+    let most = most_it_can_lose(&legs);
+    if !most.is_finite() || most <= 0.0 {
+        return Err("the hedge does not cap its loss".into());
+    }
+    let sold: f64 = legs.iter().filter(|g| g.q < 0).map(|g| (-g.q * g.mult.filter(|m| *m != 0).unwrap_or(LOT)) as f64).sum();
+    let mut out = v.clone();
+    out.margin = most + EXPOSURE_MARGIN * ctx.spot * sold;
+    out.costs += extra_costs;
+    out.hedged = true;
+    if c.piece != "multiday" {
+        // the loss at Nifty's stop, with the hedge's share taken off (as the labs count a spread)
+        let net_delta = py_sum(legs.iter().map(|g| g.q as f64 * g.delta.unwrap_or(0.0))).abs();
+        out.risk = py_min(py_min(v.risk, most), py_max(net_delta * c.stop_atr * c.atr * LOT as f64, 1.0));
+        out.max_profit = -py_sum(legs.iter().map(|g| g.q as f64 * g.fill)) * LOT as f64;
+        if out.max_profit <= 0.0 {
+            return Err("the hedge costs more than the sold option brings in".into());
+        }
+    }
+    out.legs = Arc::new(legs);
+    Ok(out)
 }
 
 pub fn neutral_variants(ctx: &Ctx, expiry: NaiveDate, tau: f64) -> Vec<Variant> {
@@ -1849,6 +1979,20 @@ impl LiveSims {
                 continue;
             }
             let cs = Cand { side, ..(*c).clone() };
+            let covered;
+            if let Some(width) = s.hedge(c.piece) {
+                match hedged_variant(ctx, &cs, v, width) {
+                    Ok(x) => {
+                        covered = x;
+                        v = &covered;
+                        what += " with a hedge";
+                    }
+                    Err(why) => {
+                        self.decide(ctx, &s.id, c.piece, &format!("{label}: {what} expects {pred_text}R, not taken: {why}"))?;
+                        continue;
+                    }
+                }
+            }
             let (lots, why) = self.size(s, &cs, v, ctx)?;
             if lots < 1 {
                 self.decide(ctx, &s.id, c.piece, &format!("{label}: {what} expects {pred_text}R, not taken: {why}"))?;
@@ -1862,7 +2006,23 @@ impl LiveSims {
             };
             let m1 = ctx.m1();
             let n = vs.len();
-            let why = if is_independent(s) {
+            let why = if s.hedge(c.piece).is_some() {
+                let most = most_it_can_lose(&v.legs) * lots as f64;
+                format!(
+                    "{label} at {}: the {model} compared {n} choice{} and expected {pred_text}R from {what} (bar {}R, expected without \
+                     the hedge); {lots} lot{}: all this book's margin allows, Rs {} of it used. Loss at the stop about Rs {}; a jump \
+                     past the hedge can cost up to Rs {}. Nifty {}, VIX {}.",
+                    from_minutes(m1.ts[ctx.i]).format("%H:%M"),
+                    if n != 1 { "s" } else { "" },
+                    format_g(bar),
+                    plural(lots),
+                    fmt(v.margin * lots as f64, ",.0f"),
+                    fmt(v.risk * lots as f64, ",.0f"),
+                    fmt(most, ",.0f"),
+                    fmt(ctx.spot, ",.1f"),
+                    fmt(ctx.vix, ".1f"),
+                )
+            } else if is_independent(s) {
                 format!(
                     "{label} at {}: the {model} compared {n} choice{} this book may take and expected {pred_text}R from {what} \
                      (bar {}R); {lots} lot{}: 2% of this book's own capital at risk (at least one lot), loss at the stop Rs {}, \
@@ -1906,6 +2066,23 @@ impl LiveSims {
             return Ok((lots.max(1), String::new()));
         }
         let mine = self.rows("sim = ? AND status = 'open'", &[json!(s.id)])?;
+        if s.hedge(c.piece).is_some() {
+            // A hedged book uses all of its capital: lots by margin alone, on what is left of the Rs 2.5 lakh.
+            if c.piece == "multiday" && !mine.is_empty() {
+                return Ok((0, "this book's one position is still open".into()));
+            }
+            let lo = ctx.at(ctx.today, NaiveTime::MIN);
+            if c.piece != "multiday" && !self.rows("sim = ? AND entry_ts >= ?", &[json!(s.id), json!(lo)])?.is_empty() {
+                return Ok((0, "today's BTST is already taken".into()));
+            }
+            let net = py_sum(self.rows("sim = ? AND status = 'closed'", &[json!(s.id)])?.iter().map(|r| rf0(r, "net")));
+            let free = py_min(CAPITAL, CAPITAL + net) - py_sum(mine.iter().map(|r| rf0(r, "margin")));
+            let lots = if v.margin > 0.0 && free > 0.0 { py_floordiv(free, v.margin) as i64 } else { 0 };
+            if lots < 1 {
+                return Ok((0, format!("one lot needs Rs {} of margin and Rs {} is free", fmt(v.margin, ",.0f"), fmt(py_max(free, 0.0), ",.0f"))));
+            }
+            return Ok((lots, String::new()));
+        }
         let used = py_sum(mine.iter().map(|r| rf0(r, "margin")));
         let floordiv = |a: f64, b: f64| py_floordiv(a, b) as i64;
         let mut lots;
@@ -2079,7 +2256,8 @@ impl LiveSims {
             put("stop", fnum(u - side as f64 * dist));
             put("target", fnum(u + side as f64 * v.target_r * dist));
             put("stop_dist", fnum(dist));
-            if v.legs.len() == 1 {
+            if v.legs.len() == 1 || s.hedge(c.piece).is_some() {
+                // a hedged sold option keeps the sold option's own premium stop (its first leg)
                 let mid0 = v.legs[0].mid0;
                 put("prem_stop", fnum(if v.legs[0].q > 0 { mid0 * 0.5 } else { mid0 * 2.0 }));
             }
@@ -2229,7 +2407,7 @@ impl LiveSims {
                 "checked_ts",
                 if m1.is_empty() { pos.get("checked_ts").cloned().unwrap_or(Value::Null) } else { json!(utc_of_minute(m1.ts[m1.len() - 1])) },
             ));
-            if reason.is_none() && rf(pos, "prem_stop").is_some() && legs.len() == 1 && legs[0].contains_key("now") {
+            if reason.is_none() && rf(pos, "prem_stop").is_some() && !legs.is_empty() && legs[0].contains_key("now") {
                 let (px, q, ps) = (gf(&legs[0], "now"), gf(&legs[0], "q"), rf(pos, "prem_stop").unwrap_or(f64::NAN));
                 if (q > 0.0 && px <= ps) || (q < 0.0 && px >= ps) {
                     reason = Some("premium_stop");
@@ -2433,7 +2611,7 @@ impl LiveSims {
             } else if if side > 0 { u >= target } else { u <= target } {
                 reason = Some("target");
                 why = format!("Nifty {} at {hms} reached the target {}.", fmt(u, ",.1f"), fmt(target, ",.1f"));
-            } else if let (Some(ps), 1) = (rf(pos, "prem_stop"), legs.len()) {
+            } else if let (Some(ps), true) = (rf(pos, "prem_stop"), !legs.is_empty()) {
                 let (px, q) = (gf(&legs[0], "now"), gf(&legs[0], "q"));
                 if (q > 0.0 && px <= ps) || (q < 0.0 && px >= ps) {
                     reason = Some("premium_stop");

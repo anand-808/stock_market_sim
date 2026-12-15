@@ -798,7 +798,7 @@
             <div class="note">Paper only. Every trading minute the three trained models (intraday, BTST, multi-day) look for
               trades and each profile takes what its own rules allow, directly, with nothing to approve. Profile 5 runs each
               model on its own, plus a naked-selling and a naked-buying book, each on its own ₹2.5 lakh with no trade-count
-              rules. Entries fill at the live chain's mid with the backtests' slippage and charges.</div>
+              rules. Profile 6 hedges every sold option and uses all of its margin. Entries fill at the live chain's mid with the backtests' slippage and charges.</div>
           </div>
           <span id="algo-live-state" class="status-pill">Loading</span>
         </div>

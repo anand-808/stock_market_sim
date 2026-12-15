@@ -227,7 +227,7 @@ fn open_test_call(mk: &Market, sims: &LiveSims) -> (serde_json::Map<String, Valu
 fn test_profiles_and_books() {
     let ids: Vec<String> = al::sims().into_iter().map(|s| s.id).collect();
     let plain: Vec<&str> = ids.iter().filter(|i| !i.contains('v')).map(|s| s.as_str()).collect();
-    assert_eq!(plain, ["p1", "p2", "p3", "p4", "p5i", "p5b", "p5m", "p5s", "p5n"]);
+    assert_eq!(plain, ["p1", "p2", "p3", "p4", "p5i", "p5b", "p5m", "p5s", "p5n", "p6b", "p6m"]);
     let v2: BTreeSet<&str> = ids.iter().filter(|i| i.contains('v')).map(|s| s.as_str()).collect();
     assert_eq!(v2, ["p5v", "p2v2", "p3v2", "p4v2"].into_iter().collect()); // BTST v2 beside them
     for s in al::sims() {
@@ -609,4 +609,75 @@ fn test_nothing_trades_after_1528() {
     assert!(slots(15, 27).0);
     assert_eq!(slots(15, 28), (false, 0));
     assert_eq!(slots(15, 29), (false, 0));
+}
+
+#[test]
+fn test_hedged_books_use_full_capital_and_never_sell_uncovered() {
+    let mk = &*MARKET;
+    let book = |id: &str| al::sims().into_iter().find(|s| s.id == id).unwrap();
+    let mut sims = new_sims();
+    let mut models = Models::new(Some(Arc::new(DeskRankKit)));
+    models.btst2 = Some(Arc::new(FakeV2(["side", "risk_pct"].iter().map(|s| s.to_string()).collect())));
+    sims.models = Some(models);
+    let cfg = Settings::default();
+    let now = day().and_time(t(15, 1));
+    let m1 = cut(&mk.m1, now);
+    let spot = m1.c[m1.len() - 1];
+    let (frame, quotes, expiries) = chain(mk, now, spot);
+    let quote = move |e: NaiveDate, k: f64, c: bool| quotes.get(&(e, k.to_bits(), c)).copied();
+    let hol = Holidays::default();
+    let ctx = Ctx::new(
+        localize_naive(now, &cfg), Some(&m1), None, m1.len() - 1, spot, &quote, Some(&expiries), Some(frame), Some(&mk.est),
+        Some(&mk.clock), None, &mk.rows, &[], &hol, &cfg, &[],
+    );
+    let (e, tau) = ctx.expiry(3.0).unwrap();
+    let all = al::directional_variants(&ctx, 1, 40.0, e, tau);
+    let c = Cand {
+        rule: "btst v2".into(), side: 1, style: "btst_am".into(), stop_atr: 0.5, atr: 80.0, piece: "btst2", variants: vec![],
+        last_ts: ctx.at(day() + Duration::days(1), t(9, 30)), slot: None,
+    };
+    let sell = all.iter().find(|x| x.inst == "sell").unwrap();
+    let v = al::hedged_variant(&ctx, &c, sell, 500.0).unwrap();
+    assert_eq!(v.legs.len(), 2);
+    assert!(v.legs[0].q == -1 && v.legs[1].q == 1 && v.legs[1].k == "PE" && v.legs[1].x == v.legs[0].x - 500.0);
+    let most = al::most_it_can_lose(&v.legs);
+    assert!((most - (500.0 - v.legs[0].fill + v.legs[1].fill) * 65.0).abs() < 1e-6);
+    assert!(al::most_it_can_lose(&sell.legs).is_infinite());
+    // a bought option has nothing to hedge
+    assert!(al::hedged_variant(&ctx, &c, all.iter().find(|x| x.inst == "buy").unwrap(), 500.0).is_err());
+    // all of the margin, whatever the loss at the stop would be
+    let p6 = book("p6b");
+    let mut risky = v.clone();
+    risky.risk = 50_000.0;
+    let (lots, why) = sims.size(&p6, &c, &risky, &ctx).unwrap();
+    assert_eq!((lots, why.as_str()), ((al::CAPITAL / v.margin).floor() as i64, ""));
+    assert!(lots > 2);
+    let pos = sims.open(&p6, &c, &v, lots, &ctx, "", 1).unwrap();
+    assert!((pos["prem_stop"].as_f64().unwrap() - 2.0 * v.legs[0].mid0).abs() < 1e-9);
+    assert_eq!(sims.size(&p6, &c, &v, &ctx).unwrap().0, 0); // one BTST a day
+    // what the book lost is no longer there to trade with
+    sims.conn.lock().execute("UPDATE live_trades SET status = 'closed', net = -150000, entry_ts = entry_ts - 864000", []).unwrap();
+    assert_eq!(sims.size(&p6, &c, &v, &ctx).unwrap().0, (100_000.0 / v.margin).floor() as i64);
+    // a whole day: every sold option in the hedged books is covered, and the margin fits the capital
+    let mut sims = new_sims();
+    for (h, m) in [(9, 21), (11, 1), (13, 1), (15, 1), (15, 16), (15, 26), (15, 27)] {
+        step(mk, &mut sims, day().and_time(t(h, m)));
+    }
+    for r in sims.rows("sim IN ('p6b', 'p6m')", &[]).unwrap() {
+        for k in ["CE", "PE"] {
+            assert!(leg_list(&r).iter().filter(|g| g["k"] == k).map(|g| g["q"].as_i64().unwrap()).sum::<i64>() >= 0, "{r:?}");
+        }
+        assert!(r["margin"].as_f64().unwrap() <= al::CAPITAL + 1e-6);
+    }
+    // the multi-day book: a strangle is covered on both sides, with the hedge in the costs
+    let leg = |k: &'static str, x: f64, fill: f64| al::Leg { q: -1, k, x, e, mid0: fill, fill, delta: None, mult: Some(65) };
+    let near = py_round0(spot / 50.0) * 50.0;
+    let mut st = v.clone();
+    st.legs = Arc::new(vec![leg("CE", near + 200.0, 60.0), leg("PE", near - 200.0, 60.0)]);
+    st.costs = 100.0;
+    let md = Cand { piece: "multiday", style: "multiday".into(), ..c.clone() };
+    let h = al::hedged_variant(&ctx, &md, &st, 300.0).unwrap();
+    assert_eq!(h.legs.iter().map(|g| (g.q, g.k, g.x)).collect::<Vec<_>>()[2..], [(1, "CE", near + 500.0), (1, "PE", near - 500.0)]);
+    assert!(h.costs > 180.0 && h.risk == st.risk && al::most_it_can_lose(&h.legs) < 300.0 * 65.0);
+    assert!(al::rules_text(&book("p6m")).contains("full capital") && !al::is_independent(&p6));
 }
