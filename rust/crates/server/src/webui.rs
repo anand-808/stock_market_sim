@@ -30,7 +30,11 @@ use crate::pystd::{date_fromisoformat, datetime_fromisoformat, py_int, urlparse,
 use dcore::{Dt, Settings};
 
 /// Paths open without a login.
-pub const OPEN_PATHS: [&str; 7] = ["/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout"];
+pub const OPEN_PATHS: [&str; 14] = [
+    "/login", "/login.html", "/login.js", "/style.css", "/auth/status", "/auth/login", "/auth/logout",
+    // the logo and icons: the login page shows them, and a phone fetches the manifest without cookies
+    "/logo.svg", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest",
+];
 pub const MAX_BODY_BYTES: usize = 1_000_000;
 /// desk_merge.MAX_IMPORT_BYTES (the /data/import body limit).
 pub const MAX_IMPORT_BYTES: usize = 20_000_000;
@@ -126,6 +130,16 @@ pub trait Desk: Send + Sync + 'static {
     fn captures(&self, day: Option<NaiveDate>) -> DeskResult;
     fn opening_runs(&self) -> DeskResult;
     fn chart_data(&self, days: i64, rule: Option<&str>) -> DeskResult;
+    /// GET /data/instrument_chart: candles of any instrument (a stock, an index or an option) from the live
+    /// broker's history, by its broker code or, for a Nifty option, by expiry, strike and type. A desk without
+    /// that answers that it is not available.
+    fn instrument_chart(&self, _query: &Query) -> DeskResult {
+        Err(DeskError::bad("charts of other instruments are not available on this desk"))
+    }
+    /// GET /data/journal?days=30: closed trades with the gateway's advice, and what they add up to.
+    fn journal(&self, _days: i64) -> DeskResult {
+        Err(DeskError::bad("the trade journal is not available on this desk"))
+    }
     fn algo_view(&self) -> DeskResult;
     /// GET /data/algo/report?sim=p5m: one profile book's full report (`sim` as given; the desk cuts it to 16
     /// characters, as DeskState.algo_report does).
@@ -262,6 +276,19 @@ pub fn handle_request<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str,
     }
 }
 
+/// The process's index, for the page's search and order window (one process, one underlying).
+pub fn underlying_info() -> Value {
+    let u = dcore::underlyings::active();
+    json!({
+        "key": u.key,
+        "symbol": u.fo_symbol,
+        "name": u.name,
+        "label": if u.is_nifty() { "Nifty" } else { u.label },
+        "lot": u.lot,
+        "strike_step": u.strike_step,
+    })
+}
+
 fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8], offline: bool) -> Result<(u16, Value), DeskError> {
     let url = urlparse(raw_path).map_err(DeskError::BadRequest)?;
     let query = Query::parse(&url.query);
@@ -282,6 +309,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
     }
     if method == "GET" {
         match path {
+            "/data/underlying" => return Ok((200, underlying_info())),
             "/data/broker" => return Ok((200, state.broker_status()?)),
             "/data/groww" => {
                 if first("sync") == Some("1") {
@@ -369,7 +397,12 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
                 let rule: String = first("rule").unwrap_or("").chars().take(64).collect();
                 return Ok((200, state.chart_data(days, if rule.is_empty() { None } else { Some(&rule) })?));
             }
+            "/data/instrument_chart" => return Ok((200, state.instrument_chart(&query)?)),
             "/data/algo" => return Ok((200, state.algo_view()?)),
+            "/data/journal" => {
+                let days = int_arg(first("days").unwrap_or("30"))?;
+                return Ok((200, state.journal(days)?));
+            }
             "/data/algo/report" => {
                 return Ok((200, state.algo_report(first("sim").unwrap_or(""))?));
             }
@@ -1382,7 +1415,7 @@ fn run_server<D: Desk>(server: &DeskHttpServer<D>, host: &str, fill_days: i64) -
     }
     server.shared.assets.warm();
     server.start_background(session_path, Duration::from_secs(1));
-    println!("Option selling desk on http://{host}:{}/  (Ctrl-C to stop)", server.server_address().port());
+    println!("Option Desk on http://{host}:{}/  (Ctrl-C to stop)", server.server_address().port());
     server.serve_forever();
     server.server_close();
     Ok(())

@@ -25,6 +25,7 @@ use strat::exits::{ExitManager, ExitManagerRules};
 use strat::buyer::PositionView as _;
 use strat::strategies::{build, pick_expiry, with_holding, Leg, FULL_LIBRARY, HOLDINGS};
 
+use crate::live::{add_chain_extras, order_levels};
 use crate::helpers::{bad, default_market, market_params, session_start};
 use crate::state::{py_max_all, py_min_all, DeskState, Inner, SynthMarket};
 
@@ -715,6 +716,7 @@ impl DeskState {
         evaluate: Option<&Value>,
         picker: Option<&Value>,
         chain_expiry: Option<NaiveDate>,
+        strategy_expiry: Option<NaiveDate>,
     ) -> Result<Value, DeskError> {
         let use_cfg = cfg.unwrap_or(&self.cfg);
         let (frame, prev, clock, seed, mut market, bars, today, book, events, news_items, plans, news_panel, sim_state, message, decide_at);
@@ -746,6 +748,7 @@ impl DeskState {
             holding: Some(&eval_holding),
             book: Some(&book),
             news: &news_items,
+            levels: order_levels(evaluate),
             ..Default::default()
         });
         let flag = |k: &str| picker.and_then(|p| p.get(k)).map(dcore::pyjson::truthy).unwrap_or(false);
@@ -764,9 +767,11 @@ impl DeskState {
             evaluation_context: eval_ctx.as_ref(),
             pick_context: Some(&pick_ctx),
             chain_expiry,
+            strategy_expiry,
             ..Default::default()
         };
         let mut view = desk_view(&frame, use_cfg, &o).map_err(bad)?;
+        add_chain_extras(&mut view, &frame, None, use_cfg);
         let m = view.as_object_mut().expect("the view is an object");
         m.insert("news".into(), news_panel);
         // Spot and VIX as the market stands now (they move with every step), so editing starts from there.

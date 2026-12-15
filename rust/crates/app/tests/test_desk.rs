@@ -38,7 +38,7 @@ fn server_serves_page_and_assets() {
     let t = std::thread::spawn(move || s2.serve_forever());
     let (status, ctype, body) = http_get(port, "/");
     assert!(status == 200 && ctype.starts_with("text/html"), "{status} {ctype}");
-    assert!(String::from_utf8_lossy(&body).contains("Option selling desk"));
+    assert!(String::from_utf8_lossy(&body).contains("Option Desk"));
     assert_eq!(http_get(port, "/app.js").0, 200);
     assert_eq!(http_get(port, "/style.css").0, 200);
     assert_eq!(http_get(port, "/nope").0, 404);

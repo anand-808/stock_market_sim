@@ -243,6 +243,86 @@
         <td class="left algo-legs">${legsText(r)}</td><td>${num(r.lots)}</td><td class="left">${esc(r.reason)}</td>
         <td class="${cls(r.net)}">${signed(r.net)}</td><td>${num(r.r, 2)}</td></tr>`).join("")
       : "<tr><td class=\"left note\">None yet.</td></tr>";
+    drawPanel(x);
+  }
+
+  // ---- the selected book's live panel, like the simulator's: today at a glance, its basket and its orders
+  function lotSize() {
+    const d = window.deskApp && window.deskApp.ui && window.deskApp.ui.data;
+    return (d && d.settings && d.settings.unit_multiple) || 75;
+  }
+
+  function gatewayLegs(r) {
+    const lot = lotSize();
+    return (r.legs || []).filter((g) => g.leg_spec && g.leg_spec.expiry).map((g) => ({
+      kind: g.leg_spec.kind, side: g.leg_spec.side, strike: Number(g.leg_spec.strike), expiry: g.leg_spec.expiry,
+      units: Math.max(1, Math.round(Number(g.leg_spec.qty || 0) / lot)),
+      entry: g.now !== null && g.now !== undefined ? Number(g.now) : Number(g.in),
+    }));
+  }
+
+  function drawPanel(x) {
+    const hero = byId("algo-panel-hero");
+    if (!hero) return;
+    const openNow = x.positions || [];
+    const closedToday = (x.closed || []).filter((r) => r.exit_ts && hhmm(r.exit_ts).slice(0, 5) === hhmm(Date.now() / 1000).slice(0, 5));
+    const wonToday = closedToday.filter((r) => (r.net || 0) > 0).length;
+    hero.innerHTML = `<div class="algo-hero-main"><div class="k">${esc(x.name)} today</div>
+      <div class="v ${cls((x.today || 0) + (x.open_pnl || 0))}">${signed((x.today || 0) + (x.open_pnl || 0))}</div>
+      <div class="note">closed ${signed(x.today)} · open ${openNow.length ? signed(x.open_pnl) : "nothing open"}</div></div>
+      <div class="algo-hero-side"><div><b>${num(openNow.length)}</b> open</div><div><b>${num(closedToday.length)}</b> closed today${closedToday.length
+        ? ` (${num(wonToday)} won)` : ""}</div><div>capital ${rs(x.capital)}</div></div>`;
+
+    const basket = byId("algo-basket");
+    basket.replaceChildren();
+    if (!openNow.length) {
+      basket.innerHTML = "<div class=\"note\">Nothing open in this book right now.</div>";
+    }
+    for (const r of openNow) {
+      const box = document.createElement("div");
+      box.className = "algo-basket-item";
+      box.innerHTML = `<div class="algo-basket-head"><div><b>${what(r)}</b><div class="note">${esc(PIECE[r.piece] || r.piece)} · ${esc(r.signal)}
+        · opened ${hhmm(r.entry_ts)} · ${num(r.lots)} lot${r.lots === 1 ? "" : "s"}</div></div>
+        <div class="${cls(r.mark)} algo-basket-pnl">${signed(r.mark)}</div></div>
+        <div class="algo-legs">${legsText(r)}</div><div class="note">${levels(r)}</div>`;
+      const legs = gatewayLegs(r);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quiet row-btn";
+      btn.textContent = "Copy to order gateway";
+      btn.disabled = !legs.length || !(window.deskTrade && window.deskTrade.openGateway);
+      btn.title = "Opens the order gateway with these legs at today's prices. Nothing is sent until you choose Groww or the simulator there.";
+      btn.addEventListener("click", () => window.deskTrade.openGateway({
+        legs, title: `${x.name}: ${r.name || "algo trade"}`, source: "algo",
+      }));
+      box.append(btn);
+      basket.append(box);
+    }
+
+    const orders = [];
+    const legLines = (r, out) => (r.legs || []).map((g) => ({ leg: g.leg, px: out ? g.now : g.in }));
+    for (const r of openNow) orders.push({ ts: r.entry_ts, kind: "Entry", r, legs: legLines(r, false) });
+    for (const r of x.closed || []) {
+      orders.push({ ts: r.exit_ts, kind: "Exit", r, legs: legLines(r, true) });
+      orders.push({ ts: r.entry_ts, kind: "Entry", r, legs: legLines(r, false) });
+    }
+    orders.sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
+    const rows = [];
+    for (const o of orders.slice(0, 40)) {
+      for (const g of o.legs) {
+        // On exit the side flips: a bought leg is sold back.
+        const bought = String(g.leg || "").startsWith("+");
+        const buy = o.kind === "Entry" ? bought : !bought;
+        rows.push(`<tr><td class="left">${hhmm(o.ts)}</td><td class="left">${o.kind}</td>
+          <td class="left ${buy ? "pos" : "neg"}">${buy ? "BUY" : "SELL"}</td><td class="left">${esc(String(g.leg || "").replace(/^[+-]/, ""))}</td>
+          <td>${g.px === null || g.px === undefined ? "—" : num(g.px, 2)}</td>
+          <td class="left">${o.kind === "Exit" ? esc(o.r.reason || "") : esc(o.r.signal || "")}</td></tr>`);
+      }
+    }
+    byId("algo-orders").innerHTML = rows.length
+      ? "<tr><th class=\"left\">Time</th><th class=\"left\">Order</th><th class=\"left\">Side</th><th class=\"left\">Contract</th>" +
+        "<th>Price</th><th class=\"left\">Why</th></tr>" + rows.join("")
+      : "<tr><td class=\"left note\">No orders yet.</td></tr>";
   }
 
   function pickLive(ev) {

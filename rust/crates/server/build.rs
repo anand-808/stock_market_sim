@@ -8,18 +8,26 @@ use std::fs;
 use std::io::Write as _;
 use std::path::PathBuf;
 
-const FILES: [&str; 11] = [
+const FILES: [&str; 19] = [
     "index.html",
     "app.js",
     "style.css",
     "shell.js",
     "footprint.js",
     "charts.js",
+    "trade.js",
+    "journal.js",
     "lightweight-charts.js",
     "algo.js",
     "algo_report.html",
     "login.html",
     "login.js",
+    "logo.svg",
+    "favicon.svg",
+    "apple-touch-icon.png",
+    "icon-192.png",
+    "icon-512.png",
+    "manifest.webmanifest",
 ];
 
 fn fnv1a64(data: &[u8]) -> u64 {

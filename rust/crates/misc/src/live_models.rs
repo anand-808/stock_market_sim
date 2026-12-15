@@ -38,8 +38,8 @@ macro_rules! embedded_models {
     };
 }
 
-embedded_models!(embedded_nifty, "", "intraday", "btst", "btst_v2", "multiday");
-// Bank Nifty: no BTST v2 model (it was built and tested on Nifty only).
+embedded_models!(embedded_nifty, "", "intraday", "btst", "btst_v2", "multiday", "multiday_v2");
+// Bank Nifty: no BTST v2 or second multi-day model (both were built and tested on Nifty only).
 embedded_models!(embedded_banknifty, "banknifty/", "intraday", "btst", "multiday");
 
 /// The built-in copy for the process's underlying.

@@ -19,10 +19,11 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use dcore::clock::{date_iso, dt_iso, Dt, Holidays};
 use dcore::config::Settings;
-use dcore::model::{finite, ChainFrame, Event, Kind};
+use dcore::model::{finite, ChainFrame, ChainRow, Event, Kind};
 use dcore::num::{np_linspace, py_max, py_round, py_round0};
 use dcore::pyjson::{fnum, truthy};
 use decide::evaluator::{evaluate_entry, Book, EvalInputs, EvaluatorSettings, HardRules, PremiumModel as PremiumModelTrait};
+use decide::levels::HoldPlan;
 use decide::picker::{pick_view, sessions_to_expiry, PickerRules};
 use indexmap::IndexMap;
 use once_cell::sync::Lazy;
@@ -910,6 +911,8 @@ pub struct EvaluationContext<'a> {
     pub fall_table: Option<&'a FallResponseTable>,
     /// None: the trained model (when usable)
     pub premium_model: Option<&'a dyn PremiumModelTrait>,
+    /// the order's own SL and target in rupees (the order gateway), judged over `holding`
+    pub levels: Option<(f64, f64)>,
 }
 
 /// Step 11 verdict for the selected strategy.
@@ -935,7 +938,11 @@ fn evaluation_view(
         Err(err) if err.starts_with(KEY_ERROR) => return Err(err),
         Err(err) => return Ok(Some(json!({"key": key, "error": err}))),
     };
-    let holding = if side_of(&b) == "buying" { holding } else { "intraday" };
+    let plan = match ctx.levels {
+        Some((sl, target)) => Some((sl, target, HoldPlan::new(&priced.now, holding, b.expiry()?, cfg)?)),
+        None => None,
+    };
+    let holding = if plan.is_some() || side_of(&b) == "buying" { holding } else { "intraday" };
     let cached_table;
     let fall_table = match ctx.fall_table {
         Some(t) => Some(t),
@@ -973,6 +980,7 @@ fn evaluation_view(
             fall_table,
             fall_rules: None,
             premium_model,
+            plan,
         },
     )?;
     let mut out = verdict.summary();
@@ -1120,6 +1128,9 @@ pub struct DeskOptions<'a> {
     pub evaluation_context: Option<&'a EvaluationContext<'a>>,
     pub pick_context: Option<&'a PickContext<'a>>,
     pub chain_expiry: Option<NaiveDate>,
+    /// the expiry the strategy library, the custom legs and the entry evaluator are built on (default: the
+    /// nearest, as before)
+    pub strategy_expiry: Option<NaiveDate>,
 }
 
 impl Default for DeskOptions<'_> {
@@ -1138,6 +1149,7 @@ impl Default for DeskOptions<'_> {
             evaluation_context: None,
             pick_context: None,
             chain_expiry: None,
+            strategy_expiry: None,
         }
     }
 }
@@ -1153,6 +1165,30 @@ fn base(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions, key: u128) -> Resul
 
 fn near_strikes(frame: &ChainFrame, expiry: NaiveDate, center: f64, each_side: i64, step: f64) -> Vec<f64> {
     frame.strikes(expiry).into_iter().filter(|n| (n - center).abs() <= each_side as f64 * step + 1e-9).collect()
+}
+
+/// The option chain's strikes beyond the ones in `view["chain"]`, for the page to show above and below them: the
+/// frame's other strikes and `far`, the strikes the broker sent outside the frame. Their IV and Greeks are worked out
+/// here, on a copy: the features, the models and the IV curve never see the far strikes.
+pub fn far_chain(frame: &ChainFrame, far: &[ChainRow], view: &Value, cfg: &Settings) -> Vec<Value> {
+    let Some(expiry) = view.get("chain_expiry").and_then(Value::as_str).and_then(dcore::clock::parse_date) else { return vec![] };
+    let shown: Vec<f64> =
+        view.get("chain").and_then(Value::as_array).into_iter().flatten().filter_map(|r| r.get("strike").and_then(Value::as_f64)).collect();
+    let mut rows: Vec<ChainRow> = frame.rows.iter().filter(|r| r.expiry == expiry).cloned().collect();
+    rows.extend(far.iter().filter(|r| r.expiry == expiry && frame.lookup(expiry, r.strike, r.kind).is_none()).cloned());
+    let wide = ChainFrame { ts: frame.ts, spot: frame.spot, rows, futures: frame.futures, vix: frame.vix, source: frame.source.clone() };
+    let strikes: Vec<f64> = wide.strikes(expiry).into_iter().filter(|k| !shown.contains(k)).collect();
+    if strikes.is_empty() {
+        return vec![];
+    }
+    let Ok(priced) = price_chain(&wide, cfg, Some(frame.ts), "black-76") else { return vec![] };
+    strikes
+        .into_iter()
+        .map(|k| {
+            json!({"strike": fnum(k), "upper": option_cell(&priced, expiry, k, Kind::Upper, None),
+                   "lower": option_cell(&priced, expiry, k, Kind::Lower, None)})
+        })
+        .collect()
 }
 
 /// Everything the desk page shows for one snapshot, with the page's inputs applied. `chain_expiry` picks the
@@ -1212,9 +1248,17 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
         _ => Value::Null,
     };
 
+    // The strategies are built on the chosen strategy expiry (the nearest unless the page picks another).
+    let sexp = match o.strategy_expiry {
+        Some(h) if h != expiry && priced.rows.contains_key(&h) && priced.taus.contains_key(&h) => h,
+        _ => expiry,
+    };
     let after_days = bounded_f("after days", &o.after_days, 0.0, 60.0)?;
     let mut lib_fp = Fingerprint::new("library");
     lib_fp.add(&frame_key).add(templates).add(&after_days.to_bits());
+    if sexp != expiry {
+        lib_fp.add(&date_iso(sexp));
+    }
     let library = LIBRARY_CACHE.get_or(lib_fp.finish(), || -> Result<_, String> {
         let (grid, table_grid) = view_grids(priced.frame.spot, 0.04, 121);
         let mut memo = (LegCurves::new(grid), LegCurves::new(table_grid));
@@ -1226,14 +1270,14 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                         Some((t, u)) => (t, *u),
                         None => (default, 1),
                     };
-                    library_view(key, template, units, priced, expiry, cfg, templates.contains_key(key), after_days, &mut memo)
+                    library_view(key, template, units, priced, sexp, cfg, templates.contains_key(key), after_days, &mut memo)
                 })
                 .collect(),
         ))
     })?;
     let mut strategies: Vec<Value> = (*library).clone();
     if let Some(c) = custom {
-        strategies.push(custom_view(c, priced, expiry, cfg, after_days));
+        strategies.push(custom_view(c, priced, sexp, cfg, after_days));
     }
 
     let bars = o.volatility_bars.filter(|b| !b.is_empty());
@@ -1285,6 +1329,7 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                 .add(&ctx.key)
                 .add(&bar_keys.of(ctx.bars))
                 .add(&ctx.holding)
+                .add(&ctx.levels)
                 .add(&ctx.paths)
                 .add(&ctx.hard)
                 .add(&ctx.book)
@@ -1293,14 +1338,17 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                 .add(&custom)
                 .add(&events_key)
                 .add(&regime_name);
+            if sexp != expiry {
+                f.add(&date_iso(sexp));
+            }
             let key = f.finish();
             let v = cached_view(key, || {
-                evaluation_view(priced, expiry, Some(ctx), Some(templates), custom, cfg, o.events, regime_name)
+                evaluation_view(priced, sexp, Some(ctx), Some(templates), custom, cfg, o.events, regime_name)
                     .map(|v| v.unwrap_or(Value::Null))
             })?;
             (!v.is_null()).then_some(v)
         }
-        ctx => evaluation_view(priced, expiry, ctx, Some(templates), custom, cfg, o.events, regime_name)?,
+        ctx => evaluation_view(priced, sexp, ctx, Some(templates), custom, cfg, o.events, regime_name)?,
     };
 
     let picks = match o.pick_context {
@@ -1355,6 +1403,8 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
     m.insert("summary".into(), json!(summary_text(&feats)));
     m.insert("caution".into(), json!(CAUTION));
     m.insert("chain".into(), Value::Array(chain));
+    m.insert("strategy_expiry".into(), json!(date_iso(sexp)));
+    m.insert("strategy_days_to_expiry".into(), fnum(priced.taus[&sexp] * cfg.year_days));
     m.insert("chain_expiry".into(), json!(date_iso(chain_expiry)));
     m.insert("chain_days_to_expiry".into(), fnum(chain_feats.days_to_expiry));
     m.insert("chain_central_strike".into(), fnum(chain_center));

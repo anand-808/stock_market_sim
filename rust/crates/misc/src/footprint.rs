@@ -4,8 +4,9 @@
 //! Each tick's new volume (cumulative now minus cumulative before) is put at the last traded price and
 //! classified by the quote that stood before the tick (Lee-Ready): at or above the ask is a buy, at or below
 //! the bid a sell, in between by the side of the mid, and at the mid (or with no quote) by the tick rule.
-//! Base bars are one minute; any timeframe and row size are built from them when asked. Everything is held
-//! in memory.
+//! Base bars are one minute; any timeframe and row size are built from them when asked. Bars are held in
+//! memory and, once a recording folder is set, each closed one-minute bar is also appended to that day's
+//! file (see [`FootprintBook::record_to`]), so a restart keeps the day and the history can train a model.
 
 use chrono::{Duration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike};
 use dcore::num::{py_floordiv, py_max, py_min, py_round, py_round0, py_sum};
@@ -13,6 +14,8 @@ use dcore::pyrand::PyRandom;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::io::{BufRead, Write as _};
+use std::path::{Path, PathBuf};
 
 /// NSE price step for options and futures.
 pub const TICK: f64 = 0.05;
@@ -221,6 +224,115 @@ struct Instrument {
     last_side: i32,
     ticks: i64,
     last_ts: Option<Stamp>,
+    /// start of the newest bar already written to the recording (bars up to it are on disk)
+    written: Option<NaiveDateTime>,
+    /// the day the cumulative delta counts from, and its value after the last written bar
+    cum_day: Option<NaiveDate>,
+    cum_delta: f64,
+}
+
+/// The recording file of one day.
+pub fn day_file(dir: &Path, day: NaiveDate) -> PathBuf {
+    dir.join(format!("footprint-{}.jsonl", dcore::clock::date_iso(day)))
+}
+
+/// A volume as a whole number when it is one (keeps the files small).
+fn qty_json(x: f64) -> Value {
+    if x.fract() == 0.0 && x.abs() < 1e15 {
+        json!(x as i64)
+    } else {
+        json!(py_round(x, 2))
+    }
+}
+
+/// The record of a closed one-minute bar: OHLC, volume, buy and sell volume, delta, the day's cumulative
+/// delta, POC, value area, the diagonal imbalances (3 to 1) and stacks of 3 or more as the tab draws them,
+/// whether the high and low are unfinished auctions, and every traded price as [price, sell, buy].
+fn bar_record(code: &str, symbol: &str, bar: &Bar, cum_delta: f64) -> Value {
+    let c = candle(bar, TICK, 3.0, 3);
+    let mut levels: Vec<(f64, f64, f64)> =
+        bar.levels.0.iter().filter(|(_, v)| v[0] > 0.0 || v[1] > 0.0).map(|(k, v)| (py_round(*k as f64 * TICK, 2), v[0], v[1])).collect();
+    levels.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let buy: f64 = levels.iter().map(|l| l.2).sum();
+    let sell: f64 = levels.iter().map(|l| l.1).sum();
+    json!({
+        "code": code, "symbol": symbol, "t": bar.start.iso(),
+        "o": bar.o, "h": bar.h, "l": bar.low, "c": bar.c,
+        "vol": qty_json(buy + sell), "buy": qty_json(buy), "sell": qty_json(sell), "delta": qty_json(buy - sell),
+        "cum_delta": qty_json(cum_delta), "poc": c.poc, "va_high": c.va_high, "va_low": c.va_low,
+        "imb_buy": c.levels.iter().filter(|l| l.bi).count(), "imb_sell": c.levels.iter().filter(|l| l.si).count(),
+        "stacks": c.stacks.iter().map(|s| json!([s.side, s.high, s.low])).collect::<Vec<_>>(),
+        "unfinished_high": c.unfinished_high, "unfinished_low": c.unfinished_low,
+        "levels": levels.iter().map(|(p, s, b)| json!([p, qty_json(*s), qty_json(*b)])).collect::<Vec<_>>(),
+    })
+}
+
+/// The record of the instrument's newest bar if it is not written yet (and marks it written).
+fn record_last(inst: &mut Instrument) -> Option<(NaiveDate, String)> {
+    let bar = inst.bars.back()?;
+    let start = bar.start.instant();
+    if inst.written.is_some_and(|w| w >= start) {
+        return None;
+    }
+    let day = bar.start.date();
+    if inst.cum_day != Some(day) {
+        inst.cum_day = Some(day);
+        inst.cum_delta = 0.0;
+    }
+    let delta: f64 = bar.levels.0.iter().map(|(_, v)| v[1] - v[0]).sum();
+    inst.cum_delta += delta;
+    inst.written = Some(start);
+    let line = serde_json::to_string(&bar_record(&inst.code, &inst.symbol, bar, inst.cum_delta)).ok()?;
+    Some((day, line))
+}
+
+/// Append records to their days' files, one line each.
+fn append_lines(dir: &Path, lines: Vec<(NaiveDate, String)>) {
+    let mut by_day: Vec<(NaiveDate, String)> = vec![];
+    for (day, line) in lines {
+        match by_day.iter_mut().find(|(d, _)| *d == day) {
+            Some((_, text)) => {
+                text.push_str(&line);
+                text.push('\n');
+            }
+            None => by_day.push((day, line + "\n")),
+        }
+    }
+    for (day, text) in by_day {
+        let path = day_file(dir, day);
+        let res = std::fs::OpenOptions::new().create(true).append(true).open(&path).and_then(|mut f| f.write_all(text.as_bytes()));
+        if let Err(e) = res {
+            log::error!("footprint recording: cannot write {}: {e}", path.display());
+        }
+    }
+}
+
+/// Gzip the recordings of days before `today` (`footprint-DAY.jsonl` -> `footprint-DAY.jsonl.gz`); a day's
+/// text shrinks about tenfold. Python reads either with `gzip.open` or `pandas.read_json(lines=True)`.
+pub fn compact_old_days(dir: &Path, today: NaiveDate) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let today_name = day_file(dir, today);
+    for e in entries.flatten() {
+        let path = e.path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !(name.starts_with("footprint-") && name.ends_with(".jsonl")) || path == today_name {
+            continue;
+        }
+        let gz = path.with_extension("jsonl.gz");
+        let res = (|| -> std::io::Result<()> {
+            let data = std::fs::read(&path)?;
+            // a day recorded in two goes appends a second gzip member: gzip readers read them as one file
+            let f = std::fs::OpenOptions::new().create(true).append(true).open(&gz)?;
+            let mut enc = flate2::write::GzEncoder::new(f, flate2::Compression::new(6));
+            enc.write_all(&data)?;
+            enc.finish()?.sync_all()?;
+            std::fs::remove_file(&path)?;
+            Ok(())
+        })();
+        if let Err(err) = res {
+            log::error!("footprint recording: cannot gzip {}: {err}", path.display());
+        }
+    }
 }
 
 fn minute(ts: &Stamp) -> Stamp {
@@ -373,6 +485,8 @@ impl InstrumentInfo {
 struct BookState {
     inst: Vec<Instrument>,
     index: HashMap<String, usize>,
+    /// where closed one-minute bars are recorded, one file a day
+    record_dir: Option<PathBuf>,
 }
 
 /// Collects ticks into one-minute footprint bars and serves footprint candles.
@@ -394,8 +508,10 @@ impl FootprintBook {
         if code.is_empty() || ltp <= 0.0 {
             return;
         }
+        let mut lines: Vec<(NaiveDate, String)> = vec![];
         let mut guard = self.state.lock();
         let st = &mut *guard;
+        let record_dir = st.record_dir.clone();
         let i = match st.index.get(code) {
             Some(&i) => {
                 if !symbol.is_empty() {
@@ -415,6 +531,9 @@ impl FootprintBook {
                     last_side: 0,
                     ticks: 0,
                     last_ts: None,
+                    written: None,
+                    cum_day: None,
+                    cum_delta: 0.0,
                 });
                 st.index.insert(code.to_string(), st.inst.len() - 1);
                 st.inst.len() - 1
@@ -443,6 +562,11 @@ impl FootprintBook {
             if same {
                 inst.bars.back_mut().unwrap().add_price(ltp);
             } else {
+                if record_dir.is_some() {
+                    if let Some(line) = record_last(inst) {
+                        lines.push(line);
+                    }
+                }
                 inst.bars.push_back(Bar::new(start, ltp, ltp, ltp, ltp));
                 while inst.bars.len() > MAX_BASE_BARS {
                     inst.bars.pop_front();
@@ -465,6 +589,112 @@ impl FootprintBook {
         }
         inst.ticks += 1;
         inst.last_ts = Some(ts);
+        drop(guard);
+        if let Some(dir) = record_dir {
+            append_lines(&dir, lines);
+        }
+    }
+
+    // ---- recording ----------------------------------------------------------------------------
+
+    /// Record every closed one-minute bar to `dir`, one JSON-lines file a day (`footprint-YYYY-MM-DD.jsonl`),
+    /// and load today's bars back from it, so a restart loses at most the minute in progress. Earlier days'
+    /// files are gzipped. Returns the number of bars loaded.
+    pub fn record_to(&self, dir: &Path, today: NaiveDate) -> usize {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            log::error!("footprint recording off: cannot make {}: {e}", dir.display());
+            return 0;
+        }
+        compact_old_days(dir, today);
+        let loaded = self.load_day(dir, today);
+        self.state.lock().record_dir = Some(dir.to_path_buf());
+        loaded
+    }
+
+    /// Write the newest bar of each instrument once its minute is over (`grace_s` seconds after it ended), so
+    /// a quiet instrument's last bar is saved without waiting for its next tick. The server's beat calls this.
+    pub fn flush_closed(&self, now: &Stamp, grace_s: i64) -> usize {
+        let mut lines = vec![];
+        let dir = {
+            let mut st = self.state.lock();
+            let Some(dir) = st.record_dir.clone() else { return 0 };
+            for inst in st.inst.iter_mut() {
+                let Some(bar) = inst.bars.back() else { continue };
+                if now.micros_since(&bar.start) >= (60 + grace_s) * 1_000_000 {
+                    if let Some(line) = record_last(inst) {
+                        lines.push(line);
+                    }
+                }
+            }
+            dir
+        };
+        let n = lines.len();
+        append_lines(&dir, lines);
+        n
+    }
+
+    /// Put the bars of `day`'s recording back in the book (instruments it does not hold yet, or bars older
+    /// than the ones it holds). Their volume baseline is left unset, so the first tick after a restart only
+    /// sets it and is not counted twice.
+    pub fn load_day(&self, dir: &Path, day: NaiveDate) -> usize {
+        let path = day_file(dir, day);
+        let Ok(f) = std::fs::File::open(&path) else { return 0 };
+        let mut n = 0;
+        let mut guard = self.state.lock();
+        let st = &mut *guard;
+        for line in std::io::BufReader::new(f).lines() {
+            let Ok(line) = line else { break };
+            let Ok(v) = serde_json::from_str::<Value>(&line) else { continue }; // a half-written last line
+            let (Some(code), Some(t)) = (v["code"].as_str(), v["t"].as_str().and_then(Stamp::parse)) else { continue };
+            let num = |k: &str| v[k].as_f64();
+            let (Some(o), Some(h), Some(low), Some(c)) = (num("o"), num("h"), num("l"), num("c")) else { continue };
+            let i = match st.index.get(code) {
+                Some(&i) => i,
+                None => {
+                    st.inst.push(Instrument {
+                        code: code.to_string(),
+                        symbol: v["symbol"].as_str().unwrap_or(code).to_string(),
+                        bars: Default::default(),
+                        last_cum: None,
+                        last_ltp: None,
+                        last_bid: None,
+                        last_ask: None,
+                        last_side: 0,
+                        ticks: 0,
+                        last_ts: None,
+                        written: None,
+                        cum_day: None,
+                        cum_delta: 0.0,
+                    });
+                    st.index.insert(code.to_string(), st.inst.len() - 1);
+                    st.inst.len() - 1
+                }
+            };
+            let inst = &mut st.inst[i];
+            if inst.bars.back().is_some_and(|b| b.start.instant() >= t.instant()) {
+                continue; // already held (a line written twice, or the book has newer bars)
+            }
+            let mut bar = Bar::new(t, o, h, low, c);
+            for lv in v["levels"].as_array().into_iter().flatten() {
+                let (Some(p), Some(sell), Some(buy)) = (lv[0].as_f64(), lv[1].as_f64(), lv[2].as_f64()) else { continue };
+                let cell = bar.levels.cell(key(p));
+                cell[0] += sell;
+                cell[1] += buy;
+            }
+            inst.bars.push_back(bar);
+            while inst.bars.len() > MAX_BASE_BARS {
+                inst.bars.pop_front();
+            }
+            inst.written = Some(t.instant());
+            inst.cum_day = Some(t.date());
+            inst.cum_delta = v["cum_delta"].as_f64().unwrap_or(inst.cum_delta);
+            inst.last_ltp = Some(c);
+            if inst.last_ts.is_none_or(|x| x < t) {
+                inst.last_ts = Some(t);
+            }
+            n += 1;
+        }
+        n
     }
 
     // ---- output -----------------------------------------------------------------------------

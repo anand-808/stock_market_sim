@@ -16,6 +16,9 @@
   try { Object.assign(st, JSON.parse(localStorage.getItem(STORE) || "{}")); } catch (e) { /* ignore */ }
   const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } };
   let data = null, timer = null, busy = false, offset = 19800, priceLines = [];
+  // Another instrument (an option, a stock or an index from the search or the chain) instead of Nifty 50.
+  let inst = null;
+  const INTERVAL = { 1: "1minute", 5: "5minute", 15: "15minute", 60: "60minute", D: "1day" };
 
   // ---------------------------------------------------------------- indicators
 
@@ -232,7 +235,7 @@
     }
     const last = bars[bars.length - 1];
     byId("chart-legend").textContent = last
-      ? `Nifty 50 · ${st.tf === "D" ? "daily" : st.tf + "-minute"} · last ${last.c.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+      ? `${inst ? inst.name : "Nifty 50"} · ${st.tf === "D" ? "daily" : st.tf + "-minute"} · last ${last.c.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
       : "No bars yet.";
     if (fit) { main.timeScale().fitContent(); lower.timeScale().fitContent(); }
   }
@@ -242,8 +245,9 @@
     busy = true;
     const pill = byId("chart-status");
     try {
+      if (inst) { await loadInstrument(fit); return; }
       const rule = st.bt ? `&rule=${encodeURIComponent(st.bt)}` : "";
-      const res = await fetch(`/data/chart?days=${st.days}${rule}`, { cache: "no-store" });
+      const res = await fetch(`/data/chart?days=${Math.min(st.days, 20)}${rule}`, { cache: "no-store" });
       const body = await res.json();
       if (res.status === 401 && body.login) { window.location.href = "/login"; return; }
       if (!res.ok || body.error) throw new Error(body.error || res.statusText);
@@ -270,6 +274,94 @@
     }
   }
 
+  // ---------------------------------------------------------------- another instrument
+
+  const GROWW_NIFTY = "https://groww.in/charts/indices/nifty";
+  function growwLink(spec) {
+    if (spec.kind === "option" && /NIFTY/i.test(spec.underlying || spec.name || "") && !/BANK|FIN|MID/i.test(spec.underlying || spec.name || "")) {
+      return "https://groww.in/options/nifty";
+    }
+    if (spec.kind === "index") return GROWW_NIFTY;
+    return "https://groww.in/search?q=" + encodeURIComponent(spec.symbol || spec.name || "");
+  }
+  function tvLink(spec) {
+    const sym = String(spec.symbol || "").replace(/[^A-Za-z0-9_&-]/g, "");
+    return spec.kind === "stock" && sym ? `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(sym)}`
+      : "https://www.tradingview.com/chart/?symbol=NSE%3ANIFTY";
+  }
+  function isNiftyOptionSpec(spec) {
+    return spec && spec.kind === "option" && spec.expiry && spec.strike !== null && spec.option_type &&
+      (!window.deskTrade || window.deskTrade.isNiftyOption(spec));
+  }
+
+  function drawHead() {
+    const bar = byId("chart-inst-bar");
+    byId("chart-title").textContent = inst ? inst.name : "Nifty 50";
+    byId("chart-sub").hidden = !!inst;
+    bar.hidden = !inst;
+    // Algo overlays belong to the Nifty chart only.
+    byId("chart-bt").closest(".inp").hidden = !!inst;
+    byId("chart-shadow").closest(".inp").hidden = !!inst;
+    if (!inst) {
+      byId("chart-groww").href = GROWW_NIFTY;
+      return;
+    }
+    const tradable = isNiftyOptionSpec(inst);
+    byId("chart-buy").hidden = !tradable;
+    byId("chart-sell").hidden = !tradable;
+    byId("chart-inst-note").textContent = tradable
+      ? "Buy or Sell opens the order gateway: the desk's verdict, a suggested stop and target, then the simulator or Groww."
+      : `The simulator and the order gateway trade ${(window.deskTrade && window.deskTrade.desk && window.deskTrade.desk.label) || "Nifty"} options on this desk; for this one the chart and the Groww link are here.`;
+    byId("chart-groww").href = growwLink(inst);
+    byId("chart-tv").href = tvLink(inst);
+  }
+
+  async function loadInstrument(fit) {
+    const pill = byId("chart-status");
+    const q = new URLSearchParams();
+    if (inst.code) q.set("code", inst.code);
+    if (inst.expiry) q.set("expiry", inst.expiry);
+    if (inst.strike !== null && inst.strike !== undefined) q.set("strike", String(inst.strike));
+    if (inst.option_type) q.set("option_type", inst.option_type);
+    q.set("name", inst.name || "");
+    q.set("days", String(st.days));
+    q.set("interval", INTERVAL[st.tf] || "5minute");
+    const res = await fetch(`/data/instrument_chart?${q}`, { cache: "no-store" });
+    const body = await res.json();
+    if (res.status === 401 && body.login) { window.location.href = "/login"; return; }
+    if (!res.ok || body.error) throw new Error(body.error || res.statusText);
+    data = { bars: body.bars || [], markers: [], levels: [], backtest: [] };
+    offset = Number(body.tz_offset_seconds || 19800);
+    byId("chart-note").textContent = body.note || "";
+    pill.textContent = data.bars.length ? `Source: ${body.source || "broker"}` : "No data";
+    draw(fit);
+  }
+
+  function openInstrument(spec) {
+    if (!spec || (spec.kind === "index" && /^NIFTY( 50)?$/i.test(spec.name || spec.symbol || ""))) {
+      inst = null;
+    } else {
+      inst = Object.assign({}, spec);
+    }
+    data = null;
+    if (inst && st.tf === 1 && st.days > 5) st.days = 5;
+    syncControls();
+    drawHead();
+    candles.setData([]);
+    load(true);
+  }
+  window.deskCharts = { open: openInstrument };
+
+  byId("chart-back").addEventListener("click", () => openInstrument(null));
+  const trade = (side) => {
+    if (!inst || !window.deskTrade) return;
+    const kind = String(inst.option_type).toUpperCase() === "CE" ? "U" : "L";
+    window.deskTrade.openGateway({ title: `${side === "direct" ? "Buy" : "Sell"} ${inst.name}`, source: "chart",
+      legs: [{ kind, side, strike: Number(inst.strike), expiry: inst.expiry, units: 1, entry: 0, entry_iv: null }] });
+  };
+  byId("chart-buy").addEventListener("click", () => trade("direct"));
+  byId("chart-sell").addEventListener("click", () => trade("inverse"));
+
   // ---------------------------------------------------------------- controls
 
   const press = (groupId, attr, value) => byId(groupId).querySelectorAll("button").forEach((b) =>
@@ -293,6 +385,7 @@
   }
   byId("chart-bt").addEventListener("change", (e) => { st.bt = e.target.value; keep(); load(false); });
   syncControls();
+  drawHead();
 
   function onPage() { return app.dataset.current === "charts" && !document.hidden; }
   function schedule() {

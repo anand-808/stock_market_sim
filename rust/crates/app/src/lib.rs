@@ -8,6 +8,7 @@ pub mod state;
 pub mod live;
 pub mod groww_orders;
 pub mod simlab;
+pub mod journal;
 pub mod background;
 pub mod pages;
 pub mod session;

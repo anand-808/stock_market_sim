@@ -405,9 +405,75 @@ Telegram gets one line per book in the 15:35 report.
 * 14 Dec 2026: BTST v2 (entry 15:00-15:30, out by 09:30; last hour, 4-hour zones, Fibonacci, global/events/crisis,
   streaks) tested and deployed as separate live books (p2v2, p3v2, p4v2, p5v). Results in BTST_V2_RESULTS.md.
 
+## 15 Dec 2026: exits and BTST risk after the first two live days
+
+- Multi-day positions now take their profit target and stop on the position's P and L all day (minute step and half-minute
+  check); the expiry-day close is the time exit when neither was reached. Until now the target was looked at only at 15:28
+  (the backtest's rule), so the strangle of 14 Dec ran past its Rs 3,250 target to expiry.
+- No position waits for options below Rs 1: it closes when every option in it is at Rs 1 or less, and a sold option is never
+  booked as bought back below Rs 1.
+- Test of the change (`python tools/run_multiday_exit_test.py`, same trades, minute path on the estimator): the all-day target
+  wins more often but made less. Profiles 2 and 4's setting: 2021-25 Rs 2,13,104 -> 1,47,824, 2026 to 7 Aug 29,513 -> 744,
+  test -4,514 -> -8,184; deepest fall 2021-25 -60,455 -> -45,237. Changed anyway at the user's request. The models are still
+  trained on results with the close-only target.
+- BTST: sized at 2%, but one lot may risk up to 3% (Rs 7,500). BTST v2 2020-25 Rs 7,68,214 -> 8,75,807 (deepest fall -96,413 ->
+  -60,743), 2026 to 7 Aug -28,090 -> 85,673, test 9,719 -> 41,793. The first BTST model: 5,52,445 -> 6,52,718, -29,379 ->
+  -66,760, 3,929 -> 10,979. Up to 4% added 22 v2 trades that lost Rs 28,053 together.
+- Live bars no longer stop at 15:24 (FULL_DAY, 370 bars, counted as a complete day for today too): the 15:25 BTST v2 slot and
+  the multi-day "close" slot run.
+- Nothing is bought or sold after the 15:28 minute: the multi-day "close" entry and the expiry-day time exit moved from 15:28
+  to 15:27, later checks wait for the next session (only a position whose time is over and had no price is still closed).
+
+### Multi-day model retrained on the live exits (15 Dec 2026): not adopted
+
+- `python/tools/run_multiday_retrain.py outcomes | fit | report` (data/lab/multiday_retrain.json): 366,345 lab cases walked minute by
+  minute with the live exits (estimator path pulled to each day's real option closes; with the old exits it agrees with the lab,
+  correlation 0.90), then five networks per target, walk-forward 2021-26, both booked on the live exits.
+- Ranking of trades (rank correlation with the result) is lower for the new model in every period: 0.113 / 0.129 / 0.154 against
+  0.144 / 0.155 / 0.181 (2021-25 / 2026 to 7 Aug / test).
+- Net, old -> new, bar 0 (Profile 5): 2021-25 Rs 1,81,957 -> 2,17,155; 2026 to 7 Aug 18,177 -> 1,904; test 6,535 -> -25,391.
+  Bar 0.25 (Profiles 2 and 4): 88,344 -> 29,984; 5,068 -> 26,898; -6,462 -> 6,422. Single networks swing more than the difference.
+- The desk keeps its current model. On these prices the all-day target itself costs less than the first test showed (five networks,
+  2021-25): bar 0 Rs 2,03,121 -> 1,81,957, bar 0.25 1,29,720 -> 88,344.
+
+### Multi-day model: a second try to beat it, 15 Dec 2026 (not adopted, live model unchanged)
+
+`python/tools/run_multiday_tune.py`: 21 recipes (strategy as a category, recent results per strategy, weight on trades one lot fits,
+live exits, several exits at once, network sizes, LightGBM) and 6 blends, five networks each, scored on 2021-25 only. Chosen there:
+"several exits", picking only from trades whose lot fits the 2% limit. Then ten fresh networks each, 2026 read once for this choice
+(book net, both trading as often as the live model does at that bar; data/lab/multiday_tune.json):
+
+| | 2021-25 | 1 Jan-7 Aug 2026 | Test (10 Aug-11 Dec) |
+|---|---|---|---|
+| Live recipe, like bar 0 | 3,05,949 | 13,608 | 8,359 |
+| Chosen, like bar 0 | 2,01,335 | -16,799 | 19,109 |
+| Live recipe, like bar 0.25 | 1,32,251 | -7,587 | 2,420 |
+| Chosen, like bar 0.25 | 2,15,464 | -3,847 | 9,146 |
+
+- Over every 2026 signal the chosen one earns Rs 216 less a signal at bar 0 (95%: -711 to 239) and Rs 82 less at bar 0.25 (-902 to
+  429). Its 2021-25 lead at bar 0 (332,307 against 196,127 in the search) was gone with fresh networks: the choice was luck.
+- Networks trained alike differ a lot: the live recipe's ten made 1,44,727 to 3,03,306 in 2021-25 at bar 0.
+- Strategy as a category ranks better (0.205 against 0.173 within a minute) but did not make more money.
+- 2026 has now been used for this choice too. The next honest test is live paper trades.
+
+### The second multi-day model is live in every book (15 Dec 2026, the user's decision)
+
+After the comparison above the user chose the new model for all profiles that trade multi-day (2, 3, 4 and 5). It is
+`trained/algo_models/multiday_v2` (`run_multiday_tune.py live`: ten networks, four kinds of exit, every case to 11 Dec 2026); the
+first one stays in the repository as `multiday` and for the golden tests. To go back: `MULTIDAY_MODEL` and `MULTIDAY_BAR` in
+algo_live.rs, and the "lot within 2% first" filter in `take`. Bar 0.31 in Profiles 2 and 4 (as often as the first model above 0.25),
+0 in Profiles 3 and 5. With the desk's rules, multi-day alone, walk-forward (first -> second):
+
+| | 2021-25 | 1 Jan-7 Aug 2026 | Test |
+|---|---|---|---|
+| Profiles 2 and 4 | 1,32,251 -> 2,17,787 | -7,587 -> -3,847 | 2,420 -> 6,841 |
+| Profile 5 | 3,05,949 -> 2,39,859 | 13,608 -> 7,766 | 8,359 -> 9,170 |
+| Profile 3 (hedged only) | -874 (1 trade) -> -59,857 (54) | 0 -> 10,898 (7) | 0 -> 12,093 (3) |
+
 ## Bank Nifty (branch `banknifty`, started 14 Dec 2026 03:40 IST; plan in BANKNIFTY_PLAN.md)
 
 User rule: all of this on the local branch `banknifty` only; nothing on main, nothing pushed, nothing deployed.
+(15 Dec 2026: the user asked for the branch to be pushed to GitHub; still nothing on main, nothing deployed.)
 
 ### Phase A: one process, one underlying
 `optionselling/underlyings.py`: `OPTIONSELLING_UNDERLYING=banknifty` (default `nifty`) switches lot (30), strike

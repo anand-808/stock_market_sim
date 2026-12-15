@@ -9,7 +9,7 @@ use dcore::clock::{date_iso, dt_iso, is_operating_day, localize, session_bounds}
 use dcore::model::finite;
 use dcore::private_files::{broker_file, write_private};
 use dcore::{ChainFrame, ChainRow, Dt, Holidays, Kind, Settings};
-use feeds::feeds::{available_brokers, BrokerError, BROKER_SPECS};
+use feeds::feeds::{available_brokers, BrokerError, ChainExtra, BROKER_SPECS};
 use feeds::groww::GrowwOptions;
 use misc::util::{format_g, py_str};
 use quant::util::Bar;
@@ -72,6 +72,66 @@ impl TickSnap {
 }
 
 /// The chain with the stream's latest prices laid over it.
+/// `frame` with the far strikes (beyond the window the models read) that SimLab's open legs and pending GTTs are on, so
+/// those are marked and triggered at their own price too, and the ones a new order names (`order`, raw legs). The frame
+/// itself when there are none.
+pub fn with_far_legs(frame: &Arc<ChainFrame>, feed: &dyn DeskFeed, lab: &sim::simlab::SimulationSession, order: &[Value]) -> Arc<ChainFrame> {
+    let open = lab.positions.iter().flat_map(|p| &p.legs).filter(|l| l.status.as_str() == "open").map(|l| (l.expiry, l.strike, l.kind));
+    let pending = lab.gtts.iter().filter(|g| g.status == "pending").flat_map(|g| &g.legs).chain(order).filter_map(sim::simlab::leg_contract);
+    let mut rows: Vec<ChainRow> = vec![];
+    for (expiry, strike, kind) in open.chain(pending) {
+        if frame.lookup(expiry, strike, kind).is_some() || rows.iter().any(|r| (r.expiry, r.strike, r.kind) == (expiry, strike, kind)) {
+            continue;
+        }
+        if let Some(x) = feed.chain_extra(expiry) {
+            rows.extend(x.far.iter().find(|r| r.strike == strike && r.kind == kind).cloned());
+        }
+    }
+    if rows.is_empty() {
+        return frame.clone();
+    }
+    let mut out = (**frame).clone();
+    out.rows.extend(rows);
+    Arc::new(out)
+}
+
+/// The page's extras on a view's option chain: the strikes beyond the usual ones (`chain_far`) and, where the broker
+/// gives the day before's numbers, each option's change on the day in percent, price (`day_change_pct`) and OI
+/// (`day_oi_change_pct`).
+pub fn add_chain_extras(view: &mut Value, frame: &ChainFrame, extra: Option<(&ChainExtra, &TickSnap)>, cfg: &Settings) {
+    let far = match extra {
+        Some((x, snap)) => {
+            let f = Arc::new(ChainFrame { rows: x.far.clone(), ..frame.clone() });
+            overlay_live_ticks(&f, snap, frame.ts).rows.clone()
+        }
+        None => vec![],
+    };
+    let more = rank::desk::far_chain(frame, &far, view, cfg);
+    let Some(m) = view.as_object_mut() else { return };
+    m.insert("chain_far".into(), Value::Array(more));
+    let Some((x, _)) = extra else { return };
+    for part in ["chain", "chain_far"] {
+        for row in m.get_mut(part).and_then(Value::as_array_mut).into_iter().flatten() {
+            let Some(strike) = row.get("strike").and_then(Value::as_f64) else { continue };
+            for (side, kind) in [("upper", Kind::Upper), ("lower", Kind::Lower)] {
+                let key = (dcore::model::strike_key(strike), kind);
+                let Some(cell) = row.get_mut(side).and_then(Value::as_object_mut) else { continue };
+                let now = |k: &str| cell.get(k).and_then(Value::as_f64);
+                let price = now("ltp").filter(|v| *v > 0.0).zip(x.prev_close.get(&key)).map(|(v, b)| (v - b) / b * 100.0);
+                let oi = now("oi").zip(x.prev_oi.get(&key)).map(|(v, b)| (v - b) / b * 100.0);
+                cell.extend([("day_change_pct", price), ("day_oi_change_pct", oi)].into_iter().filter_map(|(k, v)| Some((k.to_string(), json!(v?)))));
+            }
+        }
+    }
+}
+
+/// `evaluate.levels`: the order gateway's SL and target, to judge the order on.
+pub fn order_levels(evaluate: Option<&Value>) -> Option<(f64, f64)> {
+    let l = evaluate?.get("levels")?;
+    let (sl, target) = (l.get("sl_gd")?.as_f64()?, l.get("target_gd")?.as_f64()?);
+    (sl < 0.0 && target > 0.0).then_some((sl, target))
+}
+
 pub fn overlay_live_ticks(frame: &Arc<ChainFrame>, snap: &TickSnap, now: Dt) -> Arc<ChainFrame> {
     if snap.ticks.is_empty() {
         return frame.clone();
@@ -636,7 +696,7 @@ impl DeskState {
             let st = &mut *g;
             if st.simlab.live_mode {
                 if let Some(lf) = st.live_frame.clone() {
-                    let overlaid = overlay_live_ticks(&lf, snap, now);
+                    let overlaid = overlay_live_ticks(&with_far_legs(&lf, &**feed, &st.simlab, &[]), snap, now);
                     let prev_open = open_legs(&st.simlab);
                     if let Err(e) = st.simlab.sync_live_frame(overlaid, Some(&self.cfg)) {
                         return Err(crate::simlab::lab_err(e));
@@ -762,6 +822,7 @@ impl DeskState {
         evaluate: Option<&Value>,
         force_refresh: bool,
         chain_expiry: Option<NaiveDate>,
+        strategy_expiry: Option<NaiveDate>,
     ) -> Result<Value, DeskError> {
         let broker_info = self.broker_status_view();
         let feed = self.inner.lock().live_feed.clone();
@@ -774,18 +835,22 @@ impl DeskState {
         let mut force = force_refresh;
         let fetched: Result<(Arc<ChainFrame>, Option<Arc<ChainFrame>>), BrokerError> = (|| {
             // A later expiry the page picked is fetched with the nearest ones until another is picked.
-            let wanted: BTreeSet<NaiveDate> = chain_expiry.into_iter().collect();
+            // (the strategy expiry the Strategies page picked is fetched the same way)
+            let wanted: BTreeSet<NaiveDate> = chain_expiry.into_iter().chain(strategy_expiry).collect();
             if let Some(have_set) = feed.extra_expiries() {
                 if wanted != have_set {
-                    feed.set_extra_expiries(wanted);
+                    feed.set_extra_expiries(wanted.clone());
                     let have = {
                         let g = self.inner.lock();
-                        match (&g.live_frame, chain_expiry) {
-                            (Some(f), Some(e)) => f.expiries().contains(&e),
-                            _ => false,
+                        match &g.live_frame {
+                            Some(f) => {
+                                let got = f.expiries();
+                                wanted.iter().all(|e| got.contains(e))
+                            }
+                            None => false,
                         }
                     };
-                    force = force || (chain_expiry.is_some() && !have);
+                    force = force || (!wanted.is_empty() && !have);
                 }
             }
             let stale = {
@@ -840,7 +905,7 @@ impl DeskState {
         };
         let eval_key = evaluate.and_then(|e| e.get("key")).filter(|k| dcore::pyjson::truthy(k)).map(py_str);
         let eval_holding = evaluate.and_then(|e| e.get("holding")).map(py_str).unwrap_or_else(|| "intraday".into());
-        let eval_ctx = eval_key.as_deref().map(|k| EvaluationContext { key: Some(k), bars: &bars, holding: Some(&eval_holding), news: &news_items, ..Default::default() });
+        let eval_ctx = eval_key.as_deref().map(|k| EvaluationContext { key: Some(k), bars: &bars, holding: Some(&eval_holding), news: &news_items, levels: order_levels(evaluate), ..Default::default() });
         let flag = |k: &str| picker.and_then(|p| p.get(k)).map(dcore::pyjson::truthy).unwrap_or(false);
         let pick_ctx = PickContext { bars: &bars, rank: flag("rank"), suggest: flag("suggest"), news: &news_items, ..Default::default() };
         let o = DeskOptions {
@@ -855,9 +920,14 @@ impl DeskState {
             evaluation_context: eval_ctx.as_ref(),
             pick_context: Some(&pick_ctx),
             chain_expiry,
+            strategy_expiry,
             ..Default::default()
         };
         let mut view = desk_view(&frame, use_cfg, &o).map_err(bad)?;
+        let shown = view.get("chain_expiry").and_then(Value::as_str).and_then(dcore::clock::parse_date);
+        let extra = shown.and_then(|e| feed.chain_extra(e));
+        let snap = TickSnap::of(&*feed);
+        add_chain_extras(&mut view, &frame, extra.as_deref().map(|x| (x, &snap)), use_cfg);
         let later = match feed.available_expiries(&now) {
             Some(Ok(l)) => l,
             _ => vec![],

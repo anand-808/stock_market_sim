@@ -181,9 +181,14 @@ fn server_serves_page_and_assets() {
     let d = Running::start(FakeDesk::new(), None, ServerOptions::default());
     let a = get(d.port, "/", None);
     assert!(a.code == 200 && a.header("Content-Type").unwrap().starts_with("text/html"));
-    assert!(String::from_utf8_lossy(&a.body).contains("Option selling desk"));
+    assert!(String::from_utf8_lossy(&a.body).contains("Option Desk"));
     assert_eq!(get(d.port, "/app.js", None).code, 200);
     assert_eq!(get(d.port, "/style.css", None).code, 200);
+    for (path, ctype) in [("/logo.svg", "image/svg+xml"), ("/favicon.svg", "image/svg+xml"), ("/apple-touch-icon.png", "image/png"),
+                          ("/icon-512.png", "image/png"), ("/manifest.webmanifest", "application/manifest+json")] {
+        let r = get(d.port, path, None);
+        assert!(r.code == 200 && r.header("Content-Type").unwrap().starts_with(ctype), "{path}");
+    }
     assert_eq!(get(d.port, "/nope", None).code, 404);
 }
 

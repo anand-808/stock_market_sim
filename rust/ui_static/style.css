@@ -665,8 +665,11 @@ tr.leg-exited td { opacity: 0.65; }
   border-radius: 8px;
 }
 .modal-controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+/* a tall pop-up scrolls; it must not squash its parts (a scrolling table shrank to nothing) */
+.modal-card > * { flex-shrink: 0; }
 .modal-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   border-top: 1px solid var(--grid);
@@ -922,7 +925,12 @@ small, .small { font-size: 11px; }
   .sim-controls .seg, .news-input .seg { flex-wrap: wrap; }
   .modal-card { padding: 14px; max-height: 92vh; }
   .modal-backdrop { align-items: flex-end; padding: 0; }
-  .modal-backdrop .modal-card { border-radius: 18px 18px 0 0; width: 100%; }
+  .modal-backdrop .modal-card { border-radius: 18px 18px 0 0; width: 100%; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  /* two buttons a row, long labels on two lines */
+  .modal-foot button { flex: 1 1 calc(50% - 5px); min-width: 0; min-height: 44px; padding: 8px 10px; white-space: normal; line-height: 1.25; }
+  .gw-legs { width: 100%; }
+  .gw-legs th, .gw-legs td { padding-left: 3px; padding-right: 3px; }
+  .gw-legs td.text { white-space: normal; }
 }
 
 /* ---- footprint page ---------------------------------------------------------------------- */
@@ -1182,3 +1190,223 @@ html { overflow-anchor: none; }
 .algo-pass { color: var(--good-text); font-weight: 600; }
 .algo-fail { color: var(--text-muted); }
 td.left, th.left { text-align: left !important; }
+
+/* ---------------------------------------------------------------- press feedback (trade.js adds the ripple) */
+
+button, .nav-item, [role="tab"], .chain-bs, a.chart-link { transition: transform 0.08s ease, background-color 0.15s ease, box-shadow 0.15s ease; }
+button:not(:disabled):active, .nav-item:active, [role="tab"]:active, a.chart-link:active { transform: scale(0.96); }
+.has-ripple { position: relative; overflow: hidden; }
+.press-ripple {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: currentColor;
+  opacity: 0.22;
+  transform: scale(0);
+  animation: press-ripple 0.45s ease-out forwards;
+}
+@keyframes press-ripple { to { transform: scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled):active, .nav-item:active, [role="tab"]:active { transform: none; }
+  .press-ripple { display: none; }
+}
+
+/* ---------------------------------------------------------------- search in the top bar */
+
+.global-search { position: relative; flex: 1 1 320px; max-width: 520px; margin: 0 12px; }
+.global-search input { width: 100%; border-radius: 999px; padding: 7px 14px; }
+.gs-results {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 900;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
+  max-height: 60vh; overflow-y: auto; padding: 4px;
+}
+.gs-results[hidden] { display: none; }
+.gs-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.gs-row:hover, .gs-row:focus-within { background: var(--wash); }
+.gs-name { display: flex; flex-direction: column; min-width: 0; }
+.gs-name .muted { font-size: 12px; }
+.gs-acts { display: flex; gap: 4px; flex-shrink: 0; }
+.gs-empty { padding: 10px; color: var(--text-secondary); font-size: 13px; }
+@media (max-width: 760px) {
+  /* the search takes its own row under the title */
+  .top { flex-wrap: wrap; }
+  .global-search { order: 3; flex-basis: 100%; max-width: none; margin: 6px 0 0; }
+}
+
+/* ---------------------------------------------------------------- Groww-style option chain */
+
+/* the chain scrolls in its own box, under a header that stays */
+.chain-wrap { max-height: min(70vh, 720px); overflow: auto; position: relative; }
+.chain-wrap thead { position: sticky; top: 0; z-index: 2; }
+.chain-wrap thead th { background: var(--surface-1); }
+/* (not collapsed borders: those let the rows show above the fixed header) */
+.chain-wrap table { border-collapse: separate; border-spacing: 0; }
+table.gchain { width: 100%; }
+table.gchain th { text-align: center; }
+table.gchain td { position: relative; text-align: center; padding: 6px 8px; }
+table.gchain td.strike-cell { font-weight: 600; background: none; }
+table.gchain tr.gc-row { cursor: pointer; }
+table.gchain tr.sel td { background: var(--wash); }
+.gc-oi { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.gc-oi.wall { color: var(--text-primary); font-weight: 700; }
+.gc-val { font-variant-numeric: tabular-nums; }
+.gc-chg { display: block; font-size: 11px; font-variant-numeric: tabular-nums; }
+small.up { color: var(--good-text); }
+small.down { color: var(--critical); }
+table.gchain tr.gchain-spot td { padding: 0; height: 24px; border-bottom: 0; }
+tr.gchain-spot td span {
+  display: inline-block; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1; font-size: 11px;
+  padding: 2px 10px; border-radius: 999px; background: var(--text-secondary); color: var(--surface-1); white-space: nowrap;
+}
+tr.gchain-spot td::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--text-secondary); }
+/* Buy, Sell and Chart sit at the row's outer edges, never over a price */
+.chain-acts { display: none; gap: 4px; justify-content: center; }
+table.gchain tr.sel .chain-acts { display: inline-flex; }
+.chain-bs { min-width: 26px; min-height: 0; height: 24px; padding: 0 6px; border-radius: 6px; border: 1px solid transparent; font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; }
+.chain-bs.buy { background: var(--good); color: #fff; }
+.chain-bs.sell { background: var(--critical); color: #fff; }
+.chain-bs.chart { background: var(--surface-1); border-color: var(--border); color: var(--text-secondary); }
+/* only where there is a mouse: a phone keeps a tapped row "hovered", which left the buttons stuck */
+@media (hover: hover) {
+  table.gchain tr.gc-row:hover td { background: var(--wash); }
+  table.gchain tr.gc-row:hover .chain-acts { display: inline-flex; }
+}
+/* the wide layout: OI | price | strike with its OI bars | price | OI */
+table.gchain:not(.narrow) { table-layout: fixed; }
+table.gchain:not(.narrow) td { padding-top: 9px; padding-bottom: 9px; border-bottom: 0; }
+table.gchain:not(.narrow) .gc-edge { height: 54px; }
+table.gchain:not(.narrow) th:first-child, table.gchain:not(.narrow) th:last-child { width: 27%; }
+table.gchain:not(.narrow) .strike-cell { border-left: 1px solid var(--grid); border-right: 1px solid var(--grid); }
+table.gchain:not(.narrow) .gc-edge.call { text-align: right; padding-right: 8%; }
+table.gchain:not(.narrow) .gc-edge.put { text-align: left; padding-left: 8%; }
+table.gchain:not(.narrow) .chain-acts { position: absolute; top: 50%; transform: translateY(-50%); }
+table.gchain:not(.narrow) .gc-edge.call .chain-acts { left: 6px; }
+table.gchain:not(.narrow) .gc-edge.put .chain-acts { right: 6px; }
+.gc-oibox { display: inline-block; text-align: inherit; }
+.gc-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; max-width: 190px; margin: 5px auto 0; }
+.gc-bars span { display: flex; height: 3px; }
+.gc-bars span:first-child { justify-content: flex-end; }
+.gc-bars i { display: block; height: 3px; border-radius: 2px; }
+.gc-bars i.call { background: var(--critical); }
+.gc-bars i.put { background: var(--good); }
+/* the phone layout: call price | strike with its OI bars | put price, edge to edge */
+.chain-wrap.bleed { margin: 0 -14px; max-height: 78vh; }
+.chain-expiries.in-head { display: none; }
+table.gchain.narrow { table-layout: fixed; }
+table.gchain.narrow th { padding: 12px 14px; font-size: 14px; font-weight: 500; color: var(--text-muted); text-transform: none; letter-spacing: 0; border-bottom: 1px solid var(--border); }
+table.gchain.narrow th:first-child, table.gchain.narrow th:last-child { width: 30%; }
+table.gchain.narrow th:first-child, table.gchain.narrow td:first-child { text-align: left; }
+table.gchain.narrow th:last-child, table.gchain.narrow td:last-child { text-align: right; }
+table.gchain.narrow th:nth-child(2) { position: relative; padding: 4px 0; }
+table.gchain.narrow th:nth-child(2), table.gchain.narrow .strike-cell { border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+table.gchain.narrow tr.gc-row td { height: 58px; padding: 0 14px; border-bottom: 0; }
+table.gchain.narrow tr.gc-row td.strike-cell { padding: 0 10px; font-size: 15px; font-weight: 500; }
+table.gchain.narrow .gc-val { font-size: 15px; }
+table.gchain.narrow .gc-chg { margin-top: 2px; font-size: 13px; }
+table.gchain.narrow .gc-bars { max-width: none; margin-top: 8px; }
+.gc-expiry { width: 100%; min-height: 36px; padding: 0 20px 0 8px; border: 0; appearance: none; -webkit-appearance: none; text-align: center; text-align-last: center;
+  font-size: 16px; font-weight: 600; color: var(--text-primary); cursor: pointer; background: none; }
+.gc-expiry option { color: var(--text-primary); background: var(--surface-1); }
+table.gchain.narrow th:nth-child(2)::after { content: ""; position: absolute; left: calc(50% + 28px); top: 50%; width: 7px; height: 7px; margin-top: -6px;
+  border-right: 2px solid var(--text-primary); border-bottom: 2px solid var(--text-primary); transform: rotate(45deg); pointer-events: none; }
+/* (room for the pill, with the column lines running on behind it) */
+table.gchain.narrow tr.gchain-spot td { height: 20px; background: linear-gradient(var(--border), var(--border)) 30% 0 / 1px 100% no-repeat,
+  linear-gradient(var(--border), var(--border)) 70% 0 / 1px 100% no-repeat; }
+table.gchain.narrow tr.gchain-spot td::before { border-top: 2px solid var(--text-primary); }
+table.gchain.narrow tr.gchain-spot td span { padding: 3px 18px; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; background: var(--text-primary); }
+table.gchain.narrow tr.gc-actrow td { padding: 2px 10px 12px; background: var(--wash); border-bottom: 0; }
+.gc-actrow td > div { display: flex; justify-content: space-between; gap: 8px; }
+.gc-actrow small { display: block; margin-bottom: 5px; font-size: 12px; color: var(--text-secondary); }
+.gc-actrow td > div > div { text-align: left; }
+.gc-actrow td > div > div:last-child { text-align: right; }
+.gc-actrow .chain-acts { display: inline-flex; gap: 5px; }
+.gc-actrow .chain-bs { height: 36px; min-width: 46px; padding: 0 8px; font-size: 13px; }
+@media (max-width: 360px) {
+  .gc-actrow .chain-acts { gap: 4px; }
+  .gc-actrow .chain-bs { min-width: 38px; padding: 0 5px; font-size: 12px; }
+}
+
+/* ---------------------------------------------------------------- order gateway */
+
+.gw-card { width: min(760px, 100%); }
+.gw-legs td select, .gw-legs td input { max-width: 7em; }
+.gw-legs th.text, .gw-legs td.text { text-align: left; }
+.gw-verdict { border-radius: 10px; padding: 10px 12px; background: var(--wash); }
+.act-buy-btn { background: var(--good); color: #fff; border-color: transparent; font-weight: 600; }
+.act-sell-btn { background: var(--critical); color: #fff; border-color: transparent; font-weight: 600; }
+.modal-alert.err { color: var(--critical); }
+
+/* ---------------------------------------------------------------- strategies expiry, simulator archive and payoff marker */
+
+.strat-expiry-card .seg button { white-space: nowrap; }
+.archive-panel { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; background: var(--wash); }
+.archive-panel[hidden] { display: none; }
+.archive-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.archive-total { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.archive-total.gd-pos { color: var(--good-text); }
+.archive-total.gd-neg { color: var(--critical); }
+.simlab-pos.pos-archived { opacity: 0.85; }
+.simlab-drag-chart svg { cursor: ew-resize; touch-action: none; }
+.drag-line { stroke: var(--text-secondary); stroke-dasharray: 3 3; }
+.drag-dot { stroke: var(--surface-1); stroke-width: 2; }
+.drag-dot.d1 { fill: var(--series-1, #5367ff); }
+.drag-dot.d2 { fill: var(--series-2, #eb6834); }
+.drag-handle { fill: var(--text-secondary); opacity: 0.6; }
+.chart-inst-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.chart-inst-bar[hidden] { display: none; }
+
+/* ---- trade journal (the page that was the paper trader) */
+body:not(.paper-old-open) .paper-old { display: none !important; }
+.journal-filter { margin: 4px 0 8px; }
+.journal-days { display: flex; flex-direction: column; gap: 8px; }
+.journal-day { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); }
+.journal-day > summary { cursor: pointer; padding: 8px 12px; display: flex; gap: 8px; align-items: baseline; }
+.journal-day > summary b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.journal-day > summary b.gd-pos, .journal-entry-net.gd-pos { color: var(--good-text); }
+.journal-day > summary b.gd-neg, .journal-entry-net.gd-neg { color: var(--critical); }
+.journal-entry { border-top: 1px solid var(--border); padding: 8px 12px; display: flex; flex-direction: column; gap: 3px; }
+.journal-entry-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.journal-entry-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.journal-entry-net { font-weight: 600; font-variant-numeric: tabular-nums; }
+.journal-legs { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.journal-why { font-size: 13px; }
+.journal-note-row { display: flex; gap: 6px; margin-top: 4px; }
+.journal-note-row input { flex: 1; min-width: 0; }
+.jbadge { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); }
+.jbadge.ok { color: var(--good-text); border-color: var(--good-text); }
+.jbadge.warn { color: var(--critical); border-color: var(--critical); }
+
+/* ---- Telegram setup in Settings */
+.notify-setup { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.notify-steps { margin: 0; padding-left: 20px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.danger-text { color: var(--critical); }
+
+/* ---- order gateway: why are you taking it */
+.gw-why { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.gw-why input { width: 100%; }
+
+/* ---- algo book live panel */
+.algo-panel { margin-top: 14px; display: flex; flex-direction: column; gap: 12px; }
+.algo-panel-hero { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); }
+.algo-panel-hero .k { font-size: 12px; color: var(--text-secondary); }
+.algo-panel-hero .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.algo-panel-hero .v.pos { color: var(--good-text); }
+.algo-panel-hero .v.neg { color: var(--critical); }
+.algo-hero-side { display: flex; flex-direction: column; gap: 2px; font-size: 13px; text-align: right; }
+.algo-panel-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 14px; }
+@media (max-width: 900px) { .algo-panel-cols { grid-template-columns: 1fr; } }
+.algo-basket { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.algo-basket-item { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.algo-basket-head { display: flex; justify-content: space-between; gap: 8px; }
+.algo-basket-pnl { font-weight: 600; font-variant-numeric: tabular-nums; }
+.algo-basket-pnl.pos { color: var(--good-text); }
+.algo-basket-pnl.neg { color: var(--critical); }
+.algo-basket-item .row-btn { align-self: flex-start; }
+
+/* ---- Option Desk logo */
+img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; flex: none; background: none; padding: 0; }
+.top-logo { width: 30px; height: 30px; border-radius: 8px; flex: none; }
+/* the side menu shows the logo on wide screens; the header shows it when the menu is folded away */
+@media (min-width: 960px) { .top-logo { display: none; } }
+.login-logo { width: 56px; height: 56px; border-radius: 14px; display: block; margin-bottom: 8px; }

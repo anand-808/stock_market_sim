@@ -2,14 +2,18 @@
 
 use std::sync::Arc;
 
-use dcore::ChainFrame;
+use dcore::pyjson::fnum;
+use dcore::{ChainFrame, Settings};
+use decide::levels::swing_levels;
+use quant::pricing::price_chain_arc;
 use rank::desk::settings_with;
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 use server::DeskError;
-use sim::simlab::LabError;
+use sim::simlab::{leg_contract, LabError};
+use strat::strategies::Leg;
 
 use crate::helpers::{bad, float_of, opt_float, opt_int, str_get, str_or, LIVE_CHAIN_TTL_SECONDS};
-use crate::live::{broker_err, open_legs, overlay_live_ticks, watch_simlab_open_legs, TickSnap};
+use crate::live::{broker_err, open_legs, overlay_live_ticks, watch_simlab_open_legs, with_far_legs, TickSnap};
 use crate::state::DeskState;
 
 pub fn lab_err(e: LabError) -> DeskError {
@@ -30,6 +34,29 @@ fn legs_of(body: &Value) -> Vec<Value> {
     match body.get("legs") {
         Some(Value::Array(a)) => a.clone(),
         _ => vec![],
+    }
+}
+
+/// The order gateway's SL and target from Nifty's normal swing over the hold, in place of a share of the premium. An
+/// order the chain cannot price keeps the old ones (no `levels` in the answer).
+fn put_swing_levels(out: &mut Value, raw: &[Value], frame: &Arc<ChainFrame>, holding: &str, cfg: &Settings) {
+    let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64);
+    let mut legs = vec![];
+    for r in raw {
+        let Some((expiry, strike, kind)) = leg_contract(r) else { return };
+        let side = if ["inverse", "sell", "-1"].contains(&str_or(r, "side", "inverse").trim().to_lowercase().as_str()) { -1 } else { 1 };
+        legs.push(Leg::new(kind, strike, expiry, side, num(r, "units").unwrap_or(1.0).max(1.0) as i64, num(r, "entry").unwrap_or(0.0), num(r, "entry_iv").unwrap_or(f64::NAN)));
+    }
+    let Ok(priced) = price_chain_arc(frame.clone(), cfg, Some(frame.ts), "black-76") else { return };
+    let mult = num(out, "unit_multiple").unwrap_or(1.0) as i64;
+    match swing_levels(&legs, mult, &priced, holding, num(out, "max_profit"), num(out, "max_loss"), &frame.ts, cfg) {
+        Ok(l) => {
+            let Some(m) = out.as_object_mut() else { return };
+            m.insert("sl_gd".into(), fnum(l.sl_gd));
+            m.insert("target_gd".into(), fnum(l.target_gd));
+            m.insert("levels".into(), l.to_json(holding));
+        }
+        Err(e) => log::debug!("order levels: {e}"),
     }
 }
 
@@ -80,7 +107,10 @@ impl DeskState {
             g.live_last_fetch_wall = (self.mono)();
         }
         let snap = TickSnap::of(&*feed);
-        let lf = self.inner.lock().live_frame.clone().expect("set above");
+        let lf = {
+            let g = self.inner.lock();
+            with_far_legs(g.live_frame.as_ref().expect("set above"), &*feed, &g.simlab, &[])
+        };
         Ok(overlay_live_ticks(&lf, &snap, self.now()))
     }
 
@@ -136,6 +166,10 @@ impl DeskState {
         let now = self.now();
         let mut g = self.inner.lock();
         let st = &mut *g;
+        let frame = match &st.live_feed {
+            Some(f) if mode == "live" => with_far_legs(&frame, &**f, &st.simlab, &legs_of(body)),
+            _ => frame,
+        };
         let lab = &mut st.simlab;
         let tid = || str_get(body, "trade_id", "");
         let rewatch = |st: &crate::state::Inner| {
@@ -148,17 +182,21 @@ impl DeskState {
         match action.as_str() {
             "seed" => lab.seed(frame, mode, Some(&cfg), true).map_err(lab_err)?,
             "preview_basket" => {
-                lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?;
-                return lab
+                lab.ensure_seeded(frame.clone(), mode, Some(&cfg)).map_err(lab_err)?;
+                let mut out = lab
                     .preview_basket(&legs_of(body), opt_int(body.get("unit_multiple"))?, opt_float(body.get("sl_multiple"))?, opt_float(body.get("target_fraction"))?)
-                    .map_err(lab_err);
+                    .map_err(lab_err)?;
+                if let Some(holding) = body.get("holding").and_then(Value::as_str) {
+                    put_swing_levels(&mut out, &legs_of(body), &frame, holding, &cfg);
+                }
+                return Ok(out);
             }
             "execute" => {
                 let reseed = body.get("reseed").map(dcore::pyjson::truthy).unwrap_or(false);
                 if reseed || lab.positions.is_empty() {
                     lab.seed(frame.clone(), mode, Some(&cfg), true).map_err(lab_err)?;
                 }
-                lab.execute_basket(
+                let trade_id = lab.execute_basket(
                     &str_or(body, "title", "Basket"),
                     &legs_of(body),
                     Some(frame),
@@ -173,9 +211,16 @@ impl DeskState {
                     false,
                 )
                 .map_err(lab_err)?;
+                if let Some(a) = body.get("advice").filter(|v| v.is_object()) {
+                    lab.set_advice(&trade_id, clean_advice(a)).map_err(lab_err)?;
+                }
                 if let (Some(snap), Some(lf)) = (exec_snap, st.live_frame.clone()) {
                     st.simlab.set_live_mode(true);
                     rewatch(st);
+                    let lf = match &st.live_feed {
+                        Some(f) => with_far_legs(&lf, &**f, &st.simlab, &[]),
+                        None => lf,
+                    };
                     st.simlab.sync_live_frame(overlay_live_ticks(&lf, &snap, now), Some(&cfg)).map_err(lab_err)?;
                 }
             }
@@ -205,6 +250,26 @@ impl DeskState {
             "rearm_gtt" => {
                 lab.rearm_gtt(&str_get(body, "gtt_id", "")).map_err(lab_err)?;
             }
+            "place_exit_gtt" => {
+                // {"trade_id", "leg_id" (optional: the whole trade when missing), "triggers": [{"trigger_type",
+                // "trigger_value"}, ...]} (two triggers cancel each other when one fires)
+                let leg = body.get("leg_id").filter(|v| dcore::pyjson::truthy(v)).map(misc::util::py_str);
+                let mut triggers = vec![];
+                if let Some(Value::Array(a)) = body.get("triggers") {
+                    for t in a {
+                        let kind = str_get(t, "trigger_type", "");
+                        let value = match t.get("trigger_value") {
+                            Some(v) if !v.is_null() && v.as_str() != Some("") => float_of(v)?,
+                            _ => return Err(DeskError::bad("each trigger needs a trigger_value")),
+                        };
+                        triggers.push((kind, value));
+                    }
+                }
+                lab.place_exit_gtt(&tid(), leg.as_deref(), &triggers).map_err(lab_err)?;
+            }
+            "cancel_exit_gtt" => {
+                lab.cancel_exit_gtt(&str_get(body, "gtt_id", "")).map_err(lab_err)?;
+            }
             "set_market" => {
                 lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?;
                 lab.set_market(opt_float(body.get("spot"))?, opt_float(body.get("vix"))?, opt_float(body.get("days_forward"))?).map_err(lab_err)?;
@@ -216,6 +281,11 @@ impl DeskState {
             "set_levels" => lab
                 .set_position_levels(&tid(), opt_float(body.get("sl_gd"))?, opt_float(body.get("target_gd"))?, opt_bool(body.get("trailing_sl")))
                 .map_err(lab_err)?,
+            "journal_note" => {
+                // the trader's own note on a trade, kept with the gateway's advice for the journal
+                let note: String = str_get(body, "note", "").chars().take(500).collect();
+                lab.set_advice(&tid(), json!({"note": note.trim()})).map_err(lab_err)?;
+            }
             "set_auto_exit" => {
                 let enabled = body.get("auto_exit").map(dcore::pyjson::truthy).unwrap_or(true);
                 lab.auto_exit_on_levels = enabled;
@@ -267,4 +337,31 @@ impl DeskState {
         let _ = open_legs;
         Ok(st.simlab.state())
     }
+}
+
+/// The order gateway's advice as the journal keeps it: known fields only, numbers as numbers and short texts.
+pub fn clean_advice(a: &Value) -> Value {
+    let mut m = Map::new();
+    if let Some(b) = a.get("take").and_then(Value::as_bool) {
+        m.insert("take".into(), json!(b));
+    }
+    for k in ["prob_profit", "prob_sl", "expected_value", "worst_case", "suggested_sl", "suggested_target", "sl_gd", "target_gd"] {
+        if let Some(x) = a.get(k).and_then(Value::as_f64).filter(|x| x.is_finite()) {
+            m.insert(k.into(), json!(x));
+        }
+    }
+    for (k, n) in [("side", 20), ("why", 500), ("via", 20), ("verdict_error", 200)] {
+        if let Some(t) = a.get(k).and_then(Value::as_str) {
+            let t: String = t.trim().chars().take(n).collect();
+            if !t.is_empty() {
+                m.insert(k.into(), json!(t));
+            }
+        }
+    }
+    if let Some(Value::Array(rs)) = a.get("reasons") {
+        let list: Vec<Value> =
+            rs.iter().filter_map(Value::as_str).take(5).map(|t| json!(t.chars().take(200).collect::<String>())).collect();
+        m.insert("reasons".into(), Value::Array(list));
+    }
+    Value::Object(m)
 }

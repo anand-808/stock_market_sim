@@ -90,7 +90,8 @@ pub fn min_risk_points() -> f64 {
 pub const EOD_BAR: &str = "15:20";
 /// the multi-day "close" entry and its closing checks
 pub fn close_step() -> NaiveTime {
-    NaiveTime::from_hms_opt(15, 28, 0).expect("time")
+    // 15:28 in the recorded Python sessions; a minute earlier live, so a missing price is tried again by 15:28
+    NaiveTime::from_hms_opt(15, if python_rules() { 28 } else { 27 }, 0).expect("time")
 }
 /// the multi-day slots inside the day
 pub const MD_SLOTS: [(&str, &str); 3] = [("0920", "09:20"), ("1100", "11:00"), ("1300", "13:00")];
@@ -164,6 +165,10 @@ pub fn piece_name(piece: &str) -> &'static str {
     }
 }
 
+fn over_risk(risk: f64, share: f64) -> String {
+    format!("one lot would risk Rs {}, over the Rs {} ({}%) limit", fmt(risk, ",.0f"), fmt(share * CAPITAL, ",.0f"), format_g(share * 100.0))
+}
+
 /// `MODES[mode]`: the instruments a mode allows (None: all). Err for an unknown mode (Python's KeyError).
 pub fn mode_allows(mode: &str) -> Result<Option<&'static [&'static str]>, PyErr> {
     Ok(match mode {
@@ -200,6 +205,62 @@ impl Sim {
 }
 
 const PIECES: [&str; 3] = ["intraday", "btst", "multiday"];
+
+/// The golden tests replay sessions recorded from the Python desk, which sized Profile 5 like the other
+/// profiles (margin and capital checks within its own Rs 2.5 lakh), held a BTST to 2% risk, looked at a multi-day
+/// position's profit target only at the close and let options go to zero: they switch this on to compare like for like.
+pub static PYTHON_SIZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The user's rule of 15 Dec 2026: nothing is bought or sold after the 15:28 minute.
+fn after_last_minute(now: &Dt) -> bool {
+    !python_rules() && now.time() >= NaiveTime::from_hms_opt(15, 29, 0).expect("time")
+}
+
+fn python_rules() -> bool {
+    PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A BTST is sized at 2% of capital like every overnight trade, but one lot may risk up to this share (the user's
+/// choice of 15 Dec 2026: in a wide market one lot never fits 2%).
+pub const BTST_ONE_LOT_RISK: f64 = 0.03;
+
+/// The multi-day model the books run since 15 Dec 2026 (run_multiday_tune.py); the first one is kept as "multiday".
+pub const MULTIDAY_MODEL: &str = "multiday_v2";
+
+/// The second multi-day model's bar that trades as often as the first one did above 0.25R.
+pub const MULTIDAY_BAR: f64 = 0.31;
+
+/// Whether the books run the second multi-day model and its rules (bar 0.31, strategies whose lot fits 2% first).
+/// Nifty only: Bank Nifty keeps its own first multi-day model and the 0.25R bar it was tested with, as the second
+/// model was built and tested on Nifty alone.
+fn multiday_v2() -> bool {
+    !python_rules() && dcore::underlyings::active().is_nifty()
+}
+
+/// No exit waits for an option to go below this price, and no bought-back option is booked below it.
+pub const MIN_EXIT_PRICE: f64 = 1.0;
+
+const ONE_RUPEE_WHY: &str = "Every option in the position was worth Rs 1 or less: nothing left to wait for.";
+
+/// The position has nothing left to wait for: every option in it is worth Rs 1 or less.
+fn all_at_one_rupee(legs: &[Map<String, Value>]) -> bool {
+    !python_rules() && !legs.is_empty() && legs.iter().all(|g| gf(g, "now") <= MIN_EXIT_PRICE)
+}
+
+/// Whether this book belongs to a profile whose books are independent (Profile 5): each book has its own
+/// Rs 2.5 lakh, sizes every trade at the risk per trade with at least one lot, and is never held back by margin,
+/// by its capital in use or by any other book (another model's open positions included).
+pub fn is_independent(s: &Sim) -> bool {
+    !python_rules()
+        && !s.user_limits
+        && s.per_day.is_none()
+        && PROFILES
+            .get(&s.profile)
+            .and_then(|p| p.get("live"))
+            .and_then(|l| l.get("independent"))
+            .map(truthy)
+            .unwrap_or(false)
+}
 
 /// Every live simulator: one per profile, Profile 5 split into one per model (each on its own capital), and
 /// BTST v2 beside each profile's own book.
@@ -299,6 +360,13 @@ pub fn sims() -> Vec<Sim> {
             user_limits: live.get("user_limits").map(truthy).unwrap_or(false),
         });
     }
+    if multiday_v2() {
+        for c in out.iter_mut().filter_map(|s| s.pieces.get_mut("multiday")) {
+            if conf_bar(c) == 0.25 {
+                c["bar"] = json!(MULTIDAY_BAR);
+            }
+        }
+    }
     out
 }
 
@@ -336,6 +404,7 @@ pub fn rules_text(s: &Sim) -> String {
         } else {
             " · every signal"
         };
+        let extra = if piece == "multiday" && multiday_v2() { " · new model (15 Dec 2026), strategies whose lot fits 2% first" } else { extra };
         parts.push(format!("{} above {}R · {what}{extra}", piece_name(piece), format_g(conf_bar(c))));
     }
     if s.user_limits {
@@ -346,6 +415,14 @@ pub fn rules_text(s: &Sim) -> String {
             plural(per_day),
             s.md_open.map(|m| m.to_string()).unwrap_or_else(|| "None".into())
         ));
+        if !python_rules() {
+            parts.push(format!("risk per trade 2%, one BTST lot up to {}%", format_g(BTST_ONE_LOT_RISK * 100.0)));
+        }
+    } else if is_independent(s) {
+        parts.push(
+            "independent book: its own Rs 2.5 lakh, sized at 2% risk per trade (at least 1 lot), no margin or capital checks, not affected by any other book"
+                .into(),
+        );
     } else {
         parts.push("no trade-count limits: only the risk per trade and margin within its own Rs 2.5 lakh".into());
     }
@@ -1121,7 +1198,7 @@ impl Models {
         Models {
             intraday,
             btst: load_model("btst"),
-            multiday: load_model("multiday"),
+            multiday: if multiday_v2() { load_model(MULTIDAY_MODEL).or_else(|| load_model("multiday")) } else { load_model("multiday") },
             btst2,
             world: None,
             stops,
@@ -1635,6 +1712,9 @@ impl LiveSims {
             return Ok(out);
         }
         self.conn.lock().execute("INSERT OR IGNORE INTO live_days (day) VALUES (?)", rusqlite::params![date_iso(ctx.today)])?;
+        if after_last_minute(&ctx.now) {
+            return Ok(out); // a late bar opens nothing
+        }
         let hm_ = &bar[11..16];
         let mut cands: Vec<Cand> = vec![];
         let mut eod = None;
@@ -1765,6 +1845,10 @@ impl LiveSims {
                 } else {
                     vs.retain(|v| mode == "all" || (v.hedged && (mode == "hedged" || v.family == "buying")));
                 }
+                // the model is asked for the best strategy it can trade: one whose lot stays within 2% of the capital
+                if multiday_v2() && vs.iter().any(|v| v.pred.is_finite() && v.risk <= 0.02 * CAPITAL) {
+                    vs.retain(|v| v.risk <= 0.02 * CAPITAL);
+                }
             } else if let Some(allowed) = allowed {
                 vs.retain(|v| allowed.contains(&v.inst.as_str()));
             }
@@ -1819,7 +1903,22 @@ impl LiveSims {
             };
             let m1 = ctx.m1();
             let n = vs.len();
-            let why = format!(
+            let why = if is_independent(s) {
+                format!(
+                    "{label} at {}: the {model} compared {n} choice{} this book may take and expected {pred_text}R from {what} \
+                     (bar {}R); {lots} lot{}: 2% of this book's own capital at risk (at least one lot), loss at the stop Rs {}, \
+                     margin Rs {} (not checked for this independent book). Nifty {}, VIX {}.",
+                    from_minutes(m1.ts[ctx.i]).format("%H:%M"),
+                    if n != 1 { "s" } else { "" },
+                    format_g(bar),
+                    plural(lots),
+                    fmt(v.risk * lots as f64, ",.0f"),
+                    fmt(v.margin * lots as f64, ",.0f"),
+                    fmt(ctx.spot, ",.1f"),
+                    fmt(ctx.vix, ".1f"),
+                )
+            } else {
+                format!(
                 "{label} at {}: the {model} compared {n} choice{} this book may take and expected {pred_text}R from {what} \
                  (bar {}R); {lots} lot{} so the loss at the stop, Rs {}, stays within the risk per trade and the margin, Rs \
                  {}, within the capital left. Nifty {}, VIX {}.",
@@ -1831,7 +1930,8 @@ impl LiveSims {
                 fmt(v.margin * lots as f64, ",.0f"),
                 fmt(ctx.spot, ",.1f"),
                 fmt(ctx.vix, ".1f"),
-            );
+            )
+            };
             let row = self.open(s, &cs, v, lots, ctx, &why, n as i64)?;
             opened.push(row);
             self.decide(ctx, &s.id, c.piece, &format!("{label}: opened {what}, {lots} lot{}, expects {pred_text}R", plural(lots)))?;
@@ -1839,7 +1939,13 @@ impl LiveSims {
         Ok(opened)
     }
 
-    fn size(&self, s: &Sim, c: &Cand, v: &Variant, ctx: &Ctx) -> PyResult<(i64, String)> {
+    pub fn size(&self, s: &Sim, c: &Cand, v: &Variant, ctx: &Ctx) -> PyResult<(i64, String)> {
+        if is_independent(s) {
+            // An independent book (Profile 5) takes every trade its model picks: 2% of its own capital at risk,
+            // never less than one lot, and no margin, capital-in-use or risk-book refusals.
+            let lots = if v.risk > 0.0 && v.risk.is_finite() { py_floordiv(0.02 * CAPITAL, v.risk) as i64 } else { 1 };
+            return Ok((lots.max(1), String::new()));
+        }
         let mine = self.rows("sim = ? AND status = 'open'", &[json!(s.id)])?;
         let used = py_sum(mine.iter().map(|r| rf0(r, "margin")));
         let floordiv = |a: f64, b: f64| py_floordiv(a, b) as i64;
@@ -1875,11 +1981,26 @@ impl LiveSims {
             lots = book.lots(&plans[0]);
         } else if c.piece == "btst" || c.piece == "btst2" {
             lots = if v.risk > 0.0 { floordiv(0.02 * CAPITAL, v.risk) } else { 0 };
+            if lots < 1 && !python_rules() && v.risk > 0.0 {
+                if v.risk > BTST_ONE_LOT_RISK * CAPITAL {
+                    return Ok((0, over_risk(v.risk, BTST_ONE_LOT_RISK)));
+                }
+                lots = 1;
+            }
             lots = lots.min(floordiv(CAPITAL, py_max(v.margin, 1.0)));
         } else {
             lots = if v.risk > 0.0 { floordiv(0.02 * CAPITAL, v.risk) } else { 0 };
+            if lots < 1 && !python_rules() && v.risk > 0.0 {
+                return Ok((0, over_risk(v.risk, 0.02)));
+            }
             if lots as f64 * v.margin + used > CAPITAL && v.margin > 0.0 {
                 lots = floordiv(CAPITAL - used, v.margin);
+                if lots < 1 && !python_rules() {
+                    return Ok((0, format!(
+                        "one lot needs Rs {} of margin and Rs {} of the Rs {} is free",
+                        fmt(v.margin, ",.0f"), fmt(py_max(CAPITAL - used, 0.0), ",.0f"), fmt(CAPITAL, ",.0f")
+                    )));
+                }
             }
         }
         if lots < 1 {
@@ -2064,7 +2185,16 @@ impl LiveSims {
         })
     }
 
+    /// After 15:28 an open position waits for the next session; only one whose planned time is over is still closed
+    /// (its prices were missing until now).
+    fn waits(pos: &Row, ctx: &Ctx) -> bool {
+        after_last_minute(&ctx.now) && ctx.now.timestamp() < ri(pos, "last_ts").unwrap_or(0)
+    }
+
     pub fn manage(&self, pos: &Row, ctx: &Ctx) -> PyResult<Option<Row>> {
+        if Self::waits(pos, ctx) {
+            return Ok(None);
+        }
         let mut legs = Self::parse_legs(pos)?;
         let kind = rs(pos, "kind").to_string();
         let now_ts = ctx.now.timestamp();
@@ -2178,12 +2308,23 @@ impl LiveSims {
                         fmt0(v),
                         if armed { "stop at cost (moved there after a close at +1.5R)".to_string() } else { format!("stop of Rs {}", fmt0(floor)) }
                     );
+                } else if !python_rules() && v >= rf(pos, "pnl_target").unwrap_or(f64::NAN) {
+                    reason = Some("target");
+                    why = format!(
+                        "The position's P and L at the mid, Rs {}, reached its target of Rs {}.",
+                        fmt0(v),
+                        fmt0(rf(pos, "pnl_target").unwrap_or(f64::NAN))
+                    );
                 } else if ctx.now.time() >= close_step() && ri(pos, "entry_ts").unwrap_or(0) < ctx.at(ctx.today, close_step()) {
                     let expiry = dcore::clock::parse_date(rs(pos, "expiry")).ok_or_else(|| PyErr::value(format!("Invalid isoformat string: {}", py_repr_str(rs(pos, "expiry")))))?;
                     let pt = rf(pos, "pnl_target").unwrap_or(f64::NAN);
                     if ctx.today >= expiry {
                         reason = Some("expiry");
-                        why = "Expiry day: closed at the close.".into();
+                        why = if python_rules() {
+                            "Expiry day: closed at the close.".into()
+                        } else {
+                            "Time exit on expiry day: neither the target nor the stop was reached.".into()
+                        };
                     } else if v >= pt {
                         reason = Some("target");
                         why = format!("At the close the P and L, Rs {}, was at or above the target of Rs {}.", fmt0(v), fmt0(pt));
@@ -2192,6 +2333,10 @@ impl LiveSims {
                     }
                 }
             }
+        }
+        if reason.is_none() && v.is_some() && all_at_one_rupee(&legs) {
+            reason = Some("one_rupee");
+            why = ONE_RUPEE_WHY.into();
         }
         if reason.is_none() && now_ts >= ri(pos, "last_ts").unwrap_or(0) {
             reason = Some(if kind == "strategy" { "expiry" } else { "time" });
@@ -2215,21 +2360,34 @@ impl LiveSims {
         let stop_fill = matches!(reason, "stop" | "trail" | "premium_stop" | "breakeven");
         let (gross, costs);
         if kind == "strategy" {
-            let v_exit = self.value(&mut legs, ctx, reason == "expiry");
-            gross = match v_exit {
-                Some(x) if x != 0.0 => x,
-                _ => v,
-            };
             costs = rf0(pos, "costs_in");
-            for g in legs.iter_mut() {
-                let now = g.get("now").cloned().unwrap_or(Value::Null);
-                g.insert("out".into(), now);
+            if python_rules() {
+                let v_exit = self.value(&mut legs, ctx, reason == "expiry");
+                gross = match v_exit {
+                    Some(x) if x != 0.0 => x,
+                    _ => v,
+                };
+                for g in legs.iter_mut() {
+                    let now = g.get("now").cloned().unwrap_or(Value::Null);
+                    g.insert("out".into(), now);
+                }
+            } else {
+                // the mids `v` was read at; a sold option is never bought back below Rs 1
+                let mut gr = 0.0;
+                for g in legs.iter_mut() {
+                    let q = gf(g, "q");
+                    let out = if q < 0.0 { py_max(gf(g, "now"), MIN_EXIT_PRICE) } else { gf(g, "now") };
+                    g.insert("out".into(), fnum(out));
+                    gr += q * (out - gf(g, "in"));
+                }
+                gross = gr;
             }
         } else {
             let (mut gr, mut co) = (0.0, 0.0);
             for g in legs.iter_mut() {
                 let q = gf(g, "q");
-                let out = DEFAULT_SLIPPAGE.fill(py_max(gf(g, "now"), 0.05), q < 0.0, stop_fill);
+                let least = if q < 0.0 && !python_rules() { MIN_EXIT_PRICE } else { 0.05 };
+                let out = DEFAULT_SLIPPAGE.fill(py_max(gf(g, "now"), least), q < 0.0, stop_fill);
                 g.insert("out".into(), fnum(out));
                 gr += q * (out - gf(g, "in"));
                 co += DEFAULT_CHARGES.round_trip(gf(g, "in"), out, q.abs(), q > 0.0);
@@ -2297,6 +2455,9 @@ impl LiveSims {
     }
 
     fn quick(&self, pos: &Row, ctx: &Ctx) -> PyResult<Option<Row>> {
+        if Self::waits(pos, ctx) {
+            return Ok(None);
+        }
         let mut legs = Self::parse_legs(pos)?;
         let kind = rs(pos, "kind").to_string();
         let Some(v) = self.value(&mut legs, ctx, false) else { return Ok(None) };
@@ -2329,13 +2490,21 @@ impl LiveSims {
                 why = format!("The position's P and L at the mid, Rs {}, at {hms} reached its {r} of Rs {}.", fmt0(v), fmt0(lvl));
             }
         } else if kind == "strategy" {
-            // stops during the day; the target and expiry wait for the close
+            // the stop and the target; the time exit and the move to cost wait for the close
             let armed = rt(pos, "armed");
             let floor = if armed { 0.0 } else { rf(pos, "pnl_stop").unwrap_or(f64::NAN) };
             if v <= floor {
                 reason = Some(if armed { "breakeven" } else { "stop" });
                 why = format!("The position's P and L at the mid, Rs {}, at {hms} fell to its stop of Rs {}.", fmt0(v), fmt0(floor));
+            } else if !python_rules() && v >= rf(pos, "pnl_target").unwrap_or(f64::NAN) {
+                reason = Some("target");
+                let pt = rf(pos, "pnl_target").unwrap_or(f64::NAN);
+                why = format!("The position's P and L at the mid, Rs {}, at {hms} reached its target of Rs {}.", fmt0(v), fmt0(pt));
             }
+        }
+        if reason.is_none() && all_at_one_rupee(&legs) {
+            reason = Some("one_rupee");
+            why = ONE_RUPEE_WHY.into();
         }
         let (mfe, mae) = (py_max(rf0(pos, "mfe"), v), py_min(rf0(pos, "mae"), v));
         let Some(r) = reason else {
@@ -2503,7 +2672,11 @@ fn card(r: &Row) -> PyResult<Value> {
             json!({"leg": format!("{}{} {}{} {}", if q > 0.0 { "+" } else { "-" }, (q as i64).abs(), gf(g, "x") as i64,
                                    g.get("k").and_then(|v| v.as_str()).unwrap_or(""), e.get(5..).unwrap_or("")),
                    "in": fnum(py_round(gf(g, "in"), 2)),
-                   "now": match g.get("now") { Some(v) if !v.is_null() => fnum(py_round(v.as_f64().unwrap_or(f64::NAN), 2)), _ => Value::Null }})
+                   "now": match g.get("now") { Some(v) if !v.is_null() => fnum(py_round(v.as_f64().unwrap_or(f64::NAN), 2)), _ => Value::Null },
+                   // the leg as the order gateway takes it, to copy the trade to Groww or the simulator
+                   "leg_spec": {"kind": if g.get("k").and_then(|v| v.as_str()) == Some("CE") { "U" } else { "L" },
+                                "side": if q > 0.0 { "direct" } else { "inverse" }, "strike": g.get("x"), "expiry": e,
+                                "qty": (q as i64).abs()}})
         })
         .collect();
     let round_int = |k: &str| json!(py_round_int(rf0(r, k)));

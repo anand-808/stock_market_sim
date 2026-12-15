@@ -434,3 +434,45 @@ fn stream_refused_with_401_marks_the_token_expired() {
     assert!(feed.status()["last_error"].as_str().unwrap_or("").contains("401"));
     feed.close_and_join(5.0);
 }
+
+/// The page's wider chain: the frame the models read is the same as without it, the rest is kept apart, and the broker
+/// is asked once per expiry either way.
+#[test]
+fn far_strikes_are_kept_out_of_the_frame() {
+    let base = sample_http("2026-12-10");
+    let asked: Arc<Mutex<Vec<i64>>> = Arc::default();
+    // the broker's behaviour: `strike_count` strikes each side of the at-the-money one (24050)
+    let seen = asked.clone();
+    let http: Get = Arc::new(move |url: &str, h: &[(String, String)], params: &[(String, Value)], t: f64| {
+        if !url.ends_with("/market/option-chain") {
+            return base.get(url, h, params, t);
+        }
+        let n = params.iter().find(|(k, _)| k == "strike_count").and_then(|(_, v)| v.as_i64()).unwrap();
+        seen.lock().push(n);
+        let mut strikes = Map::new();
+        for i in -n..=n {
+            let k = 24050 + i * 50;
+            let leg = |id: &str| json!({"security_id": format!("{id}{k}"), "last_price": 110.0, "previous_close_price": 100.0, "oi": 1000, "previous_oi": 800, "volume": 10, "iv": 13.0});
+            strikes.insert(k.to_string(), json!({"ce": leg("c"), "pe": leg("p")}));
+        }
+        Ok(HttpResponse::json(200, &json!({"status": "success", "data": {"underlying_ltp": 24061.0, "strikes": strikes}})))
+    });
+    let now = at(d(2026, 12, 4), 11, 0, 0);
+    let dir = TempDir::new("far");
+    let plain = IndstocksFeed::new(opts(&dir, http.clone(), "tok-123456")).unwrap();
+    let wide = IndstocksFeed::new(IndstocksOptions { display_each_side: 50, ..opts(&dir, http, "tok-123456") }).unwrap();
+    let (a, b) = (plain.fetch_chain(&now).unwrap(), wide.fetch_chain(&now).unwrap());
+    let key = |f: &dcore::ChainFrame| {
+        let mut v: Vec<(i64, bool)> = f.rows.iter().map(|r| (r.strike as i64, r.kind == Kind::Upper)).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(key(&a), key(&b));
+    assert_eq!((b.rows.len(), b.strikes(d(2026, 12, 10)).first().copied()), (82, Some(23050.0)));
+    assert_eq!(*asked.lock(), vec![20, 50]);
+    let x = wide.chain_extra(d(2026, 12, 10)).unwrap();
+    assert_eq!(x.far.len(), 2 * 60);
+    assert!(x.far.iter().all(|r| (r.strike - 24050.0).abs() > 1000.0));
+    assert_eq!((x.prev_close.len(), x.prev_oi.len()), (2 * 101, 2 * 101));
+    assert!(plain.chain_extra(d(2026, 12, 10)).unwrap().far.is_empty());
+}
