@@ -298,6 +298,10 @@ fn after_restart_exclusions(method: &str, path: &str) -> Vec<&'static str> {
 /// session: the restored desk's saved state must equal the old one's, and every answer after that must still
 /// equal Python's (which never restarted).
 fn replay(restarts: &[usize]) -> (usize, Vec<String>, [f64; 2]) {
+    // Both tests point the process-wide secrets folder (an environment variable) at their own temp folder, so
+    // they must not run at the same time: one would read the other's folder or find it deleted.
+    static REPLAY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = REPLAY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let g = golden();
     let tag = restarts.first().map(|r| format!("-r{r}")).unwrap_or_default();
     let dir = std::env::temp_dir().join(format!("golden-app-{}{tag}", std::process::id()));
