@@ -540,7 +540,8 @@
     const body = { settings: ui.settings, templates, custom: ui.custom, after_days: ui.afterDays,
       risk_limits: ui.riskLimits, edge_window_days: ui.edgeWindow, carry_sessions: carrySessions(),
       evaluate: { key: ui.strategy, holding: ui.holding }, picker: { rank: ui.pickRank, suggest: ui.suggest },
-      generator: Object.assign({}, ui.generator), chain_expiry: ui.chainExpiry || null };
+      generator: Object.assign({}, ui.generator), chain_expiry: ui.chainExpiry || null,
+      strategy_expiry: ui.strategyExpiry || null };
     if (ui.mode === "synthetic") {
       body.source = { mode: "synthetic", action };
       if (action === "reset") {
@@ -1172,7 +1173,136 @@
     return td;
   }
 
+  // The Prices view, laid out like a broker's option chain: calls on the left (OI with a bar and its change,
+  // then LTP), the strike in the middle, puts mirrored on the right. In-the-money sides are shaded and a line marks
+  // where spot sits. Hover a row (tap it on a phone) for Buy, Sell and Chart on either side; Buy and Sell open the
+  // order gateway.
+  function oiChangePct(c) {
+    if (!c || !isNum(c.oi) || !isNum(c.oi_change)) return null;
+    const before = c.oi - c.oi_change;
+    return before > 0 ? (c.oi_change / before) * 100 : null;
+  }
+
+  function chainTrade(d, strike, kind, cell, side) {
+    const exp = d.chain_expiry || d.expiry;
+    const entry = isNum(cell.value) ? cell.value : (isNum(cell.ltp) ? cell.ltp : 0);
+    const leg = { kind, side, strike, expiry: exp, units: 1, entry, entry_iv: isNum(cell.iv) ? cell.iv : null };
+    if (window.deskTrade) {
+      window.deskTrade.openGateway({ title: `${side === "direct" ? "Buy" : "Sell"} NIFTY ${expiryLabel(exp)} ${num(strike)} ${KINDS[kind]}`,
+        legs: [leg], source: "chain" });
+    } else {
+      addLegsToBasket([leg], `NIFTY ${num(strike)} ${KINDS[kind]}`, false, null);
+    }
+  }
+
+  function chainChart(d, strike, kind) {
+    const exp = d.chain_expiry || d.expiry;
+    if (window.deskTrade) {
+      window.deskTrade.openChart({ segment: "OPTION", underlying: "NIFTY", expiry: exp, strike, option_type: KINDS[kind],
+        kind, name: `NIFTY ${expiryLabel(exp)} ${num(strike)} ${KINDS[kind]}` });
+    }
+  }
+
+  function drawGrowwChain(d) {
+    const table = byId("chain");
+    table.replaceChildren();
+    table.className = "num gchain";
+    const narrow = table.parentElement.clientWidth < 520;
+    const head = table.createTHead().insertRow();
+    for (const h of [narrow ? "Call OI" : "Call OI (chg %)", "Call LTP", "Strike", "Put LTP", narrow ? "Put OI" : "Put OI (chg %)"]) addTh(head, h);
+    const body = table.createTBody();
+    const spot = d.spot;
+    const f = d.chain_walls || d.features || {};
+    const maxOi = Math.max(1, ...d.chain.flatMap((r) => [r.upper && r.upper.oi, r.lower && r.lower.oi].filter(isNum)));
+    let spotDrawn = false;
+    const spotRow = () => {
+      const tr = body.insertRow();
+      tr.className = "gchain-spot";
+      const td = tr.insertCell();
+      td.colSpan = 5;
+      const fut = d.chain_futures !== undefined ? d.chain_futures : d.futures;
+      const chg = isNum(d.prev_spot) ? ` · ${signed(d.spot - d.prev_spot, 2)} since last snapshot` : "";
+      td.innerHTML = `<span>Nifty ${num(spot, 2)}${chg}${isNum(fut) ? ` · futures ${num(fut, 1)}` : ""}</span>`;
+    };
+    const oiCell = (tr, c, sideCls, wall) => {
+      const td = tr.insertCell();
+      td.className = `gc-oi ${sideCls}` + (wall ? " hl" : "");
+      if (!c) { td.textContent = "–"; return td; }
+      const bar = document.createElement("span");
+      bar.className = "gc-bar";
+      bar.style.width = `${Math.min(100, (100 * (c.oi || 0)) / maxOi).toFixed(1)}%`;
+      const val = document.createElement("span");
+      val.className = "gc-val";
+      val.textContent = num(c.oi, 0);
+      const pct = oiChangePct(c);
+      const sub = document.createElement("small");
+      sub.className = pct === null ? "muted" : (pct >= 0 ? "up" : "down");
+      sub.textContent = pct === null ? "" : `${signed(pct, 1)}%`;
+      td.append(bar, val, sub);
+      if (c.label) td.title = c.label;
+      return td;
+    };
+    const ltpCell = (tr, r, kind, c) => {
+      const td = tr.insertCell();
+      td.className = "gc-ltp";
+      if (!c) { td.textContent = "–"; return td; }
+      const val = document.createElement("span");
+      val.className = "gc-val";
+      val.textContent = num(isNum(c.ltp) ? c.ltp : c.value, 2);
+      const sub = document.createElement("small");
+      sub.className = "muted";
+      sub.textContent = isNum(c.iv) ? `IV ${ivPct(c.iv, 1)}%` : "";
+      const acts = document.createElement("span");
+      acts.className = "chain-acts";
+      const mk = (text, cls, title, fn) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `chain-bs ${cls}`;
+        b.textContent = text;
+        b.title = title;
+        b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+        return b;
+      };
+      acts.append(
+        mk("B", "buy", `Buy NIFTY ${num(r.strike)} ${KINDS[kind]}`, () => chainTrade(d, r.strike, kind, c, "direct")),
+        mk("S", "sell", `Sell NIFTY ${num(r.strike)} ${KINDS[kind]}`, () => chainTrade(d, r.strike, kind, c, "inverse")),
+        mk("↗", "chart", `Chart of NIFTY ${num(r.strike)} ${KINDS[kind]}`, () => chainChart(d, r.strike, kind)),
+      );
+      td.append(acts, val, sub);
+      return td;
+    };
+    for (const r of d.chain) {
+      if (!spotDrawn && isNum(spot) && r.strike > spot) {
+        spotRow();
+        spotDrawn = true;
+      }
+      const tr = body.insertRow();
+      tr.className = "gc-row" + (r.strike === (d.chain_central_strike !== undefined ? d.chain_central_strike : d.central_strike) ? " center" : "");
+      const callItm = isNum(spot) && r.strike < spot;
+      const putItm = isNum(spot) && r.strike > spot;
+      const a = oiCell(tr, r.upper, "call", r.strike === f.call_wall);
+      const b = ltpCell(tr, r, "U", r.upper);
+      if (callItm) { a.classList.add("itm"); b.classList.add("itm"); }
+      const st = tr.insertCell();
+      st.className = "strike-cell";
+      st.textContent = num(r.strike);
+      const c = ltpCell(tr, r, "L", r.lower);
+      const e = oiCell(tr, r.lower, "put", r.strike === f.put_wall);
+      if (putItm) { c.classList.add("itm"); e.classList.add("itm"); }
+      tr.addEventListener("click", () => {
+        const was = tr.classList.contains("sel");
+        body.querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
+        if (!was) tr.classList.add("sel");
+      });
+    }
+    if (!spotDrawn && isNum(spot)) spotRow();
+    byId("chain-note").textContent = "Shaded cells are in the money. Bold OI marks the call and put walls. Hover a row (tap on a phone) for B (buy), S (sell) and ↗ (chart); Buy and Sell open the order gateway.";
+  }
+
   function drawChain(d) {
+    drawChainExpiries(d);
+    if (ui.chainView === "prices") { drawGrowwChain(d); return; }
+    byId("chain").className = "num";
     const narrow = byId("chain").parentElement.clientWidth < 620;
     const prices = ui.chainView === "prices";
     const cols = narrow ? (prices ? PRICE_COLS_NARROW : SENS_COLS_NARROW) : (prices ? PRICE_COLS : SENS_COLS);
@@ -1191,7 +1321,6 @@
     const body = table.createTBody();
     const f = d.chain_walls || d.features;
     const center = d.chain_central_strike !== undefined ? d.chain_central_strike : d.central_strike;
-    drawChainExpiries(d);
     for (const r of d.chain) {
       const tr = body.insertRow();
       if (r.strike === center) tr.className = "center";
@@ -2144,6 +2273,38 @@
     refresh("none");
   });
 
+  // The expiry the strategies page builds on (nearest by default): every strategy, the payoff, the evaluator
+  // and the legs added to the basket use it.
+  function drawStrategyExpiries(d) {
+    const box = byId("strategy-expiries");
+    if (!box) return;
+    const list = d.expiries || [];
+    const current = d.strategy_expiry || d.expiry;
+    if (ui.strategyExpiry && !list.includes(ui.strategyExpiry)) ui.strategyExpiry = null;
+    box.replaceChildren(...list.map((e) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.dataset.exp = e;
+      b.setAttribute("aria-selected", String(e === current));
+      b.textContent = expiryLabel(e) + (e === d.expiry ? " (nearest)" : "");
+      return b;
+    }));
+    const days = d.strategy_days_to_expiry !== undefined ? d.strategy_days_to_expiry : d.days_to_expiry;
+    byId("strategy-expiry-note").textContent = current
+      ? `Strategies built for the ${expiryLabel(current)} expiry` + (isNum(days) ? ` · ${num(days, 1)} days left` : "") +
+        ". Pick another expiry to rebuild every strategy, its payoff, the evaluator and the basket legs on it."
+      : "Pick the expiry first: every strategy below is built on it.";
+  }
+
+  byId("strategy-expiries").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-exp]");
+    if (!b || !ui.data) return;
+    ui.strategyExpiry = b.dataset.exp === ui.data.expiry ? null : b.dataset.exp;
+    byId("strategy-expiries").querySelectorAll("[data-exp]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    refresh("none");
+  });
+
   // The day's figures under each index: previous close, open, high, low, close. Live, open/high/low wait for 09:15
   // and close for the 15:30 close; History shows the day's own.
   function indexDay(i, strip) {
@@ -2198,6 +2359,7 @@
     drawBuildup(d);
     drawCurve(d);
     drawSummary(d);
+    drawStrategyExpiries(d);
     drawStrategy(d);
     drawPicks(d);
     drawSuggest(d);
@@ -2707,7 +2869,9 @@
     const pill = byId("notify-open");
     pill.textContent = st.configured ? "Telegram: on" : "Telegram: off";
     pill.classList.toggle("ok", !!st.configured);
-    byId("notify-setup").hidden = !!st.configured;
+    byId("notify-setup").hidden = !!st.configured && !ui.notifyChanging;
+    byId("notify-change").hidden = !st.configured || !!ui.notifyChanging;
+    byId("notify-remove").hidden = !st.configured;
     byId("notify-test").disabled = !st.configured;
     byId("notify-summary").textContent = st.configured
       ? "Chat " + st.chat + " · " + on + " of " + Object.keys(st.labels || {}).length + " kinds on · sent " + st.sent
@@ -2730,6 +2894,41 @@
       box.appendChild(row);
     }
     if (st.configured && st.last_error) notifyMessage("Last send failed: " + st.last_error, "err");
+  }
+
+  async function connectNotify() {
+    const token = byId("notify-token").value.trim();
+    const chat = byId("notify-chat").value.trim();
+    if (!token) { notifyMessage("Paste the bot token from @BotFather first.", "err"); return; }
+    const btn = byId("notify-connect");
+    btn.disabled = true;
+    notifyMessage(chat ? "Checking the bot with Telegram…" : "Checking the bot and looking for your message to it. This can take up to 20 seconds…");
+    try {
+      const st = await getJson("/data/notify", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "setup", token, chat_id: chat, wait: 20 }) });
+      byId("notify-token").value = "";
+      byId("notify-chat").value = "";
+      ui.notifyChanging = false;
+      drawNotify(st);
+      notifyMessage("Connected to @" + (st.bot || "your bot") + (st.chat_name ? " for " + st.chat_name : "")
+        + ". A confirmation is on its way to Telegram.", "ok");
+    } catch (e) {
+      notifyMessage("Not connected: " + e.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function removeNotify() {
+    if (!confirm("Stop Telegram messages and forget this bot on the desk?")) return;
+    try {
+      ui.notifyChanging = false;
+      drawNotify(await getJson("/data/notify", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "remove" }) }));
+      notifyMessage("Telegram is off. The saved token was deleted from the desk.", "ok");
+    } catch (e) {
+      notifyMessage(e.message, "err");
+    }
   }
 
   async function loadNotify() {
@@ -2757,10 +2956,21 @@
     byId("notify-close").focus();
   }
   function closeNotify() {
+    ui.notifyChanging = false;
+    byId("notify-token").value = "";
     byId("notify-modal-backdrop").hidden = true;
     byId("notify-open").focus();
   }
   byId("notify-open").addEventListener("click", openNotify);
+  byId("notify-connect").addEventListener("click", connectNotify);
+  byId("notify-token").addEventListener("keydown", (e) => { if (e.key === "Enter") connectNotify(); });
+  byId("notify-remove").addEventListener("click", removeNotify);
+  byId("notify-change").addEventListener("click", () => {
+    ui.notifyChanging = true;
+    byId("notify-setup").hidden = false;
+    byId("notify-change").hidden = true;
+    byId("notify-token").focus();
+  });
   byId("notify-close").addEventListener("click", closeNotify);
   byId("notify-done").addEventListener("click", closeNotify);
   document.addEventListener("keydown", (e) => {
@@ -2777,7 +2987,7 @@
     } catch (e) {
       notifyMessage("Not sent: " + e.message, "err");
     } finally {
-      btn.disabled = byId("notify-setup").hidden === false;
+      btn.disabled = !byId("notify-remove").hidden ? false : true;
     }
   });
   loadNotify();
@@ -2805,6 +3015,9 @@
   }).observe(byId("main"));
   // shell.js shows one page at a time: charts drawn while their page was hidden are redrawn when it shows.
   window.deskRedraw = renderCharts;
+  // trade.js (search, order gateway) uses these.
+  window.deskApp = { ui, getJson, simlabCall, requestBody, setNotice, previewGrowwBasket, setMode, refresh,
+    loadBasket, clearBasket, renderBasket, expiryLabel, num, signed };
 
   // ------------------------------------------------------------------ broker settings, live updates & search
 
@@ -3400,8 +3613,42 @@
     }
   }
 
+  // Every order goes through the order gateway (trade.js): the basket's two buttons open it with the basket.
+  function basketToGateway() {
+    if (!ui.basket.length) return false;
+    if (!window.deskTrade) return false;
+    window.deskTrade.openGateway({ title: ui.basketTitle || "Basket", legs: ui.basket, source: "basket",
+      exitRules: ui.basketExitRules });
+    return true;
+  }
+
+  function clearBasket() {
+    ui.basket = [];
+    ui.basketExitRules = null;
+    ui.basketSLOverride = null;
+    ui.basketTargetOverride = null;
+    renderBasket();
+  }
+
+  // The gateway's legs become the basket (replacing it, or added to it), with its SL and target.
+  function loadBasket(legs, title, exitRules, levels, append) {
+    addLegsToBasket(legs, title, !append, exitRules);
+    if (levels) {
+      ui.basketSLOverride = isNum(levels.sl_gd) ? levels.sl_gd : null;
+      ui.basketTargetOverride = isNum(levels.target_gd) ? levels.target_gd : null;
+      ui.basketTrailingSL = levels.trailing_sl !== false;
+    }
+    renderBasket();
+  }
+
+  byId("basket-gateway").addEventListener("click", () => {
+    if (!ui.basket.length) { setNotice("The basket is empty: add a strategy or an option from the chain first."); return; }
+    basketToGateway();
+  });
+
   byId("exec-sim").addEventListener("click", async () => {
     if (!ui.basket.length) return;
+    if (basketToGateway()) return;
     const btn = byId("exec-sim");
     btn.disabled = true;
     try {
@@ -3489,6 +3736,20 @@
     byId("simlab-reset-market").disabled = isLive;
     document.querySelectorAll("[data-nudge]").forEach((b) => { b.disabled = isLive; });
 
+    // Positions closed on an earlier day sit in the archive with their own P&L; the main view is the
+    // open positions and the ones closed today.
+    const arc = s.archive || null;
+    const activePos = s.positions.filter((p) => !p.archived);
+    const archivedPos = s.positions.filter((p) => p.archived);
+    const book = ui.simlabBook === "archive" ? "archive" : "active";
+    const act = arc ? { total: arc.active_total_pnl, open: arc.active_open_pnl, realized: arc.active_realized_pnl }
+      : { total: s.total_pnl, open: s.open_pnl, realized: s.realized_pnl };
+    byId("simlab-book-tabs").querySelectorAll("[data-book]").forEach((b) => {
+      b.setAttribute("aria-selected", String(b.dataset.book === book));
+      if (b.dataset.book === "archive") b.textContent = archivedPos.length ? `Archive (${archivedPos.length})` : "Archive";
+    });
+    renderArchivePanel(arc, archivedPos, book);
+
     byId("simlab-exit-all").disabled = !s.has_open;
     byId("simlab-undo").disabled = !s.can_undo;
     byId("simlab-undo-all").disabled = !s.has_exited;
@@ -3501,18 +3762,18 @@
     };
     const fmtInr = (val) => `${val >= 0 ? "+" : "−"}₹${num(Math.abs(val), 2)}`;
     const hero = byId("simlab-pnl-hero");
-    if (!s.positions.length) {
+    if (!activePos.length) {
       hero.hidden = true;
       hero.replaceChildren();
     } else {
       hero.hidden = false;
-      hero.className = "pnl-hero " + (s.total_pnl >= 0 ? "profit" : "loss");
-      const entryNotional = s.positions.reduce((acc, p) => acc + p.legs.reduce((a, l) => a + Math.abs(l.entry * l.qty), 0), 0);
-      const retPct = entryNotional > 0 ? (s.total_pnl / entryNotional) * 100 : 0;
+      hero.className = "pnl-hero " + (act.total >= 0 ? "profit" : "loss");
+      const entryNotional = activePos.reduce((acc, p) => acc + p.legs.reduce((a, l) => a + Math.abs(l.entry * l.qty), 0), 0);
+      const retPct = entryNotional > 0 ? (act.total / entryNotional) * 100 : 0;
       const mainDiv = div("pnl-hero-main");
       mainDiv.append(
         div("pnl-hero-label", isLive ? "Total P and L (Live simulation)" : "Total P and L (What-if simulation)"),
-        div("pnl-hero-val", `${fmtInr(s.total_pnl)} (${signed(retPct, 2)}%)`),
+        div("pnl-hero-val", `${fmtInr(act.total)} (${signed(retPct, 2)}%)`),
       );
       const subDiv = div("pnl-hero-sub");
       const mkItem = (lbl, val, cls) => {
@@ -3523,11 +3784,11 @@
         it.append(Object.assign(document.createElement("span"), { textContent: lbl }), b);
         return it;
       };
-      const roiTxt = s.margin_required > 0 ? ` (${signed((s.total_pnl / s.margin_required) * 100, 2)}%)` : "";
+      const roiTxt = s.margin_required > 0 ? ` (${signed((act.total / s.margin_required) * 100, 2)}%)` : "";
       subDiv.append(
         mkItem("Est. margin", `₹${num(s.margin_required)}${roiTxt}`),
-        mkItem("Open P and L", fmtInr(s.open_pnl), s.open_pnl >= 0 ? "gd-pos" : "gd-neg"),
-        mkItem("Realized P and L", fmtInr(s.realized_pnl), s.realized_pnl >= 0 ? "gd-pos" : "gd-neg"),
+        mkItem("Open P and L", fmtInr(act.open), act.open >= 0 ? "gd-pos" : "gd-neg"),
+        mkItem(arc ? "Realized today" : "Realized P and L", fmtInr(act.realized), act.realized >= 0 ? "gd-pos" : "gd-neg"),
         mkItem("Entry premium value", `₹${num(entryNotional)}`),
         mkItem(isLive ? "Live Nifty" : "Simulated Nifty", `${num(s.sim_spot, 2)} (${signed(s.spot_change_pct, 2)}%)`),
       );
@@ -3537,9 +3798,9 @@
     const g = s.net_greeks || {};
     byId("simlab-tiles").replaceChildren(
       tile(isLive ? "Live Nifty" : "Simulated Nifty", num(s.sim_spot, 2), `${signed(s.spot_change, 2)} pts (${signed(s.spot_change_pct, 2)}%) from entry`),
-      pnlTile("Total P and L", s.total_pnl, `Open ${signed(s.open_pnl)} · Realized ${signed(s.realized_pnl)}`),
-      pnlTile("Open P and L", s.open_pnl, s.has_open ? (isLive ? "live broker mark" : "Black-76 what-if mark") : "no open legs"),
-      pnlTile("Realized P and L", s.realized_pnl, s.has_exited ? "locked in from exits" : "no exits yet"),
+      pnlTile("Total P and L", act.total, `Open ${signed(act.open)} · Realized ${signed(act.realized)}` + (arc && arc.count ? " · archive apart" : "")),
+      pnlTile("Open P and L", act.open, s.has_open ? (isLive ? "live broker mark" : "Black-76 what-if mark") : "no open legs"),
+      pnlTile(arc ? "Realized today" : "Realized P and L", act.realized, s.has_exited ? "locked in from exits" : "no exits yet"),
       tile("Net Delta", signed(g.delta, 1), `Gamma ${num(g.gamma, 4)}`),
       tile("Theta / day", signed(g.theta), `Vega ${signed(g.vega)}`),
     );
@@ -3558,26 +3819,32 @@
       const scrollKept = {};   // each position's leg table keeps its sideways scroll across the rebuild
       posBox.querySelectorAll(".table-wrap[data-trade]").forEach((w) => { scrollKept[w.dataset.trade] = w.scrollLeft; });
       posBox.replaceChildren();
-      if (!s.positions.length) {
+      const shown = book === "archive" ? archivedPos : activePos;
+      if (book === "archive" && !shown.length) {
+        posBox.append(div("note", "Nothing archived yet. Positions you exit move here once their day is over."));
+      } else if (!shown.length && s.positions.length) {
+        posBox.append(div("note", "No open positions and nothing closed today. Earlier days are in the Archive tab."));
+      } else if (!s.positions.length) {
         posBox.append(div("note", "No positions in Simulation yet. Build a strategy or click any LTP on Live or Practice market, add it to the Order Basket, and click Execute in Simulation."));
       } else {
-        for (const p of s.positions) {
-          const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss"));
+        for (const p of shown) {
+          const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss") + (p.archived ? " pos-archived" : ""));
           card.id = "simlab-pos-" + p.trade_id;
           const head = div("simlab-pos-head");
           const title = div("simlab-pos-title");
           title.append(
             div("h2", `${p.trade_id} · ${p.title}`),
             div("pnl-pill " + (p.total_pnl >= 0 ? "pos" : "neg"), fmtInr(p.total_pnl)),
-            div("muted", `Entry spot ${num(p.spot_at_entry, 2)} · Margin ₹${num(p.margin_required)} · Max profit ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"} · Max loss ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"} · Peak ${signed(p.peak_gd)}`),
+            div("muted", (p.archived && p.archived_on ? `Closed ${p.archived_on} · ` : "") + `Entry spot ${num(p.spot_at_entry, 2)} · Margin ₹${num(p.margin_required)} · Max profit ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"} · Max loss ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"} · Peak ${signed(p.peak_gd)}`),
           );
           const actions = div("simlab-pos-actions");
           const anyOpen = p.legs.some((l) => l.status === "open");
           const anyExited = p.legs.some((l) => l.status === "exited");
           if (anyOpen) {
             actions.append(button("Exit position", () => simlabCall({ action: "exit_position", trade_id: p.trade_id }), "quiet row-btn"));
+            actions.append(button("GTT exit", () => prefillExitGtt(p.trade_id), "quiet row-btn"));
           }
-          if (anyExited) {
+          if (anyExited && !p.archived) {
             actions.append(button("Reopen exited", () => simlabCall({ action: "reopen_position", trade_id: p.trade_id }), "quiet row-btn"));
           }
           actions.append(button("Remove", () => {
@@ -3658,7 +3925,195 @@
       }
     }
     renderGttSection(s);
+    renderExitGtts(s);
+    drawCurvePick(s);
     drawSimlabChart(s);
+  }
+
+  byId("simlab-book-tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-book]");
+    if (!b) return;
+    ui.simlabBook = b.dataset.book;
+    if (ui.simlab) renderSimlab(ui.simlab);
+  });
+
+  function renderArchivePanel(arc, archivedPos, book) {
+    const box = byId("simlab-archive-panel");
+    box.hidden = book !== "archive";
+    if (box.hidden) return;
+    box.replaceChildren();
+    const total = arc ? arc.realized_pnl : archivedPos.reduce((a, p) => a + (p.total_pnl || 0), 0);
+    const head = div("archive-head");
+    const big = div("archive-total " + (total >= 0 ? "gd-pos" : "gd-neg"), `${total >= 0 ? "+" : "−"}₹${num(Math.abs(total), 2)}`);
+    head.append(div("muted", `Archived P&L · ${archivedPos.length} position${archivedPos.length === 1 ? "" : "s"} from earlier days`), big);
+    box.append(head);
+    const days = (arc && arc.days) || [];
+    if (days.length) {
+      const wrap = div("table-wrap");
+      const t = document.createElement("table");
+      t.className = "num";
+      const hr = t.createTHead().insertRow();
+      [["Day", "text"], ["Positions"], ["P and L"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+      const tb = t.createTBody();
+      for (const d of days) {
+        const tr = tb.insertRow();
+        addTd(tr, d.date, "text");
+        addTd(tr, String(d.count));
+        addTd(tr, signed(d.pnl), d.pnl >= 0 ? "gd-pos" : "gd-neg");
+      }
+      wrap.append(t);
+      box.append(wrap);
+    }
+  }
+
+  // ------------------------------------------------------------------ simulator: GTT exits on open trades
+
+  const XGTT_WATCH = {
+    pnl: { low: "Stop: exit when P&L ≤", high: "Target: exit when P&L ≥", lowT: "pnl_below", highT: "pnl_above" },
+    spot: { low: "Exit if Nifty falls to", high: "Exit if Nifty rises to", lowT: "spot_below", highT: "spot_above" },
+    ltp: { low: "Exit if premium falls to", high: "Exit if premium rises to", lowT: "ltp_below", highT: "ltp_above" },
+  };
+  const XGTT_TEXT = {
+    pnl_below: "P&L ≤ ", pnl_above: "P&L ≥ ", spot_below: "Nifty ≤ ", spot_above: "Nifty ≥ ",
+    ltp_below: "Premium ≤ ", ltp_above: "Premium ≥ ",
+  };
+
+  function xgttLabels() {
+    const w = XGTT_WATCH[byId("xgtt-watch").value] || XGTT_WATCH.pnl;
+    byId("xgtt-stop-label").textContent = w.low;
+    byId("xgtt-target-label").textContent = w.high;
+    const ltp = byId("xgtt-watch").value === "ltp";
+    byId("xgtt-stop").placeholder = byId("xgtt-watch").value === "pnl" ? "e.g. -2000" : "optional";
+    byId("xgtt-target").placeholder = "optional";
+    if (ltp && !byId("xgtt-leg").value) byId("xgtt-note").textContent = "Premium triggers watch one leg: pick it under Applies to (else the first open leg).";
+  }
+
+  function fillXgttLegs(s) {
+    const tid = byId("xgtt-trade").value;
+    const legSel = byId("xgtt-leg");
+    const keep = legSel.value;
+    legSel.replaceChildren(new Option("Whole trade", ""));
+    const p = (s.positions || []).find((x) => x.trade_id === tid);
+    if (p) {
+      for (const l of p.legs) {
+        if (l.status !== "open") continue;
+        legSel.append(new Option(`${l.action} ${num(l.strike)} ${l.option_type} (${l.expiry})`, l.leg_id));
+      }
+    }
+    if ([...legSel.options].some((o) => o.value === keep)) legSel.value = keep;
+  }
+
+  function renderExitGtts(s) {
+    const open = (s.positions || []).filter((p) => p.legs.some((l) => l.status === "open"));
+    const tradeSel = byId("xgtt-trade");
+    const keep = tradeSel.value;
+    tradeSel.replaceChildren(...open.map((p) => new Option(`${p.trade_id} · ${p.title}`, p.trade_id)));
+    if (open.some((p) => p.trade_id === keep)) tradeSel.value = keep;
+    byId("xgtt-place").disabled = !open.length;
+    if (!open.length) byId("xgtt-note").textContent = "Open a trade in the simulator first; then put a stop and a target on it here.";
+    fillXgttLegs(s);
+    xgttLabels();
+    const tbl = byId("simlab-xgtt-table");
+    tbl.replaceChildren();
+    const list = s.exit_gtts || [];
+    if (!list.length) return;
+    const hr = tbl.createTHead().insertRow();
+    [["GTT", "text"], ["Trade", "text"], ["Applies to", "text"], ["Trigger", "text"], ["Status", "text"], ["", "text"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+    const tb = tbl.createTBody();
+    for (const g of list.slice().reverse()) {
+      const tr = tb.insertRow();
+      addTd(tr, g.gtt_id + (g.oco ? " (pair)" : ""), "text");
+      addTd(tr, `${g.trade_id} · ${g.title || ""}`, "text");
+      addTd(tr, g.applies_to || (g.leg_id ? g.leg_id : "whole trade"), "text");
+      addTd(tr, (XGTT_TEXT[g.trigger_type] || g.trigger_type + " ") + num(g.trigger_value, 2), "text");
+      const st = g.status === "triggered" ? `Fired${g.triggered_spot ? " at Nifty " + num(g.triggered_spot, 0) : ""}`
+        : g.status === "pending" ? "Waiting" : "Cancelled";
+      addTd(tr, st + (g.note ? ` · ${g.note}` : ""), g.status === "pending" ? "text status-open" : "text");
+      const bt = tr.insertCell();
+      if (g.status === "pending") bt.append(button("Cancel", () => simlabCall({ action: "cancel_exit_gtt", gtt_id: g.gtt_id }), "quiet row-btn"));
+    }
+  }
+
+  function prefillExitGtt(tradeId) {
+    if (ui.simlab) renderExitGtts(ui.simlab);
+    byId("xgtt-trade").value = tradeId;
+    if (ui.simlab) fillXgttLegs(ui.simlab);
+    byId("simlab-exit-gtt-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    byId("xgtt-stop").focus({ preventScroll: true });
+  }
+
+  byId("xgtt-trade").addEventListener("change", () => { if (ui.simlab) fillXgttLegs(ui.simlab); });
+  byId("xgtt-watch").addEventListener("change", xgttLabels);
+  byId("xgtt-place").addEventListener("click", async () => {
+    const w = XGTT_WATCH[byId("xgtt-watch").value] || XGTT_WATCH.pnl;
+    const tid = byId("xgtt-trade").value;
+    const note = byId("xgtt-note");
+    if (!tid) { note.textContent = "Pick a trade first."; return; }
+    const triggers = [];
+    const lowRaw = byId("xgtt-stop").value.trim();
+    const highRaw = byId("xgtt-target").value.trim();
+    if (lowRaw !== "") {
+      let v = Number(lowRaw);
+      if (byId("xgtt-watch").value === "pnl" && v > 0) v = -v;   // a stop of 2000 means a loss of 2000
+      triggers.push({ trigger_type: w.lowT, trigger_value: v });
+    }
+    if (highRaw !== "") triggers.push({ trigger_type: w.highT, trigger_value: Number(highRaw) });
+    if (!triggers.length || triggers.some((t) => !Number.isFinite(t.trigger_value))) {
+      note.textContent = "Enter a stop, a target or both.";
+      return;
+    }
+    try {
+      await simlabCall({ action: "place_exit_gtt", trade_id: tid, leg_id: byId("xgtt-leg").value || null, triggers });
+      byId("xgtt-stop").value = "";
+      byId("xgtt-target").value = "";
+      note.textContent = triggers.length === 2 ? "Placed as a pair: when one fires, the other is cancelled."
+        : "Placed. It fires when the trigger is met and exits the trade (or the leg) in the simulator.";
+    } catch (err) {
+      note.textContent = "Could not place: " + err.message;
+    }
+  });
+
+  // ------------------------------------------------------------------ simulator payoff: which book, and the drag marker
+
+  function drawCurvePick(s) {
+    const box = byId("simlab-curve-pick");
+    const curves = s.position_curves || {};
+    const ids = Object.keys(curves);
+    if (ui.simlabCurve && ui.simlabCurve !== "all" && !curves[ui.simlabCurve]) ui.simlabCurve = "all";
+    const cur = ui.simlabCurve || "all";
+    const items = [["all", "All open positions"]].concat(ids.map((id) => {
+      const p = s.positions.find((x) => x.trade_id === id);
+      return [id, `${id}${p ? " · " + p.title : ""}`];
+    }));
+    box.replaceChildren(...items.map(([key, label]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.dataset.curve = key;
+      b.setAttribute("aria-selected", String(key === cur));
+      b.textContent = label;
+      return b;
+    }));
+    box.parentElement.hidden = ids.length < 2 && cur === "all";
+  }
+
+  byId("simlab-curve-pick").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-curve]");
+    if (!b) return;
+    ui.simlabCurve = b.dataset.curve;
+    if (ui.simlab) { drawCurvePick(ui.simlab); drawSimlabChart(ui.simlab); }
+  });
+
+  function interp(xs, ys, x) {
+    if (!xs.length) return null;
+    if (x <= xs[0]) return ys[0];
+    for (let i = 1; i < xs.length; i++) {
+      if (x <= xs[i]) {
+        const f = (x - xs[i - 1]) / ((xs[i] - xs[i - 1]) || 1);
+        return ys[i - 1] + f * (ys[i] - ys[i - 1]);
+      }
+    }
+    return ys[ys.length - 1];
   }
 
   const GTT_LABELS = {
@@ -3787,11 +4242,12 @@
     const box = byId("simlab-chart");
     const c = s.curve || {};
     const xs = c.prices || [];
-    const hs = c.at_expiry || [];
-    const ts = c.now || [];
-    if (!xs.length) { box.replaceChildren(); return; }
+    const pick = ui.simlabCurve && ui.simlabCurve !== "all" && s.position_curves ? s.position_curves[ui.simlabCurve] : null;
+    const hs = pick ? pick.at_expiry || [] : c.at_expiry || [];
+    const ts = pick ? pick.now || [] : c.now || [];
+    if (!xs.length) { box.replaceChildren(); byId("simlab-drag-read").textContent = ""; return; }
     const narrow = box.clientWidth < 520;
-    const { svg, w, h } = newChart(box, "Simulated portfolio payoff across Nifty spot", 0.42, narrow ? 200 : 220, 320);
+    const { svg, w, h } = newChart(box, pick ? `Payoff of ${ui.simlabCurve} across Nifty spot` : "Simulated portfolio payoff across Nifty spot", 0.42, narrow ? 200 : 220, 320);
     const pad = { l: narrow ? 46 : 56, r: 10, t: 18, b: 30 };
     const vals = hs.concat(ts).filter(isNum);
     let lo = Math.min(0, ...vals);
@@ -3816,6 +4272,65 @@
     svgText(svg, sx + 4, pad.t - 4, `Sim ${num(s.sim_spot, 0)}`, { "text-anchor": "start", class: "label-strong" });
     svgEl("path", { d: linePath(xs, ts, x, y), class: "line l2" }, svg);
     svgEl("path", { d: linePath(xs, hs, x, y), class: "line l1" }, svg);
+
+    // A marker you can drag along the chart: it reads the payoff at any Nifty level, and on release moves the
+    // simulated Nifty there (not while the live market drives the simulator).
+    const live = !!s.live_mode;
+    const g = svgEl("g", { class: "drag-marker" }, svg);
+    const ml = svgEl("line", { y1: pad.t, y2: h - pad.b, class: "drag-line" }, g);
+    const d1 = svgEl("circle", { r: 4.5, class: "drag-dot d1" }, g);
+    const d2 = svgEl("circle", { r: 4.5, class: "drag-dot d2" }, g);
+    const handle = svgEl("rect", { y: h - pad.b - 2, width: 16, height: 14, rx: 4, class: "drag-handle" }, g);
+    const read = byId("simlab-drag-read");
+    const spotAt = (px) => {
+      const f = Math.min(1, Math.max(0, (px - pad.l) / ((w - pad.r) - pad.l)));
+      return xs[0] + f * (xs[xs.length - 1] - xs[0]);
+    };
+    const place = (spot) => {
+      const px = x(spot);
+      const a = interp(xs, hs, spot);
+      const n = interp(xs, ts, spot);
+      ml.setAttribute("x1", px); ml.setAttribute("x2", px);
+      d1.setAttribute("cx", px); d1.setAttribute("cy", y(a));
+      d2.setAttribute("cx", px); d2.setAttribute("cy", y(n));
+      handle.setAttribute("x", px - 8);
+      read.textContent = `Nifty ${num(spot, 0)} (${signed(((spot / s.sim_spot) - 1) * 100, 2)}% from now): ` +
+        `now ${signed(n)} · at expiry ${signed(a)}` + (live ? " · live market on, so the marker only reads" : " · drag and let go to move the simulated Nifty here");
+    };
+    place(ui.simlabDragSpot && ui.simlabDragKeep ? ui.simlabDragSpot : s.sim_spot);
+    ui.simlabDragKeep = false;
+    let dragging = false;
+    const svgX = (ev) => {
+      const r = svg.getBoundingClientRect();
+      return (ev.clientX - r.left) * (w / (r.width || w));
+    };
+    svg.addEventListener("pointerdown", (ev) => {
+      dragging = true;
+      svg.setPointerCapture(ev.pointerId);
+      const sp = spotAt(svgX(ev));
+      ui.simlabDragSpot = sp;
+      place(sp);
+      ev.preventDefault();
+    });
+    svg.addEventListener("pointermove", (ev) => {
+      if (!dragging) return;
+      const sp = spotAt(svgX(ev));
+      ui.simlabDragSpot = sp;
+      place(sp);
+    });
+    const finish = (ev) => {
+      if (!dragging) return;
+      dragging = false;
+      const sp = Math.round(spotAt(svgX(ev)));
+      if (!live) {
+        ui.simlabDragKeep = false;
+        simlabCall({ action: "set_market", spot: sp });
+      } else {
+        ui.simlabDragKeep = true;
+      }
+    };
+    svg.addEventListener("pointerup", finish);
+    svg.addEventListener("pointercancel", () => { dragging = false; });
   }
 
   let simlabMarketTimer = null;
@@ -4221,6 +4736,7 @@
 
   byId("exec-real").addEventListener("click", () => {
     if (!ui.basket.length) return;
+    if (basketToGateway()) return;
     const connected = !!(ui.groww && ui.groww.status && ui.groww.status.connected);
     if (!connected) {
       setMode("groww");

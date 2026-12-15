@@ -1,0 +1,531 @@
+"use strict";
+
+// Trading helpers shared by every page: the search bar in the top bar, the order gateway that every trade goes
+// through (verdict, suggested SL and target, then the simulator or Groww), the instrument chart hand-off and the
+// press feedback on buttons. app.js exposes what this needs as window.deskApp.
+(function () {
+  const byId = (id) => document.getElementById(id);
+  const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+  const KINDS = { U: "CE", L: "PE" };
+  const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+
+  function app() { return window.deskApp; }
+  function num(v, d = 0) {
+    if (!isNum(v)) return "–";
+    if (Number(v.toFixed(d)) === 0) v = 0;
+    return v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+  function signed(v, d = 0) {
+    if (!isNum(v)) return "–";
+    return (v > 0 ? "+" : v < 0 ? "−" : "±") + num(Math.abs(v), d);
+  }
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function btn(text, onClick, cls, title) {
+    const b = el("button", cls, text);
+    b.type = "button";
+    if (title) b.title = title;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+  function expLabel(iso) {
+    if (!iso) return "";
+    const [y, m, d] = String(iso).split("-").map(Number);
+    return `${d} ${MONTHS[m - 1].charAt(0)}${MONTHS[m - 1].slice(1).toLowerCase()}` + (y !== new Date().getFullYear() ? ` ${String(y).slice(2)}` : "");
+  }
+  function legText(l) {
+    return `${l.side === "direct" ? "BUY" : "SELL"} ${l.units || 1} × NIFTY ${expLabel(l.expiry)} ${num(Number(l.strike))} ${KINDS[l.kind] || l.kind}`;
+  }
+  function lotSize() {
+    const a = app();
+    const d = a && a.ui.data;
+    return (d && d.settings && d.settings.unit_multiple) || 75;
+  }
+
+  // ---------------------------------------------------------------- press feedback
+
+  // A short ripple from where the button was pressed, plus a slight press-in (style.css), so every press shows.
+  const PRESSABLE = "button, .nav-item, .chain-click, .gs-row, [role='tab'], .chain-bs, a.chart-link, .strat-card";
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    const t = e.target.closest(PRESSABLE);
+    if (!t || t.disabled || t.closest("svg")) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const r = t.getBoundingClientRect();
+    const size = Math.max(r.width, r.height) * 1.2;
+    const dot = el("span", "press-ripple");
+    dot.style.width = dot.style.height = `${size}px`;
+    dot.style.left = `${e.clientX - r.left - size / 2}px`;
+    dot.style.top = `${e.clientY - r.top - size / 2}px`;
+    t.classList.add("has-ripple");
+    t.append(dot);
+    setTimeout(() => dot.remove(), 520);
+  }, { passive: true });
+
+  // ---------------------------------------------------------------- local option finder
+
+  // "25000 ce", "nifty 24800 pe 23 dec", "24800pe": an option on the chain the page has, which also works in the
+  // practice market (no broker search there).
+  function parseOptionQuery(q) {
+    const s = q.toUpperCase().replace(/NIFTY\s*50|NIFTY/g, " ").replace(/\s+/g, " ").trim();
+    const m = s.match(/(\d{4,6}(?:\.\d+)?)\s*(CE|PE|CALL|PUT)\b/) || s.match(/\b(CE|PE|CALL|PUT)\s*(\d{4,6}(?:\.\d+)?)/);
+    if (!m) return null;
+    const strike = Number(/^\d/.test(m[1]) ? m[1] : m[2]);
+    const typ = /^\d/.test(m[1]) ? m[2] : m[1];
+    const kind = typ === "CE" || typ === "CALL" ? "U" : "L";
+    let day = null, month = null;
+    const dm = s.match(/\b(\d{1,2})\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\b/);
+    if (dm) { day = Number(dm[1]); month = MONTHS.indexOf(dm[2]) + 1; }
+    return { strike, kind, day, month };
+  }
+
+  function localOptionResults(q) {
+    const a = app();
+    const d = a && a.ui.data;
+    const p = parseOptionQuery(q);
+    if (!d || !p) return [];
+    let expiries = d.expiries || [];
+    if (p.day) expiries = expiries.filter((e) => { const [, m, dd] = e.split("-").map(Number); return m === p.month && dd === p.day; });
+    else expiries = expiries.slice(0, 4);
+    return expiries.map((e) => ({
+      local: true, segment: "OPTION", underlying: "NIFTY", expiry: e, strike: p.strike, option_type: KINDS[p.kind], kind: p.kind,
+      name: `NIFTY ${expLabel(e)} ${num(p.strike)} ${KINDS[p.kind]}`,
+    }));
+  }
+
+  // ---------------------------------------------------------------- search in the top bar
+
+  function instrumentKind(r) {
+    const seg = String(r.segment || r.instrument_type || "").toUpperCase();
+    const typ = String(r.option_type || "").toUpperCase();
+    if (typ === "CE" || typ === "PE" || seg.includes("OPT")) return "option";
+    if (seg.includes("FUT")) return "future";
+    if (seg.includes("IND") || /^(NIFTY|BANKNIFTY|FINNIFTY|SENSEX|INDIA VIX)/.test(String(r.symbol || r.name || "").toUpperCase()) && !r.expiry) return "index";
+    return "stock";
+  }
+
+  function isNiftyOption(r) {
+    if (instrumentKind(r) !== "option") return false;
+    const u = String(r.underlying || r.symbol || r.name || "").toUpperCase().replace(/\s+/g, "");
+    return u.startsWith("NIFTY") && !u.startsWith("NIFTYBANK") && !u.startsWith("NIFTYNXT") && !u.startsWith("NIFTYFIN") && !u.startsWith("NIFTYMID");
+  }
+
+  function optionLegFrom(r, side) {
+    const kind = r.kind || (String(r.option_type).toUpperCase() === "CE" ? "U" : "L");
+    return { kind, side, strike: Number(r.strike), expiry: String(r.expiry).slice(0, 10), units: 1, entry: 0, entry_iv: null };
+  }
+
+  function chainCell(expiry, strike, kind) {
+    const a = app();
+    const d = a && a.ui.data;
+    if (!d || !d.chain || (d.chain_expiry || d.expiry) !== expiry) return null;
+    const row = d.chain.find((r) => r.strike === strike);
+    return row ? (kind === "U" ? row.upper : row.lower) : null;
+  }
+
+  let searchTimer = null;
+  let searchSeq = 0;
+  function closeSearch() {
+    const box = byId("gs-results");
+    if (box) box.hidden = true;
+  }
+
+  async function runSearch(q) {
+    const box = byId("gs-results");
+    const seq = ++searchSeq;
+    q = q.trim();
+    if (q.length < 2) { box.hidden = true; return; }
+    const local = localOptionResults(q);
+    let remote = [];
+    let err = "";
+    try {
+      const res = await app().getJson(`/data/search?q=${encodeURIComponent(q)}&limit=12`);
+      remote = res.results || [];
+    } catch (e) {
+      err = e.message;
+    }
+    if (seq !== searchSeq) return;
+    // a broker result for the same Nifty option replaces the local one (it can also chart)
+    const key = (r) => `${String(r.expiry || "").slice(0, 10)}|${Number(r.strike)}|${String(r.option_type || "").toUpperCase()}`;
+    const remoteKeys = new Set(remote.filter(isNiftyOption).map(key));
+    const rows = local.filter((r) => !remoteKeys.has(key(r))).concat(remote);
+    box.replaceChildren();
+    if (!rows.length) {
+      box.append(el("div", "gs-empty", err ? `Search needs the live broker: ${err}` :
+        "Nothing found. Try a stock name, an index, or an option like NIFTY 25000 CE 23 Dec."));
+      box.hidden = false;
+      return;
+    }
+    for (const r of rows.slice(0, 16)) box.append(searchRow(r));
+    box.hidden = false;
+  }
+
+  function searchRow(r) {
+    const kind = instrumentKind(r);
+    const row = el("div", "gs-row");
+    const left = el("div", "gs-name");
+    left.append(el("b", "", r.name || r.symbol || "?"),
+      el("span", "muted", [kind, r.exchange, r.expiry ? `exp ${String(r.expiry).slice(0, 10)}` : "", r.local ? "from the chain" : ""].filter(Boolean).join(" · ")));
+    const acts = el("div", "gs-acts");
+    acts.append(btn("Chart", () => { closeSearch(); openChart(r); }, "quiet small-btn"));
+    if (kind === "option" || kind === "stock") {
+      const tradable = isNiftyOption(r) || r.local;
+      const trade = (side) => {
+        closeSearch();
+        if (!tradable) {
+          app().setNotice(`${r.name || r.symbol}: the simulator and the Groww hand-off trade Nifty options only, so this one can be charted and watched but not traded from the desk.`);
+          return;
+        }
+        openGateway({ title: `${side === "direct" ? "Buy" : "Sell"} ${r.name || r.symbol}`, legs: [optionLegFrom(r, side)], source: "search" });
+      };
+      acts.append(btn("Buy", () => trade("direct"), "small-btn act-buy-btn"), btn("Sell", () => trade("inverse"), "small-btn act-sell-btn"));
+    }
+    if (!r.local) {
+      acts.append(btn("Watch", async () => {
+        try {
+          await app().getJson("/data/watch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ instrument: r }) });
+          app().setNotice(`Watching ${r.name || r.symbol}.`);
+        } catch (e) { app().setNotice("Could not watch: " + e.message); }
+      }, "quiet small-btn"));
+    }
+    row.append(left, acts);
+    return row;
+  }
+
+  function setupSearch() {
+    const input = byId("gs-input");
+    if (!input) return;
+    input.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => runSearch(input.value), 250);
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { clearTimeout(searchTimer); runSearch(input.value); }
+      if (e.key === "Escape") { closeSearch(); input.blur(); }
+    });
+    input.addEventListener("focus", () => { if (input.value.trim().length >= 2) runSearch(input.value); });
+    document.addEventListener("pointerdown", (e) => {
+      if (!e.target.closest(".global-search")) closeSearch();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) {
+        e.preventDefault();
+        input.focus();
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- charts hand-off
+
+  async function resolveOptionCode(r) {
+    if (r.rest_code || r.ws_code || r.id) return r;
+    try {
+      const q = `NIFTY ${num(r.strike)} ${r.option_type}`;
+      const res = await app().getJson(`/data/search?q=${encodeURIComponent(q)}&limit=25`);
+      const hit = (res.results || []).find((x) => isNiftyOption(x) && Number(x.strike) === Number(r.strike)
+        && String(x.option_type).toUpperCase() === r.option_type && String(x.expiry || "").slice(0, 10) === r.expiry);
+      return hit || r;
+    } catch (e) {
+      return r;
+    }
+  }
+
+  async function openChart(r) {
+    const inst = instrumentKind(r) === "option" ? await resolveOptionCode(r) : r;
+    const spec = {
+      code: inst.rest_code || inst.ws_code || inst.id || "",
+      name: inst.name || inst.symbol || r.name,
+      symbol: inst.symbol || "",
+      kind: instrumentKind(inst),
+      expiry: inst.expiry ? String(inst.expiry).slice(0, 10) : null,
+      strike: isNum(Number(inst.strike)) && inst.strike !== null ? Number(inst.strike) : null,
+      option_type: inst.option_type || null,
+      underlying: inst.underlying || "",
+    };
+    if (window.deskCharts) window.deskCharts.open(spec);
+    if (window.deskShowPage) window.deskShowPage("charts");
+  }
+
+  // ---------------------------------------------------------------- the order gateway
+
+  const gw = { legs: [], title: "", source: "", sl: null, target: null, trail: true, preview: null, verdict: null, busy: false, seq: 0 };
+
+  function gwAlert(msg, kind) {
+    const a = byId("gw-alert");
+    a.hidden = !msg;
+    a.textContent = msg || "";
+    a.className = "notice modal-alert" + (kind ? " " + kind : "");
+  }
+
+  function openGateway(order) {
+    gw.legs = (order.legs || []).map((l) => Object.assign({}, l, { units: Number(l.units || 1), strike: Number(l.strike) }));
+    gw.title = order.title || "Order";
+    gw.source = order.source || "";
+    gw.exit = order.exitRules || null;
+    gw.sl = null;
+    gw.target = null;
+    gw.trail = true;
+    gw.preview = null;
+    gw.verdict = null;
+    const why = byId("gw-why");
+    if (why) why.value = "";
+    for (const l of gw.legs) {
+      if (!isNum(l.entry) || l.entry <= 0) {
+        const c = chainCell(l.expiry, l.strike, l.kind);
+        if (c) {
+          l.entry = isNum(c.value) ? c.value : (isNum(c.ltp) ? c.ltp : 0);
+          if (isNum(c.iv)) l.entry_iv = c.iv;
+        }
+      }
+    }
+    byId("gw-backdrop").hidden = false;
+    gwAlert("");
+    renderGateway();
+    refreshGateway();
+  }
+
+  function closeGateway() {
+    if (gw.busy) return;
+    byId("gw-backdrop").hidden = true;
+  }
+
+  function renderLegs() {
+    const t = byId("gw-legs");
+    t.replaceChildren();
+    const hr = t.createTHead().insertRow();
+    for (const h of ["Action", "Contract", "Lots", "Qty", "Price", ""]) hr.append(el("th", h === "Contract" || h === "Action" ? "text" : "", h));
+    const tb = t.createTBody();
+    const mult = lotSize();
+    gw.legs.forEach((l, i) => {
+      const tr = tb.insertRow();
+      const s = tr.insertCell();
+      s.append(btn(l.side === "direct" ? "BUY" : "SELL", () => { l.side = l.side === "direct" ? "inverse" : "direct"; renderGateway(); refreshGateway(); },
+        "quiet row-btn " + (l.side === "direct" ? "act-buy" : "act-sell"), "Switch buy or sell"));
+      const c = tr.insertCell();
+      c.className = "text";
+      c.textContent = `NIFTY ${expLabel(l.expiry)} ${num(l.strike)} ${KINDS[l.kind]}`;
+      const u = tr.insertCell();
+      const ui = el("input");
+      ui.type = "number"; ui.min = "1"; ui.max = "1000"; ui.step = "1"; ui.value = String(l.units); ui.style.width = "4.5em";
+      ui.addEventListener("change", () => { l.units = Math.max(1, Math.round(Number(ui.value) || 1)); renderGateway(); refreshGateway(); });
+      u.append(ui);
+      tr.insertCell().textContent = String(l.units * mult);
+      const p = tr.insertCell();
+      const pi = el("input");
+      pi.type = "number"; pi.min = "0"; pi.step = "0.05"; pi.value = isNum(l.entry) ? String(Number(l.entry.toFixed(2))) : ""; pi.style.width = "6em";
+      pi.addEventListener("change", () => { l.entry = Math.max(0, Number(pi.value) || 0); refreshGateway(); });
+      p.append(pi);
+      const x = tr.insertCell();
+      if (gw.legs.length > 1) x.append(btn("×", () => { gw.legs.splice(i, 1); renderGateway(); refreshGateway(); }, "quiet row-btn", "Remove leg"));
+    });
+  }
+
+  function renderGateway() {
+    byId("gw-title").textContent = `Order gateway · ${gw.title}`;
+    renderLegs();
+    const a = app();
+    const groww = a && a.ui.groww && a.ui.groww.status;
+    byId("gw-groww").textContent = groww && groww.connected ? "Execute in Groww" : "Execute in Groww (connect first)";
+    byId("gw-groww").title = groww && groww.connected
+      ? "Checks margin on Groww and shows the orders; nothing is placed until you confirm there"
+      : "Connect Groww in Settings to send real orders";
+    const days = byId("gw-gtt-row");
+    days.hidden = !byId("gw-use-gtt").checked;
+  }
+
+  function renderVerdict() {
+    const box = byId("gw-verdict");
+    box.replaceChildren();
+    const v = gw.verdict;
+    if (!v) { box.append(el("div", "note", "Checking the order with the entry evaluator…")); return; }
+    if (v.error) { box.append(el("div", "carry-verdict skip", v.error)); return; }
+    const head = el("div", "carry-verdict " + (v.take ? "carry" : "no"), `${v.take ? "✓ Take it" : "✗ Avoid it"}: ${v.side === "buying" ? "buying" : "selling"} trade`);
+    box.append(head);
+    const n = v.numbers || {};
+    const stats = el("div", "stats");
+    const stat = (label, value) => { const s = el("div", "stat"); s.append(el("div", "label", label), el("div", "value", value)); return s; };
+    stats.append(
+      stat("Chance of profit", isNum(n.prob_profit) ? `${num(n.prob_profit * 100)}%` : "–"),
+      stat("Chance of SL", isNum(n.prob_sl) ? `${num(n.prob_sl * 100)}%` : "–"),
+      stat("Expected value", num(n.expected_value)),
+      stat("Worst case", num(n.worst_case)),
+    );
+    box.append(stats);
+    const why = [].concat(v.breaches || [], (!v.take && v.reasons) || []).slice(0, 4);
+    if (why.length) box.append(el("div", "note", why.join(" · ")));
+  }
+
+  function renderLevels() {
+    const p = gw.preview;
+    const risk = byId("gw-risk");
+    risk.replaceChildren();
+    if (!p) { risk.append(el("div", "note", "Working out margin, max profit and loss…")); return; }
+    const stat = (label, value) => { const s = el("div", "stat"); s.append(el("div", "label", label), el("div", "value", value)); return s; };
+    const stats = el("div", "stats");
+    stats.append(
+      stat("Max profit", isNum(p.max_profit) ? `₹${num(p.max_profit)}` : "unbounded"),
+      stat("Max loss", isNum(p.max_loss) ? `₹${num(p.max_loss)}` : "unbounded"),
+      stat("Margin (estimate)", `₹${num(p.margin_required)}`),
+      stat("Net premium", isNum(p.net_premium) ? signed(p.net_premium) : "–"),
+    );
+    risk.append(stats);
+    const sl = byId("gw-sl");
+    const tg = byId("gw-target");
+    if (document.activeElement !== sl) sl.value = String(Math.round(gw.sl !== null ? gw.sl : p.sl_gd));
+    if (document.activeElement !== tg) tg.value = String(Math.round(gw.target !== null ? gw.target : p.target_gd));
+    byId("gw-levels-note").textContent = `Suggested from the combined max profit and loss: SL ${signed(p.sl_gd)} and target ${signed(p.target_gd)} rupees on the whole order. Change them before you send.`;
+  }
+
+  async function refreshGateway() {
+    const a = app();
+    if (!a || !gw.legs.length) return;
+    const seq = ++gw.seq;
+    gw.preview = null;
+    gw.verdict = null;
+    renderVerdict();
+    renderLevels();
+    const rules = gw.exit || {};
+    const previewP = a.getJson("/data/simlab", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "preview_basket", legs: gw.legs, unit_multiple: lotSize(), sl_multiple: rules.sl_multiple, target_fraction: rules.target_fraction }),
+    }).catch((e) => ({ error: e.message }));
+    // The verdict: the desk's entry evaluator on these legs as a custom strategy, on their own expiry.
+    const expiry = gw.legs[0].expiry;
+    const body = a.requestBody("none");
+    // On the Simulation and Groww pages the desk's own source is not a market: judge on the market the
+    // simulator follows (live or practice), without stepping it.
+    if (!["synthetic", "live", "stored"].includes(a.ui.mode)) {
+      body.source = { mode: a.ui.simlabPrevMode === "synthetic" ? "synthetic" : "live", action: "none" };
+    }
+    body.custom = { legs: gw.legs.map((l) => ({ kind: l.kind, side: l.side, strike: l.strike, units: l.units, entry: isNum(l.entry) && l.entry > 0 ? l.entry : "" })),
+      exit: Object.assign({ sl_multiple: 0.5, target_fraction: 0.5, time_exit_minutes: 30 }, gw.exit || {}) };
+    body.evaluate = { key: "custom", holding: (a.ui.holding || "intraday") };
+    body.strategy_expiry = expiry;
+    const verdictP = a.getJson("/data/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then((d) => {
+        const mixed = gw.legs.some((l) => l.expiry !== expiry);
+        if (!d.evaluation) return { error: "The evaluator needs some market history first (practice or live market with history)." };
+        const v = Object.assign({}, d.evaluation);
+        if (mixed && !v.error) v.reasons = ["legs have different expiries: judged on the first leg's expiry"].concat(v.reasons || []);
+        return v;
+      })
+      .catch((e) => ({ error: "Evaluator: " + e.message }));
+    const [preview, verdict] = await Promise.all([previewP, verdictP]);
+    if (seq !== gw.seq) return;
+    gw.preview = preview && !preview.error ? preview : null;
+    if (preview && preview.error) gwAlert("Could not size the order: " + preview.error, "err");
+    gw.verdict = verdict;
+    renderVerdict();
+    renderLevels();
+  }
+
+  function levelsNow() {
+    const sl = Number(byId("gw-sl").value);
+    const tg = Number(byId("gw-target").value);
+    return { sl_gd: Number.isFinite(sl) ? sl : null, target_gd: Number.isFinite(tg) && tg > 0 ? tg : null, trailing_sl: byId("gw-trail").checked };
+  }
+
+  // What the gateway said when the trade was taken, kept with the trade for the journal.
+  function adviceNow(lv) {
+    const v = gw.verdict || {};
+    const n = v.numbers || {};
+    const p = gw.preview || {};
+    const out = { via: "gateway", sl_gd: lv.sl_gd, target_gd: lv.target_gd };
+    const why = byId("gw-why") ? byId("gw-why").value.trim() : "";
+    if (why) out.why = why;
+    if (v.error) out.verdict_error = String(v.error);
+    else if (typeof v.take === "boolean") {
+      out.take = v.take;
+      if (v.side) out.side = v.side;
+      for (const k of ["prob_profit", "prob_sl", "expected_value", "worst_case"]) if (isNum(n[k])) out[k] = n[k];
+      const rs = [].concat(v.breaches || [], v.reasons || []).filter((r) => typeof r === "string").slice(0, 5);
+      if (rs.length) out.reasons = rs;
+    }
+    if (isNum(p.sl_gd)) out.suggested_sl = p.sl_gd;
+    if (isNum(p.target_gd)) out.suggested_target = p.target_gd;
+    return out;
+  }
+
+  async function executeSim() {
+    const a = app();
+    const lv = levelsNow();
+    const live = a.ui.mode === "live" || (a.ui.simlabPrevMode === "live" && a.ui.mode === "simlab");
+    gw.busy = true;
+    byId("gw-sim").disabled = true;
+    try {
+      if (byId("gw-use-gtt").checked) {
+        const val = Number(byId("gw-gtt-value").value);
+        if (!Number.isFinite(val) || val <= 0) throw new Error("enter the trigger price for the GTT");
+        await a.simlabCall({ action: "place_gtt", title: gw.title, trigger_type: byId("gw-gtt-type").value, trigger_value: val,
+          legs: gw.legs, sl_gd: lv.sl_gd, target_gd: lv.target_gd, trailing_sl: lv.trailing_sl, unit_multiple: lotSize() });
+        a.setNotice(`GTT placed in the simulator: ${gw.title} opens when the trigger is met.`);
+      } else {
+        await a.simlabCall({ action: "execute", title: gw.title, legs: gw.legs, source_mode: live ? "live" : "synthetic", unit_multiple: lotSize(),
+          live_mode: live, sl_gd: lv.sl_gd, target_gd: lv.target_gd, trailing_sl: lv.trailing_sl, advice: adviceNow(lv) });
+        a.setNotice(`${gw.title} is open in the simulator.`);
+      }
+      gw.busy = false;
+      if (gw.source === "basket" && a.clearBasket) a.clearBasket();
+      closeGateway();
+      if (window.deskShowPage) window.deskShowPage("simulation");
+    } catch (e) {
+      gwAlert("Simulator: " + e.message, "err");
+    } finally {
+      gw.busy = false;
+      byId("gw-sim").disabled = false;
+    }
+  }
+
+  function executeGroww() {
+    const a = app();
+    const st = a.ui.groww && a.ui.groww.status;
+    if (!st || !st.connected) {
+      gwAlert("Groww is not connected. Connect it on the Groww orders page; nothing was sent.", "err");
+      return;
+    }
+    const lv = levelsNow();
+    // The Groww window works on the basket: the gateway's legs become the basket, then Groww checks margin and
+    // shows the orders. Nothing is placed until you press Confirm there.
+    a.loadBasket(gw.legs, gw.title, gw.exit, lv);
+    closeGateway();
+    a.previewGrowwBasket();
+  }
+
+  function setupGateway() {
+    if (!byId("gw-backdrop")) return;
+    byId("gw-close").addEventListener("click", closeGateway);
+    byId("gw-cancel").addEventListener("click", closeGateway);
+    byId("gw-sim").addEventListener("click", executeSim);
+    byId("gw-groww").addEventListener("click", executeGroww);
+    byId("gw-basket").addEventListener("click", () => {
+      const lv = levelsNow();
+      app().loadBasket(gw.legs, gw.title, gw.exit, lv, true);
+      closeGateway();
+      app().setNotice(`${gw.title} added to the order basket on the Strategies page.`);
+    });
+    byId("gw-use-gtt").addEventListener("change", () => {
+      byId("gw-gtt-row").hidden = !byId("gw-use-gtt").checked;
+      byId("gw-sim").textContent = byId("gw-use-gtt").checked ? "Place GTT in simulator" : "Execute in simulator";
+      const a = app();
+      const v = byId("gw-gtt-value");
+      if (!v.value && a && a.ui.data) v.placeholder = String(Math.round(a.ui.data.spot || 0));
+    });
+    byId("gw-sl").addEventListener("change", () => { gw.sl = Number(byId("gw-sl").value); });
+    byId("gw-target").addEventListener("change", () => { gw.target = Number(byId("gw-target").value); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !byId("gw-backdrop").hidden) closeGateway(); });
+    byId("gw-backdrop").addEventListener("pointerdown", (e) => { if (e.target === byId("gw-backdrop")) closeGateway(); });
+  }
+
+  window.deskTrade = { openGateway, openChart, legText, parseOptionQuery, isNiftyOption, instrumentKind };
+
+  function start() {
+    if (!window.deskApp) { setTimeout(start, 50); return; }
+    setupSearch();
+    setupGateway();
+  }
+  start();
+})();

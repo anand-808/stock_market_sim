@@ -4,25 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Desk">
+<meta name="apple-mobile-web-app-title" content="Option Desk">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#ffffff">
-<title>Option selling Desk</title>
+<title>Option Desk</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="app" id="app">
   <nav id="side-nav" class="side-nav" aria-label="Main menu">
     <div class="nav-brand">
-      <span class="nav-logo" aria-hidden="true">D</span>
-      <div><div class="nav-title">Option selling desk</div><div class="muted">Nifty · paper &amp; live</div></div>
+      <img class="nav-logo" src="/logo.svg" alt="" width="36" height="36">
+      <div><div class="nav-title">Option Desk</div><div class="muted">Nifty · paper &amp; live</div></div>
     </div>
       <div class="nav-group">Trade</div>
       <button type="button" class="nav-item" data-go="today"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4v4H7z"/></svg><span>Today</span></button>
       <button type="button" class="nav-item" data-go="market"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><path d="M14 6h6v6"/></svg><span>Market</span></button>
       <button type="button" class="nav-item" data-go="strategies"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>Strategies</span></button>
       <button type="button" class="nav-item" data-go="simulation"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><span>Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></span></button>
-      <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Paper trader</span></button>
+      <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Journal</span></button>
       <button type="button" class="nav-item" data-go="algo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"/></svg><span>Algo</span></button>
       <div class="nav-group">Insight</div>
       <button type="button" class="nav-item" data-go="charts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 8h-2v8h2M17 4v16M17 7h-2v6h2M12 6v14M12 10h-2v6h2"/></svg><span>Charts</span></button>
@@ -40,9 +43,14 @@
   <div class="viz-root">
   <header class="top">
     <button id="nav-toggle" type="button" class="icon-btn" aria-label="Open menu" aria-controls="side-nav" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <img class="top-logo" src="/logo.svg" alt="Option Desk" width="30" height="30">
     <div class="brand">
       <div class="h1" id="page-title" role="heading" aria-level="1">Market</div>
       <div id="stamp" class="muted"></div>
+    </div>
+    <div class="global-search" role="search">
+      <input id="gs-input" type="search" placeholder="Search a stock, index or option (e.g. NIFTY 25000 CE)" aria-label="Search instruments" autocomplete="off">
+      <div id="gs-results" class="gs-results" hidden></div>
     </div>
     <div class="top-actions">
       <span id="status" class="status-pill" role="status" hidden></span>
@@ -217,26 +225,76 @@
 
     <section class="card">
       <div class="card-head">
-        <div class="h2" role="heading" aria-level="2">Simulated basket positions &amp; legs</div>
-        <div class="note" id="simlab-pos-note">Exit any individual leg or an entire position at the simulated price, or undo exits anytime.</div>
+        <div>
+          <div class="h2" role="heading" aria-level="2">Simulated basket positions &amp; legs</div>
+          <div class="note" id="simlab-pos-note">Active trades and those closed today. Exit any leg or a whole trade at the simulated price, add a GTT exit, or undo exits.</div>
+        </div>
+        <div class="seg small" id="simlab-book-tabs" role="tablist" aria-label="Positions">
+          <button type="button" role="tab" data-book="active" aria-selected="true">Active &amp; today</button>
+          <button type="button" role="tab" data-book="archive" aria-selected="false">Archive</button>
+        </div>
       </div>
+      <div id="simlab-archive-panel" class="archive-panel" hidden></div>
       <div id="simlab-positions" class="simlab-positions"></div>
     </section>
 
 
     <section class="card">
       <div class="card-head">
-        <div class="h2" role="heading" aria-level="2">Simulated portfolio payoff</div>
+        <div>
+          <div class="h2" role="heading" aria-level="2">Simulated payoff</div>
+          <div class="note">Pick a trade or the whole book. Drag the marker on the chart to read the P&amp;L at any Nifty level; let go to move the simulated spot there (not in live mode).</div>
+        </div>
         <div class="legend" id="simlab-legend"></div>
       </div>
-      <div class="chart" id="simlab-chart"></div>
+      <div class="tabs-scroll"><div class="seg small wrap" id="simlab-curve-pick" role="tablist" aria-label="Payoff of"></div></div>
+      <div class="chart simlab-drag-chart" id="simlab-chart"></div>
+      <div class="note" id="simlab-drag-read"></div>
+    </section>
+
+    <section class="card" id="simlab-exit-gtt-card">
+      <div class="card-head">
+        <div>
+          <div class="h2" role="heading" aria-level="2">GTT exits on your trades</div>
+          <div class="note">Put a stop and a target on any open trade in the simulator, or on one leg of it. The trigger can be Nifty spot, the option's premium or the trade's P&amp;L. Two placed together cancel each other when one fires.</div>
+        </div>
+      </div>
+      <div id="xgtt-builder" class="gtt-builder">
+        <label class="inp">
+          <span>Trade</span>
+          <select id="xgtt-trade"></select>
+        </label>
+        <label class="inp">
+          <span>Applies to</span>
+          <select id="xgtt-leg"></select>
+        </label>
+        <label class="inp">
+          <span>Watch</span>
+          <select id="xgtt-watch">
+            <option value="pnl">Trade P&amp;L (₹)</option>
+            <option value="spot">Nifty spot</option>
+            <option value="ltp">Option premium</option>
+          </select>
+        </label>
+        <label class="inp">
+          <span id="xgtt-stop-label">Stop: exit when P&amp;L ≤</span>
+          <input id="xgtt-stop" type="number" step="any" placeholder="optional">
+        </label>
+        <label class="inp">
+          <span id="xgtt-target-label">Target: exit when P&amp;L ≥</span>
+          <input id="xgtt-target" type="number" step="any" placeholder="optional">
+        </label>
+        <button id="xgtt-place" type="button" class="exec-sim">Place GTT exit</button>
+      </div>
+      <div id="xgtt-note" class="note"></div>
+      <div class="table-wrap"><table id="simlab-xgtt-table" class="num"></table></div>
     </section>
 
     <section class="card" id="simlab-gtt-card">
       <div class="card-head">
         <div>
-          <div class="h2" role="heading" aria-level="2">GTT orders (Good Till Triggered)</div>
-          <div class="note">Stage a conditional entry on Nifty Spot or Option LTP with custom SL &amp; Target (overrides default max profit/loss rules).</div>
+          <div class="h2" role="heading" aria-level="2">GTT entries (open a trade when a trigger is met)</div>
+          <div class="note">Stage a new trade that opens when Nifty spot or the option's premium reaches your price, with its own SL and target. Any option from search or the chain can also be sent here from the order gateway.</div>
         </div>
         <button id="gtt-load-strategy" type="button" class="quiet">Load selected strategy legs</button>
       </div>
@@ -438,6 +496,15 @@
         <div id="coverage" class="coverage"></div>
       </section>
 
+      <section class="card strat-expiry-card" data-page="strategies">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Expiry for the strategies</div>
+            <div class="note" id="strategy-expiry-note">Pick the expiry first: every strategy below, its payoff, the evaluator and the basket are built on it.</div>
+          </div>
+        </div>
+        <div class="tabs-scroll"><div class="seg" id="strategy-expiries" role="tablist" aria-label="Strategy expiry"></div></div>
+      </section>
       <section class="card" data-page="strategies">
         <div class="card-head">
           <div>
@@ -542,6 +609,7 @@
           </div>
           <div class="basket-actions">
             <button id="basket-clear" type="button" class="quiet">Clear</button>
+            <button id="basket-gateway" type="button" class="quiet">Review in order gateway</button>
             <button id="exec-real" type="button" class="exec-real" disabled title="Connect Groww in Settings to enable real order placement">Execute Real (Groww)</button>
             <button id="exec-sim" type="button" class="exec-sim">Execute in Simulation</button>
           </div>
@@ -550,7 +618,48 @@
         <div class="table-wrap"><table id="basket-table" class="num"></table></div>
       </section>
 
-      <section class="card" id="sim-card" data-page="positions">
+      <section class="card" id="journal-card" data-page="positions">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Trade journal</div>
+            <div class="note">Every closed trade from the simulator and the algo books, with why it was taken, what the order
+              gateway advised and whether you followed it. Over a few weeks this shows which signals actually make money.</div>
+          </div>
+          <div class="seg" id="journal-days" role="tablist" aria-label="Period">
+            <button type="button" role="tab" data-days="1" aria-selected="false">Today</button>
+            <button type="button" role="tab" data-days="7" aria-selected="false">7 days</button>
+            <button type="button" role="tab" data-days="30" aria-selected="true">30 days</button>
+            <button type="button" role="tab" data-days="90" aria-selected="false">90 days</button>
+          </div>
+        </div>
+        <div class="algo-tiles" id="journal-tiles"></div>
+        <div class="h3">Did following the gateway pay?</div>
+        <div class="table-wrap"><table class="num" id="journal-advice"></table></div>
+        <div class="h3">What makes money: by strategy and signal</div>
+        <div class="table-wrap"><table class="num" id="journal-signals"></table></div>
+        <div class="h3">Day by day</div>
+        <div class="seg journal-filter" id="journal-filter" role="tablist" aria-label="Show">
+          <button type="button" role="tab" data-show="all" aria-selected="true">All</button>
+          <button type="button" role="tab" data-show="simulator" aria-selected="false">Simulator</button>
+          <button type="button" role="tab" data-show="algo" aria-selected="false">Algo books</button>
+          <button type="button" role="tab" data-show="against" aria-selected="false">Against the advice</button>
+        </div>
+        <div id="journal-days-list" class="journal-days"></div>
+        <div class="note" id="journal-note"></div>
+      </section>
+
+      <section class="card" id="paper-fold" data-page="positions">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Older paper trader</div>
+            <div class="note">The first paper trader, from before the simulator. The simulator and the algo books do its job
+              now, so it is folded away. Its trades stay in the trade history below.</div>
+          </div>
+          <button id="paper-fold-toggle" type="button" class="quiet" aria-expanded="false">Show it</button>
+        </div>
+      </section>
+
+      <section class="card paper-old" id="sim-card" data-page="positions">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">Paper trader</div>
           <div class="muted" id="sim-mode"></div>
@@ -698,6 +807,22 @@
         <div class="algo-live-tabs" id="algo-live-tabs" role="tablist"></div>
         <div class="note" id="algo-live-rules"></div>
         <div class="algo-tiles" id="algo-live-tiles"></div>
+        <div class="algo-panel" id="algo-panel">
+          <div class="algo-panel-hero" id="algo-panel-hero"></div>
+          <div class="algo-panel-cols">
+            <div>
+              <div class="h3">Basket: what this book holds now</div>
+              <div class="note">Copy a position to the order gateway to take the same trade in Groww or in the simulator.
+                The algo itself only trades on paper.</div>
+              <div id="algo-basket" class="algo-basket"></div>
+            </div>
+            <div>
+              <div class="h3">Orders</div>
+              <div class="note">Every entry and exit this book filled, newest first, at the prices it used.</div>
+              <div class="table-wrap"><table class="num" id="algo-orders"></table></div>
+            </div>
+          </div>
+        </div>
         <div class="h3">Open positions</div>
         <div class="table-wrap"><table class="num" id="algo-live-open"></table></div>
         <div class="h3">Decisions</div>
@@ -754,15 +879,21 @@
       <section class="card" data-page="charts">
         <div class="card-head">
           <div>
-            <div class="h2" role="heading" aria-level="2">Nifty 50</div>
-            <div class="note">Candles with the indicators the algo reads. Arrows mark the algo's paper trades (blue: book, light blue: shadow), gold marks a rule's backtest trades; dashed lines are open trades' stops and targets.</div>
+            <div class="h2" role="heading" aria-level="2" id="chart-title">Nifty 50</div>
+            <div class="note" id="chart-sub">Candles with the indicators the algo reads. Arrows mark the algo's paper trades (blue: book, light blue: shadow), gold marks a rule's backtest trades; dashed lines are open trades' stops and targets.</div>
           </div>
           <span id="chart-status" class="status-pill">Loading</span>
+        </div>
+        <div class="chart-inst-bar" id="chart-inst-bar" hidden>
+          <button type="button" id="chart-back" class="quiet">← Back to Nifty 50</button>
+          <button type="button" id="chart-buy" class="act-buy-btn">Buy</button>
+          <button type="button" id="chart-sell" class="act-sell-btn">Sell</button>
+          <span class="note" id="chart-inst-note"></span>
         </div>
         <div class="chart-controls">
           <div class="inp"><span>Candle</span><div class="seg small" id="chart-tf" role="group" aria-label="Candle length">
             <button type="button" data-tf="1">1m</button><button type="button" data-tf="5">5m</button><button type="button" data-tf="15">15m</button><button type="button" data-tf="60">1h</button><button type="button" data-tf="D">1D</button></div></div>
-          <label class="inp"><span>Days</span><select id="chart-days"><option>1</option><option>3</option><option>5</option><option>10</option><option>20</option></select></label>
+          <label class="inp"><span>Days</span><select id="chart-days"><option>1</option><option>3</option><option>5</option><option>10</option><option>20</option><option>60</option><option>180</option><option>365</option></select></label>
           <div class="inp"><span>Overlays</span><div class="chart-toggles">
             <label><input type="checkbox" id="chart-ema"> EMA 9/21/50</label>
             <label><input type="checkbox" id="chart-vwap"> VWAP</label>
@@ -1149,17 +1280,80 @@
         </div>
         <button id="notify-close" type="button" class="quiet modal-x" aria-label="Close">✕</button>
       </div>
-      <div id="notify-setup" class="notice" hidden>
-        Not set up yet. Make a bot with @BotFather in Telegram, then trade
-        <code>python -m optionselling.cli telegram-setup</code> and restart the desk.
+      <div id="notify-setup" class="notify-setup" hidden>
+        <ol class="notify-steps">
+          <li>In Telegram, open <b>@BotFather</b>, send <code>/newbot</code> and follow its questions. It gives you a token.</li>
+          <li>Open your new bot in Telegram and send it any message, like <code>hi</code>. That tells the desk which chat to use.</li>
+          <li>Paste the token here and press Connect. The desk checks it with Telegram and sends you a confirmation.</li>
+        </ol>
+        <div class="modal-controls">
+          <label class="inp"><span>Bot token</span><input id="notify-token" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA..."></label>
+          <label class="inp"><span>Chat id (optional)</span><input id="notify-chat" type="text" inputmode="numeric" autocomplete="off" placeholder="found for you"></label>
+        </div>
+        <div class="modal-controls">
+          <button id="notify-connect" type="button">Connect</button>
+          <span class="note">The token is saved on the desk server in a file only you can read. It is never shown again.</span>
+        </div>
       </div>
       <fieldset id="notify-cats" class="notify-cats">
         <legend class="muted">Send me</legend>
       </fieldset>
       <div id="notify-msg" class="notice modal-alert" role="status" hidden></div>
       <div class="modal-foot">
+        <button id="notify-change" type="button" class="quiet" hidden>Change bot</button>
+        <button id="notify-remove" type="button" class="quiet danger-text" hidden>Disconnect</button>
         <button id="notify-test" type="button">Send test message</button>
         <button id="notify-done" type="button" class="quiet">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="gw-backdrop" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="gw-title">
+    <div class="modal-card gw-card">
+      <div class="modal-head">
+        <div>
+          <div class="h2" id="gw-title" role="heading" aria-level="2">Order gateway</div>
+          <div class="note">Every order goes through here: the evaluator says whether to take it, the SL and target are suggested, then you send it to the simulator or to Groww.</div>
+        </div>
+        <button type="button" id="gw-close" class="modal-x quiet" aria-label="Close">×</button>
+      </div>
+      <div id="gw-alert" class="notice modal-alert" hidden></div>
+      <div class="table-wrap"><table id="gw-legs" class="num gw-legs"></table></div>
+      <div>
+        <div class="group-title">Should you take it?</div>
+        <div id="gw-verdict" class="gw-verdict"></div>
+      </div>
+      <div>
+        <div class="group-title">Risk, SL and target</div>
+        <div id="gw-risk"></div>
+        <div class="modal-controls">
+          <label class="inp"><span>SL (₹ on the whole order)</span><input id="gw-sl" type="number" step="100"></label>
+          <label class="inp"><span>Target (₹)</span><input id="gw-target" type="number" step="100" min="1"></label>
+          <label class="check"><input id="gw-trail" type="checkbox" checked> Trail the SL</label>
+        </div>
+        <div class="note" id="gw-levels-note"></div>
+      </div>
+      <div>
+        <label class="check"><input id="gw-use-gtt" type="checkbox"> Open it later with a GTT entry (simulator)</label>
+        <div class="modal-controls" id="gw-gtt-row" hidden>
+          <label class="inp"><span>When</span>
+            <select id="gw-gtt-type">
+              <option value="spot_above">Nifty spot ≥</option>
+              <option value="spot_below">Nifty spot ≤</option>
+              <option value="ltp_above">Premium ≥</option>
+              <option value="ltp_below">Premium ≤</option>
+            </select>
+          </label>
+          <label class="inp"><span>Price</span><input id="gw-gtt-value" type="number" step="0.05" min="0.05"></label>
+        </div>
+      </div>
+      <label class="inp gw-why"><span>Why are you taking it? (kept in the trade journal)</span>
+        <input id="gw-why" type="text" maxlength="300" placeholder="e.g. range day, IV high, support at 24,800"></label>
+      <div class="modal-foot">
+        <button type="button" id="gw-cancel" class="quiet">Cancel</button>
+        <button type="button" id="gw-basket" class="quiet">Add to basket</button>
+        <button type="button" id="gw-groww" class="exec-real">Execute in Groww</button>
+        <button type="button" id="gw-sim" class="exec-sim">Execute in simulator</button>
       </div>
     </div>
   </div>
@@ -1170,6 +1364,8 @@
 <script src="/footprint.js"></script>
 <script src="/lightweight-charts.js"></script>
 <script src="/charts.js"></script>
+<script src="/trade.js"></script>
+<script src="/journal.js"></script>
 <script src="/algo.js"></script>
 </body>
 </html>

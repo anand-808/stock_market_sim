@@ -715,6 +715,7 @@ impl DeskState {
         evaluate: Option<&Value>,
         picker: Option<&Value>,
         chain_expiry: Option<NaiveDate>,
+        strategy_expiry: Option<NaiveDate>,
     ) -> Result<Value, DeskError> {
         let use_cfg = cfg.unwrap_or(&self.cfg);
         let (frame, prev, clock, seed, mut market, bars, today, book, events, news_items, plans, news_panel, sim_state, message, decide_at);
@@ -764,6 +765,7 @@ impl DeskState {
             evaluation_context: eval_ctx.as_ref(),
             pick_context: Some(&pick_ctx),
             chain_expiry,
+            strategy_expiry,
             ..Default::default()
         };
         let mut view = desk_view(&frame, use_cfg, &o).map_err(bad)?;

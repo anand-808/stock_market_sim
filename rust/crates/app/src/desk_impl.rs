@@ -52,7 +52,7 @@ impl Desk for DeskState {
         self.advance_market(None)
     }
     fn synthetic_view(&self) -> DeskResult {
-        self.synthetic_view_with(None, None, None, json!(1.0), json!(1.0), json!(1), None, None, None)
+        self.synthetic_view_with(None, None, None, json!(1.0), json!(1.0), json!(1), None, None, None, None)
     }
     fn models_page(&self) -> DeskResult {
         self.models_page_impl()
@@ -64,7 +64,7 @@ impl Desk for DeskState {
         &self.cfg
     }
     fn stored_view(&self, at: Option<Dt>) -> DeskResult {
-        self.stored_view_with(at, None, None, None, json!(1.0), json!(1.0), None, None)
+        self.stored_view_with(at, None, None, None, json!(1.0), json!(1.0), None, None, None)
     }
     fn notify_status(&self) -> DeskResult {
         Ok(self.notify_status_impl())
@@ -78,8 +78,14 @@ impl Desk for DeskState {
     fn chart_data(&self, days: i64, rule: Option<&str>) -> DeskResult {
         self.chart_data_impl(days, rule)
     }
+    fn instrument_chart(&self, query: &Query) -> DeskResult {
+        self.instrument_chart_impl(query)
+    }
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
+    }
+    fn journal(&self, days: i64) -> DeskResult {
+        self.journal_impl(days)
     }
     fn algo_report(&self, sim_id: &str) -> DeskResult {
         self.algo_report_impl(sim_id)

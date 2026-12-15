@@ -185,6 +185,25 @@ impl Sim {
 
 const PIECES: [&str; 3] = ["intraday", "btst", "multiday"];
 
+/// The golden tests replay sessions recorded from the Python desk, which sized Profile 5 like the other
+/// profiles (margin and capital checks within its own Rs 2.5 lakh): they switch this on to compare like for like.
+pub static PYTHON_SIZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this book belongs to a profile whose books are independent (Profile 5): each book has its own
+/// Rs 2.5 lakh, sizes every trade at the risk per trade with at least one lot, and is never held back by margin,
+/// by its capital in use or by any other book (another model's open positions included).
+pub fn is_independent(s: &Sim) -> bool {
+    !PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed)
+        && !s.user_limits
+        && s.per_day.is_none()
+        && PROFILES
+            .get(&s.profile)
+            .and_then(|p| p.get("live"))
+            .and_then(|l| l.get("independent"))
+            .map(truthy)
+            .unwrap_or(false)
+}
+
 /// Every live simulator: one per profile, Profile 5 split into one per model (each on its own capital), and
 /// BTST v2 beside each profile's own book.
 pub fn sims() -> Vec<Sim> {
@@ -330,6 +349,11 @@ pub fn rules_text(s: &Sim) -> String {
             plural(per_day),
             s.md_open.map(|m| m.to_string()).unwrap_or_else(|| "None".into())
         ));
+    } else if is_independent(s) {
+        parts.push(
+            "independent book: its own Rs 2.5 lakh, sized at 2% risk per trade (at least 1 lot), no margin or capital checks, not affected by any other book"
+                .into(),
+        );
     } else {
         parts.push("no trade-count limits: only the risk per trade and margin within its own Rs 2.5 lakh".into());
     }
@@ -1803,7 +1827,22 @@ impl LiveSims {
             };
             let m1 = ctx.m1();
             let n = vs.len();
-            let why = format!(
+            let why = if is_independent(s) {
+                format!(
+                    "{label} at {}: the {model} compared {n} choice{} this book may take and expected {pred_text}R from {what} \
+                     (bar {}R); {lots} lot{}: 2% of this book's own capital at risk (at least one lot), loss at the stop Rs {}, \
+                     margin Rs {} (not checked for this independent book). Nifty {}, VIX {}.",
+                    from_minutes(m1.ts[ctx.i]).format("%H:%M"),
+                    if n != 1 { "s" } else { "" },
+                    format_g(bar),
+                    plural(lots),
+                    fmt(v.risk * lots as f64, ",.0f"),
+                    fmt(v.margin * lots as f64, ",.0f"),
+                    fmt(ctx.spot, ",.1f"),
+                    fmt(ctx.vix, ".1f"),
+                )
+            } else {
+                format!(
                 "{label} at {}: the {model} compared {n} choice{} this book may take and expected {pred_text}R from {what} \
                  (bar {}R); {lots} lot{} so the loss at the stop, Rs {}, stays within the risk per trade and the margin, Rs \
                  {}, within the capital left. Nifty {}, VIX {}.",
@@ -1815,7 +1854,8 @@ impl LiveSims {
                 fmt(v.margin * lots as f64, ",.0f"),
                 fmt(ctx.spot, ",.1f"),
                 fmt(ctx.vix, ".1f"),
-            );
+            )
+            };
             let row = self.open(s, &cs, v, lots, ctx, &why, n as i64)?;
             opened.push(row);
             self.decide(ctx, &s.id, c.piece, &format!("{label}: opened {what}, {lots} lot{}, expects {pred_text}R", plural(lots)))?;
@@ -1824,6 +1864,12 @@ impl LiveSims {
     }
 
     fn size(&self, s: &Sim, c: &Cand, v: &Variant, ctx: &Ctx) -> PyResult<(i64, String)> {
+        if is_independent(s) {
+            // An independent book (Profile 5) takes every trade its model picks: 2% of its own capital at risk,
+            // never less than one lot, and no margin, capital-in-use or risk-book refusals.
+            let lots = if v.risk > 0.0 && v.risk.is_finite() { py_floordiv(0.02 * CAPITAL, v.risk) as i64 } else { 1 };
+            return Ok((lots.max(1), String::new()));
+        }
         let mine = self.rows("sim = ? AND status = 'open'", &[json!(s.id)])?;
         let used = py_sum(mine.iter().map(|r| rf0(r, "margin")));
         let floordiv = |a: f64, b: f64| py_floordiv(a, b) as i64;
@@ -2487,7 +2533,11 @@ fn card(r: &Row) -> PyResult<Value> {
             json!({"leg": format!("{}{} {}{} {}", if q > 0.0 { "+" } else { "-" }, (q as i64).abs(), gf(g, "x") as i64,
                                    g.get("k").and_then(|v| v.as_str()).unwrap_or(""), e.get(5..).unwrap_or("")),
                    "in": fnum(py_round(gf(g, "in"), 2)),
-                   "now": match g.get("now") { Some(v) if !v.is_null() => fnum(py_round(v.as_f64().unwrap_or(f64::NAN), 2)), _ => Value::Null }})
+                   "now": match g.get("now") { Some(v) if !v.is_null() => fnum(py_round(v.as_f64().unwrap_or(f64::NAN), 2)), _ => Value::Null },
+                   // the leg as the order gateway takes it, to copy the trade to Groww or the simulator
+                   "leg_spec": {"kind": if g.get("k").and_then(|v| v.as_str()) == Some("CE") { "U" } else { "L" },
+                                "side": if q > 0.0 { "direct" } else { "inverse" }, "strike": g.get("x"), "expiry": e,
+                                "qty": (q as i64).abs()}})
         })
         .collect();
     let round_int = |k: &str| json!(py_round_int(rf0(r, k)));

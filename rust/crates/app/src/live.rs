@@ -760,6 +760,7 @@ impl DeskState {
         evaluate: Option<&Value>,
         force_refresh: bool,
         chain_expiry: Option<NaiveDate>,
+        strategy_expiry: Option<NaiveDate>,
     ) -> Result<Value, DeskError> {
         let broker_info = self.broker_status_view();
         let feed = self.inner.lock().live_feed.clone();
@@ -772,18 +773,22 @@ impl DeskState {
         let mut force = force_refresh;
         let fetched: Result<(Arc<ChainFrame>, Option<Arc<ChainFrame>>), BrokerError> = (|| {
             // A later expiry the page picked is fetched with the nearest ones until another is picked.
-            let wanted: BTreeSet<NaiveDate> = chain_expiry.into_iter().collect();
+            // (the strategy expiry the Strategies page picked is fetched the same way)
+            let wanted: BTreeSet<NaiveDate> = chain_expiry.into_iter().chain(strategy_expiry).collect();
             if let Some(have_set) = feed.extra_expiries() {
                 if wanted != have_set {
-                    feed.set_extra_expiries(wanted);
+                    feed.set_extra_expiries(wanted.clone());
                     let have = {
                         let g = self.inner.lock();
-                        match (&g.live_frame, chain_expiry) {
-                            (Some(f), Some(e)) => f.expiries().contains(&e),
-                            _ => false,
+                        match &g.live_frame {
+                            Some(f) => {
+                                let got = f.expiries();
+                                wanted.iter().all(|e| got.contains(e))
+                            }
+                            None => false,
                         }
                     };
-                    force = force || (chain_expiry.is_some() && !have);
+                    force = force || (!wanted.is_empty() && !have);
                 }
             }
             let stale = {
@@ -853,6 +858,7 @@ impl DeskState {
             evaluation_context: eval_ctx.as_ref(),
             pick_context: Some(&pick_ctx),
             chain_expiry,
+            strategy_expiry,
             ..Default::default()
         };
         let mut view = desk_view(&frame, use_cfg, &o).map_err(bad)?;

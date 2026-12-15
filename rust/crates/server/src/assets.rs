@@ -21,7 +21,7 @@ pub struct Embedded {
 include!(concat!(env!("OUT_DIR"), "/assets_gen.rs"));
 
 /// URL path -> file name in ui_static (webui.py `STATIC_FILES`).
-pub const STATIC_FILES: [(&str, &str); 13] = [
+pub const STATIC_FILES: [(&str, &str); 22] = [
     ("/", "index.html"),
     ("/index.html", "index.html"),
     ("/app.js", "app.js"),
@@ -29,12 +29,21 @@ pub const STATIC_FILES: [(&str, &str); 13] = [
     ("/shell.js", "shell.js"),
     ("/footprint.js", "footprint.js"),
     ("/charts.js", "charts.js"),
+    ("/trade.js", "trade.js"),
+    ("/journal.js", "journal.js"),
     ("/lightweight-charts.js", "lightweight-charts.js"),
     ("/algo.js", "algo.js"),
     ("/algo-report", "algo_report.html"),
     ("/login", "login.html"),
     ("/login.html", "login.html"),
     ("/login.js", "login.js"),
+    ("/logo.svg", "logo.svg"),
+    ("/favicon.svg", "favicon.svg"),
+    ("/favicon.ico", "favicon.svg"),
+    ("/apple-touch-icon.png", "apple-touch-icon.png"),
+    ("/icon-192.png", "icon-192.png"),
+    ("/icon-512.png", "icon-512.png"),
+    ("/manifest.webmanifest", "manifest.webmanifest"),
 ];
 
 /// The file name served at `path`, if any.
@@ -49,6 +58,7 @@ pub fn content_type(name: &str) -> &'static str {
         Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("json") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         _ => "application/octet-stream",

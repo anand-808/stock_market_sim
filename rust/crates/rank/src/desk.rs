@@ -1120,6 +1120,9 @@ pub struct DeskOptions<'a> {
     pub evaluation_context: Option<&'a EvaluationContext<'a>>,
     pub pick_context: Option<&'a PickContext<'a>>,
     pub chain_expiry: Option<NaiveDate>,
+    /// the expiry the strategy library, the custom legs and the entry evaluator are built on (default: the
+    /// nearest, as before)
+    pub strategy_expiry: Option<NaiveDate>,
 }
 
 impl Default for DeskOptions<'_> {
@@ -1138,6 +1141,7 @@ impl Default for DeskOptions<'_> {
             evaluation_context: None,
             pick_context: None,
             chain_expiry: None,
+            strategy_expiry: None,
         }
     }
 }
@@ -1212,9 +1216,17 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
         _ => Value::Null,
     };
 
+    // The strategies are built on the chosen strategy expiry (the nearest unless the page picks another).
+    let sexp = match o.strategy_expiry {
+        Some(h) if h != expiry && priced.rows.contains_key(&h) && priced.taus.contains_key(&h) => h,
+        _ => expiry,
+    };
     let after_days = bounded_f("after days", &o.after_days, 0.0, 60.0)?;
     let mut lib_fp = Fingerprint::new("library");
     lib_fp.add(&frame_key).add(templates).add(&after_days.to_bits());
+    if sexp != expiry {
+        lib_fp.add(&date_iso(sexp));
+    }
     let library = LIBRARY_CACHE.get_or(lib_fp.finish(), || -> Result<_, String> {
         let (grid, table_grid) = view_grids(priced.frame.spot, 0.04, 121);
         let mut memo = (LegCurves::new(grid), LegCurves::new(table_grid));
@@ -1226,14 +1238,14 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                         Some((t, u)) => (t, *u),
                         None => (default, 1),
                     };
-                    library_view(key, template, units, priced, expiry, cfg, templates.contains_key(key), after_days, &mut memo)
+                    library_view(key, template, units, priced, sexp, cfg, templates.contains_key(key), after_days, &mut memo)
                 })
                 .collect(),
         ))
     })?;
     let mut strategies: Vec<Value> = (*library).clone();
     if let Some(c) = custom {
-        strategies.push(custom_view(c, priced, expiry, cfg, after_days));
+        strategies.push(custom_view(c, priced, sexp, cfg, after_days));
     }
 
     let bars = o.volatility_bars.filter(|b| !b.is_empty());
@@ -1293,14 +1305,17 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                 .add(&custom)
                 .add(&events_key)
                 .add(&regime_name);
+            if sexp != expiry {
+                f.add(&date_iso(sexp));
+            }
             let key = f.finish();
             let v = cached_view(key, || {
-                evaluation_view(priced, expiry, Some(ctx), Some(templates), custom, cfg, o.events, regime_name)
+                evaluation_view(priced, sexp, Some(ctx), Some(templates), custom, cfg, o.events, regime_name)
                     .map(|v| v.unwrap_or(Value::Null))
             })?;
             (!v.is_null()).then_some(v)
         }
-        ctx => evaluation_view(priced, expiry, ctx, Some(templates), custom, cfg, o.events, regime_name)?,
+        ctx => evaluation_view(priced, sexp, ctx, Some(templates), custom, cfg, o.events, regime_name)?,
     };
 
     let picks = match o.pick_context {
@@ -1355,6 +1370,8 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
     m.insert("summary".into(), json!(summary_text(&feats)));
     m.insert("caution".into(), json!(CAUTION));
     m.insert("chain".into(), Value::Array(chain));
+    m.insert("strategy_expiry".into(), json!(date_iso(sexp)));
+    m.insert("strategy_days_to_expiry".into(), fnum(priced.taus[&sexp] * cfg.year_days));
     m.insert("chain_expiry".into(), json!(date_iso(chain_expiry)));
     m.insert("chain_days_to_expiry".into(), fnum(chain_feats.days_to_expiry));
     m.insert("chain_central_strike".into(), fnum(chain_center));

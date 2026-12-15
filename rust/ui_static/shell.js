@@ -8,7 +8,7 @@
   // Redraw without moving what you are looking at (keepPlace in app.js, loaded first).
   const placeKept = (fn) => (window.deskKeepPlace ? window.deskKeepPlace(fn) : fn)();
   const PAGES = {
-    today: "Today", market: "Market", strategies: "Strategies", positions: "Paper trader", simulation: "Simulation",
+    today: "Today", market: "Market", strategies: "Strategies", positions: "Journal", simulation: "Simulation",
     models: "Models", charts: "Charts", algo: "Algo",
     orders: "Groww orders", footprint: "Footprint", opening: "Opening model", news: "News", settings: "Settings",
   };
@@ -80,13 +80,15 @@
       else b.removeAttribute("aria-current");
     });
     byId("page-title").textContent = PAGES[name];
-    document.title = PAGES[name] + " · Option desk";
+    document.title = PAGES[name] + " · Option Desk";
     app.dataset.current = name;
     closeNav();
     if (!o.keepScroll) window.scrollTo(0, 0);
     if (onShow[name]) onShow[name]();
     if (window.deskRedraw) requestAnimationFrame(() => window.deskRedraw());
   }
+
+  window.deskShowPage = (name) => showPage(name);   // trade.js and charts.js move to a page
 
   function openNav() {
     app.classList.add("nav-open");

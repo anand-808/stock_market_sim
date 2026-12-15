@@ -127,8 +127,8 @@ pub fn check(name: &str, rust: &Value, py: &Value) -> f64 {
 fn key_order(a: &Value, b: &Value, path: &str, out: &mut Vec<String>) {
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => {
-            let kx: Vec<&String> = x.keys().collect();
-            let ky: Vec<&String> = y.keys().collect();
+            let kx: Vec<&String> = x.keys().filter(|k| !(dcore::pyjson::is_extension_key(k) && !y.contains_key(k.as_str()))).collect();
+            let ky: Vec<&String> = y.keys().filter(|k| !(dcore::pyjson::is_extension_key(k) && !x.contains_key(k.as_str()))).collect();
             if kx != ky {
                 out.push(format!("{path}: key order {kx:?} != {ky:?}"));
             }

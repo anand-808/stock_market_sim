@@ -194,7 +194,7 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
     let flags = [
         ("host", true), ("port", true), ("db", true), ("seed", true), ("fill-days", true), ("login-file", true),
         ("no-login", false), ("max-tries", true), ("lockout-seconds", true), ("session-hours", true),
-        ("allow-live-orders", false), ("telegram-file", true), ("no-telegram", false), ("bot-url", true),
+        ("allow-live-orders", false), ("telegram-file", true), ("no-telegram", false), ("bot-url", true), ("footprint-dir", true),
     ];
     let args = parse(&flags, argv, &[]);
     let cfg = settings(config);
@@ -234,7 +234,7 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         }
         sl = Some(LoginSL::new(login, rules));
     }
-    let notifier = load_notifier(&args, "Option selling desk");
+    let notifier = load_notifier(&args, "Option Desk");
     let settings_file = notifier.as_ref().map(|(_, tg)| tg.source.clone()).filter(|s| s != "environment").map(PathBuf::from);
     let port: i64 = match std::env::var("PORT") {
         Ok(p) => p.trim().parse().unwrap_or_else(|_| {
@@ -254,12 +254,25 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         std::process::exit(1);
     }
     let db = args.get("db").map(str::to_string).unwrap_or_else(|| cfg.sqlite_path.clone());
-    let o = DeskOptions { db_path: Some(db), seed: Some(args.int("seed", 7)), live_orders, ..Default::default() };
+    let o = DeskOptions { db_path: Some(db.clone()), seed: Some(args.int("seed", 7)), live_orders, ..Default::default() };
     let desk = DeskState::new(&cfg, o).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1)
     });
     desk.set_notifier(notifier.map(|(n, _)| n), settings_file);
+    // Telegram set up later from Settings is saved where telegram-setup would save it.
+    desk.set_notify_setup(
+        args.get("bot-url").unwrap_or(TELEGRAM_BASE),
+        Some(misc::notify::settings_path(args.get("telegram-file").map(Path::new), None)),
+        None,
+    );
+    // Closed one-minute footprint bars go to disk, one file a day next to the database, and today's come back.
+    let fp_dir = args
+        .get("footprint-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(&db).parent().unwrap_or(Path::new(".")).join("footprint"));
+    let loaded = desk.footprint.record_to(&fp_dir, desk.now().date_naive());
+    println!("footprint bars recorded to {} ({loaded} of today's loaded back)", fp_dir.display());
     let port = u16::try_from(port).unwrap_or_else(|_| {
         eprintln!("OverflowError: port must be 0-65535.");
         std::process::exit(1)
@@ -446,7 +459,7 @@ fn cmd_telegram_setup(argv: &[String]) {
     });
     if let Err(err) = client.send_message(
         &chat_id,
-        "Option selling desk \u{b7} notifications are on. You will get trades, alerts, news alerts and trade generator events here.",
+        "Option Desk \u{b7} notifications are on. You will get trades, alerts, news alerts and trade generator events here.",
     ) {
         println!("saved in {}, but the confirmation message failed: {err}", path.display());
         return;

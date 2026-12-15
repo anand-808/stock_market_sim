@@ -339,12 +339,33 @@ pub fn default_feed_factory() -> FeedFactory {
 pub struct OpeningFeed {
     pub feed: Arc<dyn DeskFeed>,
     get: Option<Arc<dyn BrokerGet + Send + Sync>>,
+    /// How many expiries the opening model asked for (0: the feed's own default), on a feed that fetches later
+    /// expiries only when asked (INDstocks: its `extra_expiries`).
+    want: Mutex<i64>,
 }
 
 impl OpeningFeed {
     pub fn new(feed: Arc<dyn DeskFeed>) -> OpeningFeed {
         let get = feed.broker_get();
-        OpeningFeed { feed, get }
+        OpeningFeed { feed, get, want: Mutex::new(0) }
+    }
+
+    /// The chain with the first `n` running expiries: the later ones are added to the feed's extra expiries for
+    /// this one fetch, then taken off again (what the live page asked for stays).
+    fn fetch_with_expiries(&self, now: &Dt, n: i64) -> FeedResult<ChainFrame> {
+        let (Some(before), Some(Ok(running))) = (self.feed.extra_expiries(), self.feed.available_expiries(now)) else {
+            return self.feed.fetch_frame(now);
+        };
+        let added: BTreeSet<NaiveDate> =
+            running.into_iter().take(n.max(0) as usize).filter(|e| !before.contains(e)).collect();
+        if added.is_empty() {
+            return self.feed.fetch_frame(now);
+        }
+        self.feed.set_extra_expiries(before.union(&added).cloned().collect());
+        let out = self.feed.fetch_frame(now);
+        let now_extra = self.feed.extra_expiries().unwrap_or_default();
+        self.feed.set_extra_expiries(now_extra.into_iter().filter(|e| !added.contains(e) || before.contains(e)).collect());
+        out
     }
 }
 
@@ -354,13 +375,23 @@ fn py_err(e: BrokerError) -> opening::util::PyErr {
 
 impl opening::opening_auto::LiveFeed for OpeningFeed {
     fn fetch_frame(&self, now: &Dt) -> opening::util::PyResult<ChainFrame> {
+        let want = *self.want.lock();
+        if want > 0 && self.feed.expiries().is_none() {
+            return self.fetch_with_expiries(now, want).map_err(py_err);
+        }
         self.feed.fetch_frame(now).map_err(py_err)
     }
     fn expiries(&self) -> Option<i64> {
-        self.feed.expiries()
+        // A feed with a settable count says it; one that adds later expiries on request (INDstocks) reports what
+        // the model asked for, so `fetch_live` can ask for more than the nearest two.
+        self.feed.expiries().or_else(|| self.feed.extra_expiries().map(|_| *self.want.lock()))
     }
     fn set_expiries(&self, n: i64) {
-        self.feed.set_expiries(n)
+        if self.feed.expiries().is_some() {
+            self.feed.set_expiries(n)
+        } else {
+            *self.want.lock() = n;
+        }
     }
     fn fut_id(&self) -> Option<String> {
         let f = self.feed.fut_id();
