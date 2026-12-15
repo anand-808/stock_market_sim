@@ -86,7 +86,7 @@
     "model": "multi-day strategy model, MLP",
     "bar_r": 0.25,
     "what": "the best of the 61 registered strategies at 09:20, 11:00, 13:00 or the close, held to the weekly expiry",
-    "exits": "stop 1R and target 2R on the position's profit and loss, both checked every 30 seconds; stop moved to cost after a close at +1.5R; out at the expiry day's close when neither is reached"
+    "exits": "stop 1R and target 2R on the position's profit and loss, both checked every 30 seconds; stop moved to cost after a close at +1.5R; out at 15:27 on the expiry day when neither is reached"
    },
    "btst": {
     "model": "BTST model, MLP",
@@ -152,7 +152,7 @@
     "bar_r": 0.0,
     "trades": "hedged only",
     "what": "the best hedged registered strategy (spreads, iron condors and butterflies, bought options) at 09:20, 11:00, 13:00 or the close, held to the weekly expiry",
-    "exits": "stop 1R and target 2R on the position's profit and loss, both checked every 30 seconds; stop moved to cost after a close at +1.5R; out at the expiry day's close when neither is reached"
+    "exits": "stop 1R and target 2R on the position's profit and loss, both checked every 30 seconds; stop moved to cost after a close at +1.5R; out at 15:27 on the expiry day when neither is reached"
    }
   },
   "limits": {
@@ -209,7 +209,7 @@
     "model": "multi-day strategy model, MLP",
     "bar_r": 0.25,
     "what": "the best of the 61 registered strategies at 09:20, 11:00, 13:00 or the close, held to the weekly expiry",
-    "exits": "stop 1R and target 2R on the position's profit and loss, both checked every 30 seconds; stop moved to cost after a close at +1.5R; out at the expiry day's close when neither is reached"
+    "exits": "stop 1R and target 2R on the position's profit and loss, both checked every 30 seconds; stop moved to cost after a close at +1.5R; out at 15:27 on the expiry day when neither is reached"
    },
    "btst": {
     "model": "BTST model, MLP",

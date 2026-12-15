@@ -421,3 +421,5 @@ Telegram gets one line per book in the 15:35 report.
   -66,760, 3,929 -> 10,979. Up to 4% added 22 v2 trades that lost Rs 28,053 together.
 - Live bars no longer stop at 15:24 (FULL_DAY, 370 bars, counted as a complete day for today too): the 15:25 BTST v2 slot and
   the multi-day "close" slot run.
+- Nothing is bought or sold after the 15:28 minute: the multi-day "close" entry and the expiry-day time exit moved from 15:28
+  to 15:27, later checks wait for the next session (only a position whose time is over and had no price is still closed).

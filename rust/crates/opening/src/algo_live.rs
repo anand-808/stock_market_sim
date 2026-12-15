@@ -74,7 +74,8 @@ pub const MIN_RISK_POINTS: f64 = 25.0;
 pub const EOD_BAR: &str = "15:20";
 /// the multi-day "close" entry and its closing checks
 pub fn close_step() -> NaiveTime {
-    NaiveTime::from_hms_opt(15, 28, 0).expect("time")
+    // 15:28 in the recorded Python sessions; a minute earlier live, so a missing price is tried again by 15:28
+    NaiveTime::from_hms_opt(15, if python_rules() { 28 } else { 27 }, 0).expect("time")
 }
 /// the multi-day slots inside the day
 pub const MD_SLOTS: [(&str, &str); 3] = [("0920", "09:20"), ("1100", "11:00"), ("1300", "13:00")];
@@ -193,6 +194,11 @@ const PIECES: [&str; 3] = ["intraday", "btst", "multiday"];
 /// profiles (margin and capital checks within its own Rs 2.5 lakh), held a BTST to 2% risk, looked at a multi-day
 /// position's profit target only at the close and let options go to zero: they switch this on to compare like for like.
 pub static PYTHON_SIZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The user's rule of 15 Dec 2026: nothing is bought or sold after the 15:28 minute.
+fn after_last_minute(now: &Dt) -> bool {
+    !python_rules() && now.time() >= NaiveTime::from_hms_opt(15, 29, 0).expect("time")
+}
 
 fn python_rules() -> bool {
     PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed)
@@ -1669,6 +1675,9 @@ impl LiveSims {
             return Ok(out);
         }
         self.conn.lock().execute("INSERT OR IGNORE INTO live_days (day) VALUES (?)", rusqlite::params![date_iso(ctx.today)])?;
+        if after_last_minute(&ctx.now) {
+            return Ok(out); // a late bar opens nothing
+        }
         let hm_ = &bar[11..16];
         let mut cands: Vec<Cand> = vec![];
         let mut eod = None;
@@ -2135,7 +2144,16 @@ impl LiveSims {
         })
     }
 
+    /// After 15:28 an open position waits for the next session; only one whose planned time is over is still closed
+    /// (its prices were missing until now).
+    fn waits(pos: &Row, ctx: &Ctx) -> bool {
+        after_last_minute(&ctx.now) && ctx.now.timestamp() < ri(pos, "last_ts").unwrap_or(0)
+    }
+
     pub fn manage(&self, pos: &Row, ctx: &Ctx) -> PyResult<Option<Row>> {
+        if Self::waits(pos, ctx) {
+            return Ok(None);
+        }
         let mut legs = Self::parse_legs(pos)?;
         let kind = rs(pos, "kind").to_string();
         let now_ts = ctx.now.timestamp();
@@ -2396,6 +2414,9 @@ impl LiveSims {
     }
 
     fn quick(&self, pos: &Row, ctx: &Ctx) -> PyResult<Option<Row>> {
+        if Self::waits(pos, ctx) {
+            return Ok(None);
+        }
         let mut legs = Self::parse_legs(pos)?;
         let kind = rs(pos, "kind").to_string();
         let Some(v) = self.value(&mut legs, ctx, false) else { return Ok(None) };

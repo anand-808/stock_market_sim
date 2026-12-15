@@ -337,7 +337,7 @@ fn test_directional_stop_and_time_exit() {
 fn test_report_has_every_trade_detail() {
     let mk = &*MARKET;
     let mut sims = new_sims();
-    for (h, m) in [(9, 21), (11, 1), (13, 1), (14, 30), (15, 21), (15, 28), (15, 29)] {
+    for (h, m) in [(9, 21), (11, 1), (13, 1), (14, 30), (15, 21), (15, 27), (15, 28)] {
         step(mk, &mut sims, day().and_time(t(h, m)));
     }
     let iso = dcore::clock::date_iso(day());
@@ -366,7 +366,7 @@ fn test_every_book_uses_the_current_lot() {
     let mk = &*MARKET;
     let mut sims = new_sims();
     let mut opened = 0;
-    for (h, m) in [(9, 21), (15, 21), (15, 28)] {
+    for (h, m) in [(9, 21), (15, 21), (15, 27)] {
         opened += legs(&step(mk, &mut sims, day().and_time(t(h, m))));
     }
     let rows = sims.rows("1=1", &[]).unwrap();
@@ -467,7 +467,7 @@ fn open_strangle(mk: &Market, sims: &LiveSims) -> serde_json::Map<String, Value>
         {"q": -65, "k": "CE", "x": 26200.0, "e": e, "in": 33.0, "mid0": 33.0, "mult": 65},
         {"q": -65, "k": "PE", "x": 25700.0, "e": e, "in": 35.0, "mid0": 35.0, "mult": 65}
     ]);
-    let last = combine(day() + Duration::days(1), t(15, 28), &Settings::default()).timestamp();
+    let last = combine(day() + Duration::days(1), al::close_step(), &Settings::default()).timestamp();
     sims.conn
         .lock()
         .execute(
@@ -523,8 +523,8 @@ fn test_time_exit_only_when_neither_level_was_reached() {
     let sims = new_sims();
     open_strangle(mk, &sims);
     let tue = day() + Duration::days(1);
-    assert!(check_at(mk, &sims, tue.and_time(t(15, 27)), 20.0, 15.0, true).is_none());
-    let got = check_at(mk, &sims, tue.and_time(t(15, 28)), 20.0, 15.0, true).expect("out at the close");
+    assert!(check_at(mk, &sims, tue.and_time(t(15, 26)), 20.0, 15.0, true).is_none());
+    let got = check_at(mk, &sims, tue.and_time(t(15, 27)), 20.0, 15.0, true).expect("out at the close");
     assert_eq!(got["reason"], "expiry");
     assert!((got["net"].as_f64().unwrap() - (33.0 * 65.0 - 100.0)).abs() < 1e-6); // at the mids, not at zero
 }
@@ -580,4 +580,33 @@ fn test_one_btst_lot_may_risk_three_percent() {
     assert_eq!(book(5600.0), (1, String::new())); // over 2%, within 3%: one lot
     let (lots, why) = book(7600.0);
     assert!(lots == 0 && why == "one lot would risk Rs 7,600, over the Rs 7,500 (3%) limit", "{why}");
+}
+
+#[test]
+fn test_nothing_trades_after_1528() {
+    let mk = &*MARKET;
+    // exits: the target is reached at 15:29 on a day before the expiry: it waits for the next session
+    for minute in [false, true] {
+        let sims = new_sims();
+        open_strangle(mk, &sims);
+        for m in [29, 30] {
+            assert!(check_at(mk, &sims, day().and_time(t(15, m)), 5.0, 5.0, minute).is_none());
+        }
+        assert!(check_at(mk, &sims, day().and_time(t(15, 28)), 5.0, 5.0, minute).is_some());
+    }
+    // the planned time is over and no price came before: still closed
+    let sims = new_sims();
+    open_strangle(mk, &sims);
+    let late = (day() + Duration::days(1)).and_time(t(15, 29));
+    assert_eq!(check_at(mk, &sims, late, 20.0, 15.0, true).expect("closed late")["reason"], "expiry");
+    // entries: the multi-day "close" entry is looked at in the 15:27 step, and never after 15:28
+    let slots = |h: u32, m: u32| {
+        let mut sims = new_sims();
+        step(mk, &mut sims, day().and_time(t(h, m)));
+        let done = sims.state(&format!("md_{}_close", dcore::clock::date_iso(day())), None).unwrap().is_some();
+        (done, sims.rows("1=1", &[]).unwrap().len())
+    };
+    assert!(slots(15, 27).0);
+    assert_eq!(slots(15, 28), (false, 0));
+    assert_eq!(slots(15, 29), (false, 0));
 }
