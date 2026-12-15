@@ -665,8 +665,11 @@ tr.leg-exited td { opacity: 0.65; }
   border-radius: 8px;
 }
 .modal-controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+/* a tall pop-up scrolls; it must not squash its parts (a scrolling table shrank to nothing) */
+.modal-card > * { flex-shrink: 0; }
 .modal-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   border-top: 1px solid var(--grid);
@@ -922,7 +925,12 @@ small, .small { font-size: 11px; }
   .sim-controls .seg, .news-input .seg { flex-wrap: wrap; }
   .modal-card { padding: 14px; max-height: 92vh; }
   .modal-backdrop { align-items: flex-end; padding: 0; }
-  .modal-backdrop .modal-card { border-radius: 18px 18px 0 0; width: 100%; }
+  .modal-backdrop .modal-card { border-radius: 18px 18px 0 0; width: 100%; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  /* two buttons a row, long labels on two lines */
+  .modal-foot button { flex: 1 1 calc(50% - 5px); min-width: 0; min-height: 44px; padding: 8px 10px; white-space: normal; line-height: 1.25; }
+  .gw-legs { width: 100%; }
+  .gw-legs th, .gw-legs td { padding-left: 3px; padding-right: 3px; }
+  .gw-legs td.text { white-space: normal; }
 }
 
 /* ---- footprint page ---------------------------------------------------------------------- */
@@ -1292,6 +1300,7 @@ table.gchain.narrow .chain-bs.chart { width: 72px; height: 24px; font-size: 11px
 
 .gw-card { width: min(760px, 100%); }
 .gw-legs td select, .gw-legs td input { max-width: 7em; }
+.gw-legs th.text, .gw-legs td.text { text-align: left; }
 .gw-verdict { border-radius: 10px; padding: 10px 12px; background: var(--wash); }
 .act-buy-btn { background: var(--good); color: #fff; border-color: transparent; font-weight: 600; }
 .act-sell-btn { background: var(--critical); color: #fff; border-color: transparent; font-weight: 600; }
