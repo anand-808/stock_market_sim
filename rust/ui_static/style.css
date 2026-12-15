@@ -1220,6 +1220,8 @@ button:not(:disabled):active, .nav-item:active, [role="tab"]:active, a.chart-lin
 .gs-acts { display: flex; gap: 4px; flex-shrink: 0; }
 .gs-empty { padding: 10px; color: var(--text-secondary); font-size: 13px; }
 @media (max-width: 760px) {
+  /* the search takes its own row under the title */
+  .top { flex-wrap: wrap; }
   .global-search { order: 3; flex-basis: 100%; max-width: none; margin: 6px 0 0; }
 }
 
