@@ -423,3 +423,15 @@ Telegram gets one line per book in the 15:35 report.
   the multi-day "close" slot run.
 - Nothing is bought or sold after the 15:28 minute: the multi-day "close" entry and the expiry-day time exit moved from 15:28
   to 15:27, later checks wait for the next session (only a position whose time is over and had no price is still closed).
+
+### Multi-day model retrained on the live exits (15 Dec 2026): not adopted
+
+- `python/tools/run_multiday_retrain.py outcomes | fit | report` (data/lab/multiday_retrain.json): 366,345 lab cases walked minute by
+  minute with the live exits (estimator path pulled to each day's real option closes; with the old exits it agrees with the lab,
+  correlation 0.90), then five networks per target, walk-forward 2021-26, both booked on the live exits.
+- Ranking of trades (rank correlation with the result) is lower for the new model in every period: 0.113 / 0.129 / 0.154 against
+  0.144 / 0.155 / 0.181 (2021-25 / 2026 to 7 Aug / test).
+- Net, old -> new, bar 0 (Profile 5): 2021-25 Rs 1,81,957 -> 2,17,155; 2026 to 7 Aug 18,177 -> 1,904; test 6,535 -> -25,391.
+  Bar 0.25 (Profiles 2 and 4): 88,344 -> 29,984; 5,068 -> 26,898; -6,462 -> 6,422. Single networks swing more than the difference.
+- The desk keeps its current model. On these prices the all-day target itself costs less than the first test showed (five networks,
+  2021-25): bar 0 Rs 2,03,121 -> 1,81,957, bar 0.25 1,29,720 -> 88,344.
