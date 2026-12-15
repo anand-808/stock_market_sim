@@ -1181,9 +1181,10 @@
 
   // The Prices view, laid out like a broker's option chain: calls on the left, the strike in the middle, puts mirrored
   // on the right, each with its price and the change on the day. OI and its change sit on the outside and as two bars
-  // under the strike (calls left, puts right); a phone leaves OI out. Tap or
-  // hover a row for Buy, Sell and Chart, at the outer edges so they never cover a price; tap it again, tap elsewhere or
-  // scroll and they go. Buy and Sell open the order gateway.
+  // under the strike (calls left, puts right). Hover a row for Buy, Sell and Chart at the outer edges.
+  // A phone has three columns (call price, strike with the bars, put price), the expiry picker in the header, and Buy,
+  // Sell and Chart in a line of their own under the tapped strike, so they never cover a price; tap it again, tap
+  // elsewhere or scroll and they go. Buy and Sell open the order gateway.
   function chainTrade(d, strike, kind, cell, side) {
     const exp = d.chain_expiry || d.expiry;
     const entry = isNum(cell.value) ? cell.value : (isNum(cell.ltp) ? cell.ltp : 0);
@@ -1211,7 +1212,13 @@
   function closeChainRow() {
     if (chainSel.strike === null) return;
     chainSel.strike = null;
+    const wrap = byId("chain-wrap");
     byId("chain").querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
+    byId("chain").querySelectorAll("tr.gc-actrow").forEach((x) => {
+      const above = x.offsetTop < wrap.scrollTop ? x.offsetHeight : 0;   // the rows on screen stay where they are
+      x.remove();
+      if (above) wrap.scrollTop -= above;
+    });
   }
 
   function setupChainRows() {
@@ -1221,7 +1228,7 @@
     };
     wrap.addEventListener("scroll", moved, { passive: true });
     window.addEventListener("scroll", moved, { passive: true });
-    document.addEventListener("click", (e) => { if (!e.target.closest("#chain .gc-row")) closeChainRow(); });
+    document.addEventListener("click", (e) => { if (!e.target.closest("#chain .gc-row, #chain .gc-actrow")) closeChainRow(); });
   }
 
   function drawGrowwChain(d) {
@@ -1231,12 +1238,34 @@
     const headH = table.tHead ? table.tHead.offsetHeight : 0;
     const topRow = [...table.querySelectorAll("tr.gc-row")].find((x) => x.offsetTop + x.offsetHeight > wrap.scrollTop + headH);
     const anchor = topRow ? { strike: topRow.dataset.strike, off: topRow.offsetTop - wrap.scrollTop } : null;
-    table.replaceChildren();
-    const narrow = wrap.clientWidth < 520;
+    const narrow = wrap.parentElement.clientWidth < 548;
+    wrap.classList.toggle("bleed", narrow);
+    byId("chain-expiries").parentElement.classList.toggle("in-head", narrow);
     table.className = "num gchain" + (narrow ? " narrow" : "");
-    const head = table.createTHead().insertRow();
-    const mid = narrow ? "Strike" : `NIFTY · ${expiryLabel(d.chain_expiry || d.expiry)}`;
-    for (const h of [narrow ? "" : "Call OI", narrow ? "Call" : "Call LTP", mid, narrow ? "Put" : "Put LTP", narrow ? "" : "Put OI"]) addTh(head, h);
+    const exp = d.chain_expiry || d.expiry;
+    const exps = d.chain_expiries || d.expiries || [exp];
+    // a refresh keeps the header, so an open expiry list on a phone stays open
+    const headKey = `${narrow}|${exp}|${exps.join()}`;
+    if (table.tHead && table.tHead.dataset.key === headKey) {
+      [...table.tBodies].forEach((b) => b.remove());
+    } else {
+      table.replaceChildren();
+      const head = table.createTHead().insertRow();
+      table.tHead.dataset.key = headKey;
+      if (narrow) {
+        addTh(head, "Call Price");
+        addTh(head, "");
+        addTh(head, "Put Price");
+        const pick = document.createElement("select");
+        pick.className = "gc-expiry";
+        pick.setAttribute("aria-label", "Expiry");
+        pick.append(...exps.map((e) => new Option(expiryLabel(e), e, e === exp, e === exp)));
+        pick.addEventListener("change", () => chooseChainExpiry(pick.value));
+        head.cells[1].append(pick);
+      } else {
+        for (const h of ["Call OI", "Call LTP", `NIFTY · ${expiryLabel(exp)}`, "Put LTP", "Put OI"]) addTh(head, h);
+      }
+    }
     const rows = chainRows(d);
     const maxOi = Math.max(1, ...rows.flatMap((r) => [r.upper && r.upper.oi, r.lower && r.lower.oi].filter(isNum)));
     const inr = (v, n) => (isNum(v) ? v.toLocaleString("en-IN", { minimumFractionDigits: n, maximumFractionDigits: n }) : "–");
@@ -1245,7 +1274,7 @@
       const sub = document.createElement("small");
       const flat = Math.abs(pct) < 0.005;
       sub.className = "gc-chg " + (flat ? "muted" : (pct > 0 ? "up" : "down"));
-      sub.textContent = flat ? "0.00%" : `${signed(pct, narrow ? 1 : 2)}%`;
+      sub.textContent = flat ? "0.00%" : `${signed(pct, 2)}%`;
       td.append(sub);
     };
     const body = table.createTBody();
@@ -1256,27 +1285,14 @@
       spotTr = body.insertRow();
       spotTr.className = "gchain-spot";
       const td = spotTr.insertCell();
-      td.colSpan = 5;
+      td.colSpan = narrow ? 3 : 5;
       const tag = document.createElement("span");
       const ix = ((d.indices && d.indices.items) || []).find((x) => x.key === "NIFTY");
       const move = ix && isNum(ix.change) && isNum(ix.change_pct) ? `${signed(ix.change, 2)} (${num(Math.abs(ix.change_pct), 2)}%)` : "";
-      tag.textContent = move ? `${num(spot, 2)}  |  ${move}` : `Nifty ${num(spot, 2)}`;
+      tag.textContent = move ? `${num(spot, 2)} ${narrow ? "\u2002" : " | "} ${move}` : `Nifty ${num(spot, 2)}`;
       td.append(tag);
     };
-    const edgeCell = (tr, r, kind, c, wall) => {
-      const td = tr.insertCell();
-      td.className = `gc-edge ${kind === "U" ? "call" : "put"}`;
-      if (!narrow) {
-        const val = document.createElement("span");
-        val.className = "gc-oi" + (wall ? " wall" : "");
-        val.textContent = c ? inr(c.oi, 0) : "–";
-        const box = document.createElement("div");
-        box.className = "gc-oibox";
-        box.append(val);
-        if (c) change(box, c.day_oi_change_pct);
-        td.append(box);
-      }
-      if (!c) return;
+    const actsFor = (r, kind, c) => {
       const acts = document.createElement("span");
       acts.className = "chain-acts";
       const name = `NIFTY ${num(r.strike)} ${KINDS[kind]}`;
@@ -1291,11 +1307,42 @@
         return b;
       };
       acts.append(
-        mk("B", "buy", `Buy ${name}`, () => chainTrade(d, r.strike, kind, c, "direct")),
-        mk("S", "sell", `Sell ${name}`, () => chainTrade(d, r.strike, kind, c, "inverse")),
+        mk(narrow ? "Buy" : "B", "buy", `Buy ${name}`, () => chainTrade(d, r.strike, kind, c, "direct")),
+        mk(narrow ? "Sell" : "S", "sell", `Sell ${name}`, () => chainTrade(d, r.strike, kind, c, "inverse")),
         mk(narrow ? "Chart" : "↗", "chart", `Chart of ${name}`, () => chainChart(d, r.strike, kind)),
       );
-      td.append(acts);
+      return acts;
+    };
+    const edgeCell = (tr, r, kind, c, wall) => {
+      const td = tr.insertCell();
+      td.className = `gc-edge ${kind === "U" ? "call" : "put"}`;
+      const val = document.createElement("span");
+      val.className = "gc-oi" + (wall ? " wall" : "");
+      val.textContent = c ? inr(c.oi, 0) : "–";
+      const box = document.createElement("div");
+      box.className = "gc-oibox";
+      box.append(val);
+      if (c) change(box, c.day_oi_change_pct);
+      td.append(box);
+      if (c) td.append(actsFor(r, kind, c));
+    };
+    // a phone's Buy, Sell and Chart: a line under the tapped strike, calls left and puts right
+    const actRow = (tr, r) => {
+      const x = body.insertRow(tr.sectionRowIndex + 1);
+      x.className = "gc-actrow";
+      const td = x.insertCell();
+      td.colSpan = 3;
+      const box = document.createElement("div");
+      for (const [kind, c] of [["U", r.upper], ["L", r.lower]]) {
+        const half = document.createElement("div");
+        if (c) {
+          const name = document.createElement("small");
+          name.textContent = `${num(r.strike)} ${KINDS[kind]}`;
+          half.append(name, actsFor(r, kind, c));
+        }
+        box.append(half);
+      }
+      td.append(box);
     };
     const ltpCell = (tr, c) => {
       const td = tr.insertCell();
@@ -1303,7 +1350,7 @@
       if (!c) { td.textContent = "–"; return; }
       const val = document.createElement("span");
       val.className = "gc-val";
-      val.textContent = (narrow ? "" : "₹") + inr(isNum(c.ltp) ? c.ltp : c.value, 2);
+      val.textContent = "₹" + inr(isNum(c.ltp) ? c.ltp : c.value, 2);
       td.append(val);
       change(td, c.day_change_pct);
     };
@@ -1325,20 +1372,22 @@
       const tr = body.insertRow();
       tr.className = "gc-row" + (r.strike === chainSel.strike ? " sel" : "");
       tr.dataset.strike = r.strike;
-      edgeCell(tr, r, "U", r.upper, r.strike === f.call_wall);
+      if (!narrow) edgeCell(tr, r, "U", r.upper, r.strike === f.call_wall);
       ltpCell(tr, r.upper);
       const st = tr.insertCell();
       st.className = "strike-cell";
       st.textContent = num(r.strike);
-      if (!narrow) oiBars(st, r);
+      oiBars(st, r);
       ltpCell(tr, r.lower);
-      edgeCell(tr, r, "L", r.lower, r.strike === f.put_wall);
+      if (!narrow) edgeCell(tr, r, "L", r.lower, r.strike === f.put_wall);
+      if (narrow && r.strike === chainSel.strike) actRow(tr, r);
       tr.addEventListener("click", () => {
         const was = chainSel.strike === r.strike;
         closeChainRow();
         if (was) return;
         Object.assign(chainSel, { strike: r.strike, top: wrap.scrollTop, page: window.scrollY });
         tr.classList.add("sel");
+        if (narrow) actRow(tr, r);
       });
     }
     if (!spotTr && isNum(spot)) spotRow();
@@ -1353,7 +1402,7 @@
       if (back) wrap.scrollTop = back.offsetTop - anchor.off;
       if (chainSel.strike !== null) chainSel.top = wrap.scrollTop;
     }
-    byId("chain-note").textContent = (narrow ? "Tap a strike for B (buy), S (sell) and its chart; tap it again or scroll to close."
+    byId("chain-note").textContent = (narrow ? "Tap a strike to buy, sell or see its chart; tap it again or scroll to close. The bars show OI, calls left and puts right."
       : "Hover a strike for B (buy), S (sell) and ↗ (chart). The bars show OI, calls left and puts right; bold OI marks the call and put walls.")
       + " Scroll the list for further strikes.";
   }
@@ -1362,6 +1411,8 @@
     drawChainExpiries(d);
     if (ui.chainView === "prices") { drawGrowwChain(d); return; }
     byId("chain").className = "num";
+    byId("chain-wrap").classList.remove("bleed");
+    byId("chain-expiries").parentElement.classList.remove("in-head");
     const narrow = byId("chain").parentElement.clientWidth < 620;
     const prices = ui.chainView === "prices";
     const cols = narrow ? (prices ? PRICE_COLS_NARROW : SENS_COLS_NARROW) : (prices ? PRICE_COLS : SENS_COLS);
@@ -2325,12 +2376,15 @@
   }
 
   setupChainRows();
+  function chooseChainExpiry(exp) {
+    if (!ui.data) return;
+    ui.chainExpiry = exp === ui.data.expiry ? null : exp;
+    byId("chain-expiries").querySelectorAll("[data-exp]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.exp === exp)));
+    refresh("none");
+  }
   byId("chain-expiries").addEventListener("click", (e) => {
     const b = e.target.closest("[data-exp]");
-    if (!b || !ui.data) return;
-    ui.chainExpiry = b.dataset.exp === ui.data.expiry ? null : b.dataset.exp;
-    byId("chain-expiries").querySelectorAll("[data-exp]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-    refresh("none");
+    if (b) chooseChainExpiry(b.dataset.exp);
   });
 
   // The expiry the strategies page builds on (nearest by default): every strategy, the payoff, the evaluator

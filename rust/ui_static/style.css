@@ -1289,12 +1289,42 @@ table.gchain:not(.narrow) .gc-edge.put .chain-acts { right: 6px; }
 .gc-bars i { display: block; height: 3px; border-radius: 2px; }
 .gc-bars i.call { background: var(--critical); }
 .gc-bars i.put { background: var(--good); }
+/* the phone layout: call price | strike with its OI bars | put price, edge to edge */
+.chain-wrap.bleed { margin: 0 -14px; max-height: 78vh; }
+.chain-expiries.in-head { display: none; }
 table.gchain.narrow { table-layout: fixed; }
-table.gchain.narrow td, table.gchain.narrow th { padding-left: 2px; padding-right: 2px; }
-table.gchain.narrow th:first-child, table.gchain.narrow th:last-child { width: 78px; }
-table.gchain.narrow .chain-acts { flex-wrap: wrap; }
-table.gchain.narrow .chain-bs { width: 34px; height: 32px; padding: 0; font-size: 13px; }
-table.gchain.narrow .chain-bs.chart { width: 72px; height: 24px; font-size: 11px; font-weight: 600; }
+table.gchain.narrow th { padding: 12px 14px; font-size: 14px; font-weight: 500; color: var(--text-muted); text-transform: none; letter-spacing: 0; border-bottom: 1px solid var(--border); }
+table.gchain.narrow th:first-child, table.gchain.narrow th:last-child { width: 30%; }
+table.gchain.narrow th:first-child, table.gchain.narrow td:first-child { text-align: left; }
+table.gchain.narrow th:last-child, table.gchain.narrow td:last-child { text-align: right; }
+table.gchain.narrow th:nth-child(2) { position: relative; padding: 4px 0; }
+table.gchain.narrow th:nth-child(2), table.gchain.narrow .strike-cell { border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+table.gchain.narrow tr.gc-row td { height: 58px; padding: 0 14px; border-bottom: 0; }
+table.gchain.narrow tr.gc-row td.strike-cell { padding: 0 10px; font-size: 15px; font-weight: 500; }
+table.gchain.narrow .gc-val { font-size: 15px; }
+table.gchain.narrow .gc-chg { margin-top: 2px; font-size: 13px; }
+table.gchain.narrow .gc-bars { max-width: none; margin-top: 8px; }
+.gc-expiry { width: 100%; min-height: 36px; padding: 0 20px 0 8px; border: 0; appearance: none; -webkit-appearance: none; text-align: center; text-align-last: center;
+  font-size: 16px; font-weight: 600; color: var(--text-primary); cursor: pointer; background: none; }
+.gc-expiry option { color: var(--text-primary); background: var(--surface-1); }
+table.gchain.narrow th:nth-child(2)::after { content: ""; position: absolute; left: calc(50% + 28px); top: 50%; width: 7px; height: 7px; margin-top: -6px;
+  border-right: 2px solid var(--text-primary); border-bottom: 2px solid var(--text-primary); transform: rotate(45deg); pointer-events: none; }
+/* (room for the pill, with the column lines running on behind it) */
+table.gchain.narrow tr.gchain-spot td { height: 20px; background: linear-gradient(var(--border), var(--border)) 30% 0 / 1px 100% no-repeat,
+  linear-gradient(var(--border), var(--border)) 70% 0 / 1px 100% no-repeat; }
+table.gchain.narrow tr.gchain-spot td::before { border-top: 2px solid var(--text-primary); }
+table.gchain.narrow tr.gchain-spot td span { padding: 3px 18px; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; background: var(--text-primary); }
+table.gchain.narrow tr.gc-actrow td { padding: 2px 10px 12px; background: var(--wash); border-bottom: 0; }
+.gc-actrow td > div { display: flex; justify-content: space-between; gap: 8px; }
+.gc-actrow small { display: block; margin-bottom: 5px; font-size: 12px; color: var(--text-secondary); }
+.gc-actrow td > div > div { text-align: left; }
+.gc-actrow td > div > div:last-child { text-align: right; }
+.gc-actrow .chain-acts { display: inline-flex; gap: 5px; }
+.gc-actrow .chain-bs { height: 36px; min-width: 46px; padding: 0 8px; font-size: 13px; }
+@media (max-width: 360px) {
+  .gc-actrow .chain-acts { gap: 4px; }
+  .gc-actrow .chain-bs { min-width: 38px; padding: 0 5px; font-size: 12px; }
+}
 
 /* ---------------------------------------------------------------- order gateway */
 
