@@ -1,0 +1,436 @@
+//! tests/test_algo_live.py: the profiles' live simulators (algo_live) on made-up bars and a made-up chain priced
+//! by the estimator. (test_live_engine_needs_no_pandas has no Rust counterpart: there is no pandas to import.)
+
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+
+use app::algo_kit::DeskRankKit;
+use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime};
+use dcore::clock::{combine, localize_naive, Holidays};
+use dcore::model::{ChainFrame, ChainRow, Kind};
+use dcore::num::{np_cumsum, py_round0};
+use dcore::pyrand::NpRng;
+use dcore::trained::HistoryBar;
+use dcore::Settings;
+use misc::npcore::{daily_bars, to_minutes, Bars, Resampled};
+use once_cell::sync::Lazy;
+use opening::algo_auto::{join_today, Quote};
+use opening::algo_live::{self as al, Cand, Ctx, LiveSims, Models, Scorer, Sim};
+use opening::option_estimator::{OptionEstimator, StrikePicker, TauClock, TradingClock};
+use parking_lot::Mutex;
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+/// a Monday; weekly expiry on Tuesdays
+fn day() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 12, 14).unwrap()
+}
+
+fn t(h: u32, m: u32) -> NaiveTime {
+    NaiveTime::from_hms_opt(h, m, 0).unwrap()
+}
+
+fn sessions(n: usize, end: NaiveDate) -> Vec<NaiveDate> {
+    let (mut out, mut d) = (vec![], end);
+    while out.len() < n {
+        if d.weekday().num_days_from_monday() < 5 {
+            out.push(d);
+        }
+        d -= Duration::days(1);
+    }
+    out.reverse();
+    out
+}
+
+struct Market {
+    rows: Vec<HistoryBar>,
+    m1: Bars,
+    vix: Bars,
+    daily: Resampled,
+    est: OptionEstimator,
+    clock: TradingClock,
+}
+
+static MARKET: Lazy<Market> = Lazy::new(|| {
+    let mut rng = NpRng::new(5);
+    let days = sessions(330, day() - Duration::days(1));
+    let n = days.len();
+    let draws = |rng: &mut NpRng, s: f64| (0..n).map(|_| rng.normal(0.0, s)).collect::<Vec<f64>>();
+    let c: Vec<f64> = np_cumsum(&draws(&mut rng, 0.009)).iter().map(|x| 24000.0 * x.exp()).collect();
+    let o: Vec<f64> = draws(&mut rng, 0.003).iter().zip(&c).map(|(x, c)| c * x.exp()).collect();
+    let h: Vec<f64> = o.iter().zip(&c).map(|(a, b)| a.max(*b) * 1.004).collect();
+    let lo: Vec<f64> = o.iter().zip(&c).map(|(a, b)| a.min(*b) * 0.996).collect();
+    let vix: Vec<f64> = np_cumsum(&draws(&mut rng, 0.3)).iter().map(|x| 13.0 + x.abs() % 6.0).collect();
+    let rows: Vec<HistoryBar> = (0..n)
+        .map(|k| HistoryBar {
+            day: dcore::clock::date_iso(days[k]),
+            open: o[k],
+            high: h[k],
+            low: lo[k],
+            close: c[k],
+            vix_close: Some(vix[k]),
+            source: String::new(),
+        })
+        .collect();
+    let (mut ts, mut px) = (vec![], vec![]);
+    let mut level = c[n - 30];
+    for d in sessions(30, day()) {
+        let start = to_minutes(&d.and_time(t(9, 15)));
+        for k in 0..375 {
+            level *= rng.normal(0.0, 0.0004).exp();
+            ts.push(start + k);
+            px.push(level);
+        }
+    }
+    let m1 = Bars::new(ts.clone(), px.clone(), px.iter().map(|x| x * 1.0002).collect(), px.iter().map(|x| x * 0.9998).collect(), px);
+    let t5: Vec<i64> = ts.iter().step_by(5).copied().collect();
+    let n5 = t5.len();
+    let v5 = Bars::new(t5, vec![14.0; n5], vec![14.2; n5], vec![13.8; n5], vec![14.0; n5]);
+    let daily = join_today(&daily_bars(&days, o, h, lo, c), &m1);
+    Market {
+        rows,
+        m1,
+        vix: v5,
+        daily,
+        est: OptionEstimator::load().expect("the trained option estimator"),
+        clock: TradingClock::with_days(&days),
+    }
+});
+
+type Book = HashMap<(NaiveDate, u64, bool), Quote>;
+
+fn chain(mk: &Market, now: NaiveDateTime, spot: f64) -> (Arc<ChainFrame>, Book, Vec<NaiveDate>) {
+    let cfg = Settings::default();
+    let expiries: Vec<NaiveDate> = (0..4).map(|k| day() + Duration::days(1 + 7 * k)).collect();
+    let mut frame = ChainFrame::new(localize_naive(now, &cfg), spot);
+    frame.vix = 14.0;
+    let mut book = Book::new();
+    let centre = py_round0(spot / 50.0) * 50.0;
+    for &e in &expiries {
+        let tau = mk.clock.tau(now, e);
+        let mut strike = centre - 2000.0;
+        while strike < centre + 2050.0 {
+            for call in [true, false] {
+                let p = mk.est.price(spot, strike, tau, 14.0, call);
+                if p >= 0.5 {
+                    let mut r = ChainRow::new(e, strike, if call { Kind::Upper } else { Kind::Lower });
+                    r.ltp = p;
+                    r.bid = p * 0.995;
+                    r.ask = p * 1.005;
+                    r.volume = 1000.0;
+                    book.insert((e, strike.to_bits(), call), Quote { mid: (r.bid + r.ask) / 2.0, bid: r.bid, ask: r.ask });
+                    frame.rows.push(r);
+                }
+            }
+            strike += 50.0;
+        }
+    }
+    (Arc::new(frame), book, expiries)
+}
+
+fn cut(m1: &Bars, now: NaiveDateTime) -> Bars {
+    let n = m1.ts.partition_point(|x| *x <= to_minutes(&now));
+    Bars::new(m1.ts[..n].to_vec(), m1.o[..n].to_vec(), m1.h[..n].to_vec(), m1.l[..n].to_vec(), m1.c[..n].to_vec())
+}
+
+fn new_sims() -> LiveSims {
+    let conn = Arc::new(Mutex::new(Connection::open_in_memory().unwrap()));
+    LiveSims::new(conn, &Settings::default(), Holidays::default(), Some(Arc::new(DeskRankKit))).unwrap()
+}
+
+fn step(mk: &Market, sims: &mut LiveSims, now: NaiveDateTime) -> al::LiveStepOut {
+    let cfg = Settings::default();
+    let m1 = cut(&mk.m1, now);
+    let (frame, book, expiries) = chain(mk, now, m1.c[m1.len() - 1]);
+    let quote = move |e: NaiveDate, k: f64, c: bool| book.get(&(e, k.to_bits(), c)).copied();
+    al::live_step(
+        sims,
+        &localize_naive(now, &cfg),
+        &m1,
+        Some(&mk.vix),
+        Some(&mk.daily),
+        Some(frame),
+        &quote,
+        Some(&expiries),
+        Some(&mk.est as &dyn StrikePicker),
+        Some(&mk.clock as &dyn TauClock),
+        &mk.rows,
+        &[],
+        &[],
+        &Holidays::default(),
+        &cfg,
+    )
+    .unwrap()
+}
+
+fn legs(r: &al::LiveStepOut) -> usize {
+    r.opened.len()
+}
+
+fn leg_list(row: &serde_json::Map<String, Value>) -> Vec<Value> {
+    serde_json::from_str::<Value>(row["legs"].as_str().unwrap()).unwrap().as_array().unwrap().clone()
+}
+
+fn test_sim() -> Sim {
+    Sim { id: "t".into(), profile: 0, name: "t".into(), pieces: Default::default(), per_day: None, md_open: None, user_limits: false }
+}
+
+/// A bought at-the-money call on the first expiry at 10:00, its stop 40 points below.
+fn open_test_call(mk: &Market, sims: &LiveSims) -> (serde_json::Map<String, Value>, f64) {
+    let cfg = Settings::default();
+    let now = day().and_time(t(10, 0));
+    let m1 = cut(&mk.m1, now);
+    let spot = m1.c[m1.len() - 1];
+    let (frame, book, expiries) = chain(mk, now, spot);
+    let quote = move |e: NaiveDate, k: f64, c: bool| book.get(&(e, k.to_bits(), c)).copied();
+    let hol = Holidays::default();
+    let ctx = Ctx::new(
+        localize_naive(now, &cfg),
+        Some(&m1),
+        None,
+        m1.len() - 1,
+        spot,
+        &quote,
+        Some(&expiries),
+        Some(frame),
+        Some(&mk.est),
+        Some(&mk.clock),
+        None,
+        &mk.rows,
+        &[],
+        &hol,
+        &cfg,
+        &[],
+    );
+    let (e, tau) = ctx.expiry(1.0).unwrap();
+    let mut v = al::directional_variants(&ctx, 1, 40.0, e, tau)
+        .into_iter()
+        .find(|x| x.inst == "buy" && x.trail == Some(false))
+        .unwrap();
+    v.pred = 0.3;
+    let c = Cand {
+        rule: "test".into(),
+        side: 1,
+        style: "intraday".into(),
+        stop_atr: 1.0,
+        atr: 40.0,
+        piece: "intraday",
+        variants: vec![],
+        last_ts: ctx.at(day(), t(15, 15)),
+        slot: None,
+    };
+    let pos = sims.open(&test_sim(), &c, &v, 1, &ctx, "", 0).unwrap();
+    (pos, spot)
+}
+
+#[test]
+fn test_profiles_and_books() {
+    let ids: Vec<String> = al::sims().into_iter().map(|s| s.id).collect();
+    let plain: Vec<&str> = ids.iter().filter(|i| !i.contains('v')).map(|s| s.as_str()).collect();
+    assert_eq!(plain, ["p1", "p2", "p3", "p4", "p5i", "p5b", "p5m", "p5s", "p5n"]);
+    let v2: BTreeSet<&str> = ids.iter().filter(|i| i.contains('v')).map(|s| s.as_str()).collect();
+    assert_eq!(v2, ["p5v", "p2v2", "p3v2", "p4v2"].into_iter().collect()); // BTST v2 beside them
+    for s in al::sims() {
+        assert!(!al::rules_text(&s).is_empty());
+    }
+}
+
+#[test]
+fn test_steps_take_and_manage_trades() {
+    let mk = &*MARKET;
+    let mut sims = new_sims();
+    // 09:21: the multi-day model's first slot; 15:21: the daily rules, the BTST model, condor / butterfly
+    for now in [day().and_time(t(9, 21)), day().and_time(t(15, 21))] {
+        step(mk, &mut sims, now);
+    }
+    let pieces: BTreeSet<String> = {
+        let c = sims.conn.lock();
+        let mut st = c.prepare("SELECT piece FROM live_decisions").unwrap();
+        let got = st.query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        got
+    };
+    assert!(pieces.contains("multiday") && pieces.contains("btst"), "{pieces:?}");
+    let trades = sims.rows("1=1", &[]).unwrap();
+    let of = |sid: &str| trades.iter().filter(|r| r["sim"] == sid).collect::<Vec<_>>();
+    // every book keeps to its own kind of trade
+    for r in of("p5s") {
+        let g = leg_list(r);
+        assert!(g.len() == 1 && g[0]["q"].as_i64().unwrap() < 0);
+    }
+    for r in of("p5n") {
+        let g = leg_list(r);
+        assert!(g.len() == 1 && g[0]["q"].as_i64().unwrap() > 0);
+    }
+    for (sid, piece) in [("p5b", "btst"), ("p5m", "multiday"), ("p5i", "intraday")] {
+        for r in of(sid) {
+            assert_eq!(r["piece"], piece);
+        }
+    }
+    for sid in ["p2", "p3", "p4"] {
+        let s = al::sims().into_iter().find(|x| x.id == sid).unwrap();
+        assert!(of(sid).len() as i64 <= s.per_day.unwrap());
+    }
+    for r in &trades {
+        assert!(r["margin"].as_f64().unwrap() <= al::CAPITAL + 1e-6 && r["lots"].as_i64().unwrap() >= 1);
+    }
+    // the page
+    let view = sims.view(day()).unwrap();
+    let books = view["sims"].as_array().unwrap();
+    assert_eq!(books.len(), al::sims().len());
+    assert!(books.iter().all(|s| s.get("rules").is_some()));
+}
+
+#[test]
+fn test_directional_stop_and_time_exit() {
+    let mk = &*MARKET;
+    let cfg = Settings::default();
+    let sims = new_sims();
+    let (pos, spot) = open_test_call(mk, &sims);
+    assert!((pos["stop"].as_f64().unwrap() - (spot - 40.0)).abs() < 1e-6);
+    // the next minutes: Nifty falls through the stop
+    let later = day().and_time(t(10, 5));
+    let m2 = cut(&mk.m1, later);
+    let mut low = m2.l.clone();
+    let n = low.len();
+    for x in low[n - 3..].iter_mut() {
+        *x = spot - 100.0;
+    }
+    let m2 = Bars::new(m2.ts.clone(), m2.o.clone(), m2.h.clone(), low, m2.c.clone());
+    let (frame, book, expiries) = chain(mk, later, m2.c[n - 1]);
+    let quote = move |e: NaiveDate, k: f64, c: bool| book.get(&(e, k.to_bits(), c)).copied();
+    let hol = Holidays::default();
+    let ctx2 = Ctx::new(
+        localize_naive(later, &cfg),
+        Some(&m2),
+        None,
+        n - 1,
+        m2.c[n - 1],
+        &quote,
+        Some(&expiries),
+        Some(frame),
+        Some(&mk.est),
+        Some(&mk.clock),
+        None,
+        &mk.rows,
+        &[],
+        &hol,
+        &cfg,
+        &[],
+    );
+    let id = pos["id"].clone();
+    let row = sims.rows("id = ?", std::slice::from_ref(&id)).unwrap().remove(0);
+    let got = sims.manage(&row, &ctx2).unwrap().expect("closed");
+    assert_eq!(got["reason"], "stop");
+    let row = sims.rows("id = ?", &[id]).unwrap().remove(0);
+    assert!(row["status"] == "closed" && row["costs"].as_f64().unwrap() > 0.0);
+}
+
+#[test]
+fn test_report_has_every_trade_detail() {
+    let mk = &*MARKET;
+    let mut sims = new_sims();
+    for (h, m) in [(9, 21), (11, 1), (13, 1), (14, 30), (15, 21), (15, 28), (15, 29)] {
+        step(mk, &mut sims, day().and_time(t(h, m)));
+    }
+    let iso = dcore::clock::date_iso(day());
+    let mut events = serde_json::Map::new();
+    events.insert(iso.clone(), json!(["Test event"]));
+    let rep = sims.report("p5m", &events, day()).unwrap();
+    assert_eq!(rep["sessions"], json!([iso]));
+    assert_eq!(rep["events"], json!({iso.clone(): ["Test event"]}));
+    assert!(!rep["decisions"][&iso].as_array().unwrap().is_empty());
+    assert_eq!(rep["books"].as_array().unwrap().len(), al::sims().len());
+    for tr in rep["trades"].as_array().unwrap() {
+        assert!(!tr["why_in"].as_str().unwrap().is_empty() && !tr["legs"].as_array().unwrap().is_empty());
+        assert!(tr["choices"].as_i64().unwrap() >= 1 && tr["day"] == json!(iso));
+        if tr["status"] == "closed" {
+            assert!(!tr["why_out"].as_str().unwrap().is_empty());
+            assert!(tr["legs"].as_array().unwrap().iter().all(|g| !g["out"].is_null()));
+            assert!(tr["mae"].as_f64().unwrap() <= tr["gross"].as_f64().unwrap().min(0.0) + 1e-6);
+        }
+    }
+    let err = sims.report("nope", &serde_json::Map::new(), day()).unwrap_err();
+    assert_eq!(err.kind, "ValueError");
+}
+
+#[test]
+fn test_every_book_uses_the_current_lot() {
+    let mk = &*MARKET;
+    let mut sims = new_sims();
+    let mut opened = 0;
+    for (h, m) in [(9, 21), (15, 21), (15, 28)] {
+        opened += legs(&step(mk, &mut sims, day().and_time(t(h, m))));
+    }
+    let rows = sims.rows("1=1", &[]).unwrap();
+    assert!(!rows.is_empty() && opened == rows.len());
+    for r in &rows {
+        for g in leg_list(r) {
+            assert_eq!(g["q"].as_i64().unwrap().abs() % al::LOT, 0, "{} {g}", r["name"]);
+        }
+    }
+}
+
+#[test]
+fn test_half_minute_exit_check() {
+    let mk = &*MARKET;
+    let cfg = Settings::default();
+    let sims = new_sims();
+    let (pos, spot) = open_test_call(mk, &sims);
+    let half = day().and_time(NaiveTime::from_hms_opt(10, 0, 30).unwrap());
+    let hol = Holidays::default();
+    let check = |px: f64| {
+        let (frame, book, _) = chain(mk, half, px);
+        let quote = move |e: NaiveDate, k: f64, c: bool| book.get(&(e, k.to_bits(), c)).copied();
+        al::exit_check(&sims, &localize_naive(half, &cfg), px, Some(frame), &quote, Some(&mk.est), Some(&mk.clock), &hol, &cfg).unwrap()
+    };
+    let id = pos["id"].clone();
+    assert!(check(spot - 10.0).is_empty()); // inside the stop: stays open
+    assert_eq!(sims.rows("id = ?", std::slice::from_ref(&id)).unwrap()[0]["status"], "open");
+    let got = check(spot - 60.0); // through the stop between two candles
+    assert!(got.len() == 1 && got[0]["reason"] == "stop");
+    let row = sims.rows("id = ?", &[id]).unwrap().remove(0);
+    assert!(row["status"] == "closed" && row["why_out"].as_str().unwrap().contains("half-minute check"));
+    assert!(row["net"].as_f64().unwrap() < 0.0);
+}
+
+/// Stands in for the exported BTST v2 network: expects a profit from every choice, most from the least risk.
+struct FakeV2(Vec<String>);
+
+impl Scorer for FakeV2 {
+    fn features(&self) -> &[String] {
+        &self.0
+    }
+    fn predict(&self, x: &[f64]) -> Vec<f64> {
+        let w = self.0.len();
+        assert!(x.len().is_multiple_of(w) && x.iter().all(|v| v.is_finite()));
+        x.chunks(w).map(|r| 0.5 - 0.01 * r[w - 1]).collect()
+    }
+}
+
+#[test]
+fn test_btst_v2_books() {
+    let mk = &*MARKET;
+    let mut sims = new_sims();
+    let mut models = Models::new(Some(Arc::new(DeskRankKit)));
+    let feats = ["side", "day_move", "v2_lh_ret", "v2_lh_ret_s", "v2_room_dist", "slot_1500", "slot_1525", "risk_pct"];
+    models.btst2 = Some(Arc::new(FakeV2(feats.iter().map(|s| s.to_string()).collect())));
+    sims.models = Some(models);
+    let v2rows = |sims: &LiveSims| sims.rows("piece = 'btst2'", &[]).unwrap();
+    step(mk, &mut sims, day().and_time(t(15, 0))); // the 14:59 bar: not a v2 slot
+    assert!(v2rows(&sims).is_empty());
+    step(mk, &mut sims, day().and_time(t(15, 1))); // the 15:00 bar
+    let v2 = v2rows(&sims);
+    let books: BTreeSet<&str> = v2.iter().map(|r| r["sim"].as_str().unwrap()).collect();
+    assert!(["p5v", "p2v2", "p4v2"].iter().all(|s| books.contains(s)), "{books:?}");
+    let out_by = combine(day() + Duration::days(1), t(9, 30), &Settings::default()).timestamp();
+    for r in &v2 {
+        assert!(r["style"] == "btst_am" && r["last_ts"].as_i64() == Some(out_by));
+        assert!(r["why_in"].as_str().unwrap().contains("BTST v2 model"));
+    }
+    step(mk, &mut sims, day().and_time(t(15, 16)));
+    let again = v2rows(&sims);
+    let count = |s: &str| again.iter().filter(|r| r["sim"] == s).count();
+    assert_eq!(count("p2v2"), 1); // one BTST a day in a profile's book
+    assert!(count("p5v") >= 2); // Profile 5: no count rules
+    assert!(!again.iter().any(|r| r["sim"] == "p2" || r["sim"] == "p4"));
+}

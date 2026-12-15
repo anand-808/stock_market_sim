@@ -1,0 +1,59 @@
+{
+ "meta": {
+  "label": "prepare-cloud-server",
+  "cmd": "{python} -m optionselling.cli ui --host {host} --port {port} --db {db} --login-file {login} --no-telegram",
+  "set_login": "{python} -m optionselling.cli set-login --username {user} --login-file {login} --password-stdin",
+  "cwd": "/home/claude/bench-wt/cloud-server",
+  "git_rev": "868c3914e0e70036d6be8cb13362bf5b4ce0bfe6",
+  "machine": {
+   "cpu_model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "cpus": 4,
+   "mem_mb": 16087,
+   "kernel": "6.18.44-fc-v1607",
+   "arch": "x86_64",
+   "harness_python": "3.13.18",
+   "clk_tck": 100
+  },
+  "started": "2026-12-14T09:24:48+0000",
+  "network_namespace": true,
+  "params": {
+   "scenario": "autorun",
+   "tabs": [],
+   "duration": 120.0,
+   "repeats": 2,
+   "idle": 10.0,
+   "poll_seconds": 4.0,
+   "cpu": 0,
+   "tight": 30.0,
+   "tight_tabs": [
+    1
+   ],
+   "accept_encoding": "gzip, deflate",
+   "stagger": true,
+   "login": true,
+   "companions": [],
+   "env": []
+  },
+  "python_path": "/home/claude/bench-wt/cloud-server",
+  "prepare": {
+   "ok": true,
+   "listen_s": 0.803,
+   "first_view_s": 3.659,
+   "cold_view_ms": 2856.586,
+   "first_view_status": 200,
+   "rss_mb_at_first_view": 132.559,
+   "cpu_s_to_first_view": 3.44,
+   "replay_state": "done",
+   "seconds": 210.986,
+   "cpu_s": 181.49,
+   "rss_mb_end": 176.527,
+   "rss_mb_max_sampled": 177.527,
+   "hwm_mb": 177.344,
+   "log_tail": "login on (from /tmp/desk-bench-wff5ea89/prepare-0cjy6otn/desk_login.json): 5 wrong tries lock it for 60 s, doubling on each repeat\nreal orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)\nadded 4648 days of Nifty and VIX history to the stored daily bars\nadded 259 scheduled events (FOMC, RBI, Budget, elections) and the US close for 4648 days\nOption selling desk on http://127.0.0.1:41109/  (Ctrl-C to stop)",
+   "db_mb": 1.462
+  },
+  "db": "warm copy (prepared by this server)"
+ },
+ "runs": [],
+ "summary": {}
+}

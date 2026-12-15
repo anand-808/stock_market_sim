@@ -1,0 +1,6789 @@
+{
+ "scenarios": [
+  {
+   "name": "open",
+   "login": false,
+   "exchanges": [
+    {
+     "request": "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/html; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "67578"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 67578,
+       "sha256": "02741d7bd1fbee1f585b21e80479790234be3202c1253bbc81a24897ed6d2d6f"
+      }
+     }
+    },
+    {
+     "request": "GET /index.html HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/html; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "67578"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 67578,
+       "sha256": "02741d7bd1fbee1f585b21e80479790234be3202c1253bbc81a24897ed6d2d6f"
+      }
+     }
+    },
+    {
+     "request": "GET /app.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/javascript; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "195655"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 195655,
+       "sha256": "5b99809b07b90c6b06bb99f023b49c6a66a45a0e9516756be9353e824a7e7f44"
+      }
+     }
+    },
+    {
+     "request": "GET /style.css HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/css; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "61593"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 61593,
+       "sha256": "2760ee7f0c923e7467572b15b34c26493aa7dbf9865102025b16372d4920a64d"
+      }
+     }
+    },
+    {
+     "request": "GET /login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 303,
+      "reason": "See Other",
+      "headers": [
+       [
+        "Location",
+        "/"
+       ],
+       [
+        "Content-Length",
+        "0"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": ""
+      }
+     }
+    },
+    {
+     "request": "GET /login.html HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 303,
+      "reason": "See Other",
+      "headers": [
+       [
+        "Location",
+        "/"
+       ],
+       [
+        "Content-Length",
+        "0"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": ""
+      }
+     }
+    },
+    {
+     "request": "GET /login.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/javascript; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "4233"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 4233,
+       "sha256": "1bd6466c0394768c652f3f02393137fc7eeb6c77b068314c2c63d152168e10ec"
+      }
+     }
+    },
+    {
+     "request": "GET /shell.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/javascript; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "52481"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 52481,
+       "sha256": "e799e3331848aed21cacb8da175c151fcdc3c403fa241ae2a7b469629ab56059"
+      }
+     }
+    },
+    {
+     "request": "GET /footprint.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/javascript; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "16093"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 16093,
+       "sha256": "9375267e8f2bae81e7d4590b7cd67153f102e81a7000bc57c8c5c51ebd9cfbe9"
+      }
+     }
+    },
+    {
+     "request": "GET /charts.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/javascript; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "15282"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 15282,
+       "sha256": "8d8984b38cf41dd6d3cd6d771325b08cd119f0a6a617fa7784662be1e01cdd03"
+      }
+     }
+    },
+    {
+     "request": "GET /lightweight-charts.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/javascript; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "163684"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 163684,
+       "sha256": "c7dda807d662a95b3d257119ed315cec669e3bdf5aaece75c480a39307f23540"
+      }
+     }
+    },
+    {
+     "request": "GET /algo.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/javascript; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "19821"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 19821,
+       "sha256": "eb9848e3383cd3fc596f34dbeb64359fc32afa0dbcccecc4b76a695da7f00917"
+      }
+     }
+    },
+    {
+     "request": "GET /algo-report HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/html; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "27201"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 27201,
+       "sha256": "32bd055f8c211307b73383828f3579b9b2d596dda709f327d0b46372c41cb8e0"
+      }
+     }
+    },
+    {
+     "request": "GET /data/algo/report?sim=p5m HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "37"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"algo_report\", \"args\": [\"p5m\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/algo/report HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "34"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"algo_report\", \"args\": [\"\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/algo/report?sim=qqqqqqqqqqqqqqqqqqqqqqqqqqqqqq&sim=p1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "64"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"algo_report\", \"args\": [\"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/algo/report?sim= HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "34"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"algo_report\", \"args\": [\"\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /nope HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 404,
+      "reason": "Not Found",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "22"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"not found\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /auth/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "79"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"login_required\": false, \"logged_in\": true, \"locked\": false, \"retry_after\": 0}"
+      }
+     }
+    },
+    {
+     "request": "GET /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 404,
+      "reason": "Not Found",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "22"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"not found\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/broker HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "34"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"broker_status\", \"args\": []}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/groww HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "33"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"groww_status\", \"args\": []}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/groww?sync=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "69"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"groww_action\", \"args\": [{\"action\": \"sync\", \"segment\": \"FNO\"}]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/groww?sync=1&segment=CASH HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "70"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"groww_action\", \"args\": [{\"action\": \"sync\", \"segment\": \"CASH\"}]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/simlab HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "37"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"simlab_state\", \"args\": [null]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "30"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"health\", \"dirty\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/simlab?source_mode=live HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "39"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"simlab_state\", \"args\": [\"live\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/autorun HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "39"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"autorun_status\", \"args\": [null]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/autorun?since=5 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "36"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"autorun_status\", \"args\": [5]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/autorun?since=abc HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "58"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"invalid literal for int() with base 10: 'abc'\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/autorun?since= HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "39"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"autorun_status\", \"args\": [null]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=nifty HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "38"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"nifty\", 25]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=nifty&limit=100 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "38"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"nifty\", 60]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?limit=0 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "32"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"\", 1]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?limit=x HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "56"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"invalid literal for int() with base 10: 'x'\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?limit=+7_0 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "33"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"\", 60]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=nan HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 500,
+      "reason": "Internal Server Error",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "78"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"ValueError: Out of range float values are not JSON compliant: nan\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=inf HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 500,
+      "reason": "Internal Server Error",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "79"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"ValueError: Out of range float values are not JSON compliant: -inf\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=boom HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 500,
+      "reason": "Internal Server Error",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "29"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"KeyError: 'boom'\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=bad HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "27"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"bad input here\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=token HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "68"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"token expired; paste today's token\", \"needs_token\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=cfg HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "29"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"no broker set up\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=big HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "108487"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 108487,
+       "sha256": "54b34ecf565d23f74a2085d532fbac8ff455385c97890cc375108d85a5d32d5e"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=big HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nAccept-Encoding: gzip, deflate\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "<gz>"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ],
+       [
+        "Content-Encoding",
+        "gzip"
+       ],
+       [
+        "Vary",
+        "Accept-Encoding"
+       ]
+      ],
+      "gzip": true,
+      "body": {
+       "len": 108487,
+       "sha256": "54b34ecf565d23f74a2085d532fbac8ff455385c97890cc375108d85a5d32d5e"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=a%20b+c&q=second HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "38"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"a b c\", 25]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=%E2%82%AC%ff%4 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "47"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"\\u20ac\\ufffd%4\", 25]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search;p=1?q=params HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "39"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"params\", 25]}"
+      }
+     }
+    },
+    {
+     "request": "GET //data/search?q=slashes HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"slashes\", 25]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=frag#x=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "37"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"frag\", 25]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/search?q=caf\u00e9 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "42"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"search\", \"args\": [\"caf\\u00e9\", 25]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/indices HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "39"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"simlab_index_strip\", \"args\": []}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/indices?for=market HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "84"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"indices: for must be simlab (the market pages get them with /data/view)\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/quote HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "45"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"code query parameter is required\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/quote?code=NIFTY HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"lookup_quote\", \"args\": [\"NIFTY\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "46"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"synthetic_view\", \"seed\": 7, \"steps\": 0}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic?advance=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "46"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"synthetic_view\", \"seed\": 7, \"steps\": 1}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic?advance=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "46"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"synthetic_view\", \"seed\": 7, \"steps\": 2}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic?seed=9 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "46"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"synthetic_view\", \"seed\": 9, \"steps\": 0}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic?seed=9&advance=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "46"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"synthetic_view\", \"seed\": 9, \"steps\": 1}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic?reset=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "46"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"synthetic_view\", \"seed\": 9, \"steps\": 0}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic?seed=x HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "56"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"invalid literal for int() with base 10: 'x'\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic?seed=7&reset=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "46"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"synthetic_view\", \"seed\": 7, \"steps\": 0}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "30"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"health\", \"dirty\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "32"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"models_page\", \"args\": []}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/track_record HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "38"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"track_record_page\", \"args\": []}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stored HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "36"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"stored_view\", \"args\": [null]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stored?at=2026-12-01T11:07 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "59"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"stored_view\", \"args\": [\"2026-12-01T11:07:00+05:30\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stored?at=2026-12-01T11:07:00%2B05:30 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "59"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"stored_view\", \"args\": [\"2026-12-01T11:07:00+05:30\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stored?at=2026-12-01T05:37:00Z HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "59"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"stored_view\", \"args\": [\"2026-12-01T11:07:00+05:30\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stored?at=2026-12-01 11:07:00-04:00 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad request syntax ('GET /data/stored?at=2026-12-01 11:07:00-04:00 HTTP/1.1')",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "409"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad request syntax ('GET /data/stored?at=2026-12-01 11:07:00-04:00 HTTP/1.1').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stored?at=not-a-time HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "51"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Invalid isoformat string: 'not-a-time'\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stored?at=2026-12-01T25:00 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "34"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"hour must be in 0..23\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stored?at=20261201T1107 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "59"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"stored_view\", \"args\": [\"2026-12-01T11:07:00+05:30\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stored?at=2026-W49-2T10:00 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "59"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"stored_view\", \"args\": [\"2026-12-01T10:00:00+05:30\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/notify HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "34"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"notify_status\", \"args\": []}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/captures HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "33"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"captures\", \"args\": [null]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/captures?day=2026-12-01 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "41"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"captures\", \"args\": [\"2026-12-01\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/captures?day=2026-13-01 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "35"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"month must be in 1..12\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/captures?day=xyz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "44"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Invalid isoformat string: 'xyz'\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/captures?day=20261201 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "41"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"captures\", \"args\": [\"2026-12-01\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/opening HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "33"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"opening_runs\", \"args\": []}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/chart HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "38"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"chart_data\", \"args\": [5, null]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/chart?days=10&rule=abc HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"chart_data\", \"args\": [10, \"abc\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/chart?rule=rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "100"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"chart_data\", \"args\": [5, \"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/chart?days=x HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "56"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"invalid literal for int() with base 10: 'x'\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/algo HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "30"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"algo_view\", \"args\": []}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/footprint?code=DEMO&tf=5&tf=10&row=x&empty= HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "86"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"footprint_view\", \"args\": [{\"code\": [\"DEMO\"], \"tf\": [\"5\", \"10\"], \"row\": [\"x\"]}]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/export HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"export_bundle\", \"args\": [\"desk\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/export?source=simlab HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "42"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"export_bundle\", \"args\": [\"simlab\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/trades HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "37"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"trade_history\", \"args\": [200]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/trades?limit=5 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "35"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"trade_history\", \"args\": [5]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/coverage?start=2026-12-01&end=2026-12-05 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "55"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"coverage\", \"args\": [\"2026-12-01\", \"2026-12-05\"]}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/coverage?start=bad HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "44"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Invalid isoformat string: 'bad'\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/coverage?end=2026-02-30 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "42"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"day is out of range for month\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stream HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/event-stream; charset=utf-8"
+       ],
+       [
+        "Cache-Control",
+        "no-cache"
+       ],
+       [
+        "Connection",
+        "keep-alive"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "event: ticks\ndata: {\"seq\": 1, \"ticks\": {\"NIFTY\": {\"ltp\": 24000.5}}, \"note\": \"\\u00e9\"}\n\n"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "27"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"view\", \"args\": [{}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 55\r\n\r\n{\"a\": [1, 2.5, \"\\u00e9\", null, true], \"b\": {\"c\": -0.0}}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "80"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"view\", \"args\": [{\"a\": [1, 2.5, \"\\u00e9\", null, true], \"b\": {\"c\": -0.0}}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 1\r\n\r\n{",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "88"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 4\r\n\r\n[1,]",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "81"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Illegal trailing comma before end of array: line 1 column 3 (char 2)\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "27"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"view\", \"args\": [{}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 1\r\n\r\n\u00ff",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "83"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"'utf-8' codec can't decode byte 0xff in position 0: invalid start byte\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 10\r\n\r\n  [1, 2]  ",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "31"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"view\", \"args\": [[1, 2]]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 14\r\n\r\n\"\\ud83d\\ude00\"",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "39"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"view\", \"args\": [\"\\ud83d\\ude00\"]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 10\r\n\r\n{\"a\": 1} x",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "50"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Extra data: line 1 column 10 (char 9)\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 20000\r\n\r\n[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+     "response": {
+      "code": 500,
+      "reason": "Internal Server Error",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "111"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"RecursionError: maximum recursion depth exceeded while decoding a JSON array from a unicode string\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 13\r\n\r\n\u00ef\u00bb\u00bf{\"bom\": 1}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "35"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"view\", \"args\": [{\"bom\": 1}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 22\r\n\r\n\u00ff\u00fe{\u0000\"\u0000u\u0000\"\u0000:\u0000 \u0000\"\u0000\u00ac \"\u0000}\u0000",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"view\", \"args\": [{\"u\": \"\\u20ac\"}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 13\r\n\r\n{\"do\": \"big\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "108487"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 108487,
+       "sha256": "54b34ecf565d23f74a2085d532fbac8ff455385c97890cc375108d85a5d32d5e"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nAccept-Encoding: gzip, deflate\r\nContent-Length: 13\r\n\r\n{\"do\": \"big\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "<gz>"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ],
+       [
+        "Content-Encoding",
+        "gzip"
+       ],
+       [
+        "Vary",
+        "Accept-Encoding"
+       ]
+      ],
+      "gzip": true,
+      "body": {
+       "len": 108487,
+       "sha256": "54b34ecf565d23f74a2085d532fbac8ff455385c97890cc375108d85a5d32d5e"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 13\r\n\r\n{\"do\": \"nan\"}",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "66"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Out of range float values are not JSON compliant: nan\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 13\r\n\r\n{\"do\": \"inf\"}",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "67"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Out of range float values are not JSON compliant: -inf\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 14\r\n\r\n{\"do\": \"boom\"}",
+     "response": {
+      "code": 500,
+      "reason": "Internal Server Error",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "29"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"KeyError: 'boom'\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 13\r\n\r\n{\"do\": \"bad\"}",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "27"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"bad input here\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 15\r\n\r\n{\"do\": \"token\"}",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "68"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"token expired; paste today's token\", \"needs_token\": true}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 13\r\n\r\n{\"do\": \"cfg\"}",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "29"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"no broker set up\"}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "30"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"health\", \"dirty\": true}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/broker HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 23\r\n\r\n{\"broker\": \"indstocks\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "60"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"configure_broker\", \"args\": [{\"broker\": \"indstocks\"}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/groww HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 15\r\n\r\n{\"action\": \"x\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "48"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"groww_action\", \"args\": [{\"action\": \"x\"}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/simlab HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 8\r\n\r\n{\"a\": 1}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "42"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"simlab_action\", \"args\": [{\"a\": 1}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/autorun HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"on\": true}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "47"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"autorun_action\", \"args\": [{\"on\": true}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/watch HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "35"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"watch_action\", \"args\": [{}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/notify HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 18\r\n\r\n{\"action\": \"test\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "52"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"notify_action\", \"args\": [{\"action\": \"test\"}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/opening HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "37"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"opening_action\", \"args\": [{}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/algo HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "34"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"algo_action\", \"args\": [{}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/import HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 36\r\n\r\n{\"bundle\": {\"x\": 1}, \"prefix\": \"Q-\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "48"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"import_bundle\", \"args\": [{\"x\": 1}, \"Q-\"]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/import HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 8\r\n\r\n{\"a\": 1}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "48"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"import_bundle\", \"args\": [{\"a\": 1}, \"P-\"]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/import HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 28\r\n\r\n{\"bundle\": {}, \"prefix\": \"\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "68"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"import_bundle\", \"args\": [{\"bundle\": {}, \"prefix\": \"\"}, \"P-\"]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/import HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 6\r\n\r\n[1, 2]",
+     "response": {
+      "code": 500,
+      "reason": "Internal Server Error",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "65"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"AttributeError: 'list' object has no attribute 'get'\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/import HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 6\r\n\r\n\"text\"",
+     "response": {
+      "code": 500,
+      "reason": "Internal Server Error",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "64"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"AttributeError: 'str' object has no attribute 'get'\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/history HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 21\r\n\r\n{\"day\": \"2026-12-01\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "63"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"history_action\", \"args\": [{\"day\": \"2026-12-01\"}, false]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/fill-demo HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "31"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"fill_demo\", \"args\": [3]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/fill-demo?days=50 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "32"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"fill_demo\", \"args\": [20]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/fill-demo?days=0 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "31"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"fill_demo\", \"args\": [1]}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/fill-demo?days=x HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "56"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"invalid literal for int() with base 10: 'x'\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/unknown HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 404,
+      "reason": "Not Found",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "22"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"not found\"}"
+      }
+     }
+    },
+    {
+     "request": "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 404,
+      "reason": "Not Found",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "22"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"not found\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /app.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 404,
+      "reason": "Not Found",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "22"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"not found\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2000000\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "30"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"request too large\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: abc\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "58"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"invalid literal for int() with base 10: 'abc'\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length:  2 \r\n\r\n{}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "27"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"view\", \"args\": [{}]}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 17\r\n\r\n{\"username\": \"x\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "37"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"ok\": true, \"login_required\": false}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/logout HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "12"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ],
+       [
+        "Set-Cookie",
+        "desk_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"ok\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "30"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"health\", \"dirty\": true}"
+      }
+     }
+    },
+    {
+     "request": "HEAD / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 501,
+      "reason": "Unsupported method ('HEAD')",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "357"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": ""
+      }
+     }
+    },
+    {
+     "request": "OPTIONS /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 501,
+      "reason": "Unsupported method ('OPTIONS')",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "360"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 501</p>\n        <p>Message: Unsupported method ('OPTIONS').</p>\n        <p>Error code explanation: 501 - Server does not support this operation.</p>\n    </body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "PUT /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 501,
+      "reason": "Unsupported method ('PUT')",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "356"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 501</p>\n        <p>Message: Unsupported method ('PUT').</p>\n        <p>Error code explanation: 501 - Server does not support this operation.</p>\n    </body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "GET / HTTP/2.0\r\n\r\n",
+     "response": {
+      "code": 505,
+      "reason": "Invalid HTTP version (2.0)",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "340"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 505</p>\n        <p>Message: Invalid HTTP version (2.0).</p>\n        <p>Error code explanation: 505 - Cannot fulfill request.</p>\n    </body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "GET / HTTP/1.x\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad request version ('HTTP/1.x')",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "364"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad request version ('HTTP/1.x').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "GET / HTTP/1.1 extra\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad request version ('extra')",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "361"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad request version ('extra').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "GET /a b HTTP/1.1\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad request syntax ('GET /a b HTTP/1.1')",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "372"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad request syntax ('GET /a b HTTP/1.1').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "GET /data/broker\r\n\r\n",
+     "response": {
+      "bare": true,
+      "body": {
+       "text": "{\"m\": \"broker_status\", \"args\": []}"
+      }
+     }
+    },
+    {
+     "request": "POST /\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad HTTP/0.9 request type ('POST')",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "366"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad HTTP/0.9 request type ('POST').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "GET\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad request syntax ('GET')",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "358"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad request syntax ('GET').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "GET / HTTP/1.1\r\nX-0: 1\r\nX-1: 1\r\nX-2: 1\r\nX-3: 1\r\nX-4: 1\r\nX-5: 1\r\nX-6: 1\r\nX-7: 1\r\nX-8: 1\r\nX-9: 1\r\nX-10: 1\r\nX-11: 1\r\nX-12: 1\r\nX-13: 1\r\nX-14: 1\r\nX-15: 1\r\nX-16: 1\r\nX-17: 1\r\nX-18: 1\r\nX-19: 1\r\nX-20: 1\r\nX-21: 1\r\nX-22: 1\r\nX-23: 1\r\nX-24: 1\r\nX-25: 1\r\nX-26: 1\r\nX-27: 1\r\nX-28: 1\r\nX-29: 1\r\nX-30: 1\r\nX-31: 1\r\nX-32: 1\r\nX-33: 1\r\nX-34: 1\r\nX-35: 1\r\nX-36: 1\r\nX-37: 1\r\nX-38: 1\r\nX-39: 1\r\nX-40: 1\r\nX-41: 1\r\nX-42: 1\r\nX-43: 1\r\nX-44: 1\r\nX-45: 1\r\nX-46: 1\r\nX-47: 1\r\nX-48: 1\r\nX-49: 1\r\nX-50: 1\r\nX-51: 1\r\nX-52: 1\r\nX-53: 1\r\nX-54: 1\r\nX-55: 1\r\nX-56: 1\r\nX-57: 1\r\nX-58: 1\r\nX-59: 1\r\nX-60: 1\r\nX-61: 1\r\nX-62: 1\r\nX-63: 1\r\nX-64: 1\r\nX-65: 1\r\nX-66: 1\r\nX-67: 1\r\nX-68: 1\r\nX-69: 1\r\nX-70: 1\r\nX-71: 1\r\nX-72: 1\r\nX-73: 1\r\nX-74: 1\r\nX-75: 1\r\nX-76: 1\r\nX-77: 1\r\nX-78: 1\r\nX-79: 1\r\nX-80: 1\r\nX-81: 1\r\nX-82: 1\r\nX-83: 1\r\nX-84: 1\r\nX-85: 1\r\nX-86: 1\r\nX-87: 1\r\nX-88: 1\r\nX-89: 1\r\nX-90: 1\r\nX-91: 1\r\nX-92: 1\r\nX-93: 1\r\nX-94: 1\r\nX-95: 1\r\nX-96: 1\r\nX-97: 1\r\nX-98: 1\r\nX-99: 1\r\nX-100: 1\r\n\r\n",
+     "response": {
+      "code": 431,
+      "reason": "Too many headers",
+      "headers": [
+       [
+        "Connection",
+        "close"
+       ],
+       [
+        "Content-Type",
+        "text/html;charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "333"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 431</p>\n        <p>Message: Too many headers.</p>\n        <p>Error code explanation: 431 - got more than 100 headers.</p>\n    </body>\n</html>\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "login",
+   "login": true,
+   "exchanges": [
+    {
+     "request": "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 303,
+      "reason": "See Other",
+      "headers": [
+       [
+        "Location",
+        "/login"
+       ],
+       [
+        "Content-Length",
+        "0"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": ""
+      }
+     }
+    },
+    {
+     "request": "GET /index.html HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 303,
+      "reason": "See Other",
+      "headers": [
+       [
+        "Location",
+        "/login"
+       ],
+       [
+        "Content-Length",
+        "0"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": ""
+      }
+     }
+    },
+    {
+     "request": "GET /login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/html; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "1407"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"theme-color\" content=\"#1a1a19\">\n<title>Log in \u00c2\u00b7 Option selling desk</title>\n<link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body class=\"login-page\">\n<main class=\"login-wrap\">\n  <form id=\"login-form\" class=\"card login-card\" novalidate>\n    <div class=\"login-head\">\n      <div class=\"h1\" role=\"heading\" aria-level=\"1\">Option selling desk</div>\n      <div class=\"muted\">Log in to continue</div>\n    </div>\n\n    <label class=\"login-field\" for=\"login-user\">\n      <span>Username</span>\n      <input id=\"login-user\" name=\"username\" type=\"text\" autocomplete=\"username\" autocapitalize=\"none\"\n             spellcheck=\"false\" required autofocus>\n    </label>\n\n    <label class=\"login-field\" for=\"login-pass\">\n      <span>Password</span>\n      <span class=\"login-pass-row\">\n        <input id=\"login-pass\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required>\n        <button id=\"login-show\" type=\"button\" class=\"quiet\" aria-controls=\"login-pass\" aria-pressed=\"false\">Show</button>\n      </span>\n    </label>\n\n    <div id=\"login-msg\" class=\"login-msg\" role=\"alert\" aria-live=\"assertive\" hidden></div>\n\n    <button id=\"login-submit\" type=\"submit\" class=\"login-submit\">Log in</button>\n  </form>\n</main>\n<script src=\"/login.js\"></script>\n</body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "request": "GET /login.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/javascript; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "4233"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 4233,
+       "sha256": "1bd6466c0394768c652f3f02393137fc7eeb6c77b068314c2c63d152168e10ec"
+      }
+     }
+    },
+    {
+     "request": "GET /style.css HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/css; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "61593"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 61593,
+       "sha256": "2760ee7f0c923e7467572b15b34c26493aa7dbf9865102025b16372d4920a64d"
+      }
+     }
+    },
+    {
+     "request": "GET /app.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"login needed\", \"login\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"login needed\", \"login\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/captures HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"login needed\", \"login\": true}"
+      }
+     }
+    },
+    {
+     "request": "POST /data/view HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"login needed\", \"login\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/stream HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"login needed\", \"login\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET /auth/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "101"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"login_required\": true, \"logged_in\": false, \"locked\": false, \"retry_after\": 0.0, \"attempts_left\": 2}"
+      }
+     }
+    },
+    {
+     "request": "GET /nope HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"login needed\", \"login\": true}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 46\r\n\r\n{\"username\": \"desk_user\", \"password\": \"wrong\"}",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "88"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"wrong username or password; 1 try left\", \"locked\": false, \"attempts_left\": 1}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 56\r\n\r\n{\"username\": \"desk_user\", \"password\": \"golden-pass-123\"}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "12"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ],
+       [
+        "Set-Cookie",
+        "desk_session=<token>; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"ok\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.jNtR1VKWL5afcjYs7wWbCALMV7Q0jVcdaSJNIUJZTv4\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "text/html; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "67578"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "len": 67578,
+       "sha256": "02741d7bd1fbee1f585b21e80479790234be3202c1253bbc81a24897ed6d2d6f"
+      }
+     }
+    },
+    {
+     "request": "GET /login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: a=1; desk_session=desk_user.jNtR1VKWL5afcjYs7wWbCALMV7Q0jVcdaSJNIUJZTv4; b=2\r\n\r\n",
+     "response": {
+      "code": 303,
+      "reason": "See Other",
+      "headers": [
+       [
+        "Location",
+        "/"
+       ],
+       [
+        "Content-Length",
+        "0"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": ""
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.jNtR1VKWL5afcjYs7wWbCALMV7Q0jVcdaSJNIUJZTv4\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "46"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"m\": \"synthetic_view\", \"seed\": 7, \"steps\": 0}"
+      }
+     }
+    },
+    {
+     "request": "GET /auth/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.jNtR1VKWL5afcjYs7wWbCALMV7Q0jVcdaSJNIUJZTv4\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "100"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"login_required\": true, \"logged_in\": true, \"locked\": false, \"retry_after\": 0.0, \"attempts_left\": 2}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=forged.token\r\n\r\n",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"login needed\", \"login\": true}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/logout HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.jNtR1VKWL5afcjYs7wWbCALMV7Q0jVcdaSJNIUJZTv4\r\nContent-Length: 2\r\n\r\n{}",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "12"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ],
+       [
+        "Set-Cookie",
+        "desk_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"ok\": true}"
+      }
+     }
+    },
+    {
+     "request": "GET /data/synthetic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: desk_session=desk_user.jNtR1VKWL5afcjYs7wWbCALMV7Q0jVcdaSJNIUJZTv4\r\n\r\n",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "40"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"login needed\", \"login\": true}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 3\r\n\r\n[1]",
+     "response": {
+      "code": 500,
+      "reason": "Internal Server Error",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "65"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"AttributeError: 'list' object has no attribute 'get'\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 1\r\n\r\n{",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "88"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2000000\r\n\r\n",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "30"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"request too large\"}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 33\r\n\r\n{\"username\": 5, \"password\": null}",
+     "response": {
+      "code": 401,
+      "reason": "Unauthorized",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "88"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"wrong username or password; 1 try left\", \"locked\": false, \"attempts_left\": 1}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 46\r\n\r\n{\"username\": \"desk_user\", \"password\": \"wrong\"}",
+     "response": {
+      "code": 429,
+      "reason": "Too Many Requests",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "87"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ],
+       [
+        "Retry-After",
+        "30"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"too many wrong tries; locked for 30 s\", \"locked\": true, \"retry_after\": 30.0}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 56\r\n\r\n{\"username\": \"desk_user\", \"password\": \"golden-pass-123\"}",
+     "response": {
+      "code": 429,
+      "reason": "Too Many Requests",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "75"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ],
+       [
+        "Retry-After",
+        "30"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"locked; try again in 30 s\", \"locked\": true, \"retry_after\": 30.0}"
+      }
+     }
+    },
+    {
+     "request": "GET /auth/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+     "response": {
+      "code": 200,
+      "reason": "OK",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "104"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"login_required\": true, \"logged_in\": false, \"locked\": true, \"retry_after\": 30.0, \"attempts_left\": null}"
+      }
+     }
+    },
+    {
+     "request": "POST /auth/logout HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 1\r\n\r\n{",
+     "response": {
+      "code": 400,
+      "reason": "Bad Request",
+      "headers": [
+       [
+        "Content-Type",
+        "application/json; charset=utf-8"
+       ],
+       [
+        "Content-Length",
+        "88"
+       ],
+       [
+        "Cache-Control",
+        "no-store"
+       ]
+      ],
+      "gzip": false,
+      "body": {
+       "text": "{\"error\": \"Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\"}"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "direct": [
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/broker",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"broker_status\", \"args\": []}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/groww?sync=1",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"groww_action\", \"args\": [{\"action\": \"sync\", \"segment\": \"FNO\"}]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/search?q=x",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"search\", \"args\": [\"x\", 25]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/quote?code=A",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"lookup_quote\", \"args\": [\"A\"]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/stream",
+   "body_len": 0,
+   "body": "",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/watch",
+   "body_len": 2,
+   "body": "{}",
+   "status": 200,
+   "payload": "{\"m\": \"watch_action\", \"args\": [{}]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/broker",
+   "body_len": 2,
+   "body": "{}",
+   "status": 200,
+   "payload": "{\"m\": \"configure_broker\", \"args\": [{}]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/groww",
+   "body_len": 2,
+   "body": "{}",
+   "status": 200,
+   "payload": "{\"m\": \"groww_action\", \"args\": [{}]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/captures",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"captures\", \"args\": [null]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/captures?day=2026-12-01",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"captures\", \"args\": [\"2026-12-01\"]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/history",
+   "body_len": 21,
+   "body": "{\"day\": \"2026-12-01\"}",
+   "status": 200,
+   "payload": "{\"m\": \"history_action\", \"args\": [{\"day\": \"2026-12-01\"}, false]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/trades",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"trade_history\", \"args\": [200]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/simlab",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"simlab_state\", \"args\": [null]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/indices",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"simlab_index_strip\", \"args\": []}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/search?q=nan",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "ValueError: Out of range float values are not JSON compliant: nan"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 13,
+   "body": "{\"do\": \"inf\"}",
+   "status": 200,
+   "payload": "ValueError: Out of range float values are not JSON compliant: -inf"
+  },
+  {
+   "offline": false,
+   "method": "PUT",
+   "path": "/data/view",
+   "body_len": 2,
+   "body": "{}",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "data/broker",
+   "body_len": 0,
+   "body": "",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "http://host/data/broker?x=1",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"broker_status\", \"args\": []}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/broker#frag",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"broker_status\", \"args\": []}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 1000001,
+   "body": null,
+   "status": 400,
+   "payload": "{\"error\": \"request too large\"}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/import",
+   "body_len": 1000003,
+   "body": null,
+   "status": 200,
+   "payload": "{\"m\": \"import_bundle\", \"args\": [{}, \"P-\"]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/import",
+   "body_len": 3,
+   "body": "[1]",
+   "status": 500,
+   "payload": "{\"error\": \"AttributeError: 'list' object has no attribute 'get'\"}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 3,
+   "body": "[1]",
+   "status": 200,
+   "payload": "{\"m\": \"view\", \"args\": [[1]]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/stored?at=2026-12-01T11:07",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"stored_view\", \"args\": [\"2026-12-01T11:07:00+05:30\"]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/autorun?since=-4",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"autorun_status\", \"args\": [-4]}"
+  },
+  {
+   "offline": false,
+   "method": "GET",
+   "path": "/data/search?limit=-9",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"search\", \"args\": [\"\", 1]}"
+  },
+  {
+   "offline": false,
+   "method": "POST",
+   "path": "/data/fill-demo?days=7",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"fill_demo\", \"args\": [7]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/broker",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/groww?sync=1",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/search?q=x",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/quote?code=A",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/stream",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/watch",
+   "body_len": 2,
+   "body": "{}",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/broker",
+   "body_len": 2,
+   "body": "{}",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/groww",
+   "body_len": 2,
+   "body": "{}",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/captures",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"captures\", \"args\": [null], \"can_fetch\": false}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/captures?day=2026-12-01",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"captures\", \"args\": [\"2026-12-01\"], \"can_fetch\": false}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/history",
+   "body_len": 21,
+   "body": "{\"day\": \"2026-12-01\"}",
+   "status": 200,
+   "payload": "{\"m\": \"history_action\", \"args\": [{\"day\": \"2026-12-01\"}, true]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/trades",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"trade_history\", \"args\": [200]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/simlab",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"simlab_state\", \"args\": [null]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/indices",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"simlab_index_strip\", \"args\": []}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/search?q=nan",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 13,
+   "body": "{\"do\": \"inf\"}",
+   "status": 200,
+   "payload": "ValueError: Out of range float values are not JSON compliant: -inf"
+  },
+  {
+   "offline": true,
+   "method": "PUT",
+   "path": "/data/view",
+   "body_len": 2,
+   "body": "{}",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "data/broker",
+   "body_len": 0,
+   "body": "",
+   "status": 404,
+   "payload": "{\"error\": \"not found\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "http://host/data/broker?x=1",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/broker#frag",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 1000001,
+   "body": null,
+   "status": 400,
+   "payload": "{\"error\": \"request too large\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/import",
+   "body_len": 1000003,
+   "body": null,
+   "status": 200,
+   "payload": "{\"m\": \"import_bundle\", \"args\": [{}, \"P-\"]}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/import",
+   "body_len": 3,
+   "body": "[1]",
+   "status": 500,
+   "payload": "{\"error\": \"AttributeError: 'list' object has no attribute 'get'\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/view",
+   "body_len": 3,
+   "body": "[1]",
+   "status": 200,
+   "payload": "{\"m\": \"view\", \"args\": [[1]]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/stored?at=2026-12-01T11:07",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"stored_view\", \"args\": [\"2026-12-01T11:07:00+05:30\"]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/autorun?since=-4",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"autorun_status\", \"args\": [-4]}"
+  },
+  {
+   "offline": true,
+   "method": "GET",
+   "path": "/data/search?limit=-9",
+   "body_len": 0,
+   "body": "",
+   "status": 501,
+   "payload": "{\"error\": \"Live broker features are not available in the offline phone version (it has no server to hold broker access). Use the server version for live data.\"}"
+  },
+  {
+   "offline": true,
+   "method": "POST",
+   "path": "/data/fill-demo?days=7",
+   "body_len": 0,
+   "body": "",
+   "status": 200,
+   "payload": "{\"m\": \"fill_demo\", \"args\": [7]}"
+  }
+ ],
+ "int": [
+  [
+   "5",
+   {
+    "ok": 5
+   }
+  ],
+  [
+   " 12 ",
+   {
+    "ok": 12
+   }
+  ],
+  [
+   "+7",
+   {
+    "ok": 7
+   }
+  ],
+  [
+   "-3",
+   {
+    "ok": -3
+   }
+  ],
+  [
+   "1_000",
+   {
+    "ok": 1000
+   }
+  ],
+  [
+   "1__0",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: '1__0'"
+   }
+  ],
+  [
+   "_1",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: '_1'"
+   }
+  ],
+  [
+   "1_",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: '1_'"
+   }
+  ],
+  [
+   "1.5",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: '1.5'"
+   }
+  ],
+  [
+   "",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: ''"
+   }
+  ],
+  [
+   " ",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: ' '"
+   }
+  ],
+  [
+   "abc",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: 'abc'"
+   }
+  ],
+  [
+   "it's",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: \"it's\""
+   }
+  ],
+  [
+   "\u0663",
+   {
+    "ok": 3
+   }
+  ],
+  [
+   "0x10",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: '0x10'"
+   }
+  ],
+  [
+   "00012",
+   {
+    "ok": 12
+   }
+  ],
+  [
+   "99999999999999999999999",
+   {
+    "ok": 99999999999999999999999
+   }
+  ],
+  [
+   "-",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: '-'"
+   }
+  ],
+  [
+   "+",
+   {
+    "error": "ValueError: invalid literal for int() with base 10: '+'"
+   }
+  ]
+ ],
+ "date": [
+  [
+   "2026-12-01",
+   {
+    "ok": "2026-12-01"
+   }
+  ],
+  [
+   "20261201",
+   {
+    "ok": "2026-12-01"
+   }
+  ],
+  [
+   "2026-W49-2",
+   {
+    "ok": "2026-12-01"
+   }
+  ],
+  [
+   "2026W492",
+   {
+    "ok": "2026-12-01"
+   }
+  ],
+  [
+   "2026-W49",
+   {
+    "ok": "2026-11-30"
+   }
+  ],
+  [
+   "2026W49",
+   {
+    "ok": "2026-11-30"
+   }
+  ],
+  [
+   "2026-13-01",
+   {
+    "error": "ValueError: month must be in 1..12"
+   }
+  ],
+  [
+   "2026-02-30",
+   {
+    "error": "ValueError: day is out of range for month"
+   }
+  ],
+  [
+   "2028-02-29",
+   {
+    "ok": "2028-02-29"
+   }
+  ],
+  [
+   "0000-01-01",
+   {
+    "error": "ValueError: year 0 is out of range"
+   }
+  ],
+  [
+   "xyz",
+   {
+    "error": "ValueError: Invalid isoformat string: 'xyz'"
+   }
+  ],
+  [
+   "2026-12-1",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-12-1'"
+   }
+  ],
+  [
+   "2026-12-01T10:00",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-12-01T10:00'"
+   }
+  ],
+  [
+   "20261201xx",
+   {
+    "ok": "2026-12-01"
+   }
+  ],
+  [
+   "2026-W53-1",
+   {
+    "ok": "2026-12-28"
+   }
+  ],
+  [
+   "2020-W53-7",
+   {
+    "ok": "2021-01-03"
+   }
+  ],
+  [
+   "2026-W00-1",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-W00-1'"
+   }
+  ],
+  [
+   "2026-W10-8",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-W10-8'"
+   }
+  ],
+  [
+   "2026-12",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-12'"
+   }
+  ],
+  [
+   "202612-01",
+   {
+    "error": "ValueError: Invalid isoformat string: '202612-01'"
+   }
+  ],
+  [
+   "2026-1201",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-1201'"
+   }
+  ],
+  [
+   "\uff12\uff10\uff12\uff16-12-01",
+   {
+    "error": "ValueError: Invalid isoformat string: '\uff12\uff10\uff12\uff16-12-01'"
+   }
+  ]
+ ],
+ "datetime": [
+  [
+   "2026-12-01T11:07",
+   {
+    "ok": [
+     "2026-12-01T11:07:00",
+     "2026-12-01T11:07:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01 11:07:00+05:30",
+   {
+    "ok": [
+     "2026-12-01T11:07:00+05:30",
+     "2026-12-01T11:07:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07Z",
+   {
+    "ok": [
+     "2026-12-01T11:07:00+00:00",
+     "2026-12-01T16:37:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01",
+   {
+    "ok": [
+     "2026-12-01T00:00:00",
+     "2026-12-01T00:00:00+05:30"
+    ]
+   }
+  ],
+  [
+   "20261201T1107",
+   {
+    "ok": [
+     "2026-12-01T11:07:00",
+     "2026-12-01T11:07:00+05:30"
+    ]
+   }
+  ],
+  [
+   "not-a-time",
+   {
+    "error": "ValueError: Invalid isoformat string: 'not-a-time'"
+   }
+  ],
+  [
+   "2026-12-01T25:00",
+   {
+    "error": "ValueError: hour must be in 0..23"
+   }
+  ],
+  [
+   "2026-12-01T11",
+   {
+    "ok": [
+     "2026-12-01T11:00:00",
+     "2026-12-01T11:00:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07:05.123",
+   {
+    "ok": [
+     "2026-12-01T11:07:05.123000",
+     "2026-12-01T11:07:05.123000+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07:05,5",
+   {
+    "ok": [
+     "2026-12-01T11:07:05.500000",
+     "2026-12-01T11:07:05.500000+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T24:00",
+   {
+    "error": "ValueError: hour must be in 0..23"
+   }
+  ],
+  [
+   "2026-12-01T11:07+24:00",
+   {
+    "error": "ValueError: offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24), not datetime.timedelta(days=1)."
+   }
+  ],
+  [
+   "2026-12-01T11:07:00.1234567",
+   {
+    "ok": [
+     "2026-12-01T11:07:00.123456",
+     "2026-12-01T11:07:00.123456+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07:00.",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-12-01T11:07:00.'"
+   }
+  ],
+  [
+   "2026-12-01T1107",
+   {
+    "ok": [
+     "2026-12-01T11:07:00",
+     "2026-12-01T11:07:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:0",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-12-01T11:0'"
+   }
+  ],
+  [
+   "2026-W01T10:00",
+   {
+    "ok": [
+     "2025-12-29T10:00:00",
+     "2025-12-29T10:00:00+05:30"
+    ]
+   }
+  ],
+  [
+   "20261201xx",
+   {
+    "error": "ValueError: Invalid isoformat string: '20261201xx'"
+   }
+  ],
+  [
+   "2026-12-01x",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-12-01x'"
+   }
+  ],
+  [
+   "2026-12-01T11:07-05",
+   {
+    "ok": [
+     "2026-12-01T11:07:00-05:00",
+     "2026-12-01T21:37:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07+0530",
+   {
+    "ok": [
+     "2026-12-01T11:07:00+05:30",
+     "2026-12-01T11:07:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026W017",
+   {
+    "ok": [
+     "2026-01-04T00:00:00",
+     "2026-01-04T00:00:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07:00+05:30:15",
+   {
+    "ok": [
+     "2026-12-01T11:07:00+05:30:15",
+     "2026-12-01T11:06:45+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07z",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-12-01T11:07z'"
+   }
+  ],
+  [
+   "2026-12-01 ",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-12-01 '"
+   }
+  ],
+  [
+   "2026-12-01T11:07:60",
+   {
+    "error": "ValueError: second must be in 0..59"
+   }
+  ],
+  [
+   "2026-12-01T11:60",
+   {
+    "error": "ValueError: minute must be in 0..59"
+   }
+  ],
+  [
+   "2026-12-01T110705123",
+   {
+    "ok": [
+     "2026-12-01T11:07:05.123000",
+     "2026-12-01T11:07:05.123000+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07:05.5+05:30",
+   {
+    "ok": [
+     "2026-12-01T11:07:05.500000+05:30",
+     "2026-12-01T11:07:05.500000+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07:05Z",
+   {
+    "ok": [
+     "2026-12-01T11:07:05+00:00",
+     "2026-12-01T16:37:05+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07:05+00:00",
+   {
+    "ok": [
+     "2026-12-01T11:07:05+00:00",
+     "2026-12-01T16:37:05+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07-00:00",
+   {
+    "ok": [
+     "2026-12-01T11:07:00+00:00",
+     "2026-12-01T16:37:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07:05.000001",
+   {
+    "ok": [
+     "2026-12-01T11:07:05.000001",
+     "2026-12-01T11:07:05.000001+05:30"
+    ]
+   }
+  ],
+  [
+   "2026",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026'"
+   }
+  ],
+  [
+   "2026-W5",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-W5'"
+   }
+  ],
+  [
+   "2026-W53T10",
+   {
+    "ok": [
+     "2026-12-28T10:00:00",
+     "2026-12-28T10:00:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07+05",
+   {
+    "ok": [
+     "2026-12-01T11:07:00+05:00",
+     "2026-12-01T11:37:00+05:30"
+    ]
+   }
+  ],
+  [
+   "2026-12-01T11:07+5",
+   {
+    "error": "ValueError: Invalid isoformat string: '2026-12-01T11:07+5'"
+   }
+  ]
+ ],
+ "url": [
+  [
+   "/data/x;a=b?q=1&r=%41+b#frag",
+   {
+    "ok": [
+     "",
+     "",
+     "/data/x",
+     "a=b",
+     "q=1&r=%41+b",
+     "frag"
+    ]
+   }
+  ],
+  [
+   "/a/b;c/d;e?x",
+   {
+    "ok": [
+     "",
+     "",
+     "/a/b;c/d",
+     "e",
+     "x",
+     ""
+    ]
+   }
+  ],
+  [
+   "http://host:80/p?q",
+   {
+    "ok": [
+     "http",
+     "host:80",
+     "/p",
+     "",
+     "q",
+     ""
+    ]
+   }
+  ],
+  [
+   "//netloc/p",
+   {
+    "ok": [
+     "",
+     "netloc",
+     "/p",
+     "",
+     "",
+     ""
+    ]
+   }
+  ],
+  [
+   "/p?q?r#s#t",
+   {
+    "ok": [
+     "",
+     "",
+     "/p",
+     "",
+     "q?r",
+     "s#t"
+    ]
+   }
+  ],
+  [
+   "/p#f?q",
+   {
+    "ok": [
+     "",
+     "",
+     "/p",
+     "",
+     "",
+     "f?q"
+    ]
+   }
+  ],
+  [
+   "mailto:x@y",
+   {
+    "ok": [
+     "mailto",
+     "",
+     "x@y",
+     "",
+     "",
+     ""
+    ]
+   }
+  ],
+  [
+   "/data/search?q=caf\u00e9%C3%A9",
+   {
+    "ok": [
+     "",
+     "",
+     "/data/search",
+     "",
+     "q=caf\u00e9%C3%A9",
+     ""
+    ]
+   }
+  ],
+  [
+   "\u0001/lead",
+   {
+    "ok": [
+     "",
+     "",
+     "/lead",
+     "",
+     "",
+     ""
+    ]
+   }
+  ],
+  [
+   "/a\tb",
+   {
+    "ok": [
+     "",
+     "",
+     "/ab",
+     "",
+     "",
+     ""
+    ]
+   }
+  ],
+  [
+   "https://[::1]/x",
+   {
+    "ok": [
+     "https",
+     "[::1]",
+     "/x",
+     "",
+     "",
+     ""
+    ]
+   }
+  ],
+  [
+   "/;only",
+   {
+    "ok": [
+     "",
+     "",
+     "/",
+     "only",
+     "",
+     ""
+    ]
+   }
+  ]
+ ],
+ "qs": [
+  [
+   "a=1&b=2&a=3",
+   {
+    "a": [
+     "1",
+     "3"
+    ],
+    "b": [
+     "2"
+    ]
+   }
+  ],
+  [
+   "a=&b",
+   {}
+  ],
+  [
+   "a=%41%4",
+   {
+    "a": [
+     "A%4"
+    ]
+   }
+  ],
+  [
+   "+=+",
+   {
+    " ": [
+     " "
+    ]
+   }
+  ],
+  [
+   "a=%E2%82%AC%ff",
+   {
+    "a": [
+     "\u20ac\ufffd"
+    ]
+   }
+  ],
+  [
+   "a=caf\u00e9%C3%A9",
+   {
+    "a": [
+     "caf\u00e9\u00e9"
+    ]
+   }
+  ],
+  [
+   "&&a=1&",
+   {
+    "a": [
+     "1"
+    ]
+   }
+  ],
+  [
+   "a==b",
+   {
+    "a": [
+     "=b"
+    ]
+   }
+  ],
+  [
+   "%zz=1",
+   {
+    "%zz": [
+     "1"
+    ]
+   }
+  ],
+  [
+   "x=1;y=2",
+   {
+    "x": [
+     "1;y=2"
+    ]
+   }
+  ]
+ ],
+ "json": [
+  [
+   "",
+   {
+    "error": "JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+   }
+  ],
+  [
+   "[1,]",
+   {
+    "error": "JSONDecodeError: Illegal trailing comma before end of array: line 1 column 3 (char 2)"
+   }
+  ],
+  [
+   "{\"a\":1,}",
+   {
+    "error": "JSONDecodeError: Illegal trailing comma before end of object: line 1 column 7 (char 6)"
+   }
+  ],
+  [
+   "{\"a\" 1}",
+   {
+    "error": "JSONDecodeError: Expecting ':' delimiter: line 1 column 6 (char 5)"
+   }
+  ],
+  [
+   "{1:2}",
+   {
+    "error": "JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+   }
+  ],
+  [
+   "[1 2]",
+   {
+    "error": "JSONDecodeError: Expecting ',' delimiter: line 1 column 4 (char 3)"
+   }
+  ],
+  [
+   "\"abc",
+   {
+    "error": "JSONDecodeError: Unterminated string starting at: line 1 column 1 (char 0)"
+   }
+  ],
+  [
+   "\"a\\x\"",
+   {
+    "error": "JSONDecodeError: Invalid \\escape: line 1 column 3 (char 2)"
+   }
+  ],
+  [
+   "\"\\u12x4\"",
+   {
+    "error": "JSONDecodeError: Invalid \\uXXXX escape: line 1 column 3 (char 2)"
+   }
+  ],
+  [
+   "nul",
+   {
+    "error": "JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+   }
+  ],
+  [
+   "01",
+   {
+    "error": "JSONDecodeError: Extra data: line 1 column 2 (char 1)"
+   }
+  ],
+  [
+   "-",
+   {
+    "error": "JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+   }
+  ],
+  [
+   "1.",
+   {
+    "error": "JSONDecodeError: Extra data: line 1 column 2 (char 1)"
+   }
+  ],
+  [
+   "{\"a\":1}x",
+   {
+    "error": "JSONDecodeError: Extra data: line 1 column 8 (char 7)"
+   }
+  ],
+  [
+   "\"a\nb\"",
+   {
+    "error": "JSONDecodeError: Invalid control character at: line 1 column 3 (char 2)"
+   }
+  ],
+  [
+   "[",
+   {
+    "error": "JSONDecodeError: Expecting value: line 1 column 2 (char 1)"
+   }
+  ],
+  [
+   "{",
+   {
+    "error": "JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+   }
+  ],
+  [
+   "{\"a\":",
+   {
+    "error": "JSONDecodeError: Expecting value: line 1 column 6 (char 5)"
+   }
+  ],
+  [
+   "\"\\",
+   {
+    "error": "JSONDecodeError: Unterminated string starting at: line 1 column 1 (char 0)"
+   }
+  ],
+  [
+   " \n [1,\n x]",
+   {
+    "error": "JSONDecodeError: Expecting value: line 3 column 2 (char 8)"
+   }
+  ],
+  [
+   "[\"\u00e9\",x]",
+   {
+    "error": "JSONDecodeError: Expecting value: line 1 column 6 (char 5)"
+   }
+  ],
+  [
+   "1e5",
+   {
+    "ok": "100000.0"
+   }
+  ],
+  [
+   "-0",
+   {
+    "ok": "0"
+   }
+  ],
+  [
+   "-0.0",
+   {
+    "ok": "-0.0"
+   }
+  ],
+  [
+   "1E+2",
+   {
+    "ok": "100.0"
+   }
+  ],
+  [
+   "1e",
+   {
+    "error": "JSONDecodeError: Extra data: line 1 column 2 (char 1)"
+   }
+  ],
+  [
+   "1.5e-3",
+   {
+    "ok": "0.0015"
+   }
+  ],
+  [
+   "[1, 2.0, \"x\", null, true, false, {}]",
+   {
+    "ok": "[1, 2.0, \"x\", null, true, false, {}]"
+   }
+  ],
+  [
+   "{\"a\": {\"b\": [\"\\u00e9\\ud83d\\ude00\"]}}",
+   {
+    "ok": "{\"a\": {\"b\": [\"\\u00e9\\ud83d\\ude00\"]}}"
+   }
+  ],
+  [
+   "123456789012345678",
+   {
+    "ok": "123456789012345678"
+   }
+  ],
+  [
+   "\"\\/\\b\\f\\n\\r\\t\"",
+   {
+    "ok": "\"/\\b\\f\\n\\r\\t\""
+   }
+  ],
+  [
+   "[1,\n2,\n{\"k\": 3,}]",
+   {
+    "error": "JSONDecodeError: Illegal trailing comma before end of object: line 3 column 8 (char 14)"
+   }
+  ],
+  [
+   "{\"a\":1 \"b\":2}",
+   {
+    "error": "JSONDecodeError: Expecting ',' delimiter: line 1 column 8 (char 7)"
+   }
+  ],
+  [
+   "[,]",
+   {
+    "error": "JSONDecodeError: Expecting value: line 1 column 2 (char 1)"
+   }
+  ],
+  [
+   "\t",
+   {
+    "error": "JSONDecodeError: Expecting value: line 1 column 2 (char 1)"
+   }
+  ],
+  [
+   "{} ",
+   {
+    "ok": "{}"
+   }
+  ],
+  [
+   "\"\\u",
+   {
+    "error": "JSONDecodeError: Invalid \\uXXXX escape: line 1 column 3 (char 2)"
+   }
+  ]
+ ],
+ "floats": {
+  "values": [
+   0.1,
+   0.0001,
+   9.999e-05,
+   1e+16,
+   9999999999999998.0,
+   1e+22,
+   5e-324,
+   1.7976931348623157e+308,
+   123456.789,
+   -2.5,
+   100.0,
+   1000000000000000.0,
+   0.30000000000000004,
+   0.6666666666666666,
+   1e-07,
+   1.23e-18,
+   2.788535969157675e-12,
+   483.1009995196658,
+   -5.535785237023544e-07,
+   3.5339897484582256e-08,
+   1.8098502489807932e-11,
+   -9.404055611238594,
+   -5.346782132185208e-12,
+   12249012587722.596,
+   -55911.87559186066,
+   6.188609133556533e-13,
+   0.005176147342595345,
+   396278789.9764537,
+   -4.442573166567163,
+   914426144.4135624,
+   -795579446960.3026,
+   -8065672463.33072,
+   2.0745206273378214e-11,
+   4.594635733876358e-06,
+   946231527958.7412,
+   -842399.6038430836,
+   65880932850.59897,
+   1.5470429051352408e-09,
+   -90.83512326886756,
+   5.461366815773838e-08,
+   7.106354420302938e-07,
+   -2.397475499216677e+16,
+   27136888852.880035,
+   -6746918056.878304,
+   -58098.59384570246,
+   4.036406269171027e-09,
+   0.002182620113339764,
+   68.27975405941599,
+   -673195012476.1432,
+   -46.01043464314441,
+   3.692285019797492e-10,
+   -5.4190385607179125e-11,
+   6100916015424.287,
+   -4.645182480485945,
+   82627224.837109,
+   -5.747469118917188e+18,
+   -2.0873619787867148e+16,
+   -7.142568191158747e-05,
+   -5067.449846120331,
+   494027623304515.75,
+   7956457672049.539,
+   -2.7600711257277813e-05,
+   1.905258735292903e-09,
+   5.1156431506747564e-06,
+   -0.006943173613034779,
+   584158728725928.2,
+   192818061463.94763,
+   -2.367614269869265e+16,
+   5.822869019827403e-14,
+   3.6056682051303705e-06,
+   36342.073805314954,
+   537197465.3148919,
+   -776895652808247.1,
+   -6.836844913106606e-13,
+   9076.318550421604,
+   0.09437761977402287,
+   1.5363349208650455e-08,
+   7410371.396735338,
+   6.8333869634493415e+19,
+   0.00021794042287634464,
+   -0.002521722948177041,
+   7.875806023925147e-14,
+   1.9788916892045804e+18,
+   -96104651522.83354,
+   7574437.556463685,
+   -521.0953793238824,
+   7.56019198408081e-08,
+   -8.286930958642425e+18,
+   6.320465068401771e-05,
+   -7.432170710004744e+17,
+   0.008936973594099817,
+   -469886742119881.8,
+   0.9287258120149104,
+   4258979456382.437,
+   99029871332.17892,
+   -1237998321709918.8,
+   -75.79916082634685,
+   -8.719482073473101e-12,
+   17.661743691446663,
+   1.768802288207021e-13,
+   -8.58013827981935e-10,
+   -5.421164323776913e-11,
+   7.192708005074931e-09,
+   2831.2239617178216,
+   3.3795555659256116,
+   7.846786278950923e+16,
+   -5.14005515208551e+17,
+   0.6149939955332868,
+   -811348407016235.5,
+   -29140486682089.24,
+   -6.595066392665005e-11,
+   3.4672909458660306e-07,
+   -878774651.8459727,
+   6.011850217233976e-07,
+   -0.5026873321594287,
+   7.2571507820688775e-06,
+   -15623.672033119163,
+   -7.474386319806525e-10,
+   -1.1373850989308609e-07,
+   -8.988233409502375e-13,
+   937.9925145695025,
+   -6.673777787921719e+18,
+   -372831640579.20984,
+   0.008048857310210973,
+   -242053762046.1678,
+   -4.695938836556961e+16,
+   -4.295015421061594e+18,
+   -690406.3494518717,
+   -5.645982031716502e-10,
+   1.5836058163251245e-10,
+   4.959511207581283e-10,
+   -8.997153254720929e+17,
+   5.700765839027122e-05,
+   -8.86240840542631e+19,
+   -0.08397770695188263,
+   -8.629573345924153e-09,
+   350.4251072081803,
+   -192.44889736344507,
+   1.5783811501442124e-11,
+   23876302066420.617,
+   31474632.894504495,
+   8.694125154728544,
+   33945194.95396584,
+   -5226280947683.08,
+   -7382434.357450871,
+   -8.555085485909597e-10,
+   -9.813690862315072e-07,
+   -8.534785578007341,
+   1.1769388097530699e-06,
+   8.665187559874182e-09,
+   75854048496.90855,
+   -4300252175666865.5,
+   6674899.09279614,
+   2.2335553145190024e-13,
+   3357264.0742516713,
+   8.635120788721548e-07,
+   8.778600078542079e-05,
+   -4.7106815702574465e-07,
+   0.0004848333679619974,
+   -4.553035753703673,
+   4.352243742775959,
+   3749.9425760266104,
+   108.18116195974392,
+   8.106729821586465e-10,
+   -815403064574533.1,
+   6.586961787444386e-11,
+   -9.929086218244354e-05,
+   2742.2675460275923,
+   -6768360474522277.0,
+   103360842252782.53,
+   1.2181372954949278e-06,
+   -0.0008495122798524659,
+   9118057841.104465,
+   0.00016501913297958803,
+   -1.4042657423845651e-11,
+   -3.8348330013973266e-11,
+   7.978492730529492,
+   3.6413337662115296e-07,
+   -29264273077076.332,
+   0.000947674045274578,
+   851.5276451391131,
+   0.0729211392439928,
+   7.628324093266487e-12,
+   -641278673.163586,
+   56477299229526.336,
+   604.4702778742778,
+   -4.6638858081105593e-07,
+   -2.349165548061314e-11,
+   71.71865026755633,
+   -6.0085433994849624e+16,
+   -30.06831511081627,
+   -0.554152905588382,
+   -20306.804287043302,
+   72870.58840605727,
+   -2.9770774183449555e+19,
+   -200643231.27987826,
+   8.784742806494315e-06,
+   7540.768231511206,
+   -6428.643676550727,
+   -923485605293474.6,
+   -30862577.664039947,
+   -1.272122322587841e+19,
+   -0.7687084319413391,
+   -490554987722836.1,
+   -0.9966174435627411,
+   -2.7155705643747163e-09,
+   897748971.9426286,
+   2.4631081989281834e-06,
+   4395085.2602790035,
+   1424500807053.83,
+   -347634.19028520025,
+   0.10882495533358738,
+   -159107332454.1834,
+   0.035463589054546586,
+   2310298.3190276106,
+   -1.878496624836743e-13,
+   -3.922501014632924,
+   -14022370.002033079,
+   -700236195059715.8,
+   3.5125446638019973e+19,
+   -0.0005362762818134748,
+   317701.48999684356,
+   30904019.830432896,
+   -813.2255998488747,
+   34.55913411143341,
+   0.0006131257891525317,
+   -951.1492245463473,
+   9.678720455637029e-09,
+   -0.08916766323982173,
+   436691830997.97723,
+   -11.245661979126131,
+   -7.048573098174035e-13,
+   7.85319652422733e-07,
+   55.68408135346501,
+   -6.482266365869367e+16,
+   -899.5632297187182,
+   8.349400289108804e-06,
+   -8707634905965489.0,
+   33515546.51727062,
+   9000792168863119.0,
+   2.2530464552352567e+19,
+   -1465184862826889.2,
+   7.944162064665243e+17,
+   -99.86048550618376,
+   67972.57756838415,
+   5.316273685943309e+18,
+   25349.687396356258,
+   -120254.81347019463,
+   -531012843.97072935,
+   -3.605808631624754e-08,
+   -72.32518769676885,
+   -0.00023392941513732368,
+   4.128382833891044e-09,
+   -170264208.2035637,
+   8522228100783.069,
+   -87546857883282.94,
+   -2.210463746661175e-12,
+   713464064607.8685,
+   -460405348.85286146,
+   -402774695255.23315,
+   70689590113820.92,
+   7.644113522046303,
+   -2354.1044899499043,
+   -1.283280479067268e-12,
+   -2222855935077.439,
+   4.483627552545774e+16,
+   8.390832413379517e-12,
+   8.138577251735365e-12,
+   -832105075675999.5,
+   -7.286010255388715e+16,
+   -6365.419469731357,
+   -2.4179227162372086,
+   -90601349.96703573,
+   522459415788.0542,
+   -44348676872238.805,
+   -4.9545693643523875e-08,
+   -5.938632757390616e-11,
+   9998156570.184185,
+   -5.515556685605036e-09,
+   5.6246609922178984e-11,
+   508.4664081190524,
+   -6.012786352749341e-12,
+   242.6713131723157,
+   -7.475580502515876e-06,
+   1.2793916386003823,
+   -699.3203312955853,
+   0.005337961967124816,
+   2.1178538512062263e-06,
+   0.005555837723508652,
+   9.294415460681752e-07,
+   1573694.6501848714,
+   151593456824.82828,
+   -0.20669111696674536,
+   -848.0070443138801,
+   -7961973.89108047,
+   7.005864781775926e-06,
+   5.92454433200424e-11,
+   -305592469383102.0,
+   3.2304268137471183e-09,
+   11921579.354155831,
+   -97469569966829.39,
+   6.446618361801161e-07,
+   -13295319734.830313,
+   2.7117021220289184e+16,
+   414617287412153.9,
+   -64772.60778278813,
+   2.3182470810710208e+17,
+   -7025.245673098435,
+   -355.3908340377636,
+   6.614620377812067e-08,
+   -4421435016150596.5,
+   -5.12273121618088e+16,
+   139699289356.64444,
+   -3.272067602172495e+18,
+   0.07019056726249183,
+   -249001352.1731127,
+   595664713.656193,
+   -44068.30239248281,
+   0.11158205583916758,
+   -82877407608395.75,
+   -22.844306302425288,
+   3.8121867889304607e+18,
+   -1.0365090082685845e-12,
+   -81.38932988906566,
+   -191.1977426441438,
+   -38758793973.98232,
+   -534790224.80950487,
+   -148992374.5895705,
+   -2.9637894477166336e+16,
+   -4581.671460476074,
+   -0.5389239174029845,
+   -0.0368904111988027,
+   -6.169180539789106e+17,
+   -447000.74606262153,
+   0.9610212609250262,
+   -40750707346.97111,
+   -6.411169126291933e-13,
+   4.160369714220627e-05,
+   -4.513773464334654e-10,
+   1.067179335972166e-05,
+   2.7573931021185505e+18,
+   -7.948247064244787e-13,
+   1.481284392526645e+17,
+   -42571582.78720397,
+   -6.312726592198366e-10,
+   -4.950432190140548e+17,
+   -7.71825718550151e-09,
+   -1.985851154961205e-09,
+   1.5404231294163618e-10,
+   -6965459.860980871,
+   -829.6381832075399,
+   -76309687557707.69,
+   21.263530248592556,
+   551387079396.4346,
+   -989710702224915.2,
+   -405293734965225.25,
+   -3.892395113612792e-10,
+   2.1926182449026065e-07,
+   8.95180400650756,
+   2510.300608132063,
+   0.003208562743840733,
+   -5.202696446506152e-09,
+   -68693476911372.375,
+   -9.899259076459522e+16,
+   -41.74814219379448,
+   -423790.2208126214,
+   4.059751161874343e+16,
+   -85.76404796930414,
+   0.8478220889650974,
+   -14.97220677915767,
+   29526.944680496148,
+   6.532623193001193e-09,
+   -8807239.20972306,
+   190088.0746388094,
+   -1.216931026525252e+16,
+   3773559824241.8745,
+   8.853524814880816e+19,
+   799631251960280.0,
+   -8.391162962013981e-11,
+   77884577.85849072,
+   2.0742728189182125e-12,
+   -8.173462267380295e-12,
+   99914.48337549026,
+   0.015249396920549364,
+   -589983534967328.8,
+   0.08321455758535351,
+   993890949865127.0,
+   2.6956943890817377e+18,
+   9.381104721314074e+17,
+   -304077887.41069907,
+   -3.5788348808685685e-07,
+   715466188.8007052,
+   -1.7670982042441262e+18,
+   -4235644092770.885,
+   6.271320694759452e-11,
+   -9034818.279654112,
+   -4.952022981155846e-06,
+   9403694536171.543,
+   7.298211681037581e-13,
+   3.153207729662579e+16,
+   -0.173504858401357,
+   3.6878784921457574e+17,
+   2.5081748429001794e-10,
+   -5.928835232994523e-05,
+   8553455216888954.0,
+   7.616932347156111e+18,
+   -757.1478332747603,
+   4195656.502005183,
+   10167801400533.994,
+   -8.13581597436955e-06,
+   -7.710421164243321e-07,
+   0.00029541937756751734,
+   -3248.990585609457,
+   1774.4030139023482,
+   -1.6901931412929395e+17,
+   960.4892652067509,
+   13703.6,
+   11507.5804,
+   15247.2,
+   25920.81,
+   23180.254,
+   10196.2573,
+   8015.0,
+   8485.17,
+   25124.2777,
+   29967.07,
+   25957.818,
+   16157.42,
+   9973.1987,
+   11316.3,
+   26088.1,
+   17153.9,
+   25680.389,
+   1309.419,
+   21156.836,
+   11582.4,
+   14860.0,
+   3787.3881,
+   9960.0,
+   26225.711,
+   2991.351,
+   460.4,
+   12299.4,
+   2244.85,
+   10156.837,
+   19495.1,
+   25570.2401,
+   11400.28,
+   18803.975,
+   26171.0,
+   18523.8,
+   18934.83,
+   29923.0,
+   13019.0,
+   22811.0,
+   13310.36,
+   27103.0,
+   9731.0,
+   8801.03,
+   12920.6,
+   15934.9895,
+   20454.0,
+   5100.0,
+   18284.754,
+   18591.3,
+   14930.0176,
+   4293.532,
+   19137.139,
+   7660.0,
+   26967.256,
+   27036.2827,
+   4739.269,
+   28357.069,
+   8974.627,
+   20709.405,
+   25359.1,
+   29981.207,
+   3199.598,
+   17157.6808,
+   8876.17,
+   658.188,
+   8234.4114,
+   25952.0,
+   27318.509,
+   24985.17,
+   23272.2,
+   18211.95,
+   6570.1,
+   18626.7,
+   18847.0,
+   9267.987,
+   1000.94,
+   21971.0,
+   27288.83,
+   22424.4,
+   6023.8438,
+   26293.82,
+   15925.57,
+   24914.18,
+   27421.469,
+   29021.52,
+   22396.78,
+   24126.976,
+   28886.8,
+   22624.5,
+   25804.218,
+   29018.0924,
+   10973.251,
+   417.5597,
+   3707.66,
+   20184.85,
+   17536.8,
+   3250.4,
+   14144.306,
+   26527.0454,
+   9840.1885,
+   634124638129143.8,
+   4.443619234995375e+16,
+   604847128588861.8,
+   3.576307591232783e+16,
+   715694184114050.8,
+   1.00420785854111e+18,
+   1030070104390237.2,
+   1.140639868296394e+18,
+   -807571407179068.8,
+   3.455043114148512e+17,
+   -1011211655198197.8,
+   8.526915084679411e+16,
+   837185047681826.2,
+   8.19453100497071e+16,
+   932872192380207.2,
+   1.44932482004293e+17,
+   709309500397302.8,
+   2.4301316636253076e+16,
+   579679417129793.8,
+   3.716594368495585e+16,
+   -705663351784883.8,
+   2.210904038900792e+16,
+   -685732733288196.8,
+   1.2998284762621228e+16,
+   -598022501854091.2,
+   1.128689367065354e+18,
+   -684504769631717.8,
+   2.0662184748332052e+16,
+   -729958074376533.2,
+   4.467662436689436e+17,
+   -894974678962854.8,
+   2.1587681251568676e+16,
+   1071355669319746.2,
+   1.9344449290182126e+18,
+   -914845622307759.8,
+   6.300003216468618e+16,
+   -665660089673234.2,
+   3.3574379429803524e+16,
+   -709446184475837.2,
+   5.250454231640413e+17,
+   -620874979307205.8,
+   4.6834483947205146e+17,
+   737159035620581.8,
+   4.9005731004893094e+17,
+   876588920610668.2,
+   1.6737399997210264e+16,
+   -766076261071318.8,
+   1.5330673933778802e+16,
+   724238301352589.8,
+   1.156298027150218e+16,
+   986507667239633.8,
+   6.0592933162781496e+16,
+   -658601435864860.2,
+   1.1842841079196524e+16,
+   1061850228230185.8,
+   2.634955484494461e+17,
+   951576263075046.8,
+   1.8060425285466632e+18,
+   -811229322967272.8,
+   7.316535576749998e+16,
+   -800779237638753.2,
+   2.1776374302569622e+17,
+   -571652072491862.8,
+   6.706078603349453e+16,
+   822033992895710.8,
+   1.616019302744583e+16,
+   -1080583787396830.2,
+   9.373951595243749e+17,
+   -888913995365831.2,
+   3.002533722579683e+17,
+   1080972908786957.8,
+   3.374858321570823e+16,
+   1008540263266111.8,
+   1.209865999200449e+17,
+   -752249688310987.2,
+   4.000082427955102e+17,
+   -729237407810558.2,
+   1.8632476640075603e+17,
+   762395673385519.8,
+   5.470066443457217e+17,
+   -1058078726628579.2,
+   2.7157297687788208e+17,
+   -626195886983424.8,
+   1.6549924713546166e+17,
+   -605291681980561.2,
+   2.0778919271040436e+16,
+   -609137584516630.8,
+   1.894311407071409e+18,
+   632614141381362.8,
+   4.210537565277868e+16,
+   972660450498425.8,
+   9.026148886498459e+17,
+   -943916878877440.2,
+   3.0071413622126344e+16,
+   -998183377978570.8,
+   3.002501943810233e+16,
+   956815276762435.8,
+   2.2660374446567184e+16,
+   -987054604649545.8,
+   2.2618651780940548e+16,
+   -970334080355634.2,
+   5.828495204847495e+16,
+   1110445610160190.2,
+   2.359687910509336e+16,
+   -736622869001889.2,
+   1.5346289537863127e+18,
+   973112504879030.2,
+   2.7214685331984746e+17,
+   -911380202530178.8,
+   2.0011047788055977e+18,
+   -880196722486477.8,
+   1.840058279137877e+17,
+   1104045572116259.8,
+   1.8005119334564413e+17,
+   743444936630250.8,
+   7.463421780832347e+17,
+   1030079301016467.2,
+   8.48294317137615e+17,
+   815757633668847.2,
+   1.1485972164704646e+16
+  ],
+  "dumps": "[0.1, 0.0001, 9.999e-05, 1e+16, 9999999999999998.0, 1e+22, 5e-324, 1.7976931348623157e+308, 123456.789, -2.5, 100.0, 1000000000000000.0, 0.30000000000000004, 0.6666666666666666, 1e-07, 1.23e-18, 2.788535969157675e-12, 483.1009995196658, -5.535785237023544e-07, 3.5339897484582256e-08, 1.8098502489807932e-11, -9.404055611238594, -5.346782132185208e-12, 12249012587722.596, -55911.87559186066, 6.188609133556533e-13, 0.005176147342595345, 396278789.9764537, -4.442573166567163, 914426144.4135624, -795579446960.3026, -8065672463.33072, 2.0745206273378214e-11, 4.594635733876358e-06, 946231527958.7412, -842399.6038430836, 65880932850.59897, 1.5470429051352408e-09, -90.83512326886756, 5.461366815773838e-08, 7.106354420302938e-07, -2.397475499216677e+16, 27136888852.880035, -6746918056.878304, -58098.59384570246, 4.036406269171027e-09, 0.002182620113339764, 68.27975405941599, -673195012476.1432, -46.01043464314441, 3.692285019797492e-10, -5.4190385607179125e-11, 6100916015424.287, -4.645182480485945, 82627224.837109, -5.747469118917188e+18, -2.0873619787867148e+16, -7.142568191158747e-05, -5067.449846120331, 494027623304515.75, 7956457672049.539, -2.7600711257277813e-05, 1.905258735292903e-09, 5.1156431506747564e-06, -0.006943173613034779, 584158728725928.2, 192818061463.94763, -2.367614269869265e+16, 5.822869019827403e-14, 3.6056682051303705e-06, 36342.073805314954, 537197465.3148919, -776895652808247.1, -6.836844913106606e-13, 9076.318550421604, 0.09437761977402287, 1.5363349208650455e-08, 7410371.396735338, 6.8333869634493415e+19, 0.00021794042287634464, -0.002521722948177041, 7.875806023925147e-14, 1.9788916892045804e+18, -96104651522.83354, 7574437.556463685, -521.0953793238824, 7.56019198408081e-08, -8.286930958642425e+18, 6.320465068401771e-05, -7.432170710004744e+17, 0.008936973594099817, -469886742119881.8, 0.9287258120149104, 4258979456382.437, 99029871332.17892, -1237998321709918.8, -75.79916082634685, -8.719482073473101e-12, 17.661743691446663, 1.768802288207021e-13, -8.58013827981935e-10, -5.421164323776913e-11, 7.192708005074931e-09, 2831.2239617178216, 3.3795555659256116, 7.846786278950923e+16, -5.14005515208551e+17, 0.6149939955332868, -811348407016235.5, -29140486682089.24, -6.595066392665005e-11, 3.4672909458660306e-07, -878774651.8459727, 6.011850217233976e-07, -0.5026873321594287, 7.2571507820688775e-06, -15623.672033119163, -7.474386319806525e-10, -1.1373850989308609e-07, -8.988233409502375e-13, 937.9925145695025, -6.673777787921719e+18, -372831640579.20984, 0.008048857310210973, -242053762046.1678, -4.695938836556961e+16, -4.295015421061594e+18, -690406.3494518717, -5.645982031716502e-10, 1.5836058163251245e-10, 4.959511207581283e-10, -8.997153254720929e+17, 5.700765839027122e-05, -8.86240840542631e+19, -0.08397770695188263, -8.629573345924153e-09, 350.4251072081803, -192.44889736344507, 1.5783811501442124e-11, 23876302066420.617, 31474632.894504495, 8.694125154728544, 33945194.95396584, -5226280947683.08, -7382434.357450871, -8.555085485909597e-10, -9.813690862315072e-07, -8.534785578007341, 1.1769388097530699e-06, 8.665187559874182e-09, 75854048496.90855, -4300252175666865.5, 6674899.09279614, 2.2335553145190024e-13, 3357264.0742516713, 8.635120788721548e-07, 8.778600078542079e-05, -4.7106815702574465e-07, 0.0004848333679619974, -4.553035753703673, 4.352243742775959, 3749.9425760266104, 108.18116195974392, 8.106729821586465e-10, -815403064574533.1, 6.586961787444386e-11, -9.929086218244354e-05, 2742.2675460275923, -6768360474522277.0, 103360842252782.53, 1.2181372954949278e-06, -0.0008495122798524659, 9118057841.104465, 0.00016501913297958803, -1.4042657423845651e-11, -3.8348330013973266e-11, 7.978492730529492, 3.6413337662115296e-07, -29264273077076.332, 0.000947674045274578, 851.5276451391131, 0.0729211392439928, 7.628324093266487e-12, -641278673.163586, 56477299229526.336, 604.4702778742778, -4.6638858081105593e-07, -2.349165548061314e-11, 71.71865026755633, -6.0085433994849624e+16, -30.06831511081627, -0.554152905588382, -20306.804287043302, 72870.58840605727, -2.9770774183449555e+19, -200643231.27987826, 8.784742806494315e-06, 7540.768231511206, -6428.643676550727, -923485605293474.6, -30862577.664039947, -1.272122322587841e+19, -0.7687084319413391, -490554987722836.1, -0.9966174435627411, -2.7155705643747163e-09, 897748971.9426286, 2.4631081989281834e-06, 4395085.2602790035, 1424500807053.83, -347634.19028520025, 0.10882495533358738, -159107332454.1834, 0.035463589054546586, 2310298.3190276106, -1.878496624836743e-13, -3.922501014632924, -14022370.002033079, -700236195059715.8, 3.5125446638019973e+19, -0.0005362762818134748, 317701.48999684356, 30904019.830432896, -813.2255998488747, 34.55913411143341, 0.0006131257891525317, -951.1492245463473, 9.678720455637029e-09, -0.08916766323982173, 436691830997.97723, -11.245661979126131, -7.048573098174035e-13, 7.85319652422733e-07, 55.68408135346501, -6.482266365869367e+16, -899.5632297187182, 8.349400289108804e-06, -8707634905965489.0, 33515546.51727062, 9000792168863119.0, 2.2530464552352567e+19, -1465184862826889.2, 7.944162064665243e+17, -99.86048550618376, 67972.57756838415, 5.316273685943309e+18, 25349.687396356258, -120254.81347019463, -531012843.97072935, -3.605808631624754e-08, -72.32518769676885, -0.00023392941513732368, 4.128382833891044e-09, -170264208.2035637, 8522228100783.069, -87546857883282.94, -2.210463746661175e-12, 713464064607.8685, -460405348.85286146, -402774695255.23315, 70689590113820.92, 7.644113522046303, -2354.1044899499043, -1.283280479067268e-12, -2222855935077.439, 4.483627552545774e+16, 8.390832413379517e-12, 8.138577251735365e-12, -832105075675999.5, -7.286010255388715e+16, -6365.419469731357, -2.4179227162372086, -90601349.96703573, 522459415788.0542, -44348676872238.805, -4.9545693643523875e-08, -5.938632757390616e-11, 9998156570.184185, -5.515556685605036e-09, 5.6246609922178984e-11, 508.4664081190524, -6.012786352749341e-12, 242.6713131723157, -7.475580502515876e-06, 1.2793916386003823, -699.3203312955853, 0.005337961967124816, 2.1178538512062263e-06, 0.005555837723508652, 9.294415460681752e-07, 1573694.6501848714, 151593456824.82828, -0.20669111696674536, -848.0070443138801, -7961973.89108047, 7.005864781775926e-06, 5.92454433200424e-11, -305592469383102.0, 3.2304268137471183e-09, 11921579.354155831, -97469569966829.39, 6.446618361801161e-07, -13295319734.830313, 2.7117021220289184e+16, 414617287412153.9, -64772.60778278813, 2.3182470810710208e+17, -7025.245673098435, -355.3908340377636, 6.614620377812067e-08, -4421435016150596.5, -5.12273121618088e+16, 139699289356.64444, -3.272067602172495e+18, 0.07019056726249183, -249001352.1731127, 595664713.656193, -44068.30239248281, 0.11158205583916758, -82877407608395.75, -22.844306302425288, 3.8121867889304607e+18, -1.0365090082685845e-12, -81.38932988906566, -191.1977426441438, -38758793973.98232, -534790224.80950487, -148992374.5895705, -2.9637894477166336e+16, -4581.671460476074, -0.5389239174029845, -0.0368904111988027, -6.169180539789106e+17, -447000.74606262153, 0.9610212609250262, -40750707346.97111, -6.411169126291933e-13, 4.160369714220627e-05, -4.513773464334654e-10, 1.067179335972166e-05, 2.7573931021185505e+18, -7.948247064244787e-13, 1.481284392526645e+17, -42571582.78720397, -6.312726592198366e-10, -4.950432190140548e+17, -7.71825718550151e-09, -1.985851154961205e-09, 1.5404231294163618e-10, -6965459.860980871, -829.6381832075399, -76309687557707.69, 21.263530248592556, 551387079396.4346, -989710702224915.2, -405293734965225.25, -3.892395113612792e-10, 2.1926182449026065e-07, 8.95180400650756, 2510.300608132063, 0.003208562743840733, -5.202696446506152e-09, -68693476911372.375, -9.899259076459522e+16, -41.74814219379448, -423790.2208126214, 4.059751161874343e+16, -85.76404796930414, 0.8478220889650974, -14.97220677915767, 29526.944680496148, 6.532623193001193e-09, -8807239.20972306, 190088.0746388094, -1.216931026525252e+16, 3773559824241.8745, 8.853524814880816e+19, 799631251960280.0, -8.391162962013981e-11, 77884577.85849072, 2.0742728189182125e-12, -8.173462267380295e-12, 99914.48337549026, 0.015249396920549364, -589983534967328.8, 0.08321455758535351, 993890949865127.0, 2.6956943890817377e+18, 9.381104721314074e+17, -304077887.41069907, -3.5788348808685685e-07, 715466188.8007052, -1.7670982042441262e+18, -4235644092770.885, 6.271320694759452e-11, -9034818.279654112, -4.952022981155846e-06, 9403694536171.543, 7.298211681037581e-13, 3.153207729662579e+16, -0.173504858401357, 3.6878784921457574e+17, 2.5081748429001794e-10, -5.928835232994523e-05, 8553455216888954.0, 7.616932347156111e+18, -757.1478332747603, 4195656.502005183, 10167801400533.994, -8.13581597436955e-06, -7.710421164243321e-07, 0.00029541937756751734, -3248.990585609457, 1774.4030139023482, -1.6901931412929395e+17, 960.4892652067509, 13703.6, 11507.5804, 15247.2, 25920.81, 23180.254, 10196.2573, 8015.0, 8485.17, 25124.2777, 29967.07, 25957.818, 16157.42, 9973.1987, 11316.3, 26088.1, 17153.9, 25680.389, 1309.419, 21156.836, 11582.4, 14860.0, 3787.3881, 9960.0, 26225.711, 2991.351, 460.4, 12299.4, 2244.85, 10156.837, 19495.1, 25570.2401, 11400.28, 18803.975, 26171.0, 18523.8, 18934.83, 29923.0, 13019.0, 22811.0, 13310.36, 27103.0, 9731.0, 8801.03, 12920.6, 15934.9895, 20454.0, 5100.0, 18284.754, 18591.3, 14930.0176, 4293.532, 19137.139, 7660.0, 26967.256, 27036.2827, 4739.269, 28357.069, 8974.627, 20709.405, 25359.1, 29981.207, 3199.598, 17157.6808, 8876.17, 658.188, 8234.4114, 25952.0, 27318.509, 24985.17, 23272.2, 18211.95, 6570.1, 18626.7, 18847.0, 9267.987, 1000.94, 21971.0, 27288.83, 22424.4, 6023.8438, 26293.82, 15925.57, 24914.18, 27421.469, 29021.52, 22396.78, 24126.976, 28886.8, 22624.5, 25804.218, 29018.0924, 10973.251, 417.5597, 3707.66, 20184.85, 17536.8, 3250.4, 14144.306, 26527.0454, 9840.1885, 634124638129143.8, 4.443619234995375e+16, 604847128588861.8, 3.576307591232783e+16, 715694184114050.8, 1.00420785854111e+18, 1030070104390237.2, 1.140639868296394e+18, -807571407179068.8, 3.455043114148512e+17, -1011211655198197.8, 8.526915084679411e+16, 837185047681826.2, 8.19453100497071e+16, 932872192380207.2, 1.44932482004293e+17, 709309500397302.8, 2.4301316636253076e+16, 579679417129793.8, 3.716594368495585e+16, -705663351784883.8, 2.210904038900792e+16, -685732733288196.8, 1.2998284762621228e+16, -598022501854091.2, 1.128689367065354e+18, -684504769631717.8, 2.0662184748332052e+16, -729958074376533.2, 4.467662436689436e+17, -894974678962854.8, 2.1587681251568676e+16, 1071355669319746.2, 1.9344449290182126e+18, -914845622307759.8, 6.300003216468618e+16, -665660089673234.2, 3.3574379429803524e+16, -709446184475837.2, 5.250454231640413e+17, -620874979307205.8, 4.6834483947205146e+17, 737159035620581.8, 4.9005731004893094e+17, 876588920610668.2, 1.6737399997210264e+16, -766076261071318.8, 1.5330673933778802e+16, 724238301352589.8, 1.156298027150218e+16, 986507667239633.8, 6.0592933162781496e+16, -658601435864860.2, 1.1842841079196524e+16, 1061850228230185.8, 2.634955484494461e+17, 951576263075046.8, 1.8060425285466632e+18, -811229322967272.8, 7.316535576749998e+16, -800779237638753.2, 2.1776374302569622e+17, -571652072491862.8, 6.706078603349453e+16, 822033992895710.8, 1.616019302744583e+16, -1080583787396830.2, 9.373951595243749e+17, -888913995365831.2, 3.002533722579683e+17, 1080972908786957.8, 3.374858321570823e+16, 1008540263266111.8, 1.209865999200449e+17, -752249688310987.2, 4.000082427955102e+17, -729237407810558.2, 1.8632476640075603e+17, 762395673385519.8, 5.470066443457217e+17, -1058078726628579.2, 2.7157297687788208e+17, -626195886983424.8, 1.6549924713546166e+17, -605291681980561.2, 2.0778919271040436e+16, -609137584516630.8, 1.894311407071409e+18, 632614141381362.8, 4.210537565277868e+16, 972660450498425.8, 9.026148886498459e+17, -943916878877440.2, 3.0071413622126344e+16, -998183377978570.8, 3.002501943810233e+16, 956815276762435.8, 2.2660374446567184e+16, -987054604649545.8, 2.2618651780940548e+16, -970334080355634.2, 5.828495204847495e+16, 1110445610160190.2, 2.359687910509336e+16, -736622869001889.2, 1.5346289537863127e+18, 973112504879030.2, 2.7214685331984746e+17, -911380202530178.8, 2.0011047788055977e+18, -880196722486477.8, 1.840058279137877e+17, 1104045572116259.8, 1.8005119334564413e+17, 743444936630250.8, 7.463421780832347e+17, 1030079301016467.2, 8.48294317137615e+17, 815757633668847.2, 1.1485972164704646e+16]"
+ }
+}

@@ -1,0 +1,1527 @@
+//! Interactive what-if simulation lab for basket execution, spot/IV scenario testing, exits, and undo (simlab.py).
+//!
+//! Unlike the step-5 telemetry Simulator (which writes permanent paper trades to SQLite on a clock grid),
+//! `SimulationSession` is an interactive sandbox seeded from the live or synthetic option chain where the trader
+//! can execute multi-leg baskets, move the simulated spot, VIX or days forward and watch every leg's premium, P and
+//! L and Greeks update via Black-76, exit legs or positions, and undo exits.
+
+use crate::util::{as_day_v, now_from, py_float_v, py_int_v, py_str_v, Clock};
+use chrono::NaiveDate;
+use dcore::clock::{dt_iso, localize, parse_dt, tau_years, Dt};
+use dcore::config::Settings;
+use dcore::model::{finite, ChainFrame, Kind};
+use dcore::num::{np_linspace, py_max, py_min, py_round, py_sum};
+use dcore::pyjson::{fnum, onum};
+use quant::pricing::{black_76_greeks, black_76_value, intrinsic, price_chain_arc, Greeks, PricedChain};
+use quant::util::fmt_f;
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
+use strat::strategies::{extremes, is_plain_buy, margin_estimate, ExitRules, Leg, StrategyBuild, DIRECT, INVERSE};
+
+/// A ValueError or KeyError of the lab (the web layer shows the message).
+#[derive(Clone, Debug, PartialEq)]
+pub enum LabError {
+    Value(String),
+    Key(String),
+}
+
+impl std::fmt::Display for LabError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LabError::Value(m) => f.write_str(m),
+            LabError::Key(m) => write!(f, "{}", misc::util::py_repr_str(m)),
+        }
+    }
+}
+
+impl std::error::Error for LabError {}
+
+impl From<String> for LabError {
+    fn from(m: String) -> Self {
+        LabError::Value(m)
+    }
+}
+
+pub type LabResult<T> = Result<T, LabError>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LegStatus {
+    #[default]
+    Open,
+    Exited,
+}
+
+impl LegStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LegStatus::Open => "open",
+            LegStatus::Exited => "exited",
+        }
+    }
+}
+
+/// The part of a leg an exit changes (what undo restores).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LegSnapshot {
+    pub status: LegStatus,
+    pub exit_price: Option<f64>,
+    pub exit_spot: Option<f64>,
+    pub exit_ts: Option<Dt>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SimLeg {
+    pub leg_id: String,
+    #[serde(with = "strat::persist::KindDef")]
+    pub kind: Kind,
+    /// +1 DIRECT (buy), -1 INVERSE (sell)
+    pub side: i64,
+    pub strike: f64,
+    pub expiry: NaiveDate,
+    pub units: i64,
+    pub entry: f64,
+    pub entry_iv: f64,
+    pub base_mark: f64,
+    #[serde(default)]
+    pub live_mark: Option<f64>,
+    #[serde(default)]
+    pub status: LegStatus,
+    #[serde(default)]
+    pub exit_price: Option<f64>,
+    #[serde(default)]
+    pub exit_spot: Option<f64>,
+    #[serde(default)]
+    pub exit_ts: Option<Dt>,
+}
+
+impl SimLeg {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(leg_id: &str, kind: Kind, side: i64, strike: f64, expiry: NaiveDate, units: i64, entry: f64, entry_iv: f64, base_mark: f64) -> SimLeg {
+        SimLeg {
+            leg_id: leg_id.to_string(),
+            kind,
+            side,
+            strike,
+            expiry,
+            units,
+            entry,
+            entry_iv,
+            base_mark,
+            live_mark: None,
+            status: LegStatus::Open,
+            exit_price: None,
+            exit_spot: None,
+            exit_ts: None,
+        }
+    }
+
+    pub fn snapshot(&self) -> LegSnapshot {
+        LegSnapshot { status: self.status, exit_price: self.exit_price, exit_spot: self.exit_spot, exit_ts: self.exit_ts }
+    }
+
+    pub fn restore(&mut self, snap: &LegSnapshot) {
+        self.status = snap.status;
+        self.exit_price = snap.exit_price;
+        self.exit_spot = snap.exit_spot;
+        self.exit_ts = snap.exit_ts;
+    }
+
+    fn reopen(&mut self) {
+        self.status = LegStatus::Open;
+        self.exit_price = None;
+        self.exit_spot = None;
+        self.exit_ts = None;
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SimPosition {
+    pub trade_id: String,
+    pub title: String,
+    pub source_mode: String,
+    pub opened_at: Dt,
+    pub spot_at_entry: f64,
+    pub multiple: i64,
+    #[serde(default)]
+    pub legs: Vec<SimLeg>,
+    #[serde(default)]
+    pub sl_gd: f64,
+    #[serde(default)]
+    pub original_sl_gd: f64,
+    #[serde(default)]
+    pub target_gd: f64,
+    #[serde(default)]
+    pub peak_gd: f64,
+    #[serde(default = "yes")]
+    pub trailing_sl: bool,
+    #[serde(default = "initial_note")]
+    pub sl_note: String,
+    /// "ok" | "sl_hit" | "target_hit"
+    #[serde(default = "ok_status")]
+    pub level_status: String,
+    #[serde(default)]
+    pub max_profit: Option<f64>,
+    #[serde(default)]
+    pub max_loss: Option<f64>,
+    #[serde(default)]
+    pub margin_required: f64,
+    #[serde(default = "yes")]
+    pub auto_exit_armed: bool,
+    /// bumped by every change the trader makes (levels, exits, reopen): the exit guard's decisions apply only
+    /// to the version they were made on (exit_guard.rs)
+    #[serde(default)]
+    pub levels_version: i64,
+}
+
+impl SimPosition {
+    pub fn status(&self) -> &'static str {
+        if self.legs.iter().any(|l| l.status == LegStatus::Open) {
+            "open"
+        } else {
+            "exited"
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.legs.iter().any(|l| l.status == LegStatus::Open)
+    }
+}
+
+/// The trailing SL rule, shared by SimLab and the exit guard: returns (peak, sl, note of the change or None).
+/// The SL only tightens: to half its distance at a quarter of the target, to cost at half, to half the target
+/// at three quarters.
+pub fn trail_levels(pnl: f64, peak: f64, sl: f64, original_sl: f64, target: f64, trailing: bool) -> (f64, f64, Option<&'static str>) {
+    let peak = py_max(peak, pnl);
+    let mut sl = sl;
+    let mut note = None;
+    if trailing && target > 0.0 {
+        if peak >= 0.75 * target {
+            let lock = py_round(0.50 * target, 0);
+            if lock > sl {
+                sl = lock;
+                note = Some("locked 50% of target");
+            }
+        } else if peak >= 0.50 * target {
+            if 0.0 > sl {
+                sl = 0.0;
+                note = Some("trailed SL to cost");
+            }
+        } else if peak >= 0.25 * target && original_sl < 0.0 {
+            let half = py_round(0.5 * original_sl, 0);
+            if half > sl {
+                sl = half;
+                note = Some("tightened SL 50%");
+            }
+        }
+    }
+    (peak, sl, note)
+}
+
+/// "sl_hit", "target_hit" or None for a position's P and L against its levels.
+pub fn level_hit(pnl: f64, sl: f64, target: f64) -> Option<&'static str> {
+    if pnl <= sl {
+        return Some("sl_hit");
+    }
+    if target > 0.0 && pnl >= target {
+        return Some("target_hit");
+    }
+    None
+}
+
+pub fn hit_note(hit: &str, sl: f64, target: f64) -> String {
+    if hit == "sl_hit" {
+        format!("SL hit ({})", fmt_f(sl, 0, false, true))
+    } else {
+        format!("Target hit ({})", fmt_f(target, 0, false, true))
+    }
+}
+
+pub const GTT_TRIGGERS: [&str; 4] = ["spot_above", "spot_below", "ltp_above", "ltp_below"];
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GttOrder {
+    pub gtt_id: String,
+    pub title: String,
+    pub trigger_type: String,
+    pub trigger_value: f64,
+    /// the raw leg dicts, as given
+    pub legs: Vec<Value>,
+    #[serde(default)]
+    pub sl_gd: Option<f64>,
+    #[serde(default)]
+    pub target_gd: Option<f64>,
+    #[serde(default)]
+    pub sl_multiple: Option<f64>,
+    #[serde(default)]
+    pub target_fraction: Option<f64>,
+    #[serde(default = "yes")]
+    pub trailing_sl: bool,
+    #[serde(default = "lot_75")]
+    pub unit_multiple: i64,
+    /// "pending" | "triggered" | "cancelled"
+    #[serde(default = "pending_status")]
+    pub status: String,
+    #[serde(default)]
+    pub created_at: Option<Dt>,
+    #[serde(default)]
+    pub triggered_at: Option<Dt>,
+    #[serde(default)]
+    pub triggered_spot: Option<f64>,
+    #[serde(default)]
+    pub trade_id: Option<String>,
+}
+
+/// (max_profit, max_loss, net_premium, default_sl, default_target, margin_required) of a basket.
+type RiskAndLevels = (Option<f64>, Option<f64>, f64, f64, f64, f64);
+
+/// In-memory interactive scenario simulator with leg-level exit and full undo support.
+///
+/// Serializes (for the desk's saved session) everything but the clock and the priced chain, which
+/// [`SimulationSession::reprice_base`] rebuilds from the base frame.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct SimulationSession {
+    #[serde(with = "strat::persist::SettingsDef")]
+    pub cfg: Settings,
+    trade_seq: i64,
+    leg_seq: i64,
+    gtt_seq: i64,
+    #[serde(with = "strat::persist::opt_arc_frame")]
+    pub base_frame: Option<Arc<ChainFrame>>,
+    #[serde(with = "strat::persist::opt_arc_frame")]
+    pub last_live_frame: Option<Arc<ChainFrame>>,
+    #[serde(skip)]
+    pub priced_base: Option<PricedChain>,
+    pub source_mode: String,
+    pub base_spot: f64,
+    pub sim_spot: f64,
+    pub base_vix: f64,
+    pub sim_vix: f64,
+    pub days_forward: f64,
+    pub unit_multiple: i64,
+    pub positions: Vec<SimPosition>,
+    pub gtts: Vec<GttOrder>,
+    /// batches of (leg id, the leg before the exit)
+    undo_stack: Vec<Vec<(String, LegSnapshot)>>,
+    pub live_mode: bool,
+    #[serde(default = "yes")]
+    pub auto_exit_on_levels: bool,
+    pub last_live_ts: Option<Dt>,
+    /// {trade_id: levels_version} the exit guard process is watching right now: their SL and target exits come
+    /// from it (apply_guard_exit), not from evaluate_levels. Set by the desk on every beat.
+    pub guarded: indexmap::IndexMap<String, i64>,
+    /// `now_local` (tests and golden runs pin it).
+    #[serde(skip)]
+    pub clock: Option<Clock>,
+}
+
+impl SimulationSession {
+    /// Rebuild the priced base chain from the base frame (after the session was read back from a save; `seed`
+    /// prices it the same way).
+    pub fn reprice_base(&mut self) -> LabResult<()> {
+        self.priced_base = match &self.base_frame {
+            Some(frame) => Some(price_chain_arc(frame.clone(), &self.cfg, Some(frame.ts), "black-76")?),
+            None => None,
+        };
+        Ok(())
+    }
+
+    pub fn new(cfg: &Settings) -> SimulationSession {
+        SimulationSession {
+            cfg: cfg.clone(),
+            trade_seq: 0,
+            leg_seq: 0,
+            gtt_seq: 0,
+            base_frame: None,
+            last_live_frame: None,
+            priced_base: None,
+            source_mode: "synthetic".into(),
+            base_spot: 24000.0,
+            sim_spot: 24000.0,
+            base_vix: 13.0,
+            sim_vix: 13.0,
+            days_forward: 0.0,
+            unit_multiple: cfg.unit_multiple,
+            positions: vec![],
+            gtts: vec![],
+            undo_stack: vec![],
+            live_mode: false,
+            auto_exit_on_levels: true,
+            last_live_ts: None,
+            guarded: indexmap::IndexMap::new(),
+            clock: None,
+        }
+    }
+
+    fn now(&self) -> Dt {
+        localize(now_from(&self.clock, &self.cfg), &self.cfg)
+    }
+
+    fn base_ts(&self) -> Dt {
+        match &self.base_frame {
+            Some(f) => f.ts,
+            None => now_from(&self.clock, &self.cfg),
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo_stack.is_empty()
+    }
+
+    pub fn seed(&mut self, frame: Arc<ChainFrame>, source_mode: &str, cfg: Option<&Settings>, reset_scenario: bool) -> LabResult<()> {
+        if let Some(c) = cfg {
+            self.cfg = c.clone();
+        }
+        let priced = price_chain_arc(frame.clone(), &self.cfg, Some(frame.ts), "black-76")?;
+        self.priced_base = Some(priced);
+        self.source_mode = source_mode.to_string();
+        self.base_spot = frame.spot;
+        self.base_vix = if finite(frame.vix) && frame.vix > 0.0 { frame.vix } else { 15.0 };
+        self.unit_multiple = self.cfg.unit_multiple;
+        self.base_frame = Some(frame);
+        if reset_scenario {
+            self.sim_spot = self.base_spot;
+            self.sim_vix = self.base_vix;
+            self.days_forward = 0.0;
+        }
+        Ok(())
+    }
+
+    pub fn ensure_seeded(&mut self, frame: Arc<ChainFrame>, source_mode: &str, cfg: Option<&Settings>) -> LabResult<()> {
+        if self.base_frame.is_none() {
+            self.seed(frame, source_mode, cfg, true)?;
+        }
+        Ok(())
+    }
+
+    fn resolve_iv_and_mark(&self, expiry: NaiveDate, strike: f64, kind: Kind) -> (f64, f64) {
+        if let Some(pb) = &self.priced_base {
+            let mut iv = pb.current_iv(expiry, strike, kind);
+            let row = pb.row(expiry, strike, kind);
+            if !finite(iv) {
+                if let Some(curve) = pb.curves.get(&expiry) {
+                    iv = curve.iv_at(strike);
+                }
+            }
+            if !finite(iv) || iv <= 0.0 {
+                iv = self.base_vix / 100.0;
+            }
+            if let Some(r) = row {
+                if finite(r.market_value) && r.market_value > 0.0 {
+                    return (iv, r.market_value);
+                }
+            }
+            let tau = match pb.taus.get(&expiry) {
+                Some(t) => *t,
+                None => tau_years(&self.base_frame.as_ref().expect("seeded").ts, expiry, &self.cfg),
+            };
+            let fwd = pb.futures.get(&expiry).copied().unwrap_or_else(|| self.base_spot * (self.cfg.carry_rate * tau).exp());
+            let fair = black_76_value(fwd, strike, tau, iv, self.cfg.carry_rate, kind);
+            return (iv, fair);
+        }
+        (self.base_vix / 100.0, 0.0)
+    }
+
+    /// Exact (max_profit, max_loss, net_premium, default_sl, default_target, margin) using extremes().
+    fn structure_risk_and_levels(&self, legs: &[SimLeg], multiple: i64, sl_multiple: Option<f64>, target_fraction: Option<f64>) -> RiskAndLevels {
+        let mut by_exp: Vec<(NaiveDate, Vec<Leg>)> = vec![];
+        for l in legs {
+            let leg = Leg::new(l.kind, l.strike, l.expiry, l.side, l.units, l.entry, l.entry_iv);
+            match by_exp.iter_mut().find(|(e, _)| *e == l.expiry) {
+                Some((_, v)) => v.push(leg),
+                None => by_exp.push((l.expiry, vec![leg])),
+            }
+        }
+        let (mut total_mp, mut total_ml, mut total_margin) = (0.0, 0.0, 0.0);
+        let base_ts = self.base_ts();
+        for (exp, exp_legs) in by_exp {
+            let b = StrategyBuild {
+                key: "basket".into(),
+                title: "Basket".into(),
+                legs: exp_legs,
+                multiple,
+                exit: ExitRules::new(0.5, 0.5, 30),
+                defined_risk: false,
+                spot_at_build: self.base_spot,
+                futures_at_build: self.base_spot,
+                built_at: None,
+            };
+            let (mp, ml) = extremes(&b).expect("one expiry");
+            total_mp += mp;
+            total_ml += ml;
+            let tau = tau_years(&base_ts, exp, &self.cfg);
+            if is_plain_buy(&b) {
+                total_margin += py_max(-b.net_premium(), 0.0);
+            } else {
+                let m = margin_estimate(&b, self.base_spot, tau, self.cfg.carry_rate, &self.cfg, None);
+                total_margin += m.broker_total;
+            }
+        }
+        let net_prem = py_sum(legs.iter().map(|l| ((-l.side * l.units * multiple) as f64) * l.entry));
+        let premium = net_prem.abs();
+        let sl_mult = sl_multiple.unwrap_or(if finite(total_ml) { 1.0 } else { 0.5 });
+        let tgt_frac = target_fraction.unwrap_or(0.5);
+        let mut default_sl = if premium > 0.0 { -sl_mult * premium } else { -1000.0 };
+        if finite(total_ml) {
+            default_sl = py_max(default_sl, total_ml);
+        }
+        let target_base = if finite(total_mp) { total_mp } else { py_max(premium, 100.0) };
+        let default_target = tgt_frac * target_base;
+        (
+            if finite(total_mp) { Some(py_round(total_mp, 2)) } else { None },
+            if finite(total_ml) { Some(py_round(total_ml, 2)) } else { None },
+            py_round(net_prem, 2),
+            py_round(default_sl, 2),
+            py_round(default_target, 2),
+            py_round(total_margin, 2),
+        )
+    }
+
+    /// kind, side, strike, expiry and units of one raw leg dict.
+    fn parse_raw(raw: &Value) -> LabResult<(Kind, i64, f64, NaiveDate, i64)> {
+        let kind = kind_of(raw)?;
+        let side_v = raw.get("side").cloned().unwrap_or_else(|| json!("inverse"));
+        let side_raw = misc::util::py_strip(&py_str_v(&side_v)).to_lowercase();
+        let side = if ["inverse", "sell", "-1"].contains(&side_raw.as_str()) { INVERSE } else { DIRECT };
+        let strike = py_float_v(raw.get("strike").ok_or_else(|| LabError::Key("strike".into()))?)?;
+        let expiry = as_day_v(raw.get("expiry").ok_or_else(|| LabError::Key("expiry".into()))?)?;
+        let units = match raw.get("units") {
+            Some(v) => py_int_v(v)?.max(1),
+            None => 1,
+        };
+        Ok((kind, side, strike, expiry, units))
+    }
+
+    /// `raw.get(key)` as a float when it is neither missing, None nor ""; with `positive` also > 0.
+    fn raw_number(raw: &Value, key: &str, positive: bool) -> LabResult<Option<f64>> {
+        match raw.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if s.is_empty() => Ok(None),
+            Some(v) => {
+                let x = py_float_v(v)?;
+                // `finite(float(x))`: a float always counts as a number here
+                Ok(if finite(x) && (!positive || x > 0.0) { Some(x) } else { None })
+            }
+        }
+    }
+
+    fn build_sim_legs(&mut self, raw_legs: &[Value], use_current_mark: bool) -> LabResult<Vec<SimLeg>> {
+        let mut legs = vec![];
+        for raw in raw_legs {
+            let (kind, side, strike, expiry, units) = Self::parse_raw(raw)?;
+            let (mut iv, base_mark) = self.resolve_iv_and_mark(expiry, strike, kind);
+            if let Some(x) = Self::raw_number(raw, "entry_iv", true)? {
+                iv = x;
+            }
+            self.leg_seq += 1;
+            let mut leg = SimLeg::new(&format!("L{:04}", self.leg_seq), kind, side, strike, expiry, units, base_mark, iv, base_mark);
+            if use_current_mark {
+                let (px, _, _) = self.leg_price_and_greeks(&leg, None, None, None);
+                leg.entry = py_round(px, 2);
+                leg.base_mark = leg.entry;
+            } else {
+                if let Some(x) = Self::raw_number(raw, "entry", true)? {
+                    leg.entry = x;
+                }
+                if leg.base_mark <= 0.0 {
+                    leg.base_mark = leg.entry;
+                }
+            }
+            legs.push(leg);
+        }
+        Ok(legs)
+    }
+
+    fn pick_multiple(&self, unit_multiple: Option<i64>) -> i64 {
+        [unit_multiple.unwrap_or(0), self.unit_multiple, self.cfg.unit_multiple].into_iter().find(|m| *m != 0).unwrap_or(0)
+    }
+
+    pub fn preview_basket(&self, raw_legs: &[Value], unit_multiple: Option<i64>, sl_multiple: Option<f64>, target_fraction: Option<f64>) -> LabResult<Value> {
+        if raw_legs.is_empty() {
+            return Ok(json!({"max_profit": null, "max_loss": null, "net_premium": 0.0, "sl_gd": 0.0, "target_gd": 0.0}));
+        }
+        let mult = self.pick_multiple(unit_multiple);
+        let mut legs = vec![];
+        for (i, raw) in raw_legs.iter().enumerate() {
+            let (kind, side, strike, expiry, units) = Self::parse_raw(raw)?;
+            let (iv, base_mark) = self.resolve_iv_and_mark(expiry, strike, kind);
+            let entry = Self::raw_number(raw, "entry", false)?.unwrap_or(base_mark);
+            legs.push(SimLeg::new(&format!("P{i}"), kind, side, strike, expiry, units, entry, iv, base_mark));
+        }
+        let (mp, ml, net_prem, sl_gd, target_gd, margin_req) = self.structure_risk_and_levels(&legs, mult, sl_multiple, target_fraction);
+        Ok(json!({
+            "max_profit": onum(mp),
+            "max_loss": onum(ml),
+            "net_premium": fnum(net_prem),
+            "sl_gd": fnum(sl_gd),
+            "target_gd": fnum(target_gd),
+            "margin_required": fnum(margin_req),
+            "unit_multiple": mult,
+        }))
+    }
+
+    /// Open a basket as a new lab position; returns its trade id.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_basket(
+        &mut self,
+        title: &str,
+        raw_legs: &[Value],
+        frame: Option<Arc<ChainFrame>>,
+        source_mode: &str,
+        unit_multiple: Option<i64>,
+        cfg: Option<&Settings>,
+        sl_gd: Option<f64>,
+        target_gd: Option<f64>,
+        sl_multiple: Option<f64>,
+        target_fraction: Option<f64>,
+        trailing_sl: bool,
+        use_current_mark: bool,
+    ) -> LabResult<String> {
+        if raw_legs.is_empty() {
+            return Err(LabError::Value("Basket is empty — add at least one leg first.".into()));
+        }
+        if let Some(c) = cfg {
+            self.cfg = c.clone();
+        }
+        if let Some(f) = frame {
+            if self.base_frame.is_none() {
+                let c = self.cfg.clone();
+                self.seed(f, source_mode, Some(&c), true)?;
+            }
+        }
+        let mult = self.pick_multiple(unit_multiple);
+        self.unit_multiple = mult;
+        let now = self.base_ts();
+        let legs = self.build_sim_legs(raw_legs, use_current_mark)?;
+        let (mp, ml, _, def_sl, def_tgt, margin_req) = self.structure_risk_and_levels(&legs, mult, sl_multiple, target_fraction);
+        let chosen_sl = sl_gd.filter(|x| finite(*x)).unwrap_or(def_sl);
+        let chosen_tgt = target_gd.filter(|x| finite(*x)).unwrap_or(def_tgt);
+        let note = if sl_gd.is_some() || target_gd.is_some() { "custom GTT SL/Target" } else { "from max profit / max loss" };
+        self.trade_seq += 1;
+        let trade_id = format!("S{:04}", self.trade_seq);
+        let pos = SimPosition {
+            trade_id: trade_id.clone(),
+            title: if title.is_empty() { "Basket trade".into() } else { title.to_string() },
+            source_mode: source_mode.to_string(),
+            opened_at: now,
+            spot_at_entry: if use_current_mark { self.sim_spot } else { self.base_spot },
+            multiple: mult,
+            legs,
+            sl_gd: chosen_sl,
+            original_sl_gd: chosen_sl,
+            target_gd: chosen_tgt,
+            peak_gd: 0.0,
+            trailing_sl,
+            sl_note: note.into(),
+            level_status: "ok".into(),
+            max_profit: mp,
+            max_loss: ml,
+            margin_required: margin_req,
+            auto_exit_armed: true,
+            levels_version: 0,
+        };
+        self.positions.push(pos);
+        self.evaluate_levels();
+        Ok(trade_id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_gtt(
+        &mut self,
+        title: &str,
+        trigger_type: &str,
+        trigger_value: f64,
+        raw_legs: &[Value],
+        sl_gd: Option<f64>,
+        target_gd: Option<f64>,
+        sl_multiple: Option<f64>,
+        target_fraction: Option<f64>,
+        trailing_sl: bool,
+        unit_multiple: Option<i64>,
+    ) -> LabResult<GttOrder> {
+        if !GTT_TRIGGERS.contains(&trigger_type) {
+            return Err(LabError::Value("trigger_type must be one of ('spot_above', 'spot_below', 'ltp_above', 'ltp_below')".into()));
+        }
+        if !trigger_value.is_finite() || trigger_value <= 0.0 {
+            return Err(LabError::Value("GTT trigger price must be positive".into()));
+        }
+        if raw_legs.is_empty() {
+            return Err(LabError::Value("GTT order needs at least one option leg".into()));
+        }
+        let mult = self.pick_multiple(unit_multiple);
+        self.gtt_seq += 1;
+        let gtt = GttOrder {
+            gtt_id: format!("G{:04}", self.gtt_seq),
+            title: if title.is_empty() { "GTT Order".into() } else { title.to_string() },
+            trigger_type: trigger_type.to_string(),
+            trigger_value,
+            legs: raw_legs.to_vec(),
+            sl_gd: sl_gd.filter(|x| finite(*x)),
+            target_gd: target_gd.filter(|x| finite(*x)),
+            sl_multiple,
+            target_fraction,
+            trailing_sl,
+            unit_multiple: mult,
+            status: "pending".into(),
+            created_at: Some(self.now()),
+            triggered_at: None,
+            triggered_spot: None,
+            trade_id: None,
+        };
+        self.gtts.push(gtt.clone());
+        Ok(gtt)
+    }
+
+    pub fn cancel_gtt(&mut self, gtt_id: &str) -> LabResult<GttOrder> {
+        for g in self.gtts.iter_mut() {
+            if g.gtt_id == gtt_id {
+                if g.status == "pending" {
+                    g.status = "cancelled".into();
+                }
+                return Ok(g.clone());
+            }
+        }
+        Err(LabError::Key(format!("unknown GTT {}", misc::util::py_repr_str(gtt_id))))
+    }
+
+    pub fn rearm_gtt(&mut self, gtt_id: &str) -> LabResult<GttOrder> {
+        for g in self.gtts.iter_mut() {
+            if g.gtt_id == gtt_id {
+                if g.status == "cancelled" {
+                    g.status = "pending".into();
+                }
+                return Ok(g.clone());
+            }
+        }
+        Err(LabError::Key(format!("unknown GTT {}", misc::util::py_repr_str(gtt_id))))
+    }
+
+    fn gtt_leg_ltp(&self, raw_leg: &Value) -> LabResult<f64> {
+        let kind = kind_of(raw_leg)?;
+        let strike = py_float_v(raw_leg.get("strike").ok_or_else(|| LabError::Key("strike".into()))?)?;
+        let expiry = as_day_v(raw_leg.get("expiry").ok_or_else(|| LabError::Key("expiry".into()))?)?;
+        let (iv, base_mark) = self.resolve_iv_and_mark(expiry, strike, kind);
+        let mut tmp = SimLeg::new("G", kind, DIRECT, strike, expiry, 1, base_mark, iv, base_mark);
+        if self.live_mode {
+            if let Some(src) = self.last_live_frame.as_ref().or(self.base_frame.as_ref()) {
+                if let Some(row) = src.lookup(expiry, strike, kind) {
+                    let mid = row.mid();
+                    if finite(mid) && mid > 0.0 {
+                        tmp.live_mark = Some(mid);
+                    }
+                }
+            }
+        }
+        Ok(self.leg_price_and_greeks(&tmp, None, None, None).0)
+    }
+
+    fn evaluate_gtts(&mut self) -> LabResult<()> {
+        let now = self.now();
+        for i in 0..self.gtts.len() {
+            if self.gtts[i].status != "pending" {
+                continue;
+            }
+            let g = &self.gtts[i];
+            let hit = match g.trigger_type.as_str() {
+                "spot_above" => self.sim_spot >= g.trigger_value,
+                "spot_below" => self.sim_spot <= g.trigger_value,
+                "ltp_above" => self.gtt_leg_ltp(&g.legs[0])? >= g.trigger_value,
+                "ltp_below" => self.gtt_leg_ltp(&g.legs[0])? <= g.trigger_value,
+                _ => false,
+            };
+            if hit {
+                let g = self.gtts[i].clone();
+                let mode = if self.live_mode { "live".to_string() } else { self.source_mode.clone() };
+                let trade_id = self.execute_basket(
+                    &format!("GTT: {}", g.title),
+                    &g.legs,
+                    None,
+                    &mode,
+                    Some(g.unit_multiple),
+                    None,
+                    g.sl_gd,
+                    g.target_gd,
+                    g.sl_multiple,
+                    g.target_fraction,
+                    g.trailing_sl,
+                    true,
+                )?;
+                let sim_spot = self.sim_spot;
+                let g = &mut self.gtts[i];
+                g.status = "triggered".into();
+                g.triggered_at = Some(now);
+                g.triggered_spot = Some(sim_spot);
+                g.trade_id = Some(trade_id);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_live_mode(&mut self, enabled: bool) {
+        self.live_mode = enabled;
+        if self.live_mode {
+            for pos in self.positions.iter_mut() {
+                if pos.is_open() {
+                    pos.auto_exit_armed = true;
+                }
+            }
+        } else {
+            for pos in self.positions.iter_mut() {
+                for leg in pos.legs.iter_mut() {
+                    leg.live_mark = None;
+                }
+            }
+        }
+    }
+
+    pub fn set_position_levels(&mut self, trade_id: &str, sl_gd: Option<f64>, target_gd: Option<f64>, trailing_sl: Option<bool>) -> LabResult<()> {
+        let pi = self.find_pos(trade_id)?;
+        let pos = &mut self.positions[pi];
+        if let Some(val) = sl_gd {
+            if !val.is_finite() {
+                return Err(LabError::Value("SL must be a finite number".into()));
+            }
+            pos.sl_gd = val;
+            pos.original_sl_gd = py_min(pos.original_sl_gd, val);
+            pos.sl_note = "manual SL".into();
+        }
+        if let Some(val) = target_gd {
+            if !val.is_finite() || val <= 0.0 {
+                return Err(LabError::Value("Target must be positive".into()));
+            }
+            pos.target_gd = val;
+        }
+        if let Some(t) = trailing_sl {
+            pos.trailing_sl = t;
+        }
+        pos.auto_exit_armed = true;
+        pos.levels_version += 1;
+        if pos.sl_note.starts_with("auto-exit paused") {
+            pos.sl_note = "re-armed SL/Target".into();
+        }
+        self.evaluate_levels();
+        Ok(())
+    }
+
+    pub fn sync_live_frame(&mut self, frame: Arc<ChainFrame>, cfg: Option<&Settings>) -> LabResult<()> {
+        if let Some(c) = cfg {
+            self.cfg = c.clone();
+        }
+        if self.base_frame.is_none() {
+            let c = self.cfg.clone();
+            self.seed(frame.clone(), "live", Some(&c), true)?;
+        }
+        if finite(frame.spot) && frame.spot > 0.0 {
+            self.sim_spot = frame.spot;
+        }
+        if finite(frame.vix) && frame.vix > 0.0 {
+            self.sim_vix = frame.vix;
+        }
+        self.days_forward = 0.0;
+        self.last_live_ts = Some(frame.ts);
+        for pos in self.positions.iter_mut() {
+            for leg in pos.legs.iter_mut() {
+                if leg.status != LegStatus::Open {
+                    continue;
+                }
+                if let Some(row) = frame.lookup(leg.expiry, leg.strike, leg.kind) {
+                    let mid = row.mid();
+                    if finite(mid) && mid > 0.0 {
+                        leg.live_mark = Some(mid);
+                    }
+                    if finite(row.iv) && row.iv > 0.0 {
+                        leg.entry_iv = row.iv;
+                    }
+                }
+            }
+        }
+        self.last_live_frame = Some(frame);
+        self.evaluate_gtts()?;
+        self.evaluate_levels();
+        Ok(())
+    }
+
+    /// P and L of one position at the current scenario (open legs marked, exited legs at their exit price).
+    pub fn position_pnl(&self, pos: &SimPosition) -> f64 {
+        let mut total = 0.0;
+        for leg in &pos.legs {
+            let qty = (leg.side * leg.units * pos.multiple) as f64;
+            if leg.status == LegStatus::Open {
+                let (px, _, _) = self.leg_price_and_greeks(leg, None, None, None);
+                total += qty * (px - leg.entry);
+            } else {
+                let exit_px = leg.exit_price.unwrap_or(leg.entry);
+                total += qty * (exit_px - leg.entry);
+            }
+        }
+        total
+    }
+
+    pub fn evaluate_levels(&mut self) {
+        for pi in 0..self.positions.len() {
+            if !self.positions[pi].is_open() {
+                continue;
+            }
+            let pnl = self.position_pnl(&self.positions[pi]);
+            let live_mode = self.live_mode;
+            let auto = self.auto_exit_on_levels;
+            let pos = &mut self.positions[pi];
+            let (peak, sl, note) = trail_levels(pnl, pos.peak_gd, pos.sl_gd, pos.original_sl_gd, pos.target_gd, pos.trailing_sl);
+            pos.peak_gd = peak;
+            pos.sl_gd = sl;
+            if let Some(n) = note {
+                pos.sl_note = n.into();
+            }
+            // A live position the exit guard watches (at this version) is exited by the guard, not here.
+            let guarded = live_mode && self.guarded.get(&pos.trade_id) == Some(&pos.levels_version);
+            let mut exit_all = false;
+            match level_hit(pnl, pos.sl_gd, pos.target_gd) {
+                Some(hit) => {
+                    pos.level_status = hit.into();
+                    if auto && pos.auto_exit_armed && !guarded {
+                        pos.sl_note = hit_note(hit, pos.sl_gd, pos.target_gd);
+                        exit_all = true;
+                    }
+                }
+                None => {
+                    pos.level_status = "ok".into();
+                    if !pos.auto_exit_armed {
+                        pos.auto_exit_armed = true;
+                        if pos.sl_note.starts_with("auto-exit paused") {
+                            pos.sl_note = "re-armed SL/Target".into();
+                        }
+                    }
+                }
+            }
+            if exit_all {
+                let targets: Vec<(usize, usize)> = (0..self.positions[pi].legs.len()).map(|li| (pi, li)).collect();
+                self.exit_legs(&targets, false, None, None, None);
+            }
+        }
+    }
+
+    pub fn set_market(&mut self, spot: Option<f64>, vix: Option<f64>, days_forward: Option<f64>) -> LabResult<()> {
+        if self.live_mode {
+            return Err(LabError::Value("Live market monitoring is checked — uncheck Live market to edit Nifty price manually.".into()));
+        }
+        if let Some(val) = spot {
+            if !val.is_finite() || val <= 0.0 {
+                return Err(LabError::Value("Nifty spot price must be positive".into()));
+            }
+            self.sim_spot = val;
+        }
+        if let Some(val) = vix {
+            if !val.is_finite() || !(1.0..=150.0).contains(&val) {
+                return Err(LabError::Value("VIX must be between 1 and 150".into()));
+            }
+            self.sim_vix = val;
+        }
+        if let Some(val) = days_forward {
+            if !val.is_finite() || !(0.0..=180.0).contains(&val) {
+                return Err(LabError::Value("Days forward must be between 0 and 180".into()));
+            }
+            self.days_forward = val;
+        }
+        self.evaluate_gtts()?;
+        self.evaluate_levels();
+        Ok(())
+    }
+
+    pub fn reset_market(&mut self) {
+        self.sim_spot = self.base_spot;
+        self.sim_vix = self.base_vix;
+        self.days_forward = 0.0;
+        self.evaluate_levels();
+    }
+
+    /// (price, Greeks, IV) of one leg at the scenario (or at the given spot, VIX or days forward).
+    pub fn leg_price_and_greeks(&self, leg: &SimLeg, spot: Option<f64>, vix: Option<f64>, days_forward: Option<f64>) -> (f64, Greeks, f64) {
+        let use_live = self.live_mode
+            && spot.is_none()
+            && vix.is_none()
+            && days_forward.is_none()
+            && leg.live_mark.map(finite).unwrap_or(false);
+        let spot = spot.unwrap_or(self.sim_spot);
+        let vix = vix.unwrap_or(self.sim_vix);
+        let days_forward = days_forward.unwrap_or(self.days_forward);
+        let base_ts = self.base_ts();
+        let base_tau = tau_years(&base_ts, leg.expiry, &self.cfg);
+        let tau = py_max(base_tau - days_forward / self.cfg.year_days, 0.0);
+        let iv_shift = (vix - self.base_vix) / 100.0;
+        let iv = py_max(leg.entry_iv + iv_shift, self.cfg.iv_floor);
+
+        if tau <= 0.0 {
+            return (intrinsic(leg.kind, spot, leg.strike), Greeks::default(), iv);
+        }
+        let unchanged = (spot - self.base_spot).abs() < 1e-9 && (vix - self.base_vix).abs() < 1e-9 && days_forward.abs() < 1e-9;
+        let fwd = spot * (self.cfg.carry_rate * tau).exp();
+        let greeks = black_76_greeks(fwd, leg.strike, tau, iv, self.cfg.carry_rate, leg.kind, self.cfg.year_days);
+        if use_live {
+            return (leg.live_mark.unwrap(), greeks, iv);
+        }
+        if unchanged && finite(leg.base_mark) && leg.base_mark > 0.0 {
+            return (leg.base_mark, greeks, iv);
+        }
+        let px = black_76_value(fwd, leg.strike, tau, iv, self.cfg.carry_rate, leg.kind);
+        (px, greeks, iv)
+    }
+
+    fn find_pos(&self, trade_id: &str) -> LabResult<usize> {
+        self.positions
+            .iter()
+            .position(|p| p.trade_id == trade_id)
+            .ok_or_else(|| LabError::Key(format!("unknown simulation position {}", misc::util::py_repr_str(trade_id))))
+    }
+
+    /// The position with this trade id.
+    pub fn position(&self, trade_id: &str) -> Option<&SimPosition> {
+        self.positions.iter().find(|p| p.trade_id == trade_id)
+    }
+
+    fn find_leg(&self, trade_id: &str, leg_id: &str) -> LabResult<(usize, usize)> {
+        let pi = self.find_pos(trade_id)?;
+        match self.positions[pi].legs.iter().position(|l| l.leg_id == leg_id) {
+            Some(li) => Ok((pi, li)),
+            None => Err(LabError::Key(format!(
+                "unknown leg {} in {}",
+                misc::util::py_repr_str(leg_id),
+                misc::util::py_repr_str(trade_id)
+            ))),
+        }
+    }
+
+    /// Exit the open legs among `targets` (position index, leg index) at their current price (or `prices` by
+    /// leg id, from the exit guard). A trader's exit bumps the position's levels_version, so a guard decision
+    /// made before it lapses.
+    fn exit_legs(
+        &mut self,
+        targets: &[(usize, usize)],
+        by_trader: bool,
+        prices: Option<&indexmap::IndexMap<String, f64>>,
+        spot: Option<f64>,
+        at: Option<Dt>,
+    ) -> usize {
+        let mut batch: Vec<(String, LegSnapshot)> = vec![];
+        let mut touched: Vec<usize> = vec![];
+        let now = at.unwrap_or_else(|| self.now());
+        for &(pi, li) in targets {
+            if self.positions[pi].legs[li].status != LegStatus::Open {
+                continue;
+            }
+            let leg = &self.positions[pi].legs[li];
+            batch.push((leg.leg_id.clone(), leg.snapshot()));
+            let px = match prices.and_then(|p| p.get(&leg.leg_id)) {
+                Some(px) => *px,
+                None => self.leg_price_and_greeks(leg, None, None, None).0,
+            };
+            let exit_spot = spot.unwrap_or(self.sim_spot);
+            let leg = &mut self.positions[pi].legs[li];
+            leg.status = LegStatus::Exited;
+            leg.exit_price = Some(py_round(px, 2));
+            leg.exit_spot = Some(exit_spot);
+            leg.exit_ts = Some(now);
+            if !touched.contains(&pi) {
+                touched.push(pi);
+            }
+        }
+        let n = batch.len();
+        if !batch.is_empty() {
+            self.undo_stack.push(batch);
+            if by_trader {
+                touched.sort_unstable();
+                for pi in touched {
+                    self.positions[pi].levels_version += 1;
+                }
+            }
+        }
+        n
+    }
+
+    // ---- the exit guard process (exit_guard.rs) ---------------------------------------------------------------
+
+    /// What the exit guard needs for each open live position: legs, levels, and the version they belong to.
+    /// Empty unless the lab is in live mode (synthetic what-ifs have no market to watch).
+    pub fn guard_book(&self) -> Vec<Value> {
+        if !self.live_mode {
+            return vec![];
+        }
+        let mut out = vec![];
+        for pos in &self.positions {
+            if !pos.is_open() {
+                continue;
+            }
+            let realized = py_sum(
+                pos.legs
+                    .iter()
+                    .filter(|l| l.status != LegStatus::Open)
+                    .map(|l| ((l.side * l.units * pos.multiple) as f64) * (or_entry(l.exit_price, l.entry) - l.entry)),
+            );
+            let legs: Vec<Value> = pos
+                .legs
+                .iter()
+                .filter(|l| l.status == LegStatus::Open)
+                .map(|l| {
+                    json!({"leg_id": l.leg_id, "kind": l.kind.value(), "strike": fnum(l.strike), "expiry": dcore::clock::date_iso(l.expiry),
+                           "side": l.side, "units": l.units, "entry": fnum(l.entry)})
+                })
+                .collect();
+            let mut m = Map::new();
+            m.insert("trade_id".into(), json!(pos.trade_id));
+            m.insert("title".into(), json!(pos.title));
+            m.insert("version".into(), json!(pos.levels_version));
+            m.insert("multiple".into(), json!(pos.multiple));
+            m.insert("realized_gd".into(), fnum(py_round(realized, 2)));
+            m.insert("sl_gd".into(), fnum(pos.sl_gd));
+            m.insert("original_sl_gd".into(), fnum(pos.original_sl_gd));
+            m.insert("target_gd".into(), fnum(pos.target_gd));
+            m.insert("peak_gd".into(), fnum(pos.peak_gd));
+            m.insert("trailing_sl".into(), json!(pos.trailing_sl));
+            m.insert("armed".into(), json!(self.auto_exit_on_levels && pos.auto_exit_armed));
+            m.insert("legs".into(), Value::Array(legs));
+            out.push(Value::Object(m));
+        }
+        out
+    }
+
+    /// Apply an exit the guard recorded. Returns "applied" or why not: a position the trader changed since (a
+    /// newer levels_version), closed already, or paused, keeps the trader's decision.
+    pub fn apply_guard_exit(&mut self, event: &Value) -> String {
+        let trade_id = py_str_v(&event["trade_id"]);
+        let Ok(pi) = self.find_pos(&trade_id) else { return "skipped: no such position".into() };
+        let pos = &self.positions[pi];
+        if !pos.is_open() {
+            return "skipped: already closed".into();
+        }
+        let version = event.get("version").map(|v| py_int_v(v).unwrap_or(i64::MAX)).unwrap_or(i64::MAX);
+        if version < pos.levels_version {
+            return "skipped: SL/target or legs changed after the guard's check".into();
+        }
+        if !(self.auto_exit_on_levels && pos.auto_exit_armed) {
+            return "skipped: auto-exit is paused for this position".into();
+        }
+        let mut prices: indexmap::IndexMap<String, f64> = indexmap::IndexMap::new();
+        if let Some(Value::Object(m)) = event.get("prices") {
+            for (k, v) in m {
+                prices.insert(k.clone(), misc::util::py_float(v).unwrap_or(f64::NAN));
+            }
+        }
+        let targets: Vec<(usize, usize)> = pos
+            .legs
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.status == LegStatus::Open && prices.contains_key(&l.leg_id))
+            .map(|(li, _)| (pi, li))
+            .collect();
+        if targets.is_empty() {
+            return "skipped: no open leg the guard priced".into();
+        }
+        let at = match event.get("at") {
+            Some(Value::String(s)) => parse_dt(s, &self.cfg),
+            _ => None,
+        };
+        let get_f = |k: &str, d: f64| event.get(k).and_then(misc::util::py_float).unwrap_or(d);
+        let pos = &mut self.positions[pi];
+        pos.sl_gd = py_max(pos.sl_gd, get_f("sl_gd", pos.sl_gd));
+        pos.peak_gd = py_max(pos.peak_gd, get_f("peak_gd", pos.peak_gd));
+        let spot = event.get("spot").and_then(|v| v.as_f64());
+        self.exit_legs(&targets, false, Some(&prices), spot, at);
+        let hit = match event.get("hit") {
+            Some(v) if dcore::pyjson::truthy(v) => py_str_v(v),
+            _ => "sl_hit".into(),
+        };
+        let pos = &mut self.positions[pi];
+        pos.level_status = hit;
+        let note = match event.get("note") {
+            Some(v) if dcore::pyjson::truthy(v) => py_str_v(v),
+            _ => hit_note(&pos.level_status, pos.sl_gd, pos.target_gd),
+        };
+        pos.sl_note = format!("{note} (exit guard)");
+        "applied".into()
+    }
+
+    pub fn exit_leg(&mut self, trade_id: &str, leg_id: &str) -> LabResult<usize> {
+        let target = self.find_leg(trade_id, leg_id)?;
+        Ok(self.exit_legs(&[target], true, None, None, None))
+    }
+
+    pub fn exit_position(&mut self, trade_id: &str) -> LabResult<usize> {
+        let pi = self.find_pos(trade_id)?;
+        let targets: Vec<(usize, usize)> = (0..self.positions[pi].legs.len()).map(|li| (pi, li)).collect();
+        Ok(self.exit_legs(&targets, true, None, None, None))
+    }
+
+    pub fn exit_all(&mut self) -> usize {
+        let targets: Vec<(usize, usize)> =
+            self.positions.iter().enumerate().flat_map(|(pi, p)| (0..p.legs.len()).map(move |li| (pi, li))).collect();
+        self.exit_legs(&targets, true, None, None, None)
+    }
+
+    /// Pause auto-exit if reopened while SL/Target is breached so ticks or nudges don't re-exit immediately.
+    fn after_reopen(&mut self, pi: usize) {
+        let pnl = self.position_pnl(&self.positions[pi]);
+        let pos = &mut self.positions[pi];
+        let breached = pos.level_status == "sl_hit"
+            || pos.level_status == "target_hit"
+            || pnl <= pos.sl_gd
+            || (pos.target_gd > 0.0 && pnl >= pos.target_gd);
+        pos.levels_version += 1;
+        if breached {
+            pos.auto_exit_armed = false;
+            pos.sl_note = "auto-exit paused after reopen (Update SL/Target to re-arm)".into();
+        } else {
+            pos.level_status = "ok".into();
+        }
+    }
+
+    pub fn reopen_leg(&mut self, trade_id: &str, leg_id: &str) -> LabResult<usize> {
+        let (pi, li) = self.find_leg(trade_id, leg_id)?;
+        let leg = &mut self.positions[pi].legs[li];
+        if leg.status != LegStatus::Exited {
+            return Ok(0);
+        }
+        leg.reopen();
+        self.after_reopen(pi);
+        Ok(1)
+    }
+
+    pub fn reopen_position(&mut self, trade_id: &str) -> LabResult<usize> {
+        let pi = self.find_pos(trade_id)?;
+        let mut count = 0;
+        for leg in self.positions[pi].legs.iter_mut() {
+            if leg.status == LegStatus::Exited {
+                leg.reopen();
+                count += 1;
+            }
+        }
+        if count > 0 {
+            self.after_reopen(pi);
+        }
+        Ok(count)
+    }
+
+    fn locate_leg(&self, leg_id: &str) -> Option<(usize, usize)> {
+        for (pi, p) in self.positions.iter().enumerate() {
+            if let Some(li) = p.legs.iter().position(|l| l.leg_id == leg_id) {
+                return Some((pi, li));
+            }
+        }
+        None
+    }
+
+    pub fn undo_exit(&mut self) -> usize {
+        while let Some(batch) = self.undo_stack.pop() {
+            let mut restored = 0;
+            let mut affected: Vec<usize> = vec![];
+            for (leg_id, snap) in &batch {
+                let Some((pi, li)) = self.locate_leg(leg_id) else { continue };
+                let leg = &mut self.positions[pi].legs[li];
+                if leg.status == LegStatus::Exited {
+                    leg.restore(snap);
+                    restored += 1;
+                    if !affected.contains(&pi) {
+                        affected.push(pi);
+                    }
+                }
+            }
+            if restored > 0 {
+                for pi in affected {
+                    self.after_reopen(pi);
+                }
+                return restored;
+            }
+        }
+        // Fallback if the undo stack was empty while exited legs still remain: reopen the latest exit timestamp
+        // batch (single leg or multi-leg exit).
+        let exited: Vec<(usize, usize)> = self
+            .positions
+            .iter()
+            .enumerate()
+            .flat_map(|(pi, p)| p.legs.iter().enumerate().filter(|(_, l)| l.status == LegStatus::Exited).map(move |(li, _)| (pi, li)))
+            .collect();
+        if exited.is_empty() {
+            return 0;
+        }
+        let stamp = |l: &SimLeg| l.exit_ts.map(|t| dcore::clock::timestamp(&t)).unwrap_or(0.0);
+        let latest = exited.iter().map(|&(pi, li)| stamp(&self.positions[pi].legs[li])).fold(f64::NAN, |m, x| if m.is_nan() { x } else { py_max(m, x) });
+        let mut restored = 0;
+        let mut affected: Vec<usize> = vec![];
+        for (pi, li) in exited {
+            let leg = &mut self.positions[pi].legs[li];
+            if (latest - stamp(leg)).abs() <= 0.1 {
+                leg.reopen();
+                restored += 1;
+                if !affected.contains(&pi) {
+                    affected.push(pi);
+                }
+            }
+        }
+        for pi in affected {
+            self.after_reopen(pi);
+        }
+        restored
+    }
+
+    pub fn undo_all_exits(&mut self) -> usize {
+        let mut count = 0;
+        let mut affected: Vec<usize> = vec![];
+        for (pi, pos) in self.positions.iter_mut().enumerate() {
+            let mut pos_restored = 0;
+            for leg in pos.legs.iter_mut() {
+                if leg.status == LegStatus::Exited {
+                    leg.reopen();
+                    count += 1;
+                    pos_restored += 1;
+                }
+            }
+            if pos_restored > 0 {
+                affected.push(pi);
+            }
+        }
+        self.undo_stack.clear();
+        for pi in affected {
+            self.after_reopen(pi);
+        }
+        count
+    }
+
+    /// Delete one position from the lab, open or not, without an exit (its P and L is not kept). Its legs leave the
+    /// undo history too, so Undo cannot bring them back.
+    pub fn remove_position(&mut self, trade_id: &str) -> LabResult<SimPosition> {
+        let pi = self.find_pos(trade_id)?;
+        let pos = self.positions.remove(pi);
+        let ids: Vec<&str> = pos.legs.iter().map(|l| l.leg_id.as_str()).collect();
+        let stack = std::mem::take(&mut self.undo_stack);
+        self.undo_stack = stack
+            .into_iter()
+            .map(|batch| batch.into_iter().filter(|(id, _)| !ids.contains(&id.as_str())).collect::<Vec<_>>())
+            .filter(|b| !b.is_empty())
+            .collect();
+        self.guarded.shift_remove(trade_id);
+        Ok(pos)
+    }
+
+    pub fn clear(&mut self) {
+        self.positions.clear();
+        self.gtts.clear();
+        self.undo_stack.clear();
+    }
+
+    /// The lab's view for the page.
+    pub fn state(&self) -> Value {
+        let (mut open_gd, mut realized_gd) = (0.0, 0.0);
+        let (mut net_delta, mut net_gamma, mut net_theta, mut net_vega) = (0.0, 0.0, 0.0, 0.0);
+        let mut open_legs: Vec<(&SimPosition, &SimLeg)> = vec![];
+        let mut pos_views: Vec<Value> = Vec::with_capacity(self.positions.len());
+
+        for pos in &self.positions {
+            let (mut p_open_gd, mut p_real_gd) = (0.0, 0.0);
+            let (mut p_delta, mut p_gamma, mut p_theta, mut p_vega) = (0.0, 0.0, 0.0, 0.0);
+            let mut leg_views: Vec<Value> = Vec::with_capacity(pos.legs.len());
+            for leg in &pos.legs {
+                let (sim_px, greeks, iv_eff) = self.leg_price_and_greeks(leg, None, None, None);
+                let qty = leg.units * pos.multiple;
+                let signed_qty = (leg.side * qty) as f64;
+                let pnl;
+                if leg.status == LegStatus::Open {
+                    pnl = signed_qty * (sim_px - leg.entry);
+                    p_open_gd += pnl;
+                    p_delta += greeks.delta * signed_qty;
+                    p_gamma += greeks.gamma * signed_qty;
+                    p_theta += greeks.theta * signed_qty;
+                    p_vega += greeks.vega * signed_qty;
+                    open_legs.push((pos, leg));
+                } else {
+                    let exit_px = leg.exit_price.unwrap_or(sim_px);
+                    pnl = signed_qty * (exit_px - leg.entry);
+                    p_real_gd += pnl;
+                }
+                let mut m = Map::new();
+                m.insert("leg_id".into(), json!(leg.leg_id));
+                m.insert("action".into(), json!(if leg.side == DIRECT { "BUY" } else { "SELL" }));
+                m.insert("side".into(), json!(if leg.side == DIRECT { "direct" } else { "inverse" }));
+                m.insert("kind".into(), json!(leg.kind.value()));
+                m.insert("option_type".into(), json!(if leg.kind == Kind::Upper { "CE" } else { "PE" }));
+                m.insert("expiry".into(), json!(dcore::clock::date_iso(leg.expiry)));
+                m.insert("strike".into(), fnum(leg.strike));
+                m.insert("units".into(), json!(leg.units));
+                m.insert("qty".into(), json!(qty));
+                m.insert("entry".into(), fnum(leg.entry));
+                m.insert("mark".into(), fnum(sim_px));
+                m.insert("iv".into(), fnum(iv_eff));
+                m.insert("pnl".into(), fnum(pnl));
+                m.insert("status".into(), json!(leg.status.as_str()));
+                m.insert("exit_price".into(), onum(leg.exit_price));
+                m.insert("exit_spot".into(), onum(leg.exit_spot));
+                m.insert("exit_ts".into(), leg.exit_ts.map(|t| json!(dt_iso(&t))).unwrap_or(Value::Null));
+                leg_views.push(Value::Object(m));
+            }
+            open_gd += p_open_gd;
+            realized_gd += p_real_gd;
+            net_delta += p_delta;
+            net_gamma += p_gamma;
+            net_theta += p_theta;
+            net_vega += p_vega;
+            let mut m = Map::new();
+            m.insert("trade_id".into(), json!(pos.trade_id));
+            m.insert("title".into(), json!(pos.title));
+            m.insert("source_mode".into(), json!(pos.source_mode));
+            m.insert("opened_at".into(), json!(dt_iso(&pos.opened_at)));
+            m.insert("spot_at_entry".into(), fnum(pos.spot_at_entry));
+            m.insert("multiple".into(), json!(pos.multiple));
+            m.insert("status".into(), json!(pos.status()));
+            m.insert("open_pnl".into(), fnum(p_open_gd));
+            m.insert("realized_pnl".into(), fnum(p_real_gd));
+            m.insert("total_pnl".into(), fnum(p_open_gd + p_real_gd));
+            m.insert("sl_gd".into(), fnum(pos.sl_gd));
+            m.insert("original_sl_gd".into(), fnum(pos.original_sl_gd));
+            m.insert("target_gd".into(), fnum(pos.target_gd));
+            m.insert("peak_gd".into(), fnum(pos.peak_gd));
+            m.insert("trailing_sl".into(), json!(pos.trailing_sl));
+            m.insert("sl_note".into(), json!(pos.sl_note));
+            m.insert("level_status".into(), json!(pos.level_status));
+            m.insert("auto_exit_armed".into(), json!(pos.auto_exit_armed));
+            m.insert("max_profit".into(), onum(pos.max_profit));
+            m.insert("max_loss".into(), onum(pos.max_loss));
+            m.insert("margin_required".into(), fnum(pos.margin_required));
+            m.insert(
+                "net_greeks".into(),
+                json!({"delta": fnum(p_delta), "gamma": fnum(p_gamma), "theta": fnum(p_theta), "vega": fnum(p_vega)}),
+            );
+            m.insert("legs".into(), Value::Array(leg_views));
+            pos_views.push(Value::Object(m));
+        }
+
+        // Payoff curve across +/- 5% around current simulated spot (or base spot).
+        let center = [self.base_spot, self.sim_spot, 24000.0].into_iter().find(|x| *x != 0.0).unwrap_or(24000.0);
+        let lo = py_min(center, self.sim_spot) * 0.96;
+        let hi = py_max(center, self.sim_spot) * 1.04;
+        let grid = np_linspace(lo, hi, 81);
+        let mut curve_now = vec![realized_gd; grid.len()];
+        let mut curve_exp = vec![realized_gd; grid.len()];
+        for (pos, leg) in &open_legs {
+            let qty = (leg.side * leg.units * pos.multiple) as f64;
+            for (idx, &sp) in grid.iter().enumerate() {
+                let (px_now, _, _) = self.leg_price_and_greeks(leg, Some(sp), None, None);
+                let px_exp = intrinsic(leg.kind, sp, leg.strike);
+                curve_now[idx] += qty * (px_now - leg.entry);
+                curve_exp[idx] += qty * (px_exp - leg.entry);
+            }
+        }
+
+        let has_exited = self.positions.iter().any(|p| p.legs.iter().any(|l| l.status == LegStatus::Exited));
+        let mut max_days = 10.0;
+        if !self.positions.is_empty() {
+            if let Some(base) = &self.base_frame {
+                let taus: Vec<f64> = self
+                    .positions
+                    .iter()
+                    .flat_map(|p| p.legs.iter())
+                    .map(|l| tau_years(&base.ts, l.expiry, &self.cfg) * self.cfg.year_days)
+                    .collect();
+                if !taus.is_empty() {
+                    let top = taus.iter().copied().fold(f64::NAN, |m, x| if m.is_nan() { x } else { py_max(m, x) });
+                    max_days = py_max(0.5, py_round(top, 2));
+                }
+            }
+        }
+
+        let gtts: Vec<Value> = self
+            .gtts
+            .iter()
+            .map(|g| {
+                let mut m = Map::new();
+                m.insert("gtt_id".into(), json!(g.gtt_id));
+                m.insert("title".into(), json!(g.title));
+                m.insert("trigger_type".into(), json!(g.trigger_type));
+                m.insert("trigger_value".into(), fnum(g.trigger_value));
+                m.insert("legs".into(), Value::Array(g.legs.clone()));
+                m.insert("sl_gd".into(), onum(g.sl_gd));
+                m.insert("target_gd".into(), onum(g.target_gd));
+                m.insert("trailing_sl".into(), json!(g.trailing_sl));
+                m.insert("unit_multiple".into(), json!(g.unit_multiple));
+                m.insert("status".into(), json!(g.status));
+                m.insert("created_at".into(), g.created_at.map(|t| json!(dt_iso(&t))).unwrap_or(Value::Null));
+                m.insert("triggered_at".into(), g.triggered_at.map(|t| json!(dt_iso(&t))).unwrap_or(Value::Null));
+                m.insert("triggered_spot".into(), onum(g.triggered_spot));
+                m.insert("trade_id".into(), g.trade_id.as_ref().map(|t| json!(t)).unwrap_or(Value::Null));
+                Value::Object(m)
+            })
+            .collect();
+
+        let margin = py_round(py_sum(self.positions.iter().filter(|p| p.is_open()).map(|p| p.margin_required)), 2);
+        let mut m = Map::new();
+        m.insert("seeded".into(), json!(self.base_frame.is_some()));
+        m.insert("live_mode".into(), json!(self.live_mode));
+        m.insert("auto_exit_on_levels".into(), json!(self.auto_exit_on_levels));
+        m.insert("last_live_ts".into(), self.last_live_ts.map(|t| json!(dt_iso(&t))).unwrap_or(Value::Null));
+        m.insert("source_mode".into(), json!(self.source_mode));
+        m.insert("base_ts".into(), self.base_frame.as_ref().map(|f| json!(dt_iso(&f.ts))).unwrap_or(Value::Null));
+        m.insert("base_spot".into(), fnum(self.base_spot));
+        m.insert("sim_spot".into(), fnum(self.sim_spot));
+        m.insert("spot_change".into(), fnum(self.sim_spot - self.base_spot));
+        m.insert(
+            "spot_change_pct".into(),
+            fnum(if self.base_spot != 0.0 { (self.sim_spot - self.base_spot) / self.base_spot * 100.0 } else { 0.0 }),
+        );
+        m.insert("base_vix".into(), fnum(self.base_vix));
+        m.insert("sim_vix".into(), fnum(self.sim_vix));
+        m.insert("days_forward".into(), fnum(self.days_forward));
+        m.insert("max_days_forward".into(), fnum(max_days));
+        m.insert("unit_multiple".into(), json!(self.unit_multiple));
+        m.insert("open_pnl".into(), fnum(open_gd));
+        m.insert("realized_pnl".into(), fnum(realized_gd));
+        m.insert("total_pnl".into(), fnum(open_gd + realized_gd));
+        m.insert("margin_required".into(), fnum(margin));
+        m.insert(
+            "net_greeks".into(),
+            json!({"delta": fnum(net_delta), "gamma": fnum(net_gamma), "theta": fnum(net_theta), "vega": fnum(net_vega)}),
+        );
+        m.insert("positions".into(), Value::Array(pos_views));
+        m.insert("gtts".into(), Value::Array(gtts));
+        m.insert("can_undo".into(), json!(!self.undo_stack.is_empty() || has_exited));
+        m.insert("has_open".into(), json!(!open_legs.is_empty()));
+        m.insert("has_exited".into(), json!(has_exited));
+        m.insert(
+            "curve".into(),
+            json!({
+                "prices": grid.iter().map(|x| fnum(*x)).collect::<Vec<_>>(),
+                "now": curve_now.iter().map(|x| fnum(*x)).collect::<Vec<_>>(),
+                "at_expiry": curve_exp.iter().map(|x| fnum(*x)).collect::<Vec<_>>(),
+            }),
+        );
+        Value::Object(m)
+    }
+}
+
+/// `(exit_price or entry)`: Python's `or` treats an exit price of 0.0 as missing.
+fn or_entry(exit_price: Option<f64>, entry: f64) -> f64 {
+    match exit_price {
+        Some(x) if x != 0.0 => x,
+        _ => entry,
+    }
+}
+
+/// `Kind.parse(raw.get("kind", "U"))`.
+fn kind_of(raw: &Value) -> LabResult<Kind> {
+    match raw.get("kind") {
+        None => Ok(Kind::Upper),
+        Some(Value::String(s)) => Kind::parse(s).map_err(LabError::Value),
+        Some(v) => Kind::parse(&py_str_v(v)).map_err(LabError::Value),
+    }
+}
+
+// Python's dataclass defaults: a session saved before a field existed reads back with them.
+fn yes() -> bool {
+    true
+}
+fn initial_note() -> String {
+    "initial".into()
+}
+fn ok_status() -> String {
+    "ok".into()
+}
+fn lot_75() -> i64 {
+    75
+}
+fn pending_status() -> String {
+    "pending".into()
+}
