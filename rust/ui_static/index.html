@@ -22,7 +22,7 @@
       <button type="button" class="nav-item" data-go="market"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><path d="M14 6h6v6"/></svg><span>Market</span></button>
       <button type="button" class="nav-item" data-go="strategies"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>Strategies</span></button>
       <button type="button" class="nav-item" data-go="simulation"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><span>Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></span></button>
-      <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Paper trader</span></button>
+      <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Journal</span></button>
       <button type="button" class="nav-item" data-go="algo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"/></svg><span>Algo</span></button>
       <div class="nav-group">Insight</div>
       <button type="button" class="nav-item" data-go="charts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 8h-2v8h2M17 4v16M17 7h-2v6h2M12 6v14M12 10h-2v6h2"/></svg><span>Charts</span></button>
@@ -614,7 +614,48 @@
         <div class="table-wrap"><table id="basket-table" class="num"></table></div>
       </section>
 
-      <section class="card" id="sim-card" data-page="positions">
+      <section class="card" id="journal-card" data-page="positions">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Trade journal</div>
+            <div class="note">Every closed trade from the simulator and the algo books, with why it was taken, what the order
+              gateway advised and whether you followed it. Over a few weeks this shows which signals actually make money.</div>
+          </div>
+          <div class="seg" id="journal-days" role="tablist" aria-label="Period">
+            <button type="button" role="tab" data-days="1" aria-selected="false">Today</button>
+            <button type="button" role="tab" data-days="7" aria-selected="false">7 days</button>
+            <button type="button" role="tab" data-days="30" aria-selected="true">30 days</button>
+            <button type="button" role="tab" data-days="90" aria-selected="false">90 days</button>
+          </div>
+        </div>
+        <div class="algo-tiles" id="journal-tiles"></div>
+        <div class="h3">Did following the gateway pay?</div>
+        <div class="table-wrap"><table class="num" id="journal-advice"></table></div>
+        <div class="h3">What makes money: by strategy and signal</div>
+        <div class="table-wrap"><table class="num" id="journal-signals"></table></div>
+        <div class="h3">Day by day</div>
+        <div class="seg journal-filter" id="journal-filter" role="tablist" aria-label="Show">
+          <button type="button" role="tab" data-show="all" aria-selected="true">All</button>
+          <button type="button" role="tab" data-show="simulator" aria-selected="false">Simulator</button>
+          <button type="button" role="tab" data-show="algo" aria-selected="false">Algo books</button>
+          <button type="button" role="tab" data-show="against" aria-selected="false">Against the advice</button>
+        </div>
+        <div id="journal-days-list" class="journal-days"></div>
+        <div class="note" id="journal-note"></div>
+      </section>
+
+      <section class="card" id="paper-fold" data-page="positions">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Older paper trader</div>
+            <div class="note">The first paper trader, from before the simulator. The simulator and the algo books do its job
+              now, so it is folded away. Its trades stay in the trade history below.</div>
+          </div>
+          <button id="paper-fold-toggle" type="button" class="quiet" aria-expanded="false">Show it</button>
+        </div>
+      </section>
+
+      <section class="card paper-old" id="sim-card" data-page="positions">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">Paper trader</div>
           <div class="muted" id="sim-mode"></div>
@@ -762,6 +803,22 @@
         <div class="algo-live-tabs" id="algo-live-tabs" role="tablist"></div>
         <div class="note" id="algo-live-rules"></div>
         <div class="algo-tiles" id="algo-live-tiles"></div>
+        <div class="algo-panel" id="algo-panel">
+          <div class="algo-panel-hero" id="algo-panel-hero"></div>
+          <div class="algo-panel-cols">
+            <div>
+              <div class="h3">Basket: what this book holds now</div>
+              <div class="note">Copy a position to the order gateway to take the same trade in Groww or in the simulator.
+                The algo itself only trades on paper.</div>
+              <div id="algo-basket" class="algo-basket"></div>
+            </div>
+            <div>
+              <div class="h3">Orders</div>
+              <div class="note">Every entry and exit this book filled, newest first, at the prices it used.</div>
+              <div class="table-wrap"><table class="num" id="algo-orders"></table></div>
+            </div>
+          </div>
+        </div>
         <div class="h3">Open positions</div>
         <div class="table-wrap"><table class="num" id="algo-live-open"></table></div>
         <div class="h3">Decisions</div>
@@ -1219,15 +1276,28 @@
         </div>
         <button id="notify-close" type="button" class="quiet modal-x" aria-label="Close">✕</button>
       </div>
-      <div id="notify-setup" class="notice" hidden>
-        Not set up yet. Make a bot with @BotFather in Telegram, then trade
-        <code>python -m optionselling.cli telegram-setup</code> and restart the desk.
+      <div id="notify-setup" class="notify-setup" hidden>
+        <ol class="notify-steps">
+          <li>In Telegram, open <b>@BotFather</b>, send <code>/newbot</code> and follow its questions. It gives you a token.</li>
+          <li>Open your new bot in Telegram and send it any message, like <code>hi</code>. That tells the desk which chat to use.</li>
+          <li>Paste the token here and press Connect. The desk checks it with Telegram and sends you a confirmation.</li>
+        </ol>
+        <div class="modal-controls">
+          <label class="inp"><span>Bot token</span><input id="notify-token" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA..."></label>
+          <label class="inp"><span>Chat id (optional)</span><input id="notify-chat" type="text" inputmode="numeric" autocomplete="off" placeholder="found for you"></label>
+        </div>
+        <div class="modal-controls">
+          <button id="notify-connect" type="button">Connect</button>
+          <span class="note">The token is saved on the desk server in a file only you can read. It is never shown again.</span>
+        </div>
       </div>
       <fieldset id="notify-cats" class="notify-cats">
         <legend class="muted">Send me</legend>
       </fieldset>
       <div id="notify-msg" class="notice modal-alert" role="status" hidden></div>
       <div class="modal-foot">
+        <button id="notify-change" type="button" class="quiet" hidden>Change bot</button>
+        <button id="notify-remove" type="button" class="quiet danger-text" hidden>Disconnect</button>
         <button id="notify-test" type="button">Send test message</button>
         <button id="notify-done" type="button" class="quiet">Close</button>
       </div>
@@ -1273,6 +1343,8 @@
           <label class="inp"><span>Price</span><input id="gw-gtt-value" type="number" step="0.05" min="0.05"></label>
         </div>
       </div>
+      <label class="inp gw-why"><span>Why are you taking it? (kept in the trade journal)</span>
+        <input id="gw-why" type="text" maxlength="300" placeholder="e.g. range day, IV high, support at 24,800"></label>
       <div class="modal-foot">
         <button type="button" id="gw-cancel" class="quiet">Cancel</button>
         <button type="button" id="gw-basket" class="quiet">Add to basket</button>
@@ -1289,6 +1361,7 @@
 <script src="/lightweight-charts.js"></script>
 <script src="/charts.js"></script>
 <script src="/trade.js"></script>
+<script src="/journal.js"></script>
 <script src="/algo.js"></script>
 </body>
 </html>

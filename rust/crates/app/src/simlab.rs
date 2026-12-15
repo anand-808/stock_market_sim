@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use dcore::ChainFrame;
 use rank::desk::settings_with;
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 use server::DeskError;
 use sim::simlab::LabError;
 
@@ -158,7 +158,7 @@ impl DeskState {
                 if reseed || lab.positions.is_empty() {
                     lab.seed(frame.clone(), mode, Some(&cfg), true).map_err(lab_err)?;
                 }
-                lab.execute_basket(
+                let trade_id = lab.execute_basket(
                     &str_or(body, "title", "Basket"),
                     &legs_of(body),
                     Some(frame),
@@ -173,6 +173,9 @@ impl DeskState {
                     false,
                 )
                 .map_err(lab_err)?;
+                if let Some(a) = body.get("advice").filter(|v| v.is_object()) {
+                    lab.set_advice(&trade_id, clean_advice(a)).map_err(lab_err)?;
+                }
                 if let (Some(snap), Some(lf)) = (exec_snap, st.live_frame.clone()) {
                     st.simlab.set_live_mode(true);
                     rewatch(st);
@@ -236,6 +239,11 @@ impl DeskState {
             "set_levels" => lab
                 .set_position_levels(&tid(), opt_float(body.get("sl_gd"))?, opt_float(body.get("target_gd"))?, opt_bool(body.get("trailing_sl")))
                 .map_err(lab_err)?,
+            "journal_note" => {
+                // the trader's own note on a trade, kept with the gateway's advice for the journal
+                let note: String = str_get(body, "note", "").chars().take(500).collect();
+                lab.set_advice(&tid(), json!({"note": note.trim()})).map_err(lab_err)?;
+            }
             "set_auto_exit" => {
                 let enabled = body.get("auto_exit").map(dcore::pyjson::truthy).unwrap_or(true);
                 lab.auto_exit_on_levels = enabled;
@@ -287,4 +295,31 @@ impl DeskState {
         let _ = open_legs;
         Ok(st.simlab.state())
     }
+}
+
+/// The order gateway's advice as the journal keeps it: known fields only, numbers as numbers and short texts.
+pub fn clean_advice(a: &Value) -> Value {
+    let mut m = Map::new();
+    if let Some(b) = a.get("take").and_then(Value::as_bool) {
+        m.insert("take".into(), json!(b));
+    }
+    for k in ["prob_profit", "prob_sl", "expected_value", "worst_case", "suggested_sl", "suggested_target", "sl_gd", "target_gd"] {
+        if let Some(x) = a.get(k).and_then(Value::as_f64).filter(|x| x.is_finite()) {
+            m.insert(k.into(), json!(x));
+        }
+    }
+    for (k, n) in [("side", 20), ("why", 500), ("via", 20), ("verdict_error", 200)] {
+        if let Some(t) = a.get(k).and_then(Value::as_str) {
+            let t: String = t.trim().chars().take(n).collect();
+            if !t.is_empty() {
+                m.insert(k.into(), json!(t));
+            }
+        }
+    }
+    if let Some(Value::Array(rs)) = a.get("reasons") {
+        let list: Vec<Value> =
+            rs.iter().filter_map(Value::as_str).take(5).map(|t| json!(t.chars().take(200).collect::<String>())).collect();
+        m.insert("reasons".into(), Value::Array(list));
+    }
+    Value::Object(m)
 }

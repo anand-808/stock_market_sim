@@ -260,6 +260,12 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         std::process::exit(1)
     });
     desk.set_notifier(notifier.map(|(n, _)| n), settings_file);
+    // Telegram set up later from Settings is saved where telegram-setup would save it.
+    desk.set_notify_setup(
+        args.get("bot-url").unwrap_or(TELEGRAM_BASE),
+        Some(misc::notify::settings_path(args.get("telegram-file").map(Path::new), None)),
+        None,
+    );
     let port = u16::try_from(port).unwrap_or_else(|_| {
         eprintln!("OverflowError: port must be 0-65535.");
         std::process::exit(1)

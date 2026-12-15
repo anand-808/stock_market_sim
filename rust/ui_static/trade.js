@@ -271,6 +271,8 @@
     gw.trail = true;
     gw.preview = null;
     gw.verdict = null;
+    const why = byId("gw-why");
+    if (why) why.value = "";
     for (const l of gw.legs) {
       if (!isNum(l.entry) || l.entry <= 0) {
         const c = chainCell(l.expiry, l.strike, l.kind);
@@ -427,6 +429,27 @@
     return { sl_gd: Number.isFinite(sl) ? sl : null, target_gd: Number.isFinite(tg) && tg > 0 ? tg : null, trailing_sl: byId("gw-trail").checked };
   }
 
+  // What the gateway said when the trade was taken, kept with the trade for the journal.
+  function adviceNow(lv) {
+    const v = gw.verdict || {};
+    const n = v.numbers || {};
+    const p = gw.preview || {};
+    const out = { via: "gateway", sl_gd: lv.sl_gd, target_gd: lv.target_gd };
+    const why = byId("gw-why") ? byId("gw-why").value.trim() : "";
+    if (why) out.why = why;
+    if (v.error) out.verdict_error = String(v.error);
+    else if (typeof v.take === "boolean") {
+      out.take = v.take;
+      if (v.side) out.side = v.side;
+      for (const k of ["prob_profit", "prob_sl", "expected_value", "worst_case"]) if (isNum(n[k])) out[k] = n[k];
+      const rs = [].concat(v.breaches || [], v.reasons || []).filter((r) => typeof r === "string").slice(0, 5);
+      if (rs.length) out.reasons = rs;
+    }
+    if (isNum(p.sl_gd)) out.suggested_sl = p.sl_gd;
+    if (isNum(p.target_gd)) out.suggested_target = p.target_gd;
+    return out;
+  }
+
   async function executeSim() {
     const a = app();
     const lv = levelsNow();
@@ -442,7 +465,7 @@
         a.setNotice(`GTT placed in the simulator: ${gw.title} opens when the trigger is met.`);
       } else {
         await a.simlabCall({ action: "execute", title: gw.title, legs: gw.legs, source_mode: live ? "live" : "synthetic", unit_multiple: lotSize(),
-          live_mode: live, sl_gd: lv.sl_gd, target_gd: lv.target_gd, trailing_sl: lv.trailing_sl });
+          live_mode: live, sl_gd: lv.sl_gd, target_gd: lv.target_gd, trailing_sl: lv.trailing_sl, advice: adviceNow(lv) });
         a.setNotice(`${gw.title} is open in the simulator.`);
       }
       gw.busy = false;

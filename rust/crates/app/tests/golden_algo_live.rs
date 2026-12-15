@@ -301,7 +301,8 @@ fn compare(a: &Value, b: &Value, path: &str, out: &mut Vec<String>, worst: &mut 
         }
         (Value::Object(x), Value::Object(y)) => {
             let kx: Vec<&String> = x.keys().collect();
-            let ky: Vec<&String> = y.keys().collect();
+            // keys the Rust desk adds on top of the Python one (such as a leg's leg_spec) are not compared
+            let ky: Vec<&String> = y.keys().filter(|k| x.contains_key(*k) || !dcore::pyjson::is_extension_key(k)).collect();
             if kx != ky {
                 out.push(format!("{path}: keys python {kx:?} != rust {ky:?}"));
                 return;

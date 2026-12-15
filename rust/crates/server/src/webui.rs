@@ -132,6 +132,10 @@ pub trait Desk: Send + Sync + 'static {
     fn instrument_chart(&self, _query: &Query) -> DeskResult {
         Err(DeskError::bad("charts of other instruments are not available on this desk"))
     }
+    /// GET /data/journal?days=30: closed trades with the gateway's advice, and what they add up to.
+    fn journal(&self, _days: i64) -> DeskResult {
+        Err(DeskError::bad("the trade journal is not available on this desk"))
+    }
     fn algo_view(&self) -> DeskResult;
     /// GET /data/algo/report?sim=p5m: one profile book's full report (`sim` as given; the desk cuts it to 16
     /// characters, as DeskState.algo_report does).
@@ -377,6 +381,10 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             }
             "/data/instrument_chart" => return Ok((200, state.instrument_chart(&query)?)),
             "/data/algo" => return Ok((200, state.algo_view()?)),
+            "/data/journal" => {
+                let days = int_arg(first("days").unwrap_or("30"))?;
+                return Ok((200, state.journal(days)?));
+            }
             "/data/algo/report" => {
                 return Ok((200, state.algo_report(first("sim").unwrap_or(""))?));
             }

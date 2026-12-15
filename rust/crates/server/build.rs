@@ -8,7 +8,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::PathBuf;
 
-const FILES: [&str; 12] = [
+const FILES: [&str; 13] = [
     "index.html",
     "app.js",
     "style.css",
@@ -16,6 +16,7 @@ const FILES: [&str; 12] = [
     "footprint.js",
     "charts.js",
     "trade.js",
+    "journal.js",
     "lightweight-charts.js",
     "algo.js",
     "algo_report.html",

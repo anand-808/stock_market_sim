@@ -41,17 +41,100 @@ impl DeskState {
     // ---- notifications ---------------------------------------------------------------------
 
     pub fn notify_status_impl(&self) -> Value {
-        match self.notifier.lock().clone() {
+        let mut v = match self.notifier.lock().clone() {
             None => {
                 let labels: Map<String, Value> = CATEGORIES.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
                 json!({"configured": false, "labels": labels,
-                       "setup": "python -m optionselling.cli telegram-setup, then restart the desk"})
+                       "setup": "python -m optionselling.cli telegram-setup, then restart the desk",
+                       "setup_steps": "Make a bot with @BotFather in Telegram, send it any message, then paste its token here"})
             }
             Some(n) => n.status(),
+        };
+        if let Some(m) = v.as_object_mut() {
+            let file = self.notify_settings_file.lock().clone();
+            m.insert("saved_in_file".into(), json!(file.is_some()));
         }
+        v
+    }
+
+    /// A Telegram client for a setup from Settings (the fake in tests).
+    fn telegram_client(&self, token: &str) -> Result<misc::notify::TelegramClient, DeskError> {
+        let base = self.notify_base_url.lock().clone();
+        let made = match self.notify_transport.lock().clone() {
+            Some(t) => misc::notify::TelegramClient::with_transport(token, &base, 10.0, t),
+            None => misc::notify::TelegramClient::new(token, &base, 10.0),
+        };
+        made.map_err(|e| DeskError::bad(format!("the token did not work: {e}")))
+    }
+
+    /// Set Telegram up from Settings: check the token with Telegram, find the chat (the newest message sent to
+    /// the bot) unless one is given, save both in the owner-only settings file, send a confirmation and use it.
+    fn notify_setup(&self, body: &Value) -> Result<Value, DeskError> {
+        let token = body.get("token").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if token.is_empty() || token.len() > 200 || token.chars().any(char::is_whitespace) {
+            return Err(DeskError::bad("paste the bot token from @BotFather (it looks like 123456:ABC...)"));
+        }
+        let chat_given = body.get("chat_id").map(misc::util::py_str).unwrap_or_default().trim().to_string();
+        let chat_given = if chat_given == "None" { String::new() } else { chat_given };
+        if chat_given.len() > 40 || chat_given.chars().any(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '@')) {
+            return Err(DeskError::bad("the chat id is a number like 123456789 (or -100... for a group)"));
+        }
+        let wait = body.get("wait").and_then(Value::as_f64).unwrap_or(20.0).clamp(0.0, 45.0);
+        let client = self.telegram_client(&token)?;
+        let me = client.get_me().map_err(|e| DeskError::bad(format!("the token did not work: {e}")))?;
+        let bot = me.get("username").and_then(Value::as_str).unwrap_or("your bot").to_string();
+        let (chat, chat_name) = if !chat_given.is_empty() {
+            (chat_given, String::new())
+        } else {
+            match misc::notify::find_chat(&client, wait, &dcore::clock::monotonic) {
+                Ok(Some(found)) => (found.id, found.name),
+                Ok(None) => {
+                    return Err(DeskError::bad(format!(
+                        "no message reached @{bot} yet: open Telegram, send @{bot} any message, then press Connect again"
+                    )))
+                }
+                Err(e) => return Err(DeskError::bad(format!("could not read @{bot}'s messages: {e}"))),
+            }
+        };
+        let current: Vec<String> = match self.notifier.lock().clone() {
+            Some(n) => n.categories().into_iter().collect(),
+            None => misc::notify::default_on().into_iter().collect(),
+        };
+        let file = self.notify_settings_file.lock().clone().or_else(|| self.notify_default_file.lock().clone());
+        let path = misc::notify::save_telegram(&token, &chat, file.as_deref(), None, Some(&current))
+            .map_err(|e| DeskError::bad(e.to_string()))?;
+        let opts = misc::notify::NotifierOptions { prefix: "Option selling desk".into(), ..Default::default() };
+        let n = misc::notify::Notifier::new(client, &chat, Some(&current), opts).map_err(|e| DeskError::bad(e.to_string()))?;
+        let n = Arc::new(n);
+        n.send_now("notifications are on. You will get the kinds of alerts you pick in the desk's Settings here.")
+            .map_err(|e| DeskError::bad(format!("saved, but the confirmation message failed: {e}")))?;
+        self.set_notifier(Some(n), Some(path));
+        let mut v = self.notify_status_impl();
+        if let Some(m) = v.as_object_mut() {
+            m.insert("bot".into(), json!(bot));
+            if !chat_name.is_empty() {
+                m.insert("chat_name".into(), json!(chat_name));
+            }
+        }
+        Ok(v)
     }
 
     pub fn notify_action_impl(&self, body: &Value) -> Result<Value, DeskError> {
+        match body.get("action").and_then(Value::as_str) {
+            Some("setup") => return self.notify_setup(body),
+            Some("remove") => {
+                // stop sending and forget the bot: the settings file the desk uses is deleted
+                let file = self.notify_settings_file.lock().take();
+                self.set_notifier(None, None);
+                if let Some(f) = file {
+                    if f.exists() {
+                        std::fs::remove_file(&f).map_err(|e| DeskError::bad(format!("Telegram is off, but its settings file was not deleted: {e}")))?;
+                    }
+                }
+                return Ok(self.notify_status_impl());
+            }
+            _ => {}
+        }
         let Some(n) = self.notifier.lock().clone() else {
             return Err(DeskError::bad("Telegram is not set up: trade python -m optionselling.cli telegram-setup, then restart the desk"));
         };
@@ -68,7 +151,7 @@ impl DeskState {
                     misc::notify::save_categories(&cats, Some(&file), None).map_err(|e| DeskError::bad(e.to_string()))?;
                 }
             }
-            _ => return Err(DeskError::bad("action must be test or categories")),
+            _ => return Err(DeskError::bad("action must be setup, remove, test or categories")),
         }
         Ok(self.notify_status_impl())
     }

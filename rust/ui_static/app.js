@@ -2869,7 +2869,9 @@
     const pill = byId("notify-open");
     pill.textContent = st.configured ? "Telegram: on" : "Telegram: off";
     pill.classList.toggle("ok", !!st.configured);
-    byId("notify-setup").hidden = !!st.configured;
+    byId("notify-setup").hidden = !!st.configured && !ui.notifyChanging;
+    byId("notify-change").hidden = !st.configured || !!ui.notifyChanging;
+    byId("notify-remove").hidden = !st.configured;
     byId("notify-test").disabled = !st.configured;
     byId("notify-summary").textContent = st.configured
       ? "Chat " + st.chat + " · " + on + " of " + Object.keys(st.labels || {}).length + " kinds on · sent " + st.sent
@@ -2892,6 +2894,41 @@
       box.appendChild(row);
     }
     if (st.configured && st.last_error) notifyMessage("Last send failed: " + st.last_error, "err");
+  }
+
+  async function connectNotify() {
+    const token = byId("notify-token").value.trim();
+    const chat = byId("notify-chat").value.trim();
+    if (!token) { notifyMessage("Paste the bot token from @BotFather first.", "err"); return; }
+    const btn = byId("notify-connect");
+    btn.disabled = true;
+    notifyMessage(chat ? "Checking the bot with Telegram…" : "Checking the bot and looking for your message to it. This can take up to 20 seconds…");
+    try {
+      const st = await getJson("/data/notify", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "setup", token, chat_id: chat, wait: 20 }) });
+      byId("notify-token").value = "";
+      byId("notify-chat").value = "";
+      ui.notifyChanging = false;
+      drawNotify(st);
+      notifyMessage("Connected to @" + (st.bot || "your bot") + (st.chat_name ? " for " + st.chat_name : "")
+        + ". A confirmation is on its way to Telegram.", "ok");
+    } catch (e) {
+      notifyMessage("Not connected: " + e.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function removeNotify() {
+    if (!confirm("Stop Telegram messages and forget this bot on the desk?")) return;
+    try {
+      ui.notifyChanging = false;
+      drawNotify(await getJson("/data/notify", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "remove" }) }));
+      notifyMessage("Telegram is off. The saved token was deleted from the desk.", "ok");
+    } catch (e) {
+      notifyMessage(e.message, "err");
+    }
   }
 
   async function loadNotify() {
@@ -2919,10 +2956,21 @@
     byId("notify-close").focus();
   }
   function closeNotify() {
+    ui.notifyChanging = false;
+    byId("notify-token").value = "";
     byId("notify-modal-backdrop").hidden = true;
     byId("notify-open").focus();
   }
   byId("notify-open").addEventListener("click", openNotify);
+  byId("notify-connect").addEventListener("click", connectNotify);
+  byId("notify-token").addEventListener("keydown", (e) => { if (e.key === "Enter") connectNotify(); });
+  byId("notify-remove").addEventListener("click", removeNotify);
+  byId("notify-change").addEventListener("click", () => {
+    ui.notifyChanging = true;
+    byId("notify-setup").hidden = false;
+    byId("notify-change").hidden = true;
+    byId("notify-token").focus();
+  });
   byId("notify-close").addEventListener("click", closeNotify);
   byId("notify-done").addEventListener("click", closeNotify);
   document.addEventListener("keydown", (e) => {
@@ -2939,7 +2987,7 @@
     } catch (e) {
       notifyMessage("Not sent: " + e.message, "err");
     } finally {
-      btn.disabled = byId("notify-setup").hidden === false;
+      btn.disabled = !byId("notify-remove").hidden ? false : true;
     }
   });
   loadNotify();

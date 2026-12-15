@@ -84,6 +84,9 @@ impl Desk for DeskState {
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
     }
+    fn journal(&self, days: i64) -> DeskResult {
+        self.journal_impl(days)
+    }
     fn algo_report(&self, sim_id: &str) -> DeskResult {
         self.algo_report_impl(sim_id)
     }

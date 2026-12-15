@@ -171,6 +171,10 @@ pub struct SimPosition {
     /// to the version they were made on (exit_guard.rs)
     #[serde(default)]
     pub levels_version: i64,
+    /// What the order gateway advised when the trade was placed (take or avoid, its numbers, the suggested
+    /// levels) and why the trader took it: the trade journal reads it.
+    #[serde(default)]
+    pub advice: Option<Value>,
 }
 
 impl SimPosition {
@@ -657,6 +661,7 @@ impl SimulationSession {
             margin_required: margin_req,
             auto_exit_armed: true,
             levels_version: 0,
+            advice: None,
         };
         self.positions.push(pos);
         self.evaluate_levels();
@@ -1628,6 +1633,9 @@ impl SimulationSession {
             m.insert("legs".into(), Value::Array(leg_views));
             m.insert("archived".into(), json!(archived));
             m.insert("archived_on".into(), closed_on.map(|d| json!(dcore::clock::date_iso(d))).unwrap_or(Value::Null));
+            if let Some(a) = &pos.advice {
+                m.insert("advice".into(), a.clone());
+            }
             pos_views.push(Value::Object(m));
         }
 
@@ -1770,6 +1778,33 @@ impl SimulationSession {
     }
 
     /// The day a closed trade's last leg was exited (None while any leg is open, or with no exit time).
+    /// Keep the gateway's advice and the trader's reason with a trade (merged into what is there).
+    pub fn set_advice(&mut self, trade_id: &str, advice: Value) -> LabResult<()> {
+        let Value::Object(new) = advice else {
+            return Err(LabError::Value("advice must be an object".into()));
+        };
+        let pos = self
+            .positions
+            .iter_mut()
+            .find(|p| p.trade_id == trade_id)
+            .ok_or_else(|| LabError::Value(format!("Unknown trade {trade_id}")))?;
+        let mut m = match pos.advice.take() {
+            Some(Value::Object(m)) => m,
+            _ => Map::new(),
+        };
+        m.extend(new);
+        pos.advice = Some(Value::Object(m));
+        Ok(())
+    }
+
+    /// When the trade's last leg was exited.
+    pub fn closed_at(&self, pos: &SimPosition) -> Option<Dt> {
+        if pos.is_open() {
+            return None;
+        }
+        pos.legs.iter().filter_map(|l| l.exit_ts).max().map(|t| localize(t, &self.cfg))
+    }
+
     pub fn closed_on(&self, pos: &SimPosition) -> Option<NaiveDate> {
         if pos.is_open() || pos.legs.is_empty() {
             return None;

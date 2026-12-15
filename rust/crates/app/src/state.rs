@@ -231,8 +231,14 @@ pub struct DeskState {
     pub option_minutes: Arc<OptionMinutesAuto>,
     pub credit_shadow: Arc<CreditShadow>,
     pub(crate) credit_lock: Arc<Mutex<()>>,
-    pub(crate) notifier: Mutex<Option<Arc<Notifier>>>,
+    pub(crate) notifier: Arc<Mutex<Option<Arc<Notifier>>>>,
     pub(crate) notify_settings_file: Mutex<Option<PathBuf>>,
+    /// Telegram set up from Settings: the bot service's address (tests: a fake), the transport (None: the real
+    /// one), the file a new setup is saved in, and whether the journal listener is in place.
+    pub(crate) notify_base_url: Mutex<String>,
+    pub(crate) notify_transport: Mutex<Option<Arc<dyn misc::notify::Transport>>>,
+    pub(crate) notify_default_file: Mutex<Option<PathBuf>>,
+    pub(crate) notify_listening: std::sync::atomic::AtomicBool,
     pub(crate) track_replay: Arc<Mutex<Value>>,
     pub(crate) track_stop: Arc<AtomicBool>,
     pub(crate) background: AtomicBool,
@@ -365,8 +371,12 @@ impl DeskState {
             wall,
             feed_factory: o.feed_factory.clone().unwrap_or_else(default_feed_factory),
             groww_factory: o.groww_factory.clone().unwrap_or_else(default_groww_factory),
-            notifier: Mutex::new(None),
+            notifier: Arc::new(Mutex::new(None)),
             notify_settings_file: Mutex::new(None),
+            notify_base_url: Mutex::new(misc::notify::TELEGRAM_BASE.to_string()),
+            notify_transport: Mutex::new(None),
+            notify_default_file: Mutex::new(None),
+            notify_listening: std::sync::atomic::AtomicBool::new(false),
             track_replay: Arc::new(Mutex::new(json!({"state": "idle", "done": 0, "total": 0, "written": 0}))),
             track_stop: Arc::new(AtomicBool::new(false)),
             background: AtomicBool::new(false),
@@ -454,14 +464,27 @@ impl DeskState {
     /// Send journal records (trades, alerts, news, generator) and desk events to Telegram.
     pub fn set_notifier(&self, notifier: Option<Arc<Notifier>>, settings_file: Option<PathBuf>) {
         *self.notify_settings_file.lock() = settings_file;
-        if let Some(n) = &notifier {
-            let listen = misc::notify::journal_listener(n.clone());
+        if notifier.is_some() && !self.notify_listening.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            // One listener for the desk's life: it sends through whichever notifier is set now, so Telegram can be
+            // set up, changed or removed from Settings without a restart.
+            let slot = self.notifier.clone();
             self.inner.lock().sim.listeners.push(Box::new(move |r: &Value| {
-                listen(r);
+                let n = slot.lock().clone();
+                if let Some(n) = n {
+                    misc::notify::journal_listener(n)(r);
+                }
                 Ok(())
             }));
         }
         *self.notifier.lock() = notifier;
+    }
+
+    /// Where Telegram set up from Settings goes: the bot service's address, the file it is saved in, and (tests)
+    /// the transport that stands for Telegram.
+    pub fn set_notify_setup(&self, base_url: &str, default_file: Option<PathBuf>, transport: Option<Arc<dyn misc::notify::Transport>>) {
+        *self.notify_base_url.lock() = base_url.to_string();
+        *self.notify_default_file.lock() = default_file;
+        *self.notify_transport.lock() = transport;
     }
 
     pub fn notify_text(&self, category: &str, text: &str, key: Option<&str>, cooldown: Option<f64>) {

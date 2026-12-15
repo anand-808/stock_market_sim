@@ -8,7 +8,7 @@
   // Redraw without moving what you are looking at (keepPlace in app.js, loaded first).
   const placeKept = (fn) => (window.deskKeepPlace ? window.deskKeepPlace(fn) : fn)();
   const PAGES = {
-    today: "Today", market: "Market", strategies: "Strategies", positions: "Paper trader", simulation: "Simulation",
+    today: "Today", market: "Market", strategies: "Strategies", positions: "Journal", simulation: "Simulation",
     models: "Models", charts: "Charts", algo: "Algo",
     orders: "Groww orders", footprint: "Footprint", opening: "Opening model", news: "News", settings: "Settings",
   };

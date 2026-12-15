@@ -2533,7 +2533,11 @@ fn card(r: &Row) -> PyResult<Value> {
             json!({"leg": format!("{}{} {}{} {}", if q > 0.0 { "+" } else { "-" }, (q as i64).abs(), gf(g, "x") as i64,
                                    g.get("k").and_then(|v| v.as_str()).unwrap_or(""), e.get(5..).unwrap_or("")),
                    "in": fnum(py_round(gf(g, "in"), 2)),
-                   "now": match g.get("now") { Some(v) if !v.is_null() => fnum(py_round(v.as_f64().unwrap_or(f64::NAN), 2)), _ => Value::Null }})
+                   "now": match g.get("now") { Some(v) if !v.is_null() => fnum(py_round(v.as_f64().unwrap_or(f64::NAN), 2)), _ => Value::Null },
+                   // the leg as the order gateway takes it, to copy the trade to Groww or the simulator
+                   "leg_spec": {"kind": if g.get("k").and_then(|v| v.as_str()) == Some("CE") { "U" } else { "L" },
+                                "side": if q > 0.0 { "direct" } else { "inverse" }, "strike": g.get("x"), "expiry": e,
+                                "qty": (q as i64).abs()}})
         })
         .collect();
     let round_int = |k: &str| json!(py_round_int(rf0(r, k)));

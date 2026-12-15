@@ -256,6 +256,10 @@ pub const RUST_EXTENSION_KEYS: &[&str] = &[
     "position_curves",
     "exit_gtts",
     "exit_gtt_seq",
+    "advice",
+    "leg_spec",
+    "saved_in_file",
+    "setup_steps",
 ];
 
 /// Whether `key` is one of the Rust-only extension keys.
