@@ -271,7 +271,15 @@ impl ChartBars {
             let stale = is_today && clock - *self.today_fetched.lock() > TODAY_REFRESH_SECONDS;
             let retry = !is_today
                 && clock - self.past_tried.lock().get(&day).copied().unwrap_or(-PAST_RETRY_SECONDS) >= PAST_RETRY_SECONDS;
-            if (have.len() as i64) < self.full_day && (stale || retry) {
+            // a past day is complete a few bars short of the session; today every minute up to the close is wanted
+            // (stopping at FULL_DAY froze the live bars at 15:24)
+            let wanted_bars = if is_today {
+                let (lo, hi) = self.window(day);
+                (hi - lo).div_euclid(60 * self.interval)
+            } else {
+                self.full_day
+            };
+            if (have.len() as i64) < wanted_bars && (stale || retry) {
                 if is_today {
                     *self.today_fetched.lock() = clock;
                 }

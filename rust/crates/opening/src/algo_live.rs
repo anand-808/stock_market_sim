@@ -148,6 +148,10 @@ pub fn piece_name(piece: &str) -> &'static str {
     }
 }
 
+fn over_risk(risk: f64, share: f64) -> String {
+    format!("one lot would risk Rs {}, over the Rs {} ({}%) limit", fmt(risk, ",.0f"), fmt(share * CAPITAL, ",.0f"), format_g(share * 100.0))
+}
+
 /// `MODES[mode]`: the instruments a mode allows (None: all). Err for an unknown mode (Python's KeyError).
 pub fn mode_allows(mode: &str) -> Result<Option<&'static [&'static str]>, PyErr> {
     Ok(match mode {
@@ -186,14 +190,33 @@ impl Sim {
 const PIECES: [&str; 3] = ["intraday", "btst", "multiday"];
 
 /// The golden tests replay sessions recorded from the Python desk, which sized Profile 5 like the other
-/// profiles (margin and capital checks within its own Rs 2.5 lakh): they switch this on to compare like for like.
+/// profiles (margin and capital checks within its own Rs 2.5 lakh), held a BTST to 2% risk, looked at a multi-day
+/// position's profit target only at the close and let options go to zero: they switch this on to compare like for like.
 pub static PYTHON_SIZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn python_rules() -> bool {
+    PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A BTST is sized at 2% of capital like every overnight trade, but one lot may risk up to this share (the user's
+/// choice of 15 Dec 2026: in a wide market one lot never fits 2%).
+pub const BTST_ONE_LOT_RISK: f64 = 0.03;
+
+/// No exit waits for an option to go below this price, and no bought-back option is booked below it.
+pub const MIN_EXIT_PRICE: f64 = 1.0;
+
+const ONE_RUPEE_WHY: &str = "Every option in the position was worth Rs 1 or less: nothing left to wait for.";
+
+/// The position has nothing left to wait for: every option in it is worth Rs 1 or less.
+fn all_at_one_rupee(legs: &[Map<String, Value>]) -> bool {
+    !python_rules() && !legs.is_empty() && legs.iter().all(|g| gf(g, "now") <= MIN_EXIT_PRICE)
+}
 
 /// Whether this book belongs to a profile whose books are independent (Profile 5): each book has its own
 /// Rs 2.5 lakh, sizes every trade at the risk per trade with at least one lot, and is never held back by margin,
 /// by its capital in use or by any other book (another model's open positions included).
 pub fn is_independent(s: &Sim) -> bool {
-    !PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed)
+    !python_rules()
         && !s.user_limits
         && s.per_day.is_none()
         && PROFILES
@@ -349,6 +372,9 @@ pub fn rules_text(s: &Sim) -> String {
             plural(per_day),
             s.md_open.map(|m| m.to_string()).unwrap_or_else(|| "None".into())
         ));
+        if !python_rules() {
+            parts.push(format!("risk per trade 2%, one BTST lot up to {}%", format_g(BTST_ONE_LOT_RISK * 100.0)));
+        }
     } else if is_independent(s) {
         parts.push(
             "independent book: its own Rs 2.5 lakh, sized at 2% risk per trade (at least 1 lot), no margin or capital checks, not affected by any other book"
@@ -1863,7 +1889,7 @@ impl LiveSims {
         Ok(opened)
     }
 
-    fn size(&self, s: &Sim, c: &Cand, v: &Variant, ctx: &Ctx) -> PyResult<(i64, String)> {
+    pub fn size(&self, s: &Sim, c: &Cand, v: &Variant, ctx: &Ctx) -> PyResult<(i64, String)> {
         if is_independent(s) {
             // An independent book (Profile 5) takes every trade its model picks: 2% of its own capital at risk,
             // never less than one lot, and no margin, capital-in-use or risk-book refusals.
@@ -1905,11 +1931,26 @@ impl LiveSims {
             lots = book.lots(&plans[0]);
         } else if c.piece == "btst" || c.piece == "btst2" {
             lots = if v.risk > 0.0 { floordiv(0.02 * CAPITAL, v.risk) } else { 0 };
+            if lots < 1 && !python_rules() && v.risk > 0.0 {
+                if v.risk > BTST_ONE_LOT_RISK * CAPITAL {
+                    return Ok((0, over_risk(v.risk, BTST_ONE_LOT_RISK)));
+                }
+                lots = 1;
+            }
             lots = lots.min(floordiv(CAPITAL, py_max(v.margin, 1.0)));
         } else {
             lots = if v.risk > 0.0 { floordiv(0.02 * CAPITAL, v.risk) } else { 0 };
+            if lots < 1 && !python_rules() && v.risk > 0.0 {
+                return Ok((0, over_risk(v.risk, 0.02)));
+            }
             if lots as f64 * v.margin + used > CAPITAL && v.margin > 0.0 {
                 lots = floordiv(CAPITAL - used, v.margin);
+                if lots < 1 && !python_rules() {
+                    return Ok((0, format!(
+                        "one lot needs Rs {} of margin and Rs {} of the Rs {} is free",
+                        fmt(v.margin, ",.0f"), fmt(py_max(CAPITAL - used, 0.0), ",.0f"), fmt(CAPITAL, ",.0f")
+                    )));
+                }
             }
         }
         if lots < 1 {
@@ -2208,12 +2249,23 @@ impl LiveSims {
                         fmt0(v),
                         if armed { "stop at cost (moved there after a close at +1.5R)".to_string() } else { format!("stop of Rs {}", fmt0(floor)) }
                     );
+                } else if !python_rules() && v >= rf(pos, "pnl_target").unwrap_or(f64::NAN) {
+                    reason = Some("target");
+                    why = format!(
+                        "The position's P and L at the mid, Rs {}, reached its target of Rs {}.",
+                        fmt0(v),
+                        fmt0(rf(pos, "pnl_target").unwrap_or(f64::NAN))
+                    );
                 } else if ctx.now.time() >= close_step() && ri(pos, "entry_ts").unwrap_or(0) < ctx.at(ctx.today, close_step()) {
                     let expiry = dcore::clock::parse_date(rs(pos, "expiry")).ok_or_else(|| PyErr::value(format!("Invalid isoformat string: {}", py_repr_str(rs(pos, "expiry")))))?;
                     let pt = rf(pos, "pnl_target").unwrap_or(f64::NAN);
                     if ctx.today >= expiry {
                         reason = Some("expiry");
-                        why = "Expiry day: closed at the close.".into();
+                        why = if python_rules() {
+                            "Expiry day: closed at the close.".into()
+                        } else {
+                            "Time exit on expiry day: neither the target nor the stop was reached.".into()
+                        };
                     } else if v >= pt {
                         reason = Some("target");
                         why = format!("At the close the P and L, Rs {}, was at or above the target of Rs {}.", fmt0(v), fmt0(pt));
@@ -2222,6 +2274,10 @@ impl LiveSims {
                     }
                 }
             }
+        }
+        if reason.is_none() && v.is_some() && all_at_one_rupee(&legs) {
+            reason = Some("one_rupee");
+            why = ONE_RUPEE_WHY.into();
         }
         if reason.is_none() && now_ts >= ri(pos, "last_ts").unwrap_or(0) {
             reason = Some(if kind == "strategy" { "expiry" } else { "time" });
@@ -2245,21 +2301,34 @@ impl LiveSims {
         let stop_fill = matches!(reason, "stop" | "trail" | "premium_stop" | "breakeven");
         let (gross, costs);
         if kind == "strategy" {
-            let v_exit = self.value(&mut legs, ctx, reason == "expiry");
-            gross = match v_exit {
-                Some(x) if x != 0.0 => x,
-                _ => v,
-            };
             costs = rf0(pos, "costs_in");
-            for g in legs.iter_mut() {
-                let now = g.get("now").cloned().unwrap_or(Value::Null);
-                g.insert("out".into(), now);
+            if python_rules() {
+                let v_exit = self.value(&mut legs, ctx, reason == "expiry");
+                gross = match v_exit {
+                    Some(x) if x != 0.0 => x,
+                    _ => v,
+                };
+                for g in legs.iter_mut() {
+                    let now = g.get("now").cloned().unwrap_or(Value::Null);
+                    g.insert("out".into(), now);
+                }
+            } else {
+                // the mids `v` was read at; a sold option is never bought back below Rs 1
+                let mut gr = 0.0;
+                for g in legs.iter_mut() {
+                    let q = gf(g, "q");
+                    let out = if q < 0.0 { py_max(gf(g, "now"), MIN_EXIT_PRICE) } else { gf(g, "now") };
+                    g.insert("out".into(), fnum(out));
+                    gr += q * (out - gf(g, "in"));
+                }
+                gross = gr;
             }
         } else {
             let (mut gr, mut co) = (0.0, 0.0);
             for g in legs.iter_mut() {
                 let q = gf(g, "q");
-                let out = DEFAULT_SLIPPAGE.fill(py_max(gf(g, "now"), 0.05), q < 0.0, stop_fill);
+                let least = if q < 0.0 && !python_rules() { MIN_EXIT_PRICE } else { 0.05 };
+                let out = DEFAULT_SLIPPAGE.fill(py_max(gf(g, "now"), least), q < 0.0, stop_fill);
                 g.insert("out".into(), fnum(out));
                 gr += q * (out - gf(g, "in"));
                 co += DEFAULT_CHARGES.round_trip(gf(g, "in"), out, q.abs(), q > 0.0);
@@ -2359,13 +2428,21 @@ impl LiveSims {
                 why = format!("The position's P and L at the mid, Rs {}, at {hms} reached its {r} of Rs {}.", fmt0(v), fmt0(lvl));
             }
         } else if kind == "strategy" {
-            // stops during the day; the target and expiry wait for the close
+            // the stop and the target; the time exit and the move to cost wait for the close
             let armed = rt(pos, "armed");
             let floor = if armed { 0.0 } else { rf(pos, "pnl_stop").unwrap_or(f64::NAN) };
             if v <= floor {
                 reason = Some(if armed { "breakeven" } else { "stop" });
                 why = format!("The position's P and L at the mid, Rs {}, at {hms} fell to its stop of Rs {}.", fmt0(v), fmt0(floor));
+            } else if !python_rules() && v >= rf(pos, "pnl_target").unwrap_or(f64::NAN) {
+                reason = Some("target");
+                let pt = rf(pos, "pnl_target").unwrap_or(f64::NAN);
+                why = format!("The position's P and L at the mid, Rs {}, at {hms} reached its target of Rs {}.", fmt0(v), fmt0(pt));
             }
+        }
+        if reason.is_none() && all_at_one_rupee(&legs) {
+            reason = Some("one_rupee");
+            why = ONE_RUPEE_WHY.into();
         }
         let (mfe, mae) = (py_max(rf0(pos, "mfe"), v), py_min(rf0(pos, "mae"), v));
         let Some(r) = reason else {

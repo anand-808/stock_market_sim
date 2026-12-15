@@ -404,3 +404,20 @@ Telegram gets one line per book in the 15:35 report.
   use Nifty's 65 lot (the desk's default unit_multiple is still 75).
 * 14 Dec 2026: BTST v2 (entry 15:00-15:30, out by 09:30; last hour, 4-hour zones, Fibonacci, global/events/crisis,
   streaks) tested and deployed as separate live books (p2v2, p3v2, p4v2, p5v). Results in BTST_V2_RESULTS.md.
+
+## 15 Dec 2026: exits and BTST risk after the first two live days
+
+- Multi-day positions now take their profit target and stop on the position's P and L all day (minute step and half-minute
+  check); the expiry-day close is the time exit when neither was reached. Until now the target was looked at only at 15:28
+  (the backtest's rule), so the strangle of 14 Dec ran past its Rs 3,250 target to expiry.
+- No position waits for options below Rs 1: it closes when every option in it is at Rs 1 or less, and a sold option is never
+  booked as bought back below Rs 1.
+- Test of the change (`python tools/run_multiday_exit_test.py`, same trades, minute path on the estimator): the all-day target
+  wins more often but made less. Profiles 2 and 4's setting: 2021-25 Rs 2,13,104 -> 1,47,824, 2026 to 7 Aug 29,513 -> 744,
+  test -4,514 -> -8,184; deepest fall 2021-25 -60,455 -> -45,237. Changed anyway at the user's request. The models are still
+  trained on results with the close-only target.
+- BTST: sized at 2%, but one lot may risk up to 3% (Rs 7,500). BTST v2 2020-25 Rs 7,68,214 -> 8,75,807 (deepest fall -96,413 ->
+  -60,743), 2026 to 7 Aug -28,090 -> 85,673, test 9,719 -> 41,793. The first BTST model: 5,52,445 -> 6,52,718, -29,379 ->
+  -66,760, 3,929 -> 10,979. Up to 4% added 22 v2 trades that lost Rs 28,053 together.
+- Live bars no longer stop at 15:24 (FULL_DAY, 370 bars, counted as a complete day for today too): the 15:25 BTST v2 slot and
+  the multi-day "close" slot run.

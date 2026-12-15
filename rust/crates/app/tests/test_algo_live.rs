@@ -458,3 +458,126 @@ fn test_profile_5_books_are_independent() {
         assert!(!al::is_independent(s), "{} should keep its limits", s.id);
     }
 }
+
+/// A sold strangle (65 each side at 33 and 35) like the one of 14 Dec 2026, held to the first expiry.
+fn open_strangle(mk: &Market, sims: &LiveSims) -> serde_json::Map<String, Value> {
+    let (pos, _) = open_test_call(mk, sims);
+    let e = dcore::clock::date_iso(day() + Duration::days(1));
+    let legs = json!([
+        {"q": -65, "k": "CE", "x": 26200.0, "e": e, "in": 33.0, "mid0": 33.0, "mult": 65},
+        {"q": -65, "k": "PE", "x": 25700.0, "e": e, "in": 35.0, "mid0": 35.0, "mult": 65}
+    ]);
+    let last = combine(day() + Duration::days(1), t(15, 28), &Settings::default()).timestamp();
+    sims.conn
+        .lock()
+        .execute(
+            "UPDATE live_trades SET kind = 'strategy', piece = 'multiday', style = 'multiday', legs = ?, expiry = ?, \
+             risk = 1625, pnl_stop = -1625, pnl_target = 3250, prem_stop = NULL, costs_in = 100, last_ts = ? WHERE id = ?",
+            rusqlite::params![legs.to_string(), e, last, pos["id"].as_i64().unwrap()],
+        )
+        .unwrap();
+    sims.rows("id = ?", &[pos["id"].clone()]).unwrap().remove(0)
+}
+
+/// The open trades checked at `now` with the call at `ce` and the put at `pe`: every half minute or the minute step.
+fn check_at(mk: &Market, sims: &LiveSims, now: NaiveDateTime, ce: f64, pe: f64, minute: bool) -> Option<serde_json::Map<String, Value>> {
+    let cfg = Settings::default();
+    let hol = Holidays::default();
+    let quote = move |_: NaiveDate, _: f64, c: bool| {
+        let p = if c { ce } else { pe };
+        Some(Quote { mid: p, bid: p, ask: p })
+    };
+    if !minute {
+        return al::exit_check(sims, &localize_naive(now, &cfg), 25950.0, None, &quote, Some(&mk.est), Some(&mk.clock), &hol, &cfg)
+            .unwrap()
+            .pop();
+    }
+    let m1 = cut(&mk.m1, now);
+    let ctx = Ctx::new(
+        localize_naive(now, &cfg), Some(&m1), None, m1.len() - 1, 25950.0, &quote, None, None, Some(&mk.est), Some(&mk.clock), None,
+        &mk.rows, &[], &hol, &cfg, &[],
+    );
+    let row = sims.rows("status = 'open'", &[]).unwrap().pop()?;
+    sims.manage(&row, &ctx).unwrap()
+}
+
+#[test]
+fn test_multiday_takes_its_profit_target_during_the_day() {
+    let mk = &*MARKET;
+    for minute in [false, true] {
+        let sims = new_sims();
+        let pos = open_strangle(mk, &sims);
+        let at = day().and_time(t(11, 0));
+        assert!(check_at(mk, &sims, at, 10.0, 9.0, minute).is_none()); // Rs 3,185: not yet
+        let got = check_at(mk, &sims, at, 9.0, 8.0, minute).expect("out at the target"); // Rs 3,315
+        assert_eq!(got["reason"], "target");
+        let row = sims.rows("id = ?", &[pos["id"].clone()]).unwrap().remove(0);
+        assert!((row["gross"].as_f64().unwrap() - 3315.0).abs() < 1e-6 && (row["net"].as_f64().unwrap() - 3215.0).abs() < 1e-6);
+        assert!(row["why_out"].as_str().unwrap().contains("reached its target of Rs 3,250"));
+    }
+}
+
+#[test]
+fn test_time_exit_only_when_neither_level_was_reached() {
+    let mk = &*MARKET;
+    let sims = new_sims();
+    open_strangle(mk, &sims);
+    let tue = day() + Duration::days(1);
+    assert!(check_at(mk, &sims, tue.and_time(t(15, 27)), 20.0, 15.0, true).is_none());
+    let got = check_at(mk, &sims, tue.and_time(t(15, 28)), 20.0, 15.0, true).expect("out at the close");
+    assert_eq!(got["reason"], "expiry");
+    assert!((got["net"].as_f64().unwrap() - (33.0 * 65.0 - 100.0)).abs() < 1e-6); // at the mids, not at zero
+}
+
+#[test]
+fn test_no_option_is_held_below_one_rupee() {
+    let mk = &*MARKET;
+    for minute in [false, true] {
+        let sims = new_sims();
+        let pos = open_strangle(mk, &sims);
+        // a target out of reach, so only the Rs 1 rule can close it
+        sims.conn.lock().execute("UPDATE live_trades SET pnl_target = 4400", []).unwrap();
+        let at = day().and_time(t(11, 0));
+        assert!(check_at(mk, &sims, at, 0.4, 6.0, minute).is_none()); // one side still has value: the basket goes on
+        let got = check_at(mk, &sims, at, 0.4, 1.0, minute).expect("out at Rs 1");
+        assert_eq!(got["reason"], "one_rupee");
+        let row = sims.rows("id = ?", &[pos["id"].clone()]).unwrap().remove(0);
+        assert!(leg_list(&row).iter().all(|g| g["out"].as_f64().unwrap() == 1.0)); // never booked below Rs 1
+        assert!((row["gross"].as_f64().unwrap() - 66.0 * 65.0).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn test_one_btst_lot_may_risk_three_percent() {
+    let mk = &*MARKET;
+    let book = |risk: f64| {
+        let mut sims = new_sims();
+        let mut models = Models::new(Some(Arc::new(DeskRankKit)));
+        models.btst2 = Some(Arc::new(FakeV2(["side", "risk_pct"].iter().map(|s| s.to_string()).collect())));
+        sims.models = Some(models);
+        let cfg = Settings::default();
+        let now = day().and_time(t(15, 1));
+        let m1 = cut(&mk.m1, now);
+        let spot = m1.c[m1.len() - 1];
+        let (frame, quotes, expiries) = chain(mk, now, spot);
+        let quote = move |e: NaiveDate, k: f64, c: bool| quotes.get(&(e, k.to_bits(), c)).copied();
+        let hol = Holidays::default();
+        let ctx = Ctx::new(
+            localize_naive(now, &cfg), Some(&m1), None, m1.len() - 1, spot, &quote, Some(&expiries), Some(frame), Some(&mk.est),
+            Some(&mk.clock), None, &mk.rows, &[], &hol, &cfg, &[],
+        );
+        let (e, tau) = ctx.expiry(1.0).unwrap();
+        let mut v = al::directional_variants(&ctx, 1, 40.0, e, tau).into_iter().find(|x| x.inst == "sell").unwrap();
+        v.risk = risk;
+        let c = Cand {
+            rule: "btst".into(), side: 1, style: "btst".into(), stop_atr: 0.5, atr: 80.0, piece: "btst", variants: vec![],
+            last_ts: ctx.at(day(), t(15, 15)), slot: None,
+        };
+        let p2 = al::sims().into_iter().find(|s| s.id == "p2").unwrap();
+        sims.size(&p2, &c, &v, &ctx).unwrap()
+    };
+    assert!((1..=2).contains(&book(2400.0).0)); // sized at 2%: two lots when the margin allows, never three
+    assert_eq!(book(5600.0), (1, String::new())); // over 2%, within 3%: one lot
+    let (lots, why) = book(7600.0);
+    assert!(lots == 0 && why == "one lot would risk Rs 7,600, over the Rs 7,500 (3%) limit", "{why}");
+}

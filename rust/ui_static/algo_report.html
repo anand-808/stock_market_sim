@@ -150,7 +150,7 @@ const kk = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + (Math.abs(v) >= 1000 ? (M
 const PN = {btst: "BTST model", multiday: "Multi-day model", intraday: "Intraday model"};
 const STYLE = {intraday: "Intraday", btst: "Next-day hold", swing: "Multi-day hold", neutral: "Condor / butterfly to expiry", multiday: "Multi-day"};
 const EXIT = {stop: "Stop hit", target: "Target hit", trail: "Trailing stop", time: "Time exit", breakeven: "Stop at cost",
-  expiry: "Held to expiry", premium_stop: "Premium stop"};
+  expiry: "Time exit (expiry day)", premium_stop: "Premium stop", one_rupee: "Out at ₹1"};
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const fd = (d) => { if (!d) return "—"; const [y, m, dd] = d.slice(0, 10).split("-"); return `${+dd} ${MON[+m - 1]}${d.length > 10 ? " " + d.slice(11, 16) : ""}`; };
 const SIM = new URLSearchParams(location.search).get("sim") || "p1";

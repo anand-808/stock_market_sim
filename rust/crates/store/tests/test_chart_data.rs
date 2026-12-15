@@ -185,3 +185,40 @@ fn series_keeps_complete_days_and_backs_off_short_ones() {
     let calls = feed.calls.lock();
     assert!(calls.contains(&short) && !calls.contains(&full));
 }
+
+/// Every minute of the asked day up to the clock.
+struct LiveCandles {
+    cfg: dcore::Settings,
+    now: Arc<Mutex<i64>>,
+}
+
+impl BrokerGet for LiveCandles {
+    fn get_json(&self, _path: &str, params: &[(&str, String)], _timeout: f64) -> Result<Value, String> {
+        let start: i64 = params.iter().find(|(k, _)| *k == "start_time").unwrap().1.parse().unwrap();
+        let day = chrono::DateTime::from_timestamp(start / 1000, 0).unwrap().with_timezone(&dcore::clock::market_zone(&self.cfg)).date_naive();
+        let (lo, hi) = (session_bounds(day, &self.cfg).0.timestamp(), session_bounds(day, &self.cfg).1.timestamp());
+        let until = hi.min(*self.now.lock());
+        let rows: Vec<Value> = (lo..until).step_by(60).map(|ts| json!({"ts": ts, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0})).collect();
+        Ok(json!({"data": {"NIDX_40000001": {"candles": rows}}}))
+    }
+}
+
+#[test]
+fn todays_bars_run_to_the_close() {
+    // On 14 and 15 Dec 2026 the live bars stopped at 15:24 (FULL_DAY bars counted as a complete day).
+    let cfg = cfg();
+    let shared = Arc::new(Mutex::new(Connection::open_in_memory().unwrap()));
+    let at = Arc::new(Mutex::new(0));
+    let feed = Arc::new(LiveCandles { cfg: cfg.clone(), now: at.clone() });
+    let getter: FeedGetter = Box::new(move || Some(feed.clone() as Arc<dyn BrokerGet + Send + Sync>));
+    let clock = Arc::new(Mutex::new(1000.0));
+    let c2 = clock.clone();
+    let bars = ChartBars::nifty(shared, getter, &cfg, Default::default()).unwrap().with_clock(move || *c2.lock());
+    for (h, m) in [(15, 20), (15, 25), (15, 26), (15, 28), (15, 30)] {
+        let now = at_day(d(2026, 12, 11), h, m, 5);
+        *at.lock() = now.timestamp();
+        *clock.lock() += 60.0;
+        let (got, _) = bars.series(1, Some(&now)).unwrap();
+        assert_eq!(got.last().unwrap().ts, at_day(d(2026, 12, 11), h, m, 0).timestamp() - if (h, m) == (15, 30) { 60 } else { 0 });
+    }
+}
