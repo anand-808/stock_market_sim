@@ -1643,6 +1643,7 @@ impl LiveSims {
         {
             let c = conn.lock();
             c.execute_batch(SCHEMA)?;
+            dcore::fills::ensure_schema(&c)?;
             let have: BTreeSet<String> = {
                 let mut st = c.prepare("PRAGMA table_info(live_trades)")?;
                 let names = st.query_map([], |r| r.get::<_, String>(1))?;
@@ -2145,7 +2146,71 @@ impl LiveSims {
             conn.last_insert_rowid()
         };
         row.insert("id".into(), json!(id));
+        let stored: Vec<Map<String, Value>> = v.legs.iter().filter_map(|g| g.stored(lots).as_object().cloned()).collect();
+        self.record_fills(&s.id, id, "entry", c.piece, &stored, "mid0", "in", false, ctx);
         Ok(row)
+    }
+
+    /// Fill tracking (`dcore::fills`): one record per leg, the price the decision used (`expected_key`) against the
+    /// price booked (`filled_key`), with the chain's bid and ask now. A leg's order is a buy when it adds to the
+    /// leg's quantity (`q` > 0 on entry, `q` < 0 on exit). Never fails the trade.
+    #[allow(clippy::too_many_arguments)]
+    fn record_fills(
+        &self,
+        book: &str,
+        trade: i64,
+        phase: &str,
+        reason: &str,
+        legs: &[Map<String, Value>],
+        expected_key: &str,
+        filled_key: &str,
+        stop: bool,
+        ctx: &Ctx,
+    ) {
+        let underlying = dcore::underlyings::active().key.to_string();
+        let mut fills = Vec::with_capacity(legs.len());
+        for g in legs {
+            let q = gf(g, "q");
+            let filled = gf(g, filled_key);
+            if !q.is_finite() || q == 0.0 || !filled.is_finite() {
+                continue;
+            }
+            let side: i64 = if (q > 0.0) == (phase == "entry") { 1 } else { -1 };
+            let kind = g.get("k").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let expiry = g.get("e").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let strike = gf(g, "x");
+            let live = dcore::clock::parse_date(&expiry).filter(|e| *e >= ctx.today);
+            let quote = live.and_then(|e| (ctx.quote)(e, strike, kind == "CE"));
+            let (mid, bid, ask) = match quote {
+                Some(q) => (q.mid, q.bid, q.ask),
+                None => (f64::NAN, f64::NAN, f64::NAN),
+            };
+            let expected = gf(g, expected_key);
+            fills.push(dcore::fills::Fill {
+                ts: ctx.now.timestamp(),
+                underlying: underlying.clone(),
+                book: book.to_string(),
+                source: dcore::fills::PAPER.to_string(),
+                trade: trade.to_string(),
+                phase: phase.to_string(),
+                reason: reason.to_string(),
+                kind,
+                strike,
+                expiry,
+                side,
+                qty: q.abs().round() as i64,
+                expected,
+                mid,
+                bid,
+                ask,
+                filled,
+                model_slip: (filled - expected) * side as f64,
+                stop,
+            });
+        }
+        if !fills.is_empty() {
+            dcore::fills::record_or_log(&self.conn.lock(), &fills);
+        }
     }
 
     // -- exits
@@ -2411,6 +2476,8 @@ impl LiveSims {
             if stop_fill { " with stop slippage" } else { "" },
             fmt(ctx.spot, ",.1f")
         );
+        let trade = pos.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+        self.record_fills(rs(pos, "sim"), trade, "exit", reason, &legs, "now", "out", stop_fill, ctx);
         let legs_json = py_dumps(&Value::Array(legs.into_iter().map(Value::Object).collect()), None);
         let mfe = py_max(rf0(pos, "mfe"), gross);
         let mae = py_min(rf0(pos, "mae"), gross);

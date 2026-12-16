@@ -255,6 +255,11 @@ impl DeskState {
         if let Err(e) = self.exit_guard_beat(now_wall) {
             log::error!("exit guard hand-off failed: {e}");
         }
+        // fill tracking: SimLab's fills since the last beat go to the desk's database
+        let fills = self.inner.lock().simlab.take_fills();
+        if !fills.is_empty() {
+            dcore::fills::record_or_log(&self.store.conn(), &fills);
+        }
         // a quiet instrument's last footprint bar is saved once its minute is over
         self.footprint.flush_closed(&misc::footprint::Stamp::aware(&self.now()), 5);
         let me = self.arc();

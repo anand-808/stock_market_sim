@@ -1,0 +1,167 @@
+{
+ "name": "Multi-day v2 (Profiles 2 and 4 at bar 0.31; Profiles 5 and 3 alongside)",
+ "reviewed": "2026-12-16 12:29",
+ "verdict": "fail",
+ "counts": {
+  "pass": 0,
+  "warn": 1,
+  "fail": 2,
+  "missing": 13
+ },
+ "trades": 0,
+ "fill_trades": 0,
+ "capital": 250000.0,
+ "acceptable_fall": 25000.0,
+ "acceptable_fall_note": "stand-in: the desk's pause at a fall of 10% of the Rs 2.5 lakh capital, until the acceptable day and month losses are set",
+ "periods": {
+  "choose": [
+   "2021-01-01",
+   "2025-12-31"
+  ],
+  "test": [
+   "2026-08-10",
+   "2026-12-11"
+  ]
+ },
+ "notes": [
+  "The trade lists are on the laptop (data/lab/multiday): run `python tools/run_multiday_tune.py export` there, then this with --trades, for the concentration, bootstrap and fill checks.",
+  "Profiles 2 and 4, 1 Jan-7 Aug 2026: -Rs 3,847; Profile 5: +Rs 7,766. That stretch was read to make the choice."
+ ],
+ "checks": [
+  {
+   "id": "choices_vs_trades",
+   "group": "overfitting",
+   "name": "Choices against trades",
+   "status": "missing",
+   "detail": "the number of test trades is not known.",
+   "numbers": {
+    "settings": 27
+   }
+  },
+  {
+   "id": "nearby_settings",
+   "group": "overfitting",
+   "name": "Nearby settings",
+   "status": "missing",
+   "detail": "Not checked: needs the results of the settings next to the chosen one (evidence.nearby).",
+   "numbers": {}
+  },
+  {
+   "id": "chosen_vs_later",
+   "group": "overfitting",
+   "name": "Chosen period against the later one",
+   "status": "fail",
+   "detail": "Profiles 2 and 4, 2021-25 Rs 3,630 a month, test 10 Aug-11 Dec 2026 Rs 1,669 (46% kept); Profile 5, 2021-25 Rs 3,998 a month, test Rs 2,237 (56% kept); Profile 3 (hedged), 2021-25 -Rs 1,108 a trade, test Rs 4,031.",
+   "numbers": {}
+  },
+  {
+   "id": "tries_vs_luck",
+   "group": "overfitting",
+   "name": "Many tries against luck",
+   "status": "fail",
+   "detail": "27 tries. Chosen from 21 recipes and 6 blends on 2021-25. With ten fresh networks its 2021-25 lead over the first model at bar 0 (Rs 3,32,307 against Rs 1,96,127 in the search) was gone: the notes call the choice luck. Over every 2026 signal it earned Rs 216 less a signal at bar 0 (95% range -711 to 239).",
+   "numbers": {
+    "tries": 27
+   }
+  },
+  {
+   "id": "seeds",
+   "group": "overfitting",
+   "name": "Seeds",
+   "status": "warn",
+   "detail": "10 seeds from Rs 1,44,727 to Rs 3,03,306 (spread Rs 1,58,579), against a result of Rs 2,39,859 (the first model's recipe, ten networks, 2021-25 at bar 0, against Profile 5's v2 book; the second model's ten networks were not booked one by one).",
+   "numbers": {
+    "spread": 158579.0,
+    "base": 239859.0
+   }
+  },
+  {
+   "id": "concentration",
+   "group": "overfitting",
+   "name": "Concentration",
+   "status": "missing",
+   "detail": "Not checked: needs the trade list.",
+   "numbers": {}
+  },
+  {
+   "id": "bootstrap",
+   "group": "overfitting",
+   "name": "Bootstrap",
+   "status": "missing",
+   "detail": "Not checked: needs the trade list.",
+   "numbers": {}
+  },
+  {
+   "id": "lookahead",
+   "group": "overfitting",
+   "name": "Look-ahead",
+   "status": "missing",
+   "detail": "Not checked: needs the result rerun with the inputs shifted one bar later (evidence.shifted).",
+   "numbers": {}
+  },
+  {
+   "id": "measured_slippage",
+   "group": "fills",
+   "name": "Estimated against measured prices",
+   "status": "missing",
+   "detail": "Not checked: needs fill records with bid and ask (the desk's fills table, --fills desk.db).",
+   "numbers": {}
+  },
+  {
+   "id": "double_slippage",
+   "group": "fills",
+   "name": "Slippage on every leg",
+   "status": "missing",
+   "detail": "Not checked: needs each trade's legs with entry and exit prices, or its slippage in rupees.",
+   "numbers": {}
+  },
+  {
+   "id": "thin_candles",
+   "group": "fills",
+   "name": "Thin or stale candles",
+   "status": "missing",
+   "detail": "Not checked: needs a flag on each trade for prices taken from thin or stale candles (stale / thin).",
+   "numbers": {}
+  },
+  {
+   "id": "gaps_through_stops",
+   "group": "fills",
+   "name": "Gaps through stops",
+   "status": "missing",
+   "detail": "Not checked: needs overnight trades with their stop, side, exit reason and exit spot.",
+   "numbers": {}
+  },
+  {
+   "id": "costs",
+   "group": "fills",
+   "name": "Costs",
+   "status": "missing",
+   "detail": "Not checked: needs each trade's costs.",
+   "numbers": {}
+  },
+  {
+   "id": "fill_timing",
+   "group": "fills",
+   "name": "Fill timing",
+   "status": "missing",
+   "detail": "Not checked: needs entry and exit times.",
+   "numbers": {}
+  },
+  {
+   "id": "size_vs_liquidity",
+   "group": "fills",
+   "name": "Size against liquidity",
+   "status": "missing",
+   "detail": "Not checked: needs each order's minute volume and margin.",
+   "numbers": {}
+  },
+  {
+   "id": "impossible_marks",
+   "group": "fills",
+   "name": "Impossible marks",
+   "status": "missing",
+   "detail": "Not checked: needs each trade's maximum loss (a defined-risk structure), with its worst mark.",
+   "numbers": {}
+  }
+ ]
+}

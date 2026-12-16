@@ -353,6 +353,10 @@ pub struct SimulationSession {
     /// `now_local` (tests and golden runs pin it).
     #[serde(skip)]
     pub clock: Option<Clock>,
+    /// Fill tracking (`dcore::fills`): every leg filled, exited or reopened since the desk last took them
+    /// (`take_fills`). Not saved with the session.
+    #[serde(skip)]
+    fill_log: Vec<dcore::fills::Fill>,
 }
 
 impl SimulationSession {
@@ -392,6 +396,72 @@ impl SimulationSession {
             last_live_ts: None,
             guarded: indexmap::IndexMap::new(),
             clock: None,
+            fill_log: vec![],
+        }
+    }
+
+    /// The fills recorded since the last call, for the desk to store (`dcore::fills::record`).
+    pub fn take_fills(&mut self) -> Vec<dcore::fills::Fill> {
+        std::mem::take(&mut self.fill_log)
+    }
+
+    /// One leg's fill record: `side` +1 bought, -1 sold; `expected` the price shown, `filled` the price booked; the
+    /// bid and ask from the newest chain the lab has (live frame, else its base frame).
+    #[allow(clippy::too_many_arguments)]
+    fn note_fill(&mut self, pi: usize, li: usize, phase: &str, reason: &str, side: i64, expected: f64, filled: f64, at: Dt) {
+        let pos = &self.positions[pi];
+        let leg = &pos.legs[li];
+        let (mut mid, mut bid, mut ask) = (f64::NAN, f64::NAN, f64::NAN);
+        if let Some(row) = self.last_live_frame.as_ref().or(self.base_frame.as_ref()).and_then(|f| f.lookup(leg.expiry, leg.strike, leg.kind)) {
+            let m = row.mid();
+            if finite(m) && m > 0.0 {
+                mid = m;
+            }
+            if row.bid > 0.0 && row.ask > 0.0 && row.ask >= row.bid {
+                bid = row.bid;
+                ask = row.ask;
+            }
+        }
+        let live = pos.source_mode == "live" || self.live_mode;
+        let fill = dcore::fills::Fill {
+            ts: dcore::clock::timestamp(&at) as i64,
+            underlying: dcore::underlyings::active().key.to_string(),
+            book: "simlab".into(),
+            source: if live { dcore::fills::PAPER } else { dcore::fills::PRACTICE }.into(),
+            trade: format!("{}/{}", pos.trade_id, leg.leg_id),
+            phase: phase.into(),
+            reason: reason.into(),
+            kind: if leg.kind == Kind::Upper { "CE" } else { "PE" }.into(),
+            strike: leg.strike,
+            expiry: leg.expiry.format("%Y-%m-%d").to_string(),
+            side,
+            qty: leg.units * pos.multiple,
+            expected,
+            mid,
+            bid,
+            ask,
+            filled,
+            model_slip: 0.0,
+            stop: false,
+        };
+        self.fill_log.push(fill);
+    }
+
+    fn exited_leg_ids(&self) -> Vec<String> {
+        self.positions.iter().flat_map(|p| p.legs.iter().filter(|l| l.status == LegStatus::Exited).map(|l| l.leg_id.clone())).collect()
+    }
+
+    /// Record an "undo" fill for every leg exited before (`before`) and open now.
+    fn note_reopened(&mut self, before: &[String]) {
+        let now = self.now();
+        for id in before {
+            if let Some((pi, li)) = self.locate_leg(id) {
+                let leg = &self.positions[pi].legs[li];
+                if leg.status == LegStatus::Open {
+                    let px = leg.entry;
+                    self.note_fill(pi, li, "undo", "reopened", leg.side, px, px, now);
+                }
+            }
         }
     }
 
@@ -664,6 +734,12 @@ impl SimulationSession {
             advice: None,
         };
         self.positions.push(pos);
+        let pi = self.positions.len() - 1;
+        for li in 0..self.positions[pi].legs.len() {
+            let leg = &self.positions[pi].legs[li];
+            let (side, px) = (leg.side, leg.entry);
+            self.note_fill(pi, li, "entry", "basket", side, px, px, now);
+        }
         self.evaluate_levels();
         Ok(trade_id)
     }
@@ -1236,6 +1312,9 @@ impl SimulationSession {
             leg.exit_price = Some(py_round(px, 2));
             leg.exit_spot = Some(exit_spot);
             leg.exit_ts = Some(now);
+            let side = -leg.side;
+            let why = if prices.is_some() { "guard" } else if by_trader { "trader" } else { "levels" };
+            self.note_fill(pi, li, "exit", why, side, px, py_round(px, 2), now);
             if !touched.contains(&pi) {
                 touched.push(pi);
             }
@@ -1397,6 +1476,13 @@ impl SimulationSession {
     }
 
     pub fn reopen_leg(&mut self, trade_id: &str, leg_id: &str) -> LabResult<usize> {
+        let before = self.exited_leg_ids();
+        let out = self.reopen_leg_inner(trade_id, leg_id);
+        self.note_reopened(&before);
+        out
+    }
+
+    fn reopen_leg_inner(&mut self, trade_id: &str, leg_id: &str) -> LabResult<usize> {
         let (pi, li) = self.find_leg(trade_id, leg_id)?;
         let leg = &mut self.positions[pi].legs[li];
         if leg.status != LegStatus::Exited {
@@ -1408,6 +1494,13 @@ impl SimulationSession {
     }
 
     pub fn reopen_position(&mut self, trade_id: &str) -> LabResult<usize> {
+        let before = self.exited_leg_ids();
+        let out = self.reopen_position_inner(trade_id);
+        self.note_reopened(&before);
+        out
+    }
+
+    fn reopen_position_inner(&mut self, trade_id: &str) -> LabResult<usize> {
         let pi = self.find_pos(trade_id)?;
         let mut count = 0;
         for leg in self.positions[pi].legs.iter_mut() {
@@ -1432,6 +1525,13 @@ impl SimulationSession {
     }
 
     pub fn undo_exit(&mut self) -> usize {
+        let before = self.exited_leg_ids();
+        let out = self.undo_exit_inner();
+        self.note_reopened(&before);
+        out
+    }
+
+    fn undo_exit_inner(&mut self) -> usize {
         while let Some(batch) = self.undo_stack.pop() {
             let mut restored = 0;
             let mut affected: Vec<usize> = vec![];
@@ -1485,6 +1585,13 @@ impl SimulationSession {
     }
 
     pub fn undo_all_exits(&mut self) -> usize {
+        let before = self.exited_leg_ids();
+        let out = self.undo_all_exits_inner();
+        self.note_reopened(&before);
+        out
+    }
+
+    fn undo_all_exits_inner(&mut self) -> usize {
         let mut count = 0;
         let mut affected: Vec<usize> = vec![];
         for (pi, pos) in self.positions.iter_mut().enumerate() {

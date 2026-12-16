@@ -470,6 +470,19 @@ algo_live.rs, and the "lot within 2% first" filter in `take`. Bar 0.31 in Profil
 | Profile 5 | 3,05,949 -> 2,39,859 | 13,608 -> 7,766 | 8,359 -> 9,170 |
 | Profile 3 (hedged only) | -874 (1 trade) -> -59,857 (54) | 0 -> 10,898 (7) | 0 -> 12,093 (3) |
 
+### Strategy reviewer and fill tracking (16 Dec 2026, branch `feature/strategy-reviewer-fill-tracking`)
+
+- Fill tracking: `dcore::fills` keeps a `fills` table in the desk's database: every leg the algo books and SimLab fill,
+  the price the decision used against the price booked, with the chain's bid, ask and mid at that moment (paper,
+  practice, and "real" for broker fills once wired). A market order's price is the touch, so `touch - mid` is measured
+  slippage and `touch - filled` is how optimistic the book was.
+- Strategy reviewer: `optionselling/reviewer.py` (8 overfitting and 8 fill checks; fail blocks, warn passes with a flag,
+  missing means "incomplete"), run with `python tools/review_result.py` (`btst-v2`, `multiday-v2`, any result JSON;
+  `--fills desk.db` for measured slippage). Reports in `reports/reviews/`.
+- First verdicts: BTST v2 fail (2026 loses per trade against 2021-25; bootstrap deepest fall Rs 83,567 at the 5% end
+  against a Rs 25,000 stand-in limit; two stops filled at 15:29). Multi-day v2 fail on the recorded evidence (test keeps
+  46% a month; the choice's lead was luck); its trade-level checks wait for `run_multiday_tune.py export` on the laptop.
+
 ## Bank Nifty (branch `banknifty`, started 14 Dec 2026 03:40 IST; plan in BANKNIFTY_PLAN.md)
 
 User rule: all of this on the local branch `banknifty` only; nothing on main, nothing pushed, nothing deployed.

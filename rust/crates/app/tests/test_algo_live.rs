@@ -331,6 +331,27 @@ fn test_directional_stop_and_time_exit() {
     assert_eq!(got["reason"], "stop");
     let row = sims.rows("id = ?", &[id]).unwrap().remove(0);
     assert!(row["status"] == "closed" && row["costs"].as_f64().unwrap() > 0.0);
+
+    // fill tracking: the bought call's entry and its stop exit, each against the chain's bid and ask
+    let fills = dcore::fills::load(&sims.conn.lock(), Some("t"), None).unwrap();
+    assert_eq!(fills.len(), 2, "{fills:?}");
+    let (entry, exit) = (&fills[0], &fills[1]);
+    let leg = &leg_list(&row)[0];
+    assert_eq!((entry.phase.as_str(), entry.side, entry.source.as_str()), ("entry", 1, "paper"));
+    assert_eq!(entry.trade, row["id"].to_string());
+    assert_eq!(entry.qty, leg["q"].as_i64().unwrap());
+    assert!((entry.expected - leg["mid0"].as_f64().unwrap()).abs() < 1e-9);
+    assert!((entry.filled - leg["in"].as_f64().unwrap()).abs() < 1e-9);
+    assert!(entry.slip() > 0.0 && (entry.slip() - entry.model_slip).abs() < 1e-9); // the model's slippage, paid
+    assert!(entry.ask > entry.bid && (entry.touch() - entry.ask).abs() < 1e-12);
+    assert!((entry.touch_slip() - (entry.ask - entry.mid)).abs() < 1e-9);
+    assert_eq!((exit.phase.as_str(), exit.side, exit.reason.as_str(), exit.stop), ("exit", -1, "stop", true));
+    assert!((exit.filled - leg["out"].as_f64().unwrap()).abs() < 1e-9);
+    assert!(exit.filled < exit.expected); // a stop sold below the mid
+    assert!((exit.touch() - exit.bid).abs() < 1e-12);
+    let s = dcore::fills::summary(&fills);
+    assert_eq!(s["all"]["n"], 2);
+    assert_eq!(s["all"]["with_quote"], 2);
 }
 
 #[test]

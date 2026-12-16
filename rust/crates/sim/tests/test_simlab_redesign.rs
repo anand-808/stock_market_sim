@@ -203,3 +203,38 @@ fn each_open_position_has_its_own_payoff_curve() {
     lab.exit_position(&b).unwrap();
     assert!(lab.state()["position_curves"].get(b.as_str()).is_none());
 }
+
+#[test]
+fn every_fill_is_recorded_for_the_desk_and_an_undo_cancels_its_exit() {
+    let _s = SERIAL.lock();
+    let mut lab = lab();
+    let tid = open(&mut lab, "Short straddle", &straddle());
+    let entries = lab.take_fills();
+    assert_eq!(entries.len(), 2);
+    for f in &entries {
+        assert_eq!((f.book.as_str(), f.source.as_str(), f.phase.as_str(), f.side), ("simlab", "practice", "entry", -1));
+        assert!(f.trade.starts_with(&format!("{tid}/L")));
+        assert_eq!(f.expected, f.filled); // the lab fills at the price it shows
+        assert!(f.qty > 0 && f.strike == 24000.0 && f.expiry == "2026-12-02");
+    }
+    assert_eq!((entries[0].kind.as_str(), entries[1].kind.as_str()), ("CE", "PE"));
+    assert!(lab.take_fills().is_empty()); // taken once
+
+    lab.exit_position(&tid).unwrap();
+    let exits = lab.take_fills();
+    assert_eq!(exits.len(), 2);
+    assert!(exits.iter().all(|f| f.phase == "exit" && f.side == 1 && f.reason == "trader"));
+    assert_eq!(lab.undo_exit(), 2);
+    let undone = lab.take_fills();
+    assert_eq!(undone.len(), 2);
+    assert!(undone.iter().all(|f| f.phase == "undo"));
+
+    // the desk's summary leaves the undone exits out
+    let all: Vec<_> = entries.iter().chain(&exits).chain(&undone).cloned().collect();
+    assert_eq!(dcore::fills::summary(&all)["all"]["n"], 2);
+    // and they survive a round trip through the database
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    assert_eq!(dcore::fills::record(&conn, &all).unwrap(), 6);
+    let back: Vec<Value> = dcore::fills::load(&conn, Some("simlab"), None).unwrap().iter().map(|f| f.to_json()).collect();
+    assert_eq!(back, all.iter().map(|f| f.to_json()).collect::<Vec<_>>());
+}

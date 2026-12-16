@@ -5,6 +5,8 @@ year); 2026 is predicted once, for the chosen one.
   python tools/run_multiday_tune.py table             # their scores
   python tools/run_multiday_tune.py final "NAME|NAME" [--fits]  # fresh seeds, 2021-26, against the live recipe -> multiday_tune.json
   python tools/run_multiday_tune.py live              # the books with the desk's rules, and the desk's model (multiday_v2)
+  python tools/run_multiday_tune.py export [--seeds]  # the multiday_v2 books' trades for the strategy reviewer
+                                                      #   (after live; --seeds refits the ten networks to book each one)
 
 Scores use the live exits and the live sizing (2% of Rs 2.5 lakh, whole lots; a pick whose lot risks more is skipped). Every
 candidate trades as often as the live model does at its bars 0 and 0.25: the bar is the prediction cleared by the same share of
@@ -382,8 +384,48 @@ def live() -> None:
     assert diff.max() < 1e-3
 
 
+def export(seeds: bool = False) -> None:
+    """The second model's books (as `live` books them, from predicted_v2.parquet) in the strategy reviewer's format,
+    to data/lab/multiday/review_trades.json; then: python tools/review_result.py multiday-v2 --trades <that file>."""
+    from optionselling.underlyings import get as underlying
+    df = load()
+    pred = pd.read_parquet(OUT / "predicted_v2.parquet")
+    assert len(pred) == len(df) and (pred["key"].to_numpy() == df["key"].to_numpy()).all(), "run `live` first"
+    df["p_second"] = pred["p_second"].to_numpy()
+    fits, hedged = df["risk"] <= LIMIT, np.isfinite(df["max_loss"])
+    lot = underlying().lot
+    last = PERIODS["test"][1]
+
+    def reviewed(t: dict) -> dict:
+        legs = [{"q": int(g["s"]) * t["lots"] * lot, "k": g["k"], "x": g["x"], "in": g["in"], "out": g["out"]}
+                for g in t["legs"]]
+        return {"day": str(t["day"]), "exit_day": str(t["exit_day"]), "net": float(t["net"]), "costs": float(t["costs"]),
+                "legs": legs, "qty": t["lots"] * lot, "reason": t["exit"], "entry_ts": str(t["entry_ts"]).replace(" ", "T"),
+                "overnight": t["held"] > 0, "margin": float(t["margin"]), "max_loss": t["max_loss"], "lots": t["lots"],
+                "key": t["key"]}
+
+    books = {"Profiles 2 and 4": (fits, LIVE_BAR), "Profile 5": (fits, 0.0), "Profile 3 (hedged only)": (fits & hedged, 0.0)}
+    out = {"exported": time.strftime("%Y-%m-%d %H:%M"), "model": "multiday_v2", "books": {}, "seeds": {}}
+    for name, (rows, bar) in books.items():
+        d = df[rows & df["day"].between("2021-01-01", last)]
+        out["books"][name] = {"bar": bar, "trades": [reviewed(t) for t in ml.run_book(d, "p_second", bar, variant="_live")]}
+    if seeds:
+        got = predict(df, LIVE, range(2021, 2027), FRESH)
+        for name, (rows, bar) in books.items():
+            res = []
+            for s, p in got.items():
+                d = df.assign(p_seed=p)[rows & df["day"].between("2021-01-01", "2025-12-31")]
+                res.append(float(sum(t["net"] for t in ml.run_book(d, "p_seed", bar, variant="_live"))))
+            out["seeds"][name] = res
+    path = OUT / "review_trades.json"
+    path.write_text(json.dumps(out, default=float), encoding="utf-8")
+    print(f"wrote {path}: " + ", ".join(f"{k} {len(v['trades'])} trades" for k, v in out["books"].items()))
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "final":
         final(sys.argv[2].split("|"), "--fits" in sys.argv)
+    elif sys.argv[1] == "export":
+        export("--seeds" in sys.argv)
     else:
         {"search": search, "table": table, "live": live}[sys.argv[1]]()
