@@ -483,6 +483,31 @@ algo_live.rs, and the "lot within 2% first" filter in `take`. Bar 0.31 in Profil
   against a Rs 25,000 stand-in limit; two stops filled at 15:29). Multi-day v2 fail on the recorded evidence (test keeps
   46% a month; the choice's lead was luck); its trade-level checks wait for `run_multiday_tune.py export` on the laptop.
 
+### Step 3: market data and the shared chart model (16 Dec 2026, branch `feature/market-data-chart-model`)
+
+- Data layout (`optionselling/market_data.py`) under `Downloads/optionselling_training_data/chart`: `markets.csv`,
+  daily and hourly bars per market, the F&O stock list, and Nifty / Bank Nifty weights (real snapshots or factsheets,
+  drifted with prices between them). `python tools/fetch_chart_data.py all --out ...` fills it on the laptop: about
+  50 world indices, commodities, currencies and large world stocks from Yahoo (daily since 1990, hourly for 730 days;
+  no paid minute data), NSE's F&O list and each stock's Yahoo bars, and today's weights from NSE (run monthly).
+  `repo` imports what the repo ships (Nifty and Bank Nifty OHLC with India VIX; S&P 500, Nasdaq 100, Nikkei and
+  US VIX closes). The cloud session could not reach Yahoo or NSE, so the first training used the repo import only.
+- One chart model (`optionselling/chart_model.py` data and targets, `chart_net.py` the network): a GRU over 60 daily
+  bars plus scale-free summary inputs gives a 32-number chart vector; one linear head per user. Targets for the next
+  1-5 sessions in sigma units: gap, next day's low and high, 5-day low, high, worst and best close (5/50/95%
+  quantiles), a 2-sigma day, and the standard trade's stop, target and tail (long and short). Close-only markets
+  train only the close-based heads. Pretrained on every market, then only the heads refitted per index.
+- Run: `python tools/run_chart_model.py --data ...` (about 15 minutes on 4 cores). Report and reviews in
+  `reports/chart_model/`. Fit to 2021, early stopping 2022-23, choose 2024, hold-out 2025, 2026 seen.
+- Forecast skill over climatology (risk targets, both indexes, 2024 / 2025 / 2026): pretrained + index heads +3.3% /
+  +1.1% / +3.4%; LightGBM on the index alone (the bar) +1.6% / +0.4% / +0.8%; LightGBM on every market +2.6% /
+  +0.9% / +1.1%; the same network on the index alone about 0. The encoder beats the bar in every year; the gain is small.
+- As a filter (value beyond as many random skips, 2025-26): on the trend trade every model loses (direction is not
+  predictable): reviewer fail. On an option seller's range (strikes 2 sigma, added after the trend result) the
+  model saves Rs 3.47 lakh but LightGBM on the index alone saves Rs 3.79 lakh; reviewer fail on the bootstrap only
+  (5% deepest fall Rs 47,389 against the Rs 25,000 stand-in), the other 7 overfitting checks pass.
+- Not done here: the chart-image challenger, Part 1 and Part 3 heads, the Rust port (weights export as `.npz`).
+
 ## Bank Nifty (branch `banknifty`, started 14 Dec 2026 03:40 IST; plan in BANKNIFTY_PLAN.md)
 
 User rule: all of this on the local branch `banknifty` only; nothing on main, nothing pushed, nothing deployed.

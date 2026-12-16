@@ -13,6 +13,7 @@ dependencies = ["numpy>=1.24"]
 fast = ["scipy>=1.10"]
 live = ["requests>=2.31", "websocket-client>=1.8"]
 parquet = ["pandas>=2.0", "pyarrow>=14"]
+chart = ["pandas>=2.0", "lightgbm>=4", "torch>=2"]
 dev = ["pytest>=7"]
 
 [project.scripts]
