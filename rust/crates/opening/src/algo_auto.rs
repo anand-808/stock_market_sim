@@ -1435,6 +1435,10 @@ pub trait AlgoDesk: Send + Sync {
     fn db_path(&self) -> Option<String> {
         None
     }
+    /// The folder the desks share (day rules, risk snapshots).
+    fn shared_dir(&self) -> Option<std::path::PathBuf> {
+        self.db_path().map(|p| misc::day_rules::shared_dir(&p))
+    }
 }
 
 /// How `AlgoAuto` gets the engine's estimator (default: the trained option_estimator.json).
@@ -1977,7 +1981,9 @@ impl AlgoAuto {
             self.ensure_engine(state)?;
             let holidays = self.engine.lock().as_ref().map(|e| e.holidays.clone()).unwrap_or_default();
             let store = Self::store_of(state)?;
-            *slot = Some(crate::algo_live::LiveSims::new(store.shared_conn(), &self.cfg, holidays, self.kit.lock().clone())?);
+            let mut live = crate::algo_live::LiveSims::new(store.shared_conn(), &self.cfg, holidays, self.kit.lock().clone())?;
+            live.shared_dir = state.shared_dir();
+            *slot = Some(live);
         }
         Ok(parking_lot::MutexGuard::map(slot, |s| s.as_mut().expect("made above")))
     }
@@ -2099,6 +2105,21 @@ impl AlgoAuto {
     }
 
     /// `live_view`: the profile simulators on the Algo page (the desk's view puts it under "live").
+    /// Greeks and margin of each profile book's open trades (`LiveSims::risk_books`), for the risk view across desks.
+    pub fn live_risk_books(&self, state: &dyn AlgoDesk, now: &Dt, spot: f64, frame: Option<&ChainFrame>, vix: f64) -> PyResult<Vec<misc::portfolio_risk::BookRisk>> {
+        self.live(state)?.risk_books(now, spot, frame, vix)
+    }
+
+    /// Each profile book's P and L today and this month, as the day rules count it: (book id, name, P and L).
+    pub fn live_book_pnls(&self, state: &dyn AlgoDesk, today: NaiveDate) -> PyResult<Vec<(String, String, misc::day_rules::BookPnl)>> {
+        let live = self.live(state)?;
+        let mut out = vec![];
+        for s in &live.sims {
+            out.push((s.id.clone(), s.name.clone(), live.book_pnl(&s.id, today)?));
+        }
+        Ok(out)
+    }
+
     pub fn live_view(&self, state: &dyn AlgoDesk) -> PyResult<Value> {
         let today = (self.clock)().with_timezone(&dcore::clock::market_zone(&self.cfg)).date_naive();
         let mut view = self.live(state)?.view(today)?;

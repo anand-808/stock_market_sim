@@ -3,10 +3,12 @@
 //! algo_risk.py, npcore.py, nprules.py, live_models.py).
 
 pub mod algo_risk;
+pub mod day_rules;
 pub mod desk_login;
 pub mod footprint;
 pub mod live_models;
 pub mod notify;
 pub mod npcore;
 pub mod nprules;
+pub mod portfolio_risk;
 pub mod util;

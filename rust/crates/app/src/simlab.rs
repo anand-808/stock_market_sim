@@ -62,7 +62,7 @@ fn put_swing_levels(out: &mut Value, raw: &[Value], frame: &Arc<ChainFrame>, hol
 
 impl DeskState {
     /// The chain SimLab should use: the live one (with ticks) when there is one, else the practice market's.
-    fn active_chain_for_simlab(&self, prefer_mode: Option<&str>) -> (Arc<ChainFrame>, &'static str) {
+    pub(crate) fn active_chain_for_simlab(&self, prefer_mode: Option<&str>) -> (Arc<ChainFrame>, &'static str) {
         let (lf, feed, frame) = {
             let g = self.inner.lock();
             (g.live_frame.clone(), g.live_feed.clone(), g.frame.clone())
@@ -114,7 +114,27 @@ impl DeskState {
         Ok(overlay_live_ticks(&lf, &snap, self.now()))
     }
 
+    /// The day rules SimLab's new trades follow (the shared settings), or None when the golden runs replay the
+    /// Python desk, which had none.
+    pub(crate) fn day_rules_now(&self) -> Option<misc::day_rules::DayRules> {
+        if opening::algo_live::PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        Some(misc::day_rules::cached(&self.shared_dir()))
+    }
+
+    /// The folder the desks share (day-rule settings, risk snapshots).
+    pub(crate) fn shared_dir(&self) -> std::path::PathBuf {
+        if self.memory_db() {
+            // an in-memory desk (tests) has no folder of its own: one per process in the temp folder
+            return std::env::temp_dir().join(format!("optiondesk_shared_memory_{}", std::process::id()));
+        }
+        misc::day_rules::shared_dir(&self.db_path)
+    }
+
     pub fn simlab_state_impl(&self, prefer_mode: Option<&str>) -> Result<Value, DeskError> {
+        let rules = self.day_rules_now();
+        self.inner.lock().simlab.day_rules = rules;
         if self.inner.lock().simlab.live_mode {
             if let Ok(live) = self.ensure_live_frame_for_simlab() {
                 let mut g = self.inner.lock();
@@ -138,6 +158,13 @@ impl DeskState {
             return Err(DeskError::bad("request body must be a JSON object"));
         }
         let action = str_or(body, "action", "state").trim().to_lowercase();
+        {
+            let rules = self.day_rules_now();
+            let mut g = self.inner.lock();
+            g.simlab.day_rules = rules;
+            // a trade held to the next day counts its loss at the stop with the overnight gap allowance
+            g.simlab.day_rules_overnight = matches!(body.get("holding").and_then(Value::as_str), Some("btst" | "swing"));
+        }
         let cfg = settings_with(&self.cfg, body.get("settings")).map_err(bad)?;
         let source_mode = body.get("source_mode").and_then(Value::as_str).map(str::to_string);
         if action == "set_live_mode" {
@@ -335,7 +362,13 @@ impl DeskState {
             other => return Err(DeskError::bad(format!("unknown simlab action {}", misc::util::py_repr_str(other)))),
         }
         let _ = open_legs;
-        Ok(st.simlab.state())
+        let mut out = st.simlab.state();
+        if action == "execute" {
+            if let (Some(note), Some(m)) = (st.simlab.day_rules_note.clone(), out.as_object_mut()) {
+                m.insert("day_rules_note".into(), json!(note));
+            }
+        }
+        Ok(out)
     }
 }
 

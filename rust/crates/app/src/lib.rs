@@ -15,3 +15,4 @@ pub mod session;
 pub mod merge;
 pub mod desk_impl;
 pub mod algo_kit;
+pub mod risk;

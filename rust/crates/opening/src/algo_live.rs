@@ -1636,6 +1636,9 @@ pub struct LiveSims {
     pub status: Value,
     /// what the multi-day model reads from the ranker (passed to the models when they are made)
     pub kit: Option<Arc<dyn RankKit>>,
+    /// the folder the desks share, with the day rules (`misc::day_rules::shared_dir` of the desk's database; when
+    /// None, of the settings' database path)
+    pub shared_dir: Option<std::path::PathBuf>,
 }
 
 impl LiveSims {
@@ -1655,7 +1658,7 @@ impl LiveSims {
                 }
             }
         }
-        Ok(LiveSims { conn, cfg: cfg.clone(), holidays, models: None, sims: sims(), status: json!({}), kit })
+        Ok(LiveSims { conn, cfg: cfg.clone(), holidays, models: None, sims: sims(), status: json!({}), kit, shared_dir: None })
     }
 
     // -- storage
@@ -1944,7 +1947,115 @@ impl LiveSims {
         Ok(opened)
     }
 
+    /// Lots for a trade: the book's own sizing, then the day rules (profit stop, daily and monthly loss limits).
     pub fn size(&self, s: &Sim, c: &Cand, v: &Variant, ctx: &Ctx) -> PyResult<(i64, String)> {
+        let (lots, why) = self.size_by_book(s, c, v, ctx)?;
+        if lots < 1 || python_rules() {
+            return Ok((lots, why));
+        }
+        let dir = self.shared_dir.clone().unwrap_or_else(|| misc::day_rules::shared_dir(&self.cfg.sqlite_path));
+        let rules = misc::day_rules::cached(&dir);
+        if !rules.enabled {
+            return Ok((lots, why));
+        }
+        let pnl = self.book_pnl(&s.id, ctx.today)?;
+        let overnight = c.piece != "intraday" || matches!(c.style.as_str(), "btst" | "swing" | "neutral") || c.style == V2_STYLE;
+        let verdict = rules.check(pnl, lots, v.risk, overnight);
+        Ok(match verdict.why {
+            None => (lots, why),
+            Some(note) if verdict.lots < 1 => (0, note),
+            Some(note) => {
+                self.decide(ctx, &s.id, c.piece, &note)?;
+                (verdict.lots, why)
+            }
+        })
+    }
+
+    /// A book's P&L today and this month, for the day rules: realised P&L of trades closed today (this month), the
+    /// open P&L of trades opened today (this month) and only the open losses of older ones.
+    pub fn book_pnl(&self, sim: &str, today: NaiveDate) -> PyResult<misc::day_rules::BookPnl> {
+        use chrono::Datelike;
+        let month_start = NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap_or(today);
+        let lo = combine(month_start, NaiveTime::MIN, &self.cfg).timestamp();
+        let rows = self.rows("sim = ? AND (status = 'open' OR exit_ts >= ?)", &[json!(sim), json!(lo)])?;
+        let day_of = |r: &Row, k: &str| match r.get(k).and_then(|x| x.as_i64()) {
+            Some(t) if t != 0 => Some(ist(t).date()),
+            _ => None,
+        };
+        let trades: Vec<misc::day_rules::TradePnl> = rows
+            .iter()
+            .map(|r| {
+                let open = rs(r, "status") == "open";
+                misc::day_rules::TradePnl {
+                    opened: day_of(r, "entry_ts").unwrap_or(today),
+                    closed: if open { None } else { day_of(r, "exit_ts") },
+                    pnl: rf0(r, if open { "mark" } else { "net" }),
+                }
+            })
+            .collect();
+        Ok(misc::day_rules::book_pnl(&trades, today))
+    }
+
+    /// Greeks and margin of each book's open trades, for the risk view across desks. Each leg is priced with
+    /// Black-76 at `spot`: at the IV the chain shows for it (or the IV of its mid price), else the VIX.
+    pub fn risk_books(&self, now: &Dt, spot: f64, frame: Option<&ChainFrame>, vix: f64) -> PyResult<Vec<misc::portfolio_risk::BookRisk>> {
+        use misc::portfolio_risk::{BookRisk, Exposure};
+        let rows = self.rows("status = 'open'", &[])?;
+        let mut out: Vec<BookRisk> = vec![];
+        for s in &self.sims {
+            let mine: Vec<&Row> = rows.iter().filter(|r| rs(r, "sim") == s.id).collect();
+            if mine.is_empty() {
+                continue;
+            }
+            let mut e = Exposure::default();
+            for r in mine {
+                e.positions += 1;
+                e.margin += rf0(r, "margin");
+                let legs: Vec<Value> = r.get("legs").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+                for g in &legs {
+                    let q = g.get("q").and_then(Value::as_i64).unwrap_or(0) as f64;
+                    let x = g.get("x").and_then(Value::as_f64).unwrap_or(f64::NAN);
+                    let kind = match g.get("k").and_then(Value::as_str) {
+                        Some("CE") => Kind::Upper,
+                        Some("PE") => Kind::Lower,
+                        _ => continue,
+                    };
+                    let Some(exp) = g.get("e").and_then(Value::as_str).and_then(|t| NaiveDate::parse_from_str(t, "%Y-%m-%d").ok()) else { continue };
+                    if q == 0.0 || !x.is_finite() || !(spot > 0.0) {
+                        continue;
+                    }
+                    let tau = dcore::clock::tau_years(now, exp, &self.cfg);
+                    let rate = self.cfg.carry_rate;
+                    let fwd = spot * (rate * tau.max(0.0)).exp();
+                    let row = frame.and_then(|f| f.lookup(exp, x, kind));
+                    let mut iv = row.map(|r| r.iv).unwrap_or(f64::NAN);
+                    if !(iv.is_finite() && iv > 0.0) && tau > 0.0 {
+                        if let Some(mid) = row.map(|r| r.mid()).filter(|m| m.is_finite() && *m > 0.0) {
+                            iv = quant::pricing::solve_iv(mid, fwd, x, tau, rate, kind);
+                        }
+                    }
+                    if !(iv.is_finite() && iv > 0.0) {
+                        iv = (if vix.is_finite() && vix > 0.0 { vix } else { 15.0 }) / 100.0;
+                    }
+                    let gr = quant::pricing::black_76_greeks(fwd, x, tau.max(0.0), iv, rate, kind, self.cfg.year_days);
+                    e.delta += gr.delta * q;
+                    e.gamma += gr.gamma * q;
+                    e.theta += gr.theta * q;
+                    e.vega += gr.vega * q;
+                }
+            }
+            out.push(BookRisk {
+                source: "algo".into(),
+                book: format!("{} ({})", s.name, s.id),
+                underlying: dcore::underlyings::active().fo_symbol.to_string(),
+                spot,
+                exposure: e,
+            });
+        }
+        Ok(out)
+    }
+
+    fn size_by_book(&self, s: &Sim, c: &Cand, v: &Variant, ctx: &Ctx) -> PyResult<(i64, String)> {
         if is_independent(s) {
             // An independent book (Profile 5) takes every trade its model picks: 2% of its own capital at risk,
             // never less than one lot, and no margin, capital-in-use or risk-book refusals.

@@ -273,6 +273,9 @@ pub struct GttOrder {
     pub triggered_spot: Option<f64>,
     #[serde(default)]
     pub trade_id: Option<String>,
+    /// why a triggered GTT did not trade (the day rules stopped it)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// What an exit GTT can watch: Nifty spot, the leg's premium, or the position's P and L (rupees).
@@ -357,6 +360,17 @@ pub struct SimulationSession {
     /// (`take_fills`). Not saved with the session.
     #[serde(skip)]
     fill_log: Vec<dcore::fills::Fill>,
+    /// The day rules the desk applies to new trades (`misc::day_rules`): set by the desk before every action and
+    /// beat; None (tests, golden runs) checks nothing. Not saved with the session.
+    #[serde(skip)]
+    pub day_rules: Option<misc::day_rules::DayRules>,
+    /// Whether the next trade is held overnight (the page's holding choice): its loss at the stop then counts with
+    /// the gap allowance. Set by the desk with the action.
+    #[serde(skip)]
+    pub day_rules_overnight: bool,
+    /// What the day rules did to the last trade (sized down), for the page.
+    #[serde(skip)]
+    pub day_rules_note: Option<String>,
 }
 
 impl SimulationSession {
@@ -397,7 +411,55 @@ impl SimulationSession {
             guarded: indexmap::IndexMap::new(),
             clock: None,
             fill_log: vec![],
+            day_rules: None,
+            day_rules_overnight: false,
+            day_rules_note: None,
         }
+    }
+
+    /// The lab's P and L today and this month for the day rules: each leg closed today (this month) at its booked
+    /// exit, the open legs of a trade opened today (this month) at their prices now, and only the open losses of
+    /// trades opened earlier.
+    pub fn day_pnl(&self) -> misc::day_rules::BookPnl {
+        let today = self.now().date_naive();
+        let mut trades = vec![];
+        for pos in &self.positions {
+            let opened = pos.opened_at.date_naive();
+            // the open legs of a trade count together, so a hedge's gain offsets its other leg's loss
+            let mut open_pnl = None;
+            for leg in &pos.legs {
+                let signed_qty = (leg.side * leg.units * pos.multiple) as f64;
+                if leg.status == LegStatus::Open {
+                    let (px, _, _) = self.leg_price_and_greeks(leg, None, None, None);
+                    *open_pnl.get_or_insert(0.0) += signed_qty * (px - leg.entry);
+                } else if let (Some(px), Some(ts)) = (leg.exit_price, leg.exit_ts) {
+                    trades.push(misc::day_rules::TradePnl { opened, closed: Some(ts.date_naive()), pnl: signed_qty * (px - leg.entry) });
+                }
+            }
+            if let Some(pnl) = open_pnl {
+                trades.push(misc::day_rules::TradePnl { opened, closed: None, pnl });
+            }
+        }
+        misc::day_rules::book_pnl(&trades, today)
+    }
+
+    /// Greeks and margin of the open trades, for the risk view across desks: delta and gamma in units of the
+    /// underlying, theta in rupees a day, vega in rupees for one point of IV.
+    pub fn risk_exposure(&self) -> misc::portfolio_risk::Exposure {
+        let mut e = misc::portfolio_risk::Exposure::default();
+        for pos in self.positions.iter().filter(|p| p.is_open()) {
+            e.positions += 1;
+            e.margin += pos.margin_required;
+            for leg in pos.legs.iter().filter(|l| l.status == LegStatus::Open) {
+                let (_, g, _) = self.leg_price_and_greeks(leg, None, None, None);
+                let q = (leg.side * leg.units * pos.multiple) as f64;
+                e.delta += g.delta * q;
+                e.gamma += g.gamma * q;
+                e.theta += g.theta * q;
+                e.vega += g.vega * q;
+            }
+        }
+        e
     }
 
     /// The fills recorded since the last call, for the desk to store (`dcore::fills::record`).
@@ -704,8 +766,32 @@ impl SimulationSession {
         let mult = self.pick_multiple(unit_multiple);
         self.unit_multiple = mult;
         let now = self.base_ts();
-        let legs = self.build_sim_legs(raw_legs, use_current_mark)?;
-        let (mp, ml, _, def_sl, def_tgt, margin_req) = self.structure_risk_and_levels(&legs, mult, sl_multiple, target_fraction);
+        let mut legs = self.build_sim_legs(raw_legs, use_current_mark)?;
+        let (mut mp, mut ml, _, mut def_sl, mut def_tgt, mut margin_req) = self.structure_risk_and_levels(&legs, mult, sl_multiple, target_fraction);
+        let (mut sl_gd, mut target_gd) = (sl_gd, target_gd);
+        self.day_rules_note = None;
+        if let Some(rules) = self.day_rules.clone() {
+            // the basket is n whole copies of its smallest shape; the day rules may allow fewer copies
+            let n = legs.iter().fold(0i64, |g, l| gcd(g, l.units.abs())).max(1);
+            let stop = sl_gd.filter(|x| finite(*x)).unwrap_or(def_sl);
+            let loss = if finite(stop) && stop != 0.0 { stop.abs() } else { ml.filter(|x| finite(*x)).map(f64::abs).unwrap_or(0.0) };
+            let verdict = rules.check(self.day_pnl(), n, loss / n as f64, self.day_rules_overnight);
+            if verdict.lots < 1 {
+                self.leg_seq -= legs.len() as i64;
+                return Err(LabError::Value(verdict.why.unwrap_or_else(|| "day rules: no new trades".into())));
+            }
+            if verdict.lots < n {
+                let k = verdict.lots;
+                for l in legs.iter_mut() {
+                    l.units = l.units / n * k;
+                }
+                let scale = k as f64 / n as f64;
+                sl_gd = sl_gd.map(|x| x * scale);
+                target_gd = target_gd.map(|x| x * scale);
+                (mp, ml, _, def_sl, def_tgt, margin_req) = self.structure_risk_and_levels(&legs, mult, sl_multiple, target_fraction);
+            }
+            self.day_rules_note = verdict.why;
+        }
         let chosen_sl = sl_gd.filter(|x| finite(*x)).unwrap_or(def_sl);
         let chosen_tgt = target_gd.filter(|x| finite(*x)).unwrap_or(def_tgt);
         let note = if sl_gd.is_some() || target_gd.is_some() { "custom GTT SL/Target" } else { "from max profit / max loss" };
@@ -783,6 +869,7 @@ impl SimulationSession {
             unit_multiple: mult,
             status: "pending".into(),
             created_at: Some(self.now()),
+            note: None,
             triggered_at: None,
             triggered_spot: None,
             trade_id: None,
@@ -851,7 +938,8 @@ impl SimulationSession {
             if hit {
                 let g = self.gtts[i].clone();
                 let mode = if self.live_mode { "live".to_string() } else { self.source_mode.clone() };
-                let trade_id = self.execute_basket(
+                let overnight = std::mem::replace(&mut self.day_rules_overnight, false);
+                let done = self.execute_basket(
                     &format!("GTT: {}", g.title),
                     &g.legs,
                     None,
@@ -864,7 +952,18 @@ impl SimulationSession {
                     g.target_fraction,
                     g.trailing_sl,
                     true,
-                )?;
+                );
+                self.day_rules_overnight = overnight;
+                let trade_id = match done {
+                    Err(LabError::Value(why)) if why.starts_with("day rules") => {
+                        let g = &mut self.gtts[i];
+                        g.status = "cancelled".into();
+                        g.triggered_at = Some(now);
+                        g.note = Some(why);
+                        continue;
+                    }
+                    other => other?,
+                };
                 let sim_spot = self.sim_spot;
                 let g = &mut self.gtts[i];
                 g.status = "triggered".into();
@@ -1815,6 +1914,9 @@ impl SimulationSession {
                 m.insert("triggered_at".into(), g.triggered_at.map(|t| json!(dt_iso(&t))).unwrap_or(Value::Null));
                 m.insert("triggered_spot".into(), onum(g.triggered_spot));
                 m.insert("trade_id".into(), g.trade_id.as_ref().map(|t| json!(t)).unwrap_or(Value::Null));
+                if let Some(note) = &g.note {
+                    m.insert("note".into(), json!(note));
+                }
                 Value::Object(m)
             })
             .collect();
@@ -1986,4 +2088,12 @@ fn lot_75() -> i64 {
 }
 fn pending_status() -> String {
     "pending".into()
+}
+
+fn gcd(a: i64, b: i64) -> i64 {
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
+    }
 }

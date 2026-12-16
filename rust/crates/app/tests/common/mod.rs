@@ -99,6 +99,8 @@ impl TestClock {
 pub fn desk_with(dir: &TmpDir, seed: i64, mut o: DeskOptions) -> Arc<DeskState> {
     o.db_path = Some(dir.join("desk.db").to_string_lossy().into_owned());
     o.seed = Some(seed);
+    // the day rules are off unless a test switches them on (their own tests do; the others test other things)
+    misc::day_rules::save(&dir.join("shared"), &misc::day_rules::DayRules { enabled: false, ..Default::default() }).expect("day rules");
     DeskState::new(&Settings::default(), o).expect("desk")
 }
 

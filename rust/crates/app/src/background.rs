@@ -134,6 +134,9 @@ impl AlgoDesk for AlgoAdapter {
     fn db_path(&self) -> Option<String> {
         Some(self.0.db_path.clone())
     }
+    fn shared_dir(&self) -> Option<std::path::PathBuf> {
+        Some(self.0.shared_dir())
+    }
 }
 
 fn desk_kind(e: &DeskError) -> String {
@@ -260,6 +263,8 @@ impl DeskState {
         if !fills.is_empty() {
             dcore::fills::record_or_log(&self.store.conn(), &fills);
         }
+        // the risk view across desks: this desk's books for the other desk to read
+        self.write_risk_snapshot(false);
         // a quiet instrument's last footprint bar is saved once its minute is over
         self.footprint.flush_closed(&misc::footprint::Stamp::aware(&self.now()), 5);
         let me = self.arc();
@@ -637,7 +642,10 @@ impl DeskState {
                 return;
             }
         };
+        let rules = self.day_rules_now();
         let mut g = self.inner.lock();
+        g.simlab.day_rules = rules;
+        g.simlab.day_rules_overnight = false;
         g.simlab_last_error.clear();
         if let Some(f) = g.live_feed.clone() {
             watch_simlab_open_legs(&g, &*f);
@@ -651,6 +659,11 @@ impl DeskState {
             if pending_before.contains(&t.gtt_id) && t.status == "triggered" {
                 let spot = quant::util::fmt_f(t.triggered_spot.unwrap_or(f64::NAN), 0, false, true);
                 notes.push((format!("SimLab GTT triggered: {} at spot {spot}, opened {}.", t.title, t.trade_id.as_deref().unwrap_or("None")), None));
+            }
+            if pending_before.contains(&t.gtt_id) && t.status == "cancelled" {
+                if let Some(why) = &t.note {
+                    notes.push((format!("SimLab GTT {} triggered but did not trade: {why}.", t.title), None));
+                }
             }
         }
         for p in &g.simlab.positions {

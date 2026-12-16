@@ -865,6 +865,47 @@
         <div class="table-wrap"><table class="num" id="algo-closed"></table></div>
       </section>
 
+      <section class="card" id="risk-card" data-page="algo">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Risk across desks</div>
+            <div class="note">Margin and greeks of every open book on the Nifty and Bank Nifty desks, the algo books and the
+              simulator, added up. Delta is shown in rupees and in Nifty terms, and Bank Nifty with bank stocks counts as one bet.</div>
+          </div>
+          <span id="risk-state" class="status-pill">Loading</span>
+        </div>
+        <div class="algo-tiles" id="risk-tiles"></div>
+        <div class="note" id="risk-desks"></div>
+        <div class="table-wrap"><table class="num" id="risk-groups"></table></div>
+        <div class="table-wrap"><table class="num" id="risk-books"></table></div>
+        <div class="note" id="risk-note"></div>
+      </section>
+
+      <section class="card" id="dayrules-card" data-page="algo">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Day rules</div>
+            <div class="note">For the simulator and the algo books, each judged on its own P&amp;L. No new trades once the day is up
+              the profit stop, or down the daily or monthly loss limit; a new trade is sized down so its loss at the stop (times
+              the gap allowance if held overnight) cannot push the day past the limit. Both desks use these settings.</div>
+          </div>
+          <span id="dayrules-state" class="status-pill">Loading</span>
+        </div>
+        <div class="note" id="dayrules-note"></div>
+        <div class="algo-limits" id="dayrules-form">
+          <label class="inp"><span>Daily loss limit (₹, 0 = off)</span><input type="number" step="any" min="0" data-k="daily_loss"></label>
+          <label class="inp"><span>Monthly loss limit (₹, 0 = off)</span><input type="number" step="any" min="0" data-k="monthly_loss"></label>
+          <label class="inp"><span>Daily profit stop (₹, 0 = off)</span><input type="number" step="any" min="0" data-k="profit_stop"></label>
+          <label class="inp"><span>Overnight gap allowance (x loss at stop)</span><input type="number" step="0.05" min="1" data-k="gap_factor"></label>
+          <label class="inp"><span>Day rules on</span><input type="checkbox" data-k="enabled"></label>
+        </div>
+        <div class="algo-row">
+          <button type="button" id="dayrules-save">Save day rules</button>
+          <span id="dayrules-msg" class="note"></span>
+        </div>
+        <div class="table-wrap"><table class="num" id="dayrules-books"></table></div>
+      </section>
+
       <section class="card" data-page="algo">
         <div class="h2" role="heading" aria-level="2">Risk limits</div>
         <div class="note" id="algo-limits-note"></div>
@@ -1375,5 +1416,6 @@
 <script src="/trade.js"></script>
 <script src="/journal.js"></script>
 <script src="/algo.js"></script>
+<script src="/risk.js"></script>
 </body>
 </html>

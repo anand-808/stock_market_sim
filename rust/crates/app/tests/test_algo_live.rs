@@ -571,8 +571,14 @@ fn test_no_option_is_held_below_one_rupee() {
 #[test]
 fn test_one_btst_lot_may_risk_three_percent() {
     let mk = &*MARKET;
-    let book = |risk: f64| {
+    // the book's own sizing, with the day rules off; then with the placeholder day rules on
+    let dir = std::env::temp_dir().join(format!("btst_three_percent_{}", std::process::id()));
+    let off = dir.join("off");
+    let on = dir.join("on");
+    misc::day_rules::save(&off, &misc::day_rules::DayRules { enabled: false, ..Default::default() }).unwrap();
+    let book_with = |risk: f64, rules: &std::path::Path| {
         let mut sims = new_sims();
+        sims.shared_dir = Some(rules.to_path_buf());
         let mut models = Models::new(Some(Arc::new(DeskRankKit)));
         models.btst2 = Some(Arc::new(FakeV2(["side", "risk_pct"].iter().map(|s| s.to_string()).collect())));
         sims.models = Some(models);
@@ -597,10 +603,16 @@ fn test_one_btst_lot_may_risk_three_percent() {
         let p2 = al::sims().into_iter().find(|s| s.id == "p2").unwrap();
         sims.size(&p2, &c, &v, &ctx).unwrap()
     };
+    let book = |risk: f64| book_with(risk, &off);
     assert!((1..=2).contains(&book(2400.0).0)); // sized at 2%: two lots when the margin allows, never three
     assert_eq!(book(5600.0), (1, String::new())); // over 2%, within 3%: one lot
     let (lots, why) = book(7600.0);
     assert!(lots == 0 && why == "one lot would risk Rs 7,600, over the Rs 7,500 (3%) limit", "{why}");
+    // the placeholder day rules (Rs 7,500 a day, 1.5x overnight): a 2% lot fits on a flat day, a 3% one does not
+    assert_eq!(book_with(4900.0, &on).0, 1);
+    let (lots, why) = book_with(5600.0, &on);
+    assert!(lots == 0 && why.starts_with("day rules: one lot loses"), "{why}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -661,4 +673,90 @@ fn test_every_book_runs_the_new_multiday_model() {
     let mut st = c.prepare("SELECT text FROM live_decisions WHERE piece = 'multiday' AND sim IN ('p2', 'p4')").unwrap();
     let said = st.query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
     assert!(!said.is_empty() && said.iter().all(|x| !x.contains("one lot would risk")), "{said:?}");
+}
+
+/// The day rules on a book: a flat day lets the trade through, a loss today that leaves less room than one lot's
+/// loss at the stop blocks it, a smaller loss sizes it down, and the profit stop ends new trades. Also the book's
+/// greeks for the risk view across desks.
+#[test]
+fn test_day_rules_cap_the_books() {
+    let mk = &*MARKET;
+    let cfg = Settings::default();
+    let mut sims = new_sims();
+    let dir = std::env::temp_dir().join(format!("algo_day_rules_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    sims.shared_dir = Some(dir.clone());
+    sims.sims = vec![test_sim()];
+    let now = day().and_time(t(10, 0));
+    let m1 = cut(&mk.m1, now);
+    let spot = m1.c[m1.len() - 1];
+    let (frame, book, expiries) = chain(mk, now, spot);
+    let quote = move |e: NaiveDate, k: f64, c: bool| book.get(&(e, k.to_bits(), c)).copied();
+    let hol = Holidays::default();
+    let ctx = Ctx::new(
+        localize_naive(now, &cfg),
+        Some(&m1),
+        None,
+        m1.len() - 1,
+        spot,
+        &quote,
+        Some(&expiries),
+        Some(frame.clone()),
+        Some(&mk.est),
+        Some(&mk.clock),
+        None,
+        &mk.rows,
+        &[],
+        &hol,
+        &cfg,
+        &[],
+    );
+    let (e, tau) = ctx.expiry(1.0).unwrap();
+    let mut v = al::directional_variants(&ctx, 1, 40.0, e, tau).into_iter().find(|x| x.inst == "buy" && x.trail == Some(false)).unwrap();
+    v.pred = 0.3;
+    let c = Cand {
+        rule: "test".into(),
+        side: 1,
+        style: "intraday".into(),
+        stop_atr: 1.0,
+        atr: 40.0,
+        piece: "intraday",
+        variants: vec![],
+        last_ts: ctx.at(day(), t(15, 15)),
+        slot: None,
+    };
+    let s = test_sim();
+    assert!(v.risk > 0.0);
+    // room for 2.5 lots: the book's own sizing stands (capped at 2)
+    misc::day_rules::save(&dir, &misc::day_rules::DayRules { daily_loss: v.risk * 2.5, monthly_loss: 0.0, profit_stop: 0.0, ..Default::default() }).unwrap();
+    let (lots0, why0) = sims.size(&s, &c, &v, &ctx).unwrap();
+    assert!(lots0 >= 1, "{why0}");
+    // a loss of 2 lots' stop today leaves half a lot: blocked
+    let pos = sims.open(&s, &c, &v, 1, &ctx, "", 0).unwrap();
+    let id = pos["id"].as_i64().unwrap();
+    let exit = ctx.at(day(), t(9, 50));
+    sims.conn.lock().execute("UPDATE live_trades SET status = 'closed', net = ?, exit_ts = ? WHERE id = ?", rusqlite::params![-2.0 * v.risk, exit, id]).unwrap();
+    let pnl = sims.book_pnl("t", day()).unwrap();
+    assert!((pnl.day + 2.0 * v.risk).abs() < 1e-6 && (pnl.month - pnl.day).abs() < 1e-6, "{pnl:?}");
+    let (lots, why) = sims.size(&s, &c, &v, &ctx).unwrap();
+    assert_eq!(lots, 0);
+    assert!(why.starts_with("day rules: one lot loses"), "{why}");
+    // a gain since: the day is up past the profit stop, no new trades
+    sims.conn.lock().execute("UPDATE live_trades SET net = ? WHERE id = ?", rusqlite::params![3000.0, id]).unwrap();
+    misc::day_rules::save(&dir, &misc::day_rules::DayRules { profit_stop: 2500.0, ..Default::default() }).unwrap();
+    let (lots, why) = sims.size(&s, &c, &v, &ctx).unwrap();
+    assert_eq!(lots, 0);
+    assert!(why.contains("profit stop"), "{why}");
+    // switched off: the book's own sizing again
+    misc::day_rules::save(&dir, &misc::day_rules::DayRules { enabled: false, profit_stop: 2500.0, ..Default::default() }).unwrap();
+    assert_eq!(sims.size(&s, &c, &v, &ctx).unwrap().0, lots0);
+    // the risk view: one open bought call, delta positive
+    sims.open(&s, &c, &v, 1, &ctx, "", 0).unwrap();
+    let books = sims.risk_books(&ctx.now, spot, Some(&frame), 13.0).unwrap();
+    assert_eq!(books.len(), 1);
+    let ex = books[0].exposure;
+    assert_eq!(ex.positions, 1);
+    assert!(ex.delta > 0.0 && ex.gamma > 0.0 && ex.vega > 0.0 && ex.theta < 0.0, "{ex:?}");
+    assert_eq!(books[0].source, "algo");
+    let _ = std::fs::remove_dir_all(&dir);
 }

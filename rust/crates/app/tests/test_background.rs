@@ -199,6 +199,9 @@ fn a_saved_session_holds_the_whole_desk_and_a_restart_changes_nothing() {
     let dir_b = TmpDir::new("bg-whole-b");
     for entry in std::fs::read_dir(dir.path()).unwrap() {
         let entry = entry.unwrap();
+        if entry.path().is_dir() {
+            continue; // the folder the desks share (day rules) is not part of the database
+        }
         std::fs::copy(entry.path(), dir_b.join(&entry.file_name().to_string_lossy())).unwrap();
     }
     let b = desk_with(&dir_b, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });

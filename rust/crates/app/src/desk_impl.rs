@@ -84,6 +84,12 @@ impl Desk for DeskState {
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
     }
+    fn portfolio_risk(&self) -> DeskResult {
+        self.portfolio_risk_impl()
+    }
+    fn day_rules_save(&self, req: &Value) -> DeskResult {
+        self.day_rules_save_impl(req)
+    }
     fn journal(&self, days: i64) -> DeskResult {
         self.journal_impl(days)
     }

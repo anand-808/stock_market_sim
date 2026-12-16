@@ -536,9 +536,10 @@
           legs: gw.legs, sl_gd: lv.sl_gd, target_gd: lv.target_gd, trailing_sl: lv.trailing_sl, unit_multiple: lotSize() });
         a.setNotice(`GTT placed in the simulator: ${gw.title} opens when the trigger is met.`);
       } else {
-        await a.simlabCall({ action: "execute", title: gw.title, legs: gw.legs, source_mode: live ? "live" : "synthetic", unit_multiple: lotSize(),
-          live_mode: live, sl_gd: lv.sl_gd, target_gd: lv.target_gd, trailing_sl: lv.trailing_sl, advice: adviceNow(lv) });
-        a.setNotice(`${gw.title} is open in the simulator.`);
+        const done = await a.simlabCall({ action: "execute", title: gw.title, legs: gw.legs, source_mode: live ? "live" : "synthetic", unit_multiple: lotSize(),
+          live_mode: live, sl_gd: lv.sl_gd, target_gd: lv.target_gd, trailing_sl: lv.trailing_sl, advice: adviceNow(lv),
+          holding: byId("gw-hold").value || "intraday" });
+        a.setNotice(`${gw.title} is open in the simulator.` + (done && done.day_rules_note ? ` ${done.day_rules_note}.` : ""));
       }
       gw.busy = false;
       if (gw.source === "basket" && a.clearBasket) a.clearBasket();

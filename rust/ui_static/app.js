@@ -3773,8 +3773,9 @@
       const mult = (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75;
       const sourceMode = ui.mode === "live" ? "live" : "synthetic";
       const rules = ui.basketExitRules || {};
-      await simlabCall({
+      const done = await simlabCall({
         action: "execute",
+        holding: ui.holding,
         title: ui.basketTitle || "Basket",
         legs: ui.basket,
         source_mode: sourceMode,
@@ -3792,6 +3793,7 @@
       ui.basketTargetOverride = null;
       renderBasket();
       setMode("simlab");
+      if (done && done.day_rules_note) setNotice(done.day_rules_note + ".");
     } catch (err) {
       setNotice("Could not execute in simulation: " + err.message);
     } finally {
