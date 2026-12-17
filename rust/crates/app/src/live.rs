@@ -176,6 +176,22 @@ pub fn overlay_live_ticks(frame: &Arc<ChainFrame>, snap: &TickSnap, now: Dt) -> 
     Arc::new(ChainFrame { ts: now, spot, rows, futures, vix, source: frame.source.clone() })
 }
 
+/// A broker file's modification time and size, to tell when another desk has written it.
+pub(crate) type FileStamp = (std::time::SystemTime, u64);
+
+fn file_stamp(path: &std::path::Path) -> Option<FileStamp> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// What this desk last saw of the shared broker files, and the day it last warned about a missing token.
+#[derive(Default)]
+pub(crate) struct BrokerStamps {
+    pub broker: Option<FileStamp>,
+    pub groww: Option<FileStamp>,
+    pub warned_day: Option<NaiveDate>,
+}
+
 fn read_json_file(path: &std::path::Path) -> Option<Value> {
     let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&text).ok()
@@ -203,6 +219,7 @@ impl DeskState {
         if let Err(e) = result {
             log::debug!("Could not persist broker settings: {e}");
         }
+        self.broker_stamps.lock().broker = file_stamp(&path);
     }
 
     fn on_tick_callback(&self) -> Arc<dyn Fn(&Value) + Send + Sync> {
@@ -216,6 +233,7 @@ impl DeskState {
 
     pub(crate) fn restore_broker_state(&self) {
         let path = broker_file(&self.db_path, "broker");
+        self.broker_stamps.lock().broker = path.as_deref().and_then(file_stamp);
         let saved = match &path {
             Some(p) if p.exists() => read_json_file(p).unwrap_or(json!({})),
             _ => json!({}),
@@ -265,6 +283,7 @@ impl DeskState {
         if let Err(e) = result {
             log::debug!("Could not persist Groww execution settings: {e}");
         }
+        self.broker_stamps.lock().groww = file_stamp(&path);
     }
 
     fn groww_cache_dir(&self) -> std::path::PathBuf {
@@ -274,6 +293,7 @@ impl DeskState {
 
     pub(crate) fn restore_groww_state(&self) {
         let Some(path) = broker_file(&self.db_path, "groww") else { return };
+        self.broker_stamps.lock().groww = file_stamp(&path);
         if !path.exists() {
             return;
         }
@@ -300,6 +320,96 @@ impl DeskState {
                 self.inner.lock().groww_trader = None;
             }
         }
+    }
+
+    /// Both desks keep their broker token in one shared file (private_files::broker_file). When the other desk
+    /// has written it since this desk last read it (today's token entered there), reconnect with it, so one entry
+    /// covers both desks without a restart. Returns true when anything was reloaded.
+    pub fn sync_shared_broker_files(&self) -> bool {
+        let mut reloaded = false;
+        if let Some(path) = broker_file(&self.db_path, "broker") {
+            let now = file_stamp(&path);
+            let seen = self.broker_stamps.lock().broker;
+            if now.is_some() && now != seen {
+                log::info!("the broker token in {} changed (entered on the other desk); reconnecting", path.display());
+                let old = {
+                    let mut g = self.inner.lock();
+                    g.live_frame = None;
+                    g.live_prev = None;
+                    g.live_last_fetch_wall = 0.0;
+                    g.index_cache = None;
+                    g.live_feed.take()
+                };
+                if let Some(f) = old {
+                    f.close();
+                }
+                self.restore_broker_state();
+                let watched: Vec<Value> = self.watched.lock().values().cloned().collect();
+                let feed = self.inner.lock().live_feed.clone();
+                if let (Some(feed), false) = (feed, watched.is_empty()) {
+                    feed.watch(&watched);
+                }
+                reloaded = true;
+            }
+        }
+        if let Some(path) = broker_file(&self.db_path, "groww") {
+            let now = file_stamp(&path);
+            let seen = self.broker_stamps.lock().groww;
+            if now.is_some() && now != seen {
+                log::info!("the Groww token in {} changed (entered on the other desk); reconnecting", path.display());
+                self.inner.lock().groww_trader = None;
+                self.restore_groww_state();
+                reloaded = true;
+            }
+        }
+        reloaded
+    }
+
+    /// Once a trading day, from 09:00 to the close: say plainly when this desk has no working broker token, on
+    /// the page (the "while you were away" card), in the log and by Telegram where it is set up. The token is
+    /// shared, so entering it on either desk fixes both.
+    pub fn warn_if_no_token(&self) {
+        // the golden sessions were recorded from the Python desk, which had no such warning
+        if opening::algo_live::PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let Some(path) = broker_file(&self.db_path, "broker") else { return };
+        let now = self.now();
+        let day = now.date_naive();
+        let t = now.time();
+        let open = chrono::NaiveTime::from_hms_opt(9, 0, 0).expect("time");
+        let close = chrono::NaiveTime::from_hms_opt(15, 30, 0).expect("time");
+        if !is_operating_day(day, &Holidays::new()) || t < open || t > close {
+            return;
+        }
+        if self.broker_stamps.lock().warned_day == Some(day) {
+            return;
+        }
+        let (name, feed) = {
+            let g = self.inner.lock();
+            (g.broker_name.clone(), g.live_feed.clone())
+        };
+        let implemented = BROKER_SPECS.get(&name).and_then(|s| s.get("implemented")).and_then(Value::as_bool).unwrap_or(false);
+        if !implemented {
+            return;
+        }
+        let status = feed.as_ref().and_then(|f| f.token_status()).unwrap_or_else(|| "missing".into());
+        if status == "active" {
+            return;
+        }
+        self.broker_stamps.lock().warned_day = Some(day);
+        let und = dcore::underlyings::active();
+        let text = format!(
+            "{} desk: no broker token for today (token {status}). Enter today's token on either desk; both desks read it from {}.",
+            und.label,
+            path.display()
+        );
+        log::warn!("{text}");
+        {
+            let mut g = self.inner.lock();
+            g.note(&now, "error", &text, vec![]);
+        }
+        self.notify_text("feed", &text, Some("token-missing"), Some(3.0 * 3600.0));
     }
 
     pub fn groww_status_view(&self) -> Value {
@@ -439,6 +549,7 @@ impl DeskState {
     // ---- broker status and configuration ------------------------------------------------------
 
     pub fn broker_status_view(&self) -> Value {
+        self.sync_shared_broker_files();
         let (name, feed) = {
             let g = self.inner.lock();
             (g.broker_name.clone(), g.live_feed.clone())
@@ -463,6 +574,7 @@ impl DeskState {
             })),
         };
         st.insert("implemented".into(), json!(implemented));
+        st.insert("token_shared".into(), json!(broker_file(&self.db_path, "broker").is_some()));
         let watched: Vec<Value> = self.watched.lock().values().cloned().collect();
         json!({"broker": name, "brokers": available_brokers(), "status": st, "watched": watched})
     }

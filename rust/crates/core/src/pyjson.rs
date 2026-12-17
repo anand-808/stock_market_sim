@@ -263,6 +263,7 @@ pub const RUST_EXTENSION_KEYS: &[&str] = &[
     "leg_spec",
     "saved_in_file",
     "setup_steps",
+    "token_shared",
 ];
 
 /// Whether `key` is one of the Rust-only extension keys.
