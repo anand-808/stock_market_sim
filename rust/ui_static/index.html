@@ -48,10 +48,12 @@
       <div class="h1" id="page-title" role="heading" aria-level="1">Market</div>
       <div id="stamp" class="muted"></div>
     </div>
-    <div class="global-search" role="search">
-      <input id="gs-input" type="search" placeholder="Search a stock, index or option (e.g. NIFTY 25000 CE)" aria-label="Search instruments" autocomplete="off">
+    <!-- its own form, so a browser never pairs this box with a password box on the page as a sign-in username -->
+    <form class="global-search" id="gs-form" role="search" autocomplete="off" action="#" novalidate>
+      <input id="gs-input" name="instrument-search" type="search" placeholder="Search a stock, index or option (e.g. NIFTY 25000 CE)" aria-label="Search instruments"
+        autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other">
       <div id="gs-results" class="gs-results" hidden></div>
-    </div>
+    </form>
     <div class="top-actions">
       <span id="status" class="status-pill" role="status" hidden></span>
       <span id="groww-badge" class="status-pill" title="Groww real order status">Groww: Not connected</span>
@@ -141,10 +143,10 @@
 
   <div id="token-banner" class="notice token-banner" role="alert" hidden>
     <div class="token-banner-text" id="token-banner-text"></div>
-    <div class="token-banner-form">
-      <input id="quick-token-input" type="password" placeholder="Paste today's access token…" aria-label="Daily access token">
+    <form class="token-banner-form" id="quick-token-form" autocomplete="off" action="#" novalidate>
+      <input id="quick-token-input" name="broker-access-token" type="password" placeholder="Paste today's access token…" aria-label="Daily access token" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other">
       <button id="quick-token-btn" type="button">Save &amp; Connect</button>
-    </div>
+    </form>
   </div>
 
   <div id="away" class="notice away-card" role="status" hidden>
@@ -1182,15 +1184,15 @@
               <div class="broker-fields">
                 <label class="inp">
                   <span>Access token (direct)</span>
-                  <input id="groww-token" type="password" placeholder="Paste Groww daily access token…" autocomplete="off">
+                  <input id="groww-token" type="password" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" placeholder="Paste Groww daily access token…" autocomplete="off">
                 </label>
                 <label class="inp">
                   <span>Or API key</span>
-                  <input id="groww-api-key" type="text" placeholder="Groww user API key" autocomplete="off">
+                  <input id="groww-api-key" type="text" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" placeholder="Groww user API key" autocomplete="off">
                 </label>
                 <label class="inp">
                   <span>API secret</span>
-                  <input id="groww-api-secret" type="password" placeholder="Groww API secret" autocomplete="off">
+                  <input id="groww-api-secret" type="password" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" placeholder="Groww API secret" autocomplete="off">
                 </label>
               </div>
               <div class="broker-actions">
@@ -1340,8 +1342,8 @@
           <li>Paste the token here and press Connect. The desk checks it with Telegram and sends you a confirmation.</li>
         </ol>
         <div class="modal-controls">
-          <label class="inp"><span>Bot token</span><input id="notify-token" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA..."></label>
-          <label class="inp"><span>Chat id (optional)</span><input id="notify-chat" type="text" inputmode="numeric" autocomplete="off" placeholder="found for you"></label>
+          <label class="inp"><span>Bot token</span><input id="notify-token" type="password" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" autocomplete="off" spellcheck="false" placeholder="123456789:AA..."></label>
+          <label class="inp"><span>Chat id (optional)</span><input id="notify-chat" type="text" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" inputmode="numeric" autocomplete="off" placeholder="found for you"></label>
         </div>
         <div class="modal-controls">
           <button id="notify-connect" type="button">Connect</button>

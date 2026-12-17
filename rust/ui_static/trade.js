@@ -224,6 +224,9 @@
   function setupSearch() {
     const input = byId("gs-input");
     if (!input) return;
+    // Enter searches; the form (there only to keep browsers' sign-in autofill away) never submits
+    const form = byId("gs-form");
+    if (form) form.addEventListener("submit", (e) => e.preventDefault());
     input.addEventListener("input", () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => runSearch(input.value), 250);

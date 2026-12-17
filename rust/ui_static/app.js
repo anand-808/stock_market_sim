@@ -3316,6 +3316,8 @@
   byId("broker-select").addEventListener("change", renderBrokerFields);
   byId("broker-connect").addEventListener("click", () => saveBrokerCredentials());
   byId("broker-disconnect").addEventListener("click", disconnectBroker);
+  // Enter in the token box saves it; the form (there only to keep sign-in autofill away) never submits
+  byId("quick-token-form").addEventListener("submit", (e) => { e.preventDefault(); byId("quick-token-btn").click(); });
   byId("quick-token-btn").addEventListener("click", () => {
     const tok = byId("quick-token-input").value.trim();
     if (!tok) return;
