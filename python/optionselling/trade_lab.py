@@ -25,7 +25,9 @@ Candidates (`candidates`):
 Outcomes (`simulate`): every candidate in every instrument and exit, minute by minute on the option prices
 the backtester uses (recorded candles where they exist, the estimator elsewhere): stops, targets and the
 trailing stop on Nifty's 1-minute high and low (levels filled at the option's price for Nifty there, gaps at the
-open), the premium stop for single options, slippage on every fill and charges on every order. Each outcome
+open), the premium stop for single options, slippage on every fill and charges on every order. Nothing is
+filled on a bar that starts after 15:27 (LAST_EXIT): a stop or target reached on the session's last two minutes
+waits for the next session's bars, as on the live desk (nothing is bought or sold after the 15:28 minute). Each outcome
 also records the most profit and the most loss it reached while open.
 
 Model (`fit_predict`): LightGBM and a small network predict a candidate's result in R (multiples of its planned
@@ -55,6 +57,7 @@ INSTRUMENTS = ("buy", "sell", "debit_spread", "credit_spread")
 NEUTRALS = {"iron_condor": _U.points(150.0), "iron_butterfly": _U.points(200.0)}     # wing width
 NEUTRAL_EXITS = ((0.5, 2.0), (0.5, 3.0), (0.8, 2.0), (0.8, 3.0))  # (target share of the credit, reward : risk)
 EOD = time(15, 20)
+LAST_EXIT = time(15, 27)            # the last bar an exit can fill on (its close is at 15:28, the desk's last minute)
 BE_LEVELS = (0.5, 1.0, 1.5)         # move the stop to cost once the trade is this many R in profit
 BE_TAGS = {0.5: "05", 1.0: "10", 1.5: "15"}
 # exits on the option prices instead of Nifty's level (directional trades), as extra columns *_be<tag>: the stop when
@@ -191,6 +194,12 @@ def _first(mask: np.ndarray) -> int:
         return 0
     k = int(np.argmax(mask))
     return k if mask[k] else mask.size
+
+
+def can_exit(mkt: Market, entry: int, last: int) -> np.ndarray:
+    """Bars entry..last-1 on which a stop, target or trail may fill: none that starts after LAST_EXIT. A level
+    reached on 15:28 or 15:29 is acted on at the next session's first bar (at its open when it gapped through)."""
+    return mkt.minute[entry:last] <= LAST_EXIT.hour * 60 + LAST_EXIT.minute - (9 * 60 + 15)
 
 
 def legs_for(instrument: str, side: int, k_call: float, k_put: float) -> list[tuple[int, float, bool]]:
@@ -336,6 +345,7 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
     k_put = setup.est.strike_for_delta(u, tau, vix, False, 0.5)
     n = last - entry
     O, H, L = mkt.o[entry:last], mkt.h[entry:last], mkt.l[entry:last]
+    ok = can_exit(mkt, entry, last)
     stop0 = u - side * dist
     best = np.maximum.accumulate(H) if side > 0 else np.minimum.accumulate(L)
     trail = np.where(side * (best - u) >= TRAIL_AFTER * dist, best - side * TRAIL_ATR * atr, np.nan)
@@ -373,7 +383,7 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
             g = legs[0]
             mid0 = float(g.path.o[0])
             prem_lvl = mid0 * 0.5 if g.sign > 0 else mid0 * 2.0
-            k_prem = _first(g.path.l[:n] <= prem_lvl) if g.sign > 0 else _first(g.path.h[:n] >= prem_lvl)
+            k_prem = _first(ok & (g.path.l[:n] <= prem_lvl)) if g.sign > 0 else _first(ok & (g.path.h[:n] >= prem_lvl))
         real = float(np.mean([g.path.real.mean() for g in legs]))
         if len(legs) == 1:                   # one option: its own bar high and low
             g = legs[0]
@@ -386,7 +396,7 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
             px_extra = {}
             for tag, share in PX_EXITS.items():
                 tgt = R * risk if share is None else min(R * risk, share * max_profit)
-                k_s, k_t = _first(px_adv <= -risk), _first(px_fav >= tgt)
+                k_s, k_t = _first(ok & (px_adv <= -risk)), _first(ok & (px_fav >= tgt))
                 k = min(k_s, k_t, n)
                 if k == n:
                     reason, px, over, sf, so = "time", [g.path.o[n] for g in legs], None, False, mkt.o[last]
@@ -401,15 +411,15 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
                 po, pg, pc = _finish(setup, legs, px, sf, qty, over)
                 px_extra.update(_be_cols(tag, reason, pg, pc, entry + k, so, po))
             target = u + side * R * dist
-            k_t = _first((H >= target) if side > 0 else (L <= target))
+            k_t = _first(ok & ((H >= target) if side > 0 else (L <= target)))
             rr = min(R * net_delta * dist * qty, max_profit) / risk
             def exit_with(st, armed=None, pnl_tgt=None):
                 """armed: bars on which the stop sits at cost (the position's P and L back to 0, before charges);
                 pnl_tgt: the target as the position's P and L in rupees instead of Nifty's level."""
                 hit = (L <= st) if side > 0 else (H >= st)
-                k_s = _first(hit)
-                k_b = _first(armed & (adv <= 0.0)) if armed is not None else n
-                kt = k_t if pnl_tgt is None else _first(px_fav >= pnl_tgt)
+                k_s = _first(ok & hit)
+                k_b = _first(ok & armed & (adv <= 0.0)) if armed is not None else n
+                kt = k_t if pnl_tgt is None else _first(ok & (px_fav >= pnl_tgt))
                 k = min(k_s, k_b, k_prem, kt, n)
                 stop_fill, over = False, None
                 if k == n:
@@ -473,6 +483,7 @@ def sim_neutral(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> list[d
     vix = float(mkt.vix[entry])
     n = last - entry
     O, H, L = mkt.o[entry:last], mkt.h[entry:last], mkt.l[entry:last]
+    ok = can_exit(mkt, entry, last)
     qty, cache, rows = LOT_SIZE, {}, []
     for name, wing in NEUTRALS.items():
         if name == "iron_butterfly":
@@ -499,7 +510,7 @@ def sim_neutral(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> list[d
             loss = tgt / R
 
             def exit_with(floor):   # floor: the stop level in P and L on each bar
-                k_s, k_t = _first(adv <= floor), _first(fav >= tgt)
+                k_s, k_t = _first(ok & (adv <= floor)), _first(ok & (fav >= tgt))
                 k = min(k_s, k_t, n)
                 if k == n:
                     reason, px, over, stop_fill = "time", [g.path.o[n] for g in legs], None, False
