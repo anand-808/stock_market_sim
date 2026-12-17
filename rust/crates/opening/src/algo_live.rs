@@ -221,6 +221,11 @@ fn after_last_minute(now: &Dt) -> bool {
     !python_rules() && now.time() >= NaiveTime::from_hms_opt(15, 29, 0).expect("time")
 }
 
+/// A 1-minute bar after 15:27, on which no stop, target or trail decides an exit (the reviewer's last fill time).
+fn late_bar(minute: i64) -> bool {
+    !python_rules() && from_minutes(minute).time() > NaiveTime::from_hms_opt(15, 27, 0).expect("time")
+}
+
 fn python_rules() -> bool {
     PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -2296,6 +2301,11 @@ impl LiveSims {
                     reason = Some("time");
                     why = format!("Time exit at {hm_}: the planned holding time ended.");
                     break;
+                }
+                if late_bar(m1.ts[k]) {
+                    // a stop or target first crossed in the 15:28 or 15:29 minute is not filled there: the
+                    // position waits for the next session (the strategy reviewer's last fill is 15:27)
+                    continue;
                 }
                 if if side > 0 { m1.l[k] <= stop } else { m1.h[k] >= stop } {
                     reason = Some(if moved { "trail" } else { "stop" });
