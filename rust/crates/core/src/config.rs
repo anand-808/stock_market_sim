@@ -74,7 +74,7 @@ impl Default for Settings {
             capture_retry_pause_seconds: 5.0,
             min_strikes_per_frame: 10,
             // a Bank Nifty desk keeps its own database, so the two indices' days never mix
-            sqlite_path: if crate::underlyings::active().is_nifty() { "data/telemetry.db".into() } else { "data/telemetry_banknifty.db".into() },
+            sqlite_path: crate::underlyings::active().default_db(),
             pre_close_time: hm(15, 25),
             post_open_minutes: 2,
             parquet_dir: "data/parquet".into(),

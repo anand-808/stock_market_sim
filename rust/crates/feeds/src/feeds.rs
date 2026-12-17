@@ -1216,6 +1216,10 @@ pub struct IndstocksOptions {
     pub token: Option<String>,
     pub underlying: String,
     pub underlying_id: String,
+    /// "NSE" or "BSE": where the index's options trade (Sensex: BSE, codes BIDX and BFO)
+    pub exchange: String,
+    /// names the index can carry in the instrument master, to find its code when `underlying_id` is empty
+    pub master_symbols: Vec<String>,
     pub expiries: usize,
     pub strikes_each_side: i64,
     /// Strikes each side to ask the broker for when the page's option chain should reach further than
@@ -1246,6 +1250,8 @@ impl Default for IndstocksOptions {
             // the process's index (Nifty unless the desk runs on Bank Nifty)
             underlying: dcore::underlyings::active().fo_symbol.into(),
             underlying_id: dcore::underlyings::active().indstocks_id.into(),
+            exchange: dcore::underlyings::active().exchange.into(),
+            master_symbols: dcore::underlyings::active().master_symbols.iter().map(|s| s.to_string()).collect(),
             expiries: 2,
             strikes_each_side: 20,
             display_each_side: 0,
@@ -1279,6 +1285,8 @@ pub struct ChainExtra {
 type FnoMap = HashMap<(NaiveDate, i64, Kind), Arc<Instrument>>;
 
 struct IndState {
+    /// the index's scrip id: the option's `underlying_id`, or the one found in the instrument master
+    index_id: String,
     instruments: Arc<Vec<Arc<Instrument>>>,
     by_id: HashMap<String, Arc<Instrument>>,
     by_rest_code: HashMap<String, Arc<Instrument>>,
@@ -1306,7 +1314,11 @@ struct IndState {
 struct IndShared {
     cfg: Settings,
     underlying: String,
-    underlying_id: String,
+    /// the symbol prefix the master gives the index's contracts ("NIFTYNXT" for NIFTYNXT50)
+    contract_prefix: String,
+    /// "NSE" or "BSE"
+    exchange: String,
+    master_symbols: Vec<String>,
     expiries: usize,
     strikes_each_side: i64,
     display_each_side: i64,
@@ -1364,11 +1376,15 @@ impl IndstocksFeed {
 
     pub fn new(opts: IndstocksOptions) -> FeedResult<IndstocksFeed> {
         let mut watched: HashSet<String> = HashSet::new();
-        watched.insert(format!("NIDX:{}", opts.underlying_id));
+        let bse = opts.exchange.eq_ignore_ascii_case("BSE");
+        if !opts.underlying_id.is_empty() {
+            watched.insert(format!("{}:{}", if bse { "BIDX" } else { "NIDX" }, opts.underlying_id));
+        }
         for (_, _, c) in INDEX_QUOTES {
             watched.insert(c.replace('_', ":"));
         }
         let st = IndState {
+            index_id: opts.underlying_id.clone(),
             instruments: Arc::new(vec![]),
             by_id: HashMap::new(),
             by_rest_code: HashMap::new(),
@@ -1393,7 +1409,9 @@ impl IndstocksFeed {
         };
         let sh = IndShared {
             underlying: opts.underlying.to_uppercase(),
-            underlying_id: opts.underlying_id.clone(),
+            contract_prefix: underlying_prefix(&opts.underlying),
+            exchange: if bse { "BSE".into() } else { "NSE".into() },
+            master_symbols: opts.master_symbols.iter().map(|s| s.to_uppercase()).collect(),
             expiries: opts.expiries,
             strikes_each_side: opts.strikes_each_side,
             display_each_side: opts.display_each_side,
@@ -1445,8 +1463,36 @@ impl IndstocksFeed {
     pub fn underlying(&self) -> &str {
         &self.sh.underlying
     }
-    pub fn underlying_id(&self) -> &str {
-        &self.sh.underlying_id
+    /// The index's scrip id (empty until the instrument master names it, for an index without a fixed id).
+    pub fn underlying_id(&self) -> String {
+        self.sh.st.lock().index_id.clone()
+    }
+
+    fn is_bse(&self) -> bool {
+        self.sh.exchange == "BSE"
+    }
+
+    /// "NIDX" or "BIDX".
+    fn index_prefix(&self) -> &'static str {
+        if self.is_bse() {
+            "BIDX"
+        } else {
+            "NIDX"
+        }
+    }
+
+    /// "NFO" or "BFO".
+    fn fo_prefix(&self) -> &'static str {
+        if self.is_bse() {
+            "BFO"
+        } else {
+            "NFO"
+        }
+    }
+
+    /// True for a master contract of this feed's index (by symbol prefix and exchange).
+    fn is_own_contract(&self, m: &MasterInstrument) -> bool {
+        m.segment == "FNO" && *m.underlying == *self.sh.contract_prefix && m.prefix == self.fo_prefix()
     }
     pub fn vix_id(&self) -> Option<String> {
         self.sh.st.lock().vix_id.clone()
@@ -1700,7 +1746,7 @@ impl IndstocksFeed {
                     "PE" => Some(Kind::Lower),
                     _ => None,
                 });
-                let fno_key = match (m.segment == "FNO" && *m.underlying == *self.sh.underlying, key, m.expiry, m.strike) {
+                let fno_key = match (self.is_own_contract(&m), key, m.expiry, m.strike) {
                     (true, Some(kind), Some(exp), Some(strike)) => Some((exp, strike_key(strike), kind)),
                     _ => None,
                 };
@@ -1715,6 +1761,23 @@ impl IndstocksFeed {
             }
         }
         let mut st = self.sh.st.lock();
+        if st.index_id.is_empty() {
+            // an index without a fixed id (Fin Nifty, Midcap Select, Next 50): its INDEX row in the master
+            let prefix = self.index_prefix();
+            let found = items.iter().find(|i| match &***i {
+                Instrument::Master(m) => {
+                    m.segment == "INDEX"
+                        && m.prefix == prefix
+                        && (self.sh.master_symbols.iter().any(|s| *s == *m.symbol)
+                            || m.name.as_deref().is_some_and(|n| self.sh.master_symbols.iter().any(|s| s.eq_ignore_ascii_case(n))))
+                }
+                _ => false,
+            });
+            if let Some(i) = found {
+                st.index_id = i.id().into_owned();
+                st.watched.insert(i.ws_code().into_owned());
+            }
+        }
         let vix = items.iter().find(|i| matches!(&***i, Instrument::Master(m) if m.segment == "INDEX" && m.symbol.contains("VIX")));
         if let Some(v) = vix {
             st.vix_id = Some(v.id().into_owned());
@@ -1724,7 +1787,7 @@ impl IndstocksFeed {
             .iter()
             .filter(|i| match &***i {
                 Instrument::Master(m) => {
-                    m.segment == "FNO" && *m.underlying == *self.sh.underlying && &*m.instrument_type == "FUT" && m.expiry.is_some_and(|e| e >= day)
+                    self.is_own_contract(m) && &*m.instrument_type == "FUT" && m.expiry.is_some_and(|e| e >= day)
                 }
                 _ => false,
             })
@@ -1777,7 +1840,7 @@ impl IndstocksFeed {
         let today = self.now().date_naive();
         let (pool, spot_hint) = {
             let st = self.sh.st.lock();
-            let hint = st.ticks.get(&self.sh.underlying_id).and_then(|t| t.ltp);
+            let hint = st.ticks.get(&st.index_id).and_then(|t| t.ltp);
             (st.instruments.clone(), hint)
         };
         let mut scored: Vec<(u8, String, f64, &str, &Arc<Instrument>)> = vec![];
@@ -2053,7 +2116,7 @@ impl IndstocksFeed {
     pub fn day_bar(&self) -> FeedResult<Option<DayBar>> {
         self.require_token(None)?;
         let vix_id = self.vix_id().unwrap_or_else(|| "40000107".into());
-        let nifty = format!("NIDX_{}", self.sh.underlying_id);
+        let nifty = format!("{}_{}", self.index_prefix(), self.underlying_id());
         let vix = format!("NIDX_{vix_id}");
         let body = self.get_json("/market/quotes/full", &json_params(&[("scrip-codes", json!(format!("{nifty},{vix}")))]), 15.0)?;
         let empty = Value::Object(Map::new());
@@ -2518,9 +2581,9 @@ impl IndstocksFeed {
                 (self.sh.sleep)(Self::EXPIRY_GAP_SECONDS); // stay under the broker's rate limit
             }
             let params = json_params(&[
-                ("exchange", json!("NSE")),
+                ("exchange", json!(self.sh.exchange)),
                 ("segment", json!("INDEX")),
-                ("underlying-scrip", json!(self.sh.underlying_id)),
+                ("underlying-scrip", json!(self.underlying_id())),
                 ("expiry", json!(date_iso(*expiry))),
                 ("strike_count", json!(self.sh.strikes_each_side.max(self.sh.display_each_side))),
             ]);
@@ -2554,7 +2617,7 @@ impl IndstocksFeed {
         let (spot_tick, vix_tick, fut_tick, vix_id, fut_id) = {
             let st = self.sh.st.lock();
             let g = |id: &Option<String>| id.as_ref().and_then(|i| st.ticks.get(i).cloned());
-            (st.ticks.get(&self.sh.underlying_id).cloned(), g(&st.vix_id), g(&st.fut_id), st.vix_id.clone(), st.fut_id.clone())
+            (st.ticks.get(&st.index_id).cloned(), g(&st.vix_id), g(&st.fut_id), st.vix_id.clone(), st.fut_id.clone())
         };
         if let Some(l) = spot_tick.and_then(|t| t.ltp) {
             spot = l;
@@ -2577,7 +2640,7 @@ impl IndstocksFeed {
             }
             if !finite(futures) {
                 if let Some(f) = &fut_id {
-                    codes.push(format!("NFO_{f}"));
+                    codes.push(format!("{}_{f}", self.fo_prefix()));
                 }
             }
             if !codes.is_empty() {
@@ -2594,7 +2657,7 @@ impl IndstocksFeed {
                         }
                         if let Some(f) = &fut_id {
                             if !finite(futures) {
-                                let val = first_number_v(qdata.and_then(|d| d.get(format!("NFO_{f}"))), &["live_price", "ltp"]);
+                                let val = first_number_v(qdata.and_then(|d| d.get(format!("{}_{f}", self.fo_prefix()))), &["live_price", "ltp"]);
                                 if finite(val) {
                                     futures = val;
                                 }
@@ -2920,7 +2983,7 @@ impl Default for SyntheticOptions {
     fn default() -> Self {
         // a practice market near the desk's index (Bank Nifty: its level and 100-point strikes)
         let und = dcore::underlyings::active();
-        let (spot, strike_step) = if und.is_nifty() { (24000.0, 50.0) } else { (55000.0, und.strike_step) };
+        let (spot, strike_step) = (und.practice_spot, und.strike_step);
         SyntheticOptions {
             spot,
             vix: 13.0,

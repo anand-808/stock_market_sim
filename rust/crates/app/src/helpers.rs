@@ -34,7 +34,7 @@ pub const MARKET_LIMITS: [(&str, bool, f64, f64); 8] = [
 pub fn default_market() -> Map<String, Value> {
     // the practice market starts near the desk's index (Bank Nifty: its level and 100-point strikes)
     let und = dcore::underlyings::active();
-    let (spot, step) = if und.is_nifty() { (24000.0, 50.0) } else { (55000.0, und.strike_step) };
+    let (spot, step) = (und.practice_spot, und.strike_step);
     let v = json!({
         "spot": spot,
         "vix": 13.0,

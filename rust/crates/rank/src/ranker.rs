@@ -91,14 +91,15 @@ type CalendarKey = (NaiveDate, NaiveDate, usize);
 static CAL: once_cell::sync::Lazy<parking_lot::Mutex<std::collections::HashMap<CalendarKey, Arc<Vec<NaiveDate>>>>> =
     once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
 
-/// `_calendar_expiry_index`: the session index of the first Bank Nifty expiry strictly after day t.
+/// `_calendar_expiry_index`: the session index of the first expiry of the process's index (Bank Nifty, Sensex,
+/// Fin Nifty, Midcap Select, Next 50) strictly after day t.
 pub fn calendar_expiry_index(days: &[NaiveDate], t: usize) -> Option<usize> {
     let (first, last) = (days[0], days[days.len() - 1]);
     let key = (first, last, days.len());
     let cal = {
         let mut map = CAL.lock();
         Arc::clone(map.entry(key).or_insert_with(|| {
-            Arc::new(dcore::underlyings::banknifty_expiry_calendar(days, Some(first), Some(last + Duration::days(60))))
+            Arc::new(dcore::underlyings::expiry_calendar(dcore::underlyings::active(), days, Some(first), Some(last + Duration::days(60))))
         }))
     };
     let k = cal.partition_point(|e| *e <= days[t]); // first expiry strictly after day t
@@ -738,10 +739,15 @@ pub const FIRST_TEST_YEAR: i32 = 2014;
 /// `FIRST_TEST_YEAR` for the process's underlying: walk-forward scores every year from here (Bank Nifty 2017:
 /// weekly options from mid 2016).
 pub fn first_test_year() -> i32 {
-    if dcore::underlyings::active().is_nifty() {
-        FIRST_TEST_YEAR
-    } else {
-        2017
+    // the others from their first full year of options: Sensex relaunched May 2023, Fin Nifty Jan 2021,
+    // Midcap Select Jan 2022, Next 50 Apr 2024
+    match dcore::underlyings::active().key {
+        "nifty" => FIRST_TEST_YEAR,
+        "sensex" => 2024,
+        "finnifty" => 2022,
+        "midcpnifty" => 2023,
+        "niftynxt50" => 2025,
+        _ => 2017,
     }
 }
 

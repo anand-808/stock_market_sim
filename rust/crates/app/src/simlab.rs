@@ -165,6 +165,9 @@ impl DeskState {
             // a trade held to the next day counts its loss at the stop with the overnight gap allowance
             g.simlab.day_rules_overnight = matches!(body.get("holding").and_then(Value::as_str), Some("btst" | "swing"));
         }
+        if action.starts_with("outright_") {
+            return self.outright_action(&action, body);
+        }
         let cfg = settings_with(&self.cfg, body.get("settings")).map_err(bad)?;
         let source_mode = body.get("source_mode").and_then(Value::as_str).map(str::to_string);
         if action == "set_live_mode" {
@@ -369,6 +372,84 @@ impl DeskState {
             }
         }
         Ok(out)
+    }
+}
+
+impl DeskState {
+    /// A live last price for a search result (None with no broker feed or no price).
+    fn outright_quote(&self, instrument: &Value) -> Option<f64> {
+        let q = self.lookup_quote_impl(instrument).ok()?;
+        ["ltp", "last_price", "close"].iter().find_map(|k| q.get(*k).and_then(Value::as_f64)).filter(|x| x.is_finite() && *x > 0.0)
+    }
+
+    /// Simulator trades on other instruments (stocks, stock options, other indices' options): they are priced
+    /// by their own quotes, not the desk's chain. Actions: outright_execute, outright_refresh, outright_price,
+    /// outright_levels, outright_exit, outright_remove.
+    fn outright_action(&self, action: &str, body: &Value) -> Result<Value, DeskError> {
+        let tid = str_get(body, "trade_id", "");
+        let price = opt_float(body.get("price"))?;
+        match action {
+            "outright_execute" => {
+                let inst = body.get("instrument").filter(|v| v.is_object()).ok_or_else(|| DeskError::bad("instrument is required"))?;
+                // the live price wins over a typed one; with no feed the typed price is the entry
+                let (px, source) = match self.outright_quote(inst) {
+                    Some(x) => (x, "live"),
+                    None => (price.unwrap_or(0.0), "manual"),
+                };
+                let advice = body.get("advice").map(clean_advice);
+                self.inner
+                    .lock()
+                    .simlab
+                    .execute_outright(
+                        &str_or(body, "title", ""),
+                        inst,
+                        &str_or(body, "side", "buy"),
+                        opt_float(body.get("qty"))?.unwrap_or(0.0),
+                        px,
+                        source,
+                        opt_float(body.get("sl_price"))?,
+                        opt_float(body.get("target_price"))?,
+                        advice,
+                    )
+                    .map_err(lab_err)?;
+            }
+            "outright_refresh" => {
+                let insts = self.inner.lock().simlab.open_outright_instruments();
+                // quotes are read without the desk's lock held
+                let quotes: Vec<(Vec<String>, f64)> = insts
+                    .iter()
+                    .filter_map(|i| self.outright_quote(i).map(|px| (sim::simlab::outright_codes(i), px)))
+                    .collect();
+                let mut g = self.inner.lock();
+                for (codes, px) in quotes {
+                    if let Some(c) = codes.first() {
+                        g.simlab.mark_outright(c, px, "live");
+                    }
+                }
+            }
+            "outright_price" => {
+                let px = price.ok_or_else(|| DeskError::bad("price is required"))?;
+                self.inner.lock().simlab.set_outright_price(&tid, px).map_err(lab_err)?;
+            }
+            "outright_levels" => {
+                self.inner
+                    .lock()
+                    .simlab
+                    .set_outright_levels(&tid, opt_float(body.get("sl_price"))?, opt_float(body.get("target_price"))?)
+                    .map_err(lab_err)?;
+            }
+            "outright_exit" => {
+                let inst = self.inner.lock().simlab.outrights.iter().find(|p| p.trade_id == tid).map(|p| p.instrument.clone());
+                let live = if price.is_none() { inst.and_then(|i| self.outright_quote(&i)) } else { None };
+                self.inner.lock().simlab.exit_outright(&tid, price.or(live)).map_err(lab_err)?;
+            }
+            "outright_remove" => {
+                self.inner.lock().simlab.remove_outright(&tid).map_err(lab_err)?;
+            }
+            other => return Err(DeskError::bad(format!("unknown simlab action {}", misc::util::py_repr_str(other)))),
+        }
+        self.mark_dirty();
+        Ok(json!({"outrights": self.inner.lock().simlab.outrights_view()}))
     }
 }
 

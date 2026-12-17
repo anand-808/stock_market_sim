@@ -19,11 +19,15 @@
     .then((r) => (r.ok ? r.json() : null))
     .then((u) => { if (u && u.symbol) Object.assign(desk, u); })
     .catch(() => {});
-  // The index an option row or query names: BANKNIFTY / NIFTY, or "" when it names another or none.
+  // The index an option row or query names (NIFTY, BANKNIFTY, SENSEX, FINNIFTY, MIDCPNIFTY, NIFTYNXT50), or ""
+  // when it names another or none.
   function indexOf(text) {
     const u = String(text || "").toUpperCase().replace(/\s+/g, "");
     if (u.startsWith("BANKNIFTY") || u.startsWith("NIFTYBANK")) return "BANKNIFTY";
-    if (u.startsWith("NIFTYNXT") || u.startsWith("NIFTYFIN") || u.startsWith("FINNIFTY") || u.startsWith("NIFTYMID") || u.startsWith("MIDCPNIFTY")) return "";
+    if (u.startsWith("FINNIFTY") || u.startsWith("NIFTYFIN")) return "FINNIFTY";
+    if (u.startsWith("MIDCPNIFTY") || u.startsWith("NIFTYMID")) return "MIDCPNIFTY";
+    if (u.startsWith("NIFTYNXT") || u.startsWith("NIFTYNEXT")) return "NIFTYNXT50";
+    if (u.startsWith("SENSEX") || u.startsWith("BSESENSEX")) return "SENSEX";
     if (u.startsWith("NIFTY")) return "NIFTY";
     return "";
   }
@@ -124,7 +128,7 @@
     const typ = String(r.option_type || "").toUpperCase();
     if (typ === "CE" || typ === "PE" || seg.includes("OPT")) return "option";
     if (seg.includes("FUT")) return "future";
-    if (seg.includes("IND") || /^(NIFTY|BANKNIFTY|FINNIFTY|SENSEX|INDIA VIX)/.test(String(r.symbol || r.name || "").toUpperCase()) && !r.expiry) return "index";
+    if (seg.includes("IND") || /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX|INDIA VIX)/.test(String(r.symbol || r.name || "").toUpperCase()) && !r.expiry) return "index";
     return "stock";
   }
 
@@ -197,7 +201,8 @@
         closeSearch();
         await deskReady;
         if (!(r.local || isDeskOption(r))) {
-          app().setNotice(`${r.name || r.symbol}: this desk's simulator and Groww hand-off trade ${desk.label} options only, so this one can be charted and watched but not traded from here.`);
+          // a stock or another index's option: a simulator trade valued at its own price
+          openOutright(r, side === "direct" ? "buy" : "sell");
           return;
         }
         openGateway({ title: `${side === "direct" ? "Buy" : "Sell"} ${r.name || r.symbol}`, legs: [optionLegFrom(r, side)], source: "search" });
@@ -595,14 +600,164 @@
     byId("gw-backdrop").addEventListener("pointerdown", (e) => { if (e.target === byId("gw-backdrop")) closeGateway(); });
   }
 
+  // ---------------------------------------------------------------- other instruments in the simulator
+
+  // A stock, a stock option or another index's option bought or sold from search: a simulator trade priced by its
+  // own quotes (the server reads the live price when the broker is connected, else the price typed here). The
+  // desk's own index options still go through the order gateway above.
+  const ox = { inst: null, side: "buy", busy: false, timer: null };
+
+  function oxAlert(msg) {
+    const a = byId("ox-alert");
+    a.hidden = !msg;
+    a.textContent = msg || "";
+  }
+  function oxSide(side) {
+    ox.side = side;
+    for (const b of byId("ox-side").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.side === side));
+    byId("ox-place").textContent = `${side === "buy" ? "Buy" : "Sell"} in simulator`;
+  }
+  async function openOutright(r, side) {
+    ox.inst = r;
+    byId("ox-title").textContent = r.name || r.symbol || "Simulated order";
+    byId("ox-sub").textContent = `${instrumentKind(r)}${r.exchange ? " · " + r.exchange : ""} · a practice trade in the simulator, nothing is sent to the broker.`;
+    oxSide(side);
+    oxAlert("");
+    const lot = Number(r.lot_size || r.lot || 0);
+    byId("ox-qty").value = lot > 0 ? lot : 1;
+    for (const id of ["ox-price", "ox-sl", "ox-target"]) byId(id).value = "";
+    byId("ox-price-note").textContent = "Looking up the live price…";
+    byId("ox-backdrop").hidden = false;
+    const code = r.ws_code || r.rest_code || r.id;
+    let ltp = null;
+    if (code) {
+      try {
+        const q = await app().getJson(`/data/quote?code=${encodeURIComponent(code)}`);
+        ltp = [q.ltp, q.last_price, q.close].map(Number).find((x) => isNum(x) && x > 0) || null;
+      } catch (e) { ltp = null; }
+    }
+    if (ox.inst !== r) return;
+    if (ltp) {
+      byId("ox-price").value = ltp;
+      byId("ox-price-note").textContent = `Live price ${num(ltp, 2)}. The trade opens at the live price when you place it.`;
+    } else {
+      byId("ox-price-note").textContent = "No live price here, so type the price to trade at. You can update it later from the simulator.";
+    }
+  }
+  function closeOutright() {
+    if (ox.busy) return;
+    byId("ox-backdrop").hidden = true;
+    ox.inst = null;
+  }
+  async function outrightCall(payload) {
+    const res = await app().getJson("/data/simlab", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const a = app();
+    if (a.ui.simlab) a.ui.simlab.outrights = res.outrights;
+    renderOutrights(res.outrights);
+    return res;
+  }
+  async function placeOutright() {
+    if (!ox.inst || ox.busy) return;
+    const n = (id) => { const v = Number(byId(id).value); return byId(id).value !== "" && isNum(v) && v > 0 ? v : null; };
+    const qty = n("ox-qty");
+    if (!qty) { oxAlert("Type a quantity above zero."); return; }
+    ox.busy = true;
+    oxAlert("");
+    try {
+      const name = ox.inst.name || ox.inst.symbol || "";
+      await outrightCall({ action: "outright_execute", instrument: ox.inst, side: ox.side, qty, price: n("ox-price"),
+        sl_price: n("ox-sl"), target_price: n("ox-target"), title: `${ox.side === "buy" ? "Buy" : "Sell"} ${name}` });
+      ox.busy = false;
+      closeOutright();
+      app().setNotice(`Simulator: ${ox.side === "buy" ? "bought" : "sold"} ${num(qty)} ${name}. It's under Stocks & other instruments on the Simulation page.`);
+    } catch (e) {
+      ox.busy = false;
+      oxAlert(e.message);
+    }
+  }
+
+  function renderOutrights(v) {
+    const card = byId("ox-card");
+    if (!card) return;
+    const rows = (v && v.positions) || [];
+    card.hidden = !rows.length;
+    clearInterval(ox.timer);
+    ox.timer = null;
+    if (!rows.length) return;
+    const tiles = byId("ox-tiles");
+    const tone = (x) => (x > 0 ? "ox-pos" : x < 0 ? "ox-neg" : "");
+    const tile = (label, value, cls) => { const t = el("div", "tile " + (cls === "ox-pos" ? "tile-pos" : cls === "ox-neg" ? "tile-neg" : "")); t.append(el("div", "label", label), el("div", "value", value), el("div", "sub", "")); return t; };
+    tiles.replaceChildren(tile("Open P&L", signed(v.open_pnl), tone(v.open_pnl)), tile("Booked P&L", signed(v.realized_pnl), tone(v.realized_pnl)),
+      tile("Open trades", num(v.open_count)));
+    const t = byId("ox-table");
+    t.replaceChildren();
+    const head = el("tr");
+    for (const h of ["Instrument", "Side", "Qty", "Entry", "Last", "Stop", "Target", "P&L", ""]) head.append(el("th", "", h));
+    t.append(el("thead"));
+    t.tHead.append(head);
+    const body = el("tbody");
+    for (const p of rows) {
+      const tr = el("tr");
+      const name = el("td");
+      name.append(el("b", "", (p.instrument && (p.instrument.name || p.instrument.symbol)) || p.title),
+        el("div", "muted", p.status === "open" ? `${p.kind} · price ${p.price_source === "live" ? "live" : "typed in"}` : `closed at ${num(p.exit_price, 2)} (${p.exit_reason})`));
+      const last = el("td", "", num(p.last, 2));
+      const acts = el("td");
+      if (p.status === "open") {
+        acts.append(btn("Price", async () => {
+          const v2 = window.prompt(`New price for ${p.title}`, String(p.last));
+          if (v2 === null) return;
+          try { await outrightCall({ action: "outright_price", trade_id: p.trade_id, price: Number(v2) }); } catch (e) { app().setNotice(e.message); }
+        }, "quiet row-btn"), btn("Levels", async () => {
+          const sl = window.prompt("Stop price (empty for none)", p.sl_price === null ? "" : String(p.sl_price));
+          if (sl === null) return;
+          const tg = window.prompt("Target price (empty for none)", p.target_price === null ? "" : String(p.target_price));
+          if (tg === null) return;
+          try { await outrightCall({ action: "outright_levels", trade_id: p.trade_id, sl_price: sl ? Number(sl) : null, target_price: tg ? Number(tg) : null }); } catch (e) { app().setNotice(e.message); }
+        }, "quiet row-btn"), btn("Exit", async () => {
+          try { await outrightCall({ action: "outright_exit", trade_id: p.trade_id }); } catch (e) { app().setNotice(e.message); }
+        }, "quiet row-btn"));
+      } else {
+        acts.append(btn("Remove", async () => {
+          if (!window.confirm(`Remove ${p.title} from the simulator?`)) return;
+          try { await outrightCall({ action: "outright_remove", trade_id: p.trade_id }); } catch (e) { app().setNotice(e.message); }
+        }, "quiet row-btn"));
+      }
+      tr.append(name, el("td", "", p.side === "buy" ? "Buy" : "Sell"), el("td", "", num(p.qty)), el("td", "", num(p.entry, 2)), last,
+        el("td", "", isNum(p.sl_price) ? num(p.sl_price, 2) : "–"), el("td", "", isNum(p.target_price) ? num(p.target_price, 2) : "–"),
+        el("td", tone(p.pnl), signed(p.pnl)), acts);
+      body.append(tr);
+    }
+    t.append(body);
+    // open trades follow their live price every 15 seconds while the Simulation page shows
+    if (v.open_count > 0) {
+      ox.timer = setInterval(() => {
+        if (document.hidden || card.offsetParent === null) return;
+        outrightCall({ action: "outright_refresh" }).catch(() => {});
+      }, 15000);
+    }
+  }
+
+  function setupOutright() {
+    if (!byId("ox-backdrop")) return;
+    byId("ox-close").addEventListener("click", closeOutright);
+    byId("ox-cancel").addEventListener("click", closeOutright);
+    byId("ox-place").addEventListener("click", placeOutright);
+    for (const b of byId("ox-side").querySelectorAll("button")) b.addEventListener("click", () => oxSide(b.dataset.side));
+    byId("ox-backdrop").addEventListener("pointerdown", (e) => { if (e.target === byId("ox-backdrop")) closeOutright(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !byId("ox-backdrop").hidden) closeOutright(); });
+    byId("ox-refresh").addEventListener("click", () => outrightCall({ action: "outright_refresh" }).catch((e) => app().setNotice(e.message)));
+  }
+
   // isNiftyOption: the older name of isDeskOption, kept for callers.
   window.deskTrade = { openGateway, openChart, legText, parseOptionQuery, isDeskOption, isNiftyOption: isDeskOption, instrumentKind,
-    desk, deskReady };
+    desk, deskReady, openOutright, renderOutrights };
 
   function start() {
     if (!window.deskApp) { setTimeout(start, 50); return; }
     setupSearch();
     setupGateway();
+    setupOutright();
   }
   start();
 })();

@@ -313,6 +313,70 @@ pub struct ExitGtt {
 /// (max_profit, max_loss, net_premium, default_sl, default_target, margin_required) of a basket.
 type RiskAndLevels = (Option<f64>, Option<f64>, f64, f64, f64, f64);
 
+/// A simulator trade on any other instrument (a stock, a stock option, another index's option or a future), held
+/// as a quantity at a price: it is valued at that instrument's own last price (from the live feed when there is
+/// one, else the price typed in), not from the desk's option chain. Stop and target are prices of the instrument.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OutrightPos {
+    pub trade_id: String,
+    pub title: String,
+    /// the search result it came from (name, symbol, codes, expiry, strike, option type)
+    pub instrument: Value,
+    /// "stock" | "option" | "future" | "index"
+    pub kind: String,
+    /// "buy" | "sell"
+    pub side: String,
+    pub qty: f64,
+    pub entry: f64,
+    pub last: f64,
+    #[serde(default)]
+    pub last_ts: Option<Dt>,
+    /// "live" | "manual"
+    #[serde(default)]
+    pub price_source: String,
+    #[serde(default)]
+    pub sl_price: Option<f64>,
+    #[serde(default)]
+    pub target_price: Option<f64>,
+    /// "open" | "closed"
+    #[serde(default = "open_status")]
+    pub status: String,
+    #[serde(default)]
+    pub exit_price: Option<f64>,
+    pub opened_at: Dt,
+    #[serde(default)]
+    pub closed_at: Option<Dt>,
+    #[serde(default)]
+    pub exit_reason: String,
+    #[serde(default)]
+    pub advice: Value,
+}
+
+impl OutrightPos {
+    fn sign(&self) -> f64 {
+        if self.side == "sell" { -1.0 } else { 1.0 }
+    }
+    pub fn pnl(&self) -> f64 {
+        let px = if self.status == "open" { self.last } else { self.exit_price.unwrap_or(self.last) };
+        (px - self.entry) * self.qty * self.sign()
+    }
+    /// The level the price has crossed, if any: ("stop", price) or ("target", price).
+    fn hit(&self, px: f64) -> Option<(&'static str, f64)> {
+        let up = self.side != "sell";
+        if let Some(sl) = self.sl_price {
+            if (up && px <= sl) || (!up && px >= sl) {
+                return Some(("stop", sl));
+            }
+        }
+        if let Some(tg) = self.target_price {
+            if (up && px >= tg) || (!up && px <= tg) {
+                return Some(("target", tg));
+            }
+        }
+        None
+    }
+}
+
 /// In-memory interactive scenario simulator with leg-level exit and full undo support.
 ///
 /// Serializes (for the desk's saved session) everything but the clock and the priced chain, which
@@ -353,6 +417,11 @@ pub struct SimulationSession {
     /// {trade_id: levels_version} the exit guard process is watching right now: their SL and target exits come
     /// from it (apply_guard_exit), not from evaluate_levels. Set by the desk on every beat.
     pub guarded: indexmap::IndexMap<String, i64>,
+    /// trades on other instruments (stocks, their options, other indices' options): see [`OutrightPos`]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outrights: Vec<OutrightPos>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub outright_seq: i64,
     /// `now_local` (tests and golden runs pin it).
     #[serde(skip)]
     pub clock: Option<Clock>,
@@ -409,6 +478,8 @@ impl SimulationSession {
             auto_exit_on_levels: true,
             last_live_ts: None,
             guarded: indexmap::IndexMap::new(),
+            outrights: vec![],
+            outright_seq: 0,
             clock: None,
             fill_log: vec![],
             day_rules: None,
@@ -1735,6 +1806,7 @@ impl SimulationSession {
         self.gtts.clear();
         self.exit_gtts.clear();
         self.undo_stack.clear();
+        self.outrights.clear();
     }
 
     /// The lab's view for the page.
@@ -1983,7 +2055,225 @@ impl SimulationSession {
                 "days": archive_days.iter().rev().map(|(d, (pnl, n))| json!({"date": dcore::clock::date_iso(*d), "pnl": fnum(py_round(*pnl, 2)), "count": n})).collect::<Vec<_>>(),
             }),
         );
+        if !self.outrights.is_empty() {
+            m.insert("outrights".into(), self.outrights_view());
+        }
         Value::Object(m)
+    }
+
+    // ---------------------------------------------------------------- trades on other instruments
+
+    /// Open a simulator trade on another instrument at `price` (the live price, or the one typed in).
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_outright(
+        &mut self,
+        title: &str,
+        instrument: &Value,
+        side: &str,
+        qty: f64,
+        price: f64,
+        price_source: &str,
+        sl_price: Option<f64>,
+        target_price: Option<f64>,
+        advice: Option<Value>,
+    ) -> LabResult<String> {
+        if !instrument.is_object() {
+            return Err(LabError::Value("instrument must be an object".into()));
+        }
+        let side = match side.trim().to_lowercase().as_str() {
+            "buy" | "direct" | "long" => "buy",
+            "sell" | "inverse" | "short" => "sell",
+            other => return Err(LabError::Value(format!("side must be buy or sell, not {other:?}"))),
+        };
+        if !(qty.is_finite() && qty > 0.0 && qty <= 10_000_000.0) {
+            return Err(LabError::Value("quantity must be a positive number".into()));
+        }
+        if !(price.is_finite() && price > 0.0) {
+            return Err(LabError::Value("price must be above zero (no live price: type one in)".into()));
+        }
+        let level = |v: Option<f64>, what: &str| -> LabResult<Option<f64>> {
+            match v {
+                Some(x) if !(x.is_finite() && x > 0.0) => Err(LabError::Value(format!("{what} must be a price above zero"))),
+                other => Ok(other),
+            }
+        };
+        let sl_price = level(sl_price, "stop")?;
+        let target_price = level(target_price, "target")?;
+        let up = side == "buy";
+        if let Some(sl) = sl_price {
+            if (up && sl >= price) || (!up && sl <= price) {
+                return Err(LabError::Value(format!("the stop must be {} the entry price for a {side}", if up { "below" } else { "above" })));
+            }
+        }
+        if let Some(tg) = target_price {
+            if (up && tg <= price) || (!up && tg >= price) {
+                return Err(LabError::Value(format!("the target must be {} the entry price for a {side}", if up { "above" } else { "below" })));
+            }
+        }
+        let keep = ["id", "symbol", "name", "underlying", "segment", "exchange", "instrument_type", "expiry", "strike", "option_type", "ws_code", "rest_code"];
+        let mut inst = Map::new();
+        if let Value::Object(o) = instrument {
+            for k in keep {
+                if let Some(v) = o.get(k) {
+                    inst.insert(k.into(), v.clone());
+                }
+            }
+        }
+        let kind = outright_kind(instrument);
+        self.outright_seq += 1;
+        let trade_id = format!("X{}", self.outright_seq);
+        let now = self.now();
+        let name = py_str_v(inst.get("name").or_else(|| inst.get("symbol")).unwrap_or(&Value::Null));
+        let title = if title.trim().is_empty() { format!("{} {name}", if up { "Buy" } else { "Sell" }) } else { title.trim().chars().take(120).collect() };
+        self.outrights.push(OutrightPos {
+            trade_id: trade_id.clone(),
+            title,
+            instrument: Value::Object(inst),
+            kind,
+            side: side.into(),
+            qty,
+            entry: price,
+            last: price,
+            last_ts: Some(now),
+            price_source: if price_source == "live" { "live".into() } else { "manual".into() },
+            sl_price,
+            target_price,
+            status: "open".into(),
+            exit_price: None,
+            opened_at: now,
+            closed_at: None,
+            exit_reason: String::new(),
+            advice: advice.unwrap_or(Value::Null),
+        });
+        Ok(trade_id)
+    }
+
+    fn find_outright(&self, trade_id: &str) -> LabResult<usize> {
+        self.outrights.iter().position(|p| p.trade_id == trade_id).ok_or_else(|| LabError::Key(trade_id.to_string()))
+    }
+
+    /// A new last price for every open trade on the instrument with this code (ws_code, rest_code or id); closes
+    /// a trade whose stop or target it crosses when auto exit is on. Returns how many trades it priced.
+    pub fn mark_outright(&mut self, code: &str, price: f64, source: &str) -> usize {
+        if !(price.is_finite() && price > 0.0) || code.is_empty() {
+            return 0;
+        }
+        let now = self.now();
+        let auto = self.auto_exit_on_levels;
+        let mut n = 0;
+        for p in self.outrights.iter_mut().filter(|p| p.status == "open") {
+            if outright_codes(&p.instrument).iter().any(|c| c == code) {
+                p.last = price;
+                p.last_ts = Some(now);
+                p.price_source = source.to_string();
+                n += 1;
+                if auto {
+                    if let Some((why, _lvl)) = p.hit(price) {
+                        p.status = "closed".into();
+                        p.exit_price = Some(price);
+                        p.closed_at = Some(now);
+                        p.exit_reason = why.into();
+                    }
+                }
+            }
+        }
+        n
+    }
+
+    /// Type in a price for one open trade (when there is no live feed for it).
+    pub fn set_outright_price(&mut self, trade_id: &str, price: f64) -> LabResult<()> {
+        let i = self.find_outright(trade_id)?;
+        if self.outrights[i].status != "open" {
+            return Err(LabError::Value(format!("{trade_id} is closed")));
+        }
+        let code = outright_codes(&self.outrights[i].instrument).into_iter().next();
+        match code {
+            Some(c) => {
+                self.mark_outright(&c, price, "manual");
+            }
+            None => {
+                if !(price.is_finite() && price > 0.0) {
+                    return Err(LabError::Value("price must be above zero".into()));
+                }
+                let now = self.now();
+                let p = &mut self.outrights[i];
+                p.last = price;
+                p.last_ts = Some(now);
+                p.price_source = "manual".into();
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_outright_levels(&mut self, trade_id: &str, sl_price: Option<f64>, target_price: Option<f64>) -> LabResult<()> {
+        let i = self.find_outright(trade_id)?;
+        let p = &mut self.outrights[i];
+        p.sl_price = sl_price.filter(|x| x.is_finite() && *x > 0.0);
+        p.target_price = target_price.filter(|x| x.is_finite() && *x > 0.0);
+        Ok(())
+    }
+
+    /// Close an open trade at `price`, or at its last price.
+    pub fn exit_outright(&mut self, trade_id: &str, price: Option<f64>) -> LabResult<()> {
+        let i = self.find_outright(trade_id)?;
+        let now = self.now();
+        let p = &mut self.outrights[i];
+        if p.status != "open" {
+            return Err(LabError::Value(format!("{trade_id} is already closed")));
+        }
+        let px = price.filter(|x| x.is_finite() && *x > 0.0).unwrap_or(p.last);
+        p.last = px;
+        p.status = "closed".into();
+        p.exit_price = Some(px);
+        p.closed_at = Some(now);
+        p.exit_reason = "manual".into();
+        Ok(())
+    }
+
+    pub fn remove_outright(&mut self, trade_id: &str) -> LabResult<OutrightPos> {
+        let i = self.find_outright(trade_id)?;
+        Ok(self.outrights.remove(i))
+    }
+
+    /// The instruments of the open trades (for the live feed to watch and price).
+    pub fn open_outright_instruments(&self) -> Vec<Value> {
+        let mut out: Vec<Value> = vec![];
+        for p in self.outrights.iter().filter(|p| p.status == "open") {
+            if !out.iter().any(|v| v == &p.instrument) {
+                out.push(p.instrument.clone());
+            }
+        }
+        out
+    }
+
+    pub fn outrights_view(&self) -> Value {
+        let (mut open_pnl, mut real_pnl, mut n_open) = (0.0, 0.0, 0i64);
+        let rows: Vec<Value> = self
+            .outrights
+            .iter()
+            .map(|p| {
+                let pnl = py_round(p.pnl(), 2);
+                if p.status == "open" {
+                    open_pnl += pnl;
+                    n_open += 1;
+                } else {
+                    real_pnl += pnl;
+                }
+                json!({
+                    "trade_id": p.trade_id, "title": p.title, "instrument": p.instrument, "kind": p.kind, "side": p.side,
+                    "qty": fnum(p.qty), "entry": fnum(p.entry), "last": fnum(p.last), "price_source": p.price_source,
+                    "last_ts": p.last_ts.as_ref().map(|t| json!(dt_iso(t))).unwrap_or(Value::Null),
+                    "sl_price": onum(p.sl_price), "target_price": onum(p.target_price), "status": p.status,
+                    "exit_price": onum(p.exit_price), "exit_reason": p.exit_reason,
+                    "opened_at": dt_iso(&p.opened_at), "closed_at": p.closed_at.as_ref().map(|t| json!(dt_iso(t))).unwrap_or(Value::Null),
+                    "pnl": fnum(pnl), "value": fnum(py_round(p.last * p.qty, 2)), "advice": p.advice,
+                })
+            })
+            .collect();
+        json!({
+            "positions": rows, "open_count": n_open, "open_pnl": fnum(py_round(open_pnl, 2)),
+            "realized_pnl": fnum(py_round(real_pnl, 2)), "total_pnl": fnum(py_round(open_pnl + real_pnl, 2)),
+        })
     }
 
     /// The day a closed trade's last leg was exited (None while any leg is open, or with no exit time).
@@ -2086,6 +2376,38 @@ fn ok_status() -> String {
 fn lot_75() -> i64 {
     75
 }
+fn open_status() -> String {
+    "open".into()
+}
+fn is_zero(v: &i64) -> bool {
+    *v == 0
+}
+
+/// "stock" | "option" | "future" | "index", from a search result.
+pub fn outright_kind(r: &Value) -> String {
+    let g = |k: &str| r.get(k).map(py_str_v).unwrap_or_default().to_uppercase();
+    let (seg, typ, ot) = (g("segment"), g("instrument_type"), g("option_type"));
+    if ot == "CE" || ot == "PE" || seg.contains("OPT") || typ.contains("OPT") {
+        "option".into()
+    } else if seg.contains("FUT") || typ.contains("FUT") {
+        "future".into()
+    } else if seg.contains("IND") || typ.contains("INDEX") {
+        "index".into()
+    } else {
+        "stock".into()
+    }
+}
+
+/// The codes a tick or quote for this instrument can carry: ws_code, rest_code, id.
+pub fn outright_codes(inst: &Value) -> Vec<String> {
+    ["ws_code", "rest_code", "id"]
+        .iter()
+        .filter_map(|k| inst.get(*k))
+        .map(py_str_v)
+        .filter(|s| !s.is_empty() && s != "None" && s != "null")
+        .collect()
+}
+
 fn pending_status() -> String {
     "pending".into()
 }

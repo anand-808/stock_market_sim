@@ -195,8 +195,16 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         ("host", true), ("port", true), ("db", true), ("seed", true), ("fill-days", true), ("login-file", true),
         ("no-login", false), ("max-tries", true), ("lockout-seconds", true), ("session-hours", true),
         ("allow-live-orders", false), ("telegram-file", true), ("no-telegram", false), ("bot-url", true), ("footprint-dir", true),
+        ("indices", true),
     ];
     let args = parse(&flags, argv, &[]);
+    if let Some(list) = args.get("indices") {
+        if let Err(e) = dcore::underlyings::set_selector_indices(list) {
+            usage_error(&format!("argument --indices: {e}"));
+        }
+    }
+    // an engine of the index selector: answers only the desk in front of it (app::indices)
+    let internal_key = std::env::var("OPTIONSELLING_INTERNAL_KEY").ok().filter(|k| !k.trim().is_empty());
     let cfg = settings(config);
     let host = args.get("host").unwrap_or("127.0.0.1").to_string();
     let mut sl = None;
@@ -286,8 +294,30 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         eprintln!("OverflowError: port must be 0-65535.");
         std::process::exit(1)
     });
-    let opts = ServeOptions { host, port, fill_days: args.int("fill-days", 0), login_sl: sl, server: ServerOptions::default(), handle_signals: true };
-    if let Err(e) = serve(desk, opts) {
+    let mut server_opts = ServerOptions { internal_key: internal_key.clone(), ..ServerOptions::default() };
+    // The Nifty desk serves the selector's other indices behind it, each in an engine of its own. Bank Nifty
+    // keeps its own desk (Caddy sends it its pages), and an engine never starts engines.
+    let extra = dcore::underlyings::selector_extra();
+    let engines = if dcore::underlyings::active().is_nifty() && internal_key.is_none() && !extra.is_empty() {
+        match app::indices::Engines::start(extra, &db, config) {
+            Ok(e) => {
+                server_opts.hosted = Some(e.hosted.clone());
+                Some(e)
+            }
+            Err(e) => {
+                eprintln!("index selector: could not start the other indices' desks: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let opts = ServeOptions { host, port, fill_days: args.int("fill-days", 0), login_sl: sl, server: server_opts, handle_signals: true };
+    let served = serve(desk, opts);
+    if let Some(e) = &engines {
+        e.stop();
+    }
+    if let Err(e) = served {
         eprintln!("{e}");
         std::process::exit(1);
     }
@@ -549,7 +579,9 @@ fn main() {
                 usage_error(&format!("argument --algo-capital: {e}"));
             }
         } else if a == "--help" || a == "-h" {
-            println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty}}] [--algo-capital RUPEES] {{ui,exit-guard,watchdog,set-login,telegram-setup,telegram-test}} ...");
+            println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty,sensex,finnifty,midcpnifty,niftynxt50}}] [--algo-capital RUPEES] {{ui,exit-guard,watchdog,set-login,telegram-setup,telegram-test}} ...");
+            println!("  ui --indices sensex,finnifty,...: the page's index selector lists these too, and the Nifty desk runs");
+            println!("     a paper-trading desk for each behind it (default: $OPTIONSELLING_INDICES, else none)");
             println!("  --underlying: the index this process trades (default: $OPTIONSELLING_UNDERLYING, else nifty)");
             println!("  --algo-capital: the capital the algo books of this index trade within (default: $OPTIONSELLING_ALGO_CAPITAL, else 250000)");
             return;

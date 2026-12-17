@@ -109,6 +109,10 @@ pub fn beta(symbol: &str) -> Beta {
     match s.as_str() {
         "NIFTY" | "NIFTY50" => Beta { nifty: 1.0, group: None, group_beta: 1.0 },
         "BANKNIFTY" | "NIFTYBANK" => bank(1.0),
+        "SENSEX" | "BSESENSEX" => Beta { nifty: 0.98, group: None, group_beta: 1.0 },
+        "FINNIFTY" | "NIFTYFINSERVICE" => bank(0.9),
+        "MIDCPNIFTY" | "NIFTYMIDSELECT" => Beta { nifty: 1.25, group: None, group_beta: 1.0 },
+        "NIFTYNXT50" | "NIFTYNEXT50" => Beta { nifty: 1.1, group: None, group_beta: 1.0 },
         "HDFCBANK" => bank(0.95),
         "ICICIBANK" => bank(1.0),
         "SBIN" => bank(1.1),

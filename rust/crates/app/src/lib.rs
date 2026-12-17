@@ -16,3 +16,4 @@ pub mod merge;
 pub mod desk_impl;
 pub mod algo_kit;
 pub mod risk;
+pub mod indices;

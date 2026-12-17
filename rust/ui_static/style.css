@@ -1415,3 +1415,14 @@ img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; fl
 .desk-switch { flex: none; }
 .login-head .desk-switch { margin-top: 10px; }
 @media (max-width: 720px) { .top-actions .desk-switch button { padding: 4px 6px; font-size: 11px; } }
+/* the index selector as a drop-down when it lists more than two indices */
+.desk-select { font: inherit; font-size: 12px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary); max-width: 9.5em; }
+
+/* simulated order on another instrument (trade.js, "Stocks & other instruments") */
+.ox-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0 6px; }
+.ox-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.ox-grid input { width: 100%; }
+#ox-side { margin-top: 10px; }
+.ox-pos { color: var(--good-text); }
+.ox-neg { color: var(--critical); }

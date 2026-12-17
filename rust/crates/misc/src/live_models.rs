@@ -44,10 +44,11 @@ embedded_models!(embedded_banknifty, "banknifty/", "intraday", "btst", "multiday
 
 /// The built-in copy for the process's underlying.
 fn embedded(name: &str) -> Option<(&'static str, &'static [u8])> {
-    if dcore::underlyings::active().is_nifty() {
-        embedded_nifty(name)
-    } else {
-        embedded_banknifty(name)
+    match dcore::underlyings::active().key {
+        "nifty" => embedded_nifty(name),
+        "banknifty" => embedded_banknifty(name),
+        // the selector's indices: only models trained on their own history, from disk
+        _ => None,
     }
 }
 

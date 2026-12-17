@@ -6,7 +6,8 @@
 //! to the executable.
 //!
 //! Model files and the daily history belong to the process's underlying ([`crate::underlyings::active`]):
-//! Nifty's sit in the trained folder itself, Bank Nifty's in its `banknifty/` sub-folder. The scheduled-events
+//! Nifty's sit in the trained folder itself, Bank Nifty's in its `banknifty/` sub-folder, and each index of the
+//! selector's in its own (`sensex/`, `finnifty/`, `midcpnifty/`, `niftynxt50/`; nothing built in). The scheduled-events
 //! calendar and the overseas closes are shared by every index.
 
 use crate::model::Event;
@@ -68,9 +69,13 @@ pub fn is_shared(name: &str) -> bool {
 
 fn embedded_of(u: &Underlying, name: &str) -> Option<&'static str> {
     if is_shared(name) || u.trained_subdir.is_none() {
-        embedded(name)
-    } else {
-        embedded_banknifty(name)
+        return embedded(name);
+    }
+    match u.key {
+        "banknifty" => embedded_banknifty(name),
+        // the selector's indices ship nothing built in: their history and models come from their own
+        // sub-folder on disk (trained/sensex/ ...) once built and trained
+        _ => None,
     }
 }
 

@@ -772,7 +772,7 @@ impl DeskState {
             }
         }
         let vol = if finite(frame.vix) && frame.vix > 0.0 { frame.vix / 100.0 / 1.1 } else { 0.13 };
-        let spot = if finite(frame.spot) && frame.spot > 0.0 { frame.spot } else { 24000.0 };
+        let spot = if finite(frame.spot) && frame.spot > 0.0 { frame.spot } else { dcore::underlyings::active().practice_spot };
         let synth = synthetic_daily_bars(day - Duration::days(440), 300, 7, spot, vol, None, 1.1, 0.2);
         let scale = spot / synth[synth.len() - 1].close;
         let scaled: Vec<Bar> = synth.into_iter().map(|b| Bar { open: b.open * scale, high: b.high * scale, low: b.low * scale, close: b.close * scale, ..b }).collect();
@@ -997,7 +997,14 @@ impl DeskState {
         let prev = view.get("prev_spot").and_then(Value::as_f64);
         // the view's spot is the desk's own index (Nifty, or Bank Nifty)
         let und = dcore::underlyings::active();
-        let at = items.iter().position(|it| it.get("key").and_then(Value::as_str) == Some(und.fo_symbol)).unwrap_or(0);
+        let at = match items.iter().position(|it| it.get("key").and_then(Value::as_str) == Some(und.fo_symbol)) {
+            Some(i) => i,
+            None => {
+                // an index of the selector (Fin Nifty, Midcap Select, Next 50) gets its own place at the end
+                items.push(obj(json!({"key": und.fo_symbol, "name": und.label, "ltp": null, "prev_close": null, "change": null, "change_pct": null})));
+                items.len() - 1
+            }
+        };
         if let Some(spot) = spot {
             items[at].insert("ltp".into(), view.get("spot").cloned().unwrap_or(Value::Null));
             if let Some(prev) = prev.filter(|p| p.is_finite() && *p > 0.0) {

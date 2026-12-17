@@ -276,8 +276,9 @@
 
   // ---------------------------------------------------------------- another instrument
 
-  const BN = window.DESK && window.DESK.key === "banknifty";
-  const GROWW_NIFTY = BN ? "https://groww.in/charts/indices/nifty-bank" : "https://groww.in/charts/indices/nifty";
+  const DK = window.DESK || {};
+  const GROWW_NIFTY = "https://groww.in/charts/indices/" + (DK.groww || "nifty");
+  const TV_INDEX = String(DK.tradingview || "NSE:NIFTY").replace(":", "%3A");
   function growwLink(spec) {
     if (spec.kind === "option" && /NIFTY/i.test(spec.underlying || spec.name || "") && !/BANK|FIN|MID/i.test(spec.underlying || spec.name || "")) {
       return "https://groww.in/options/nifty";
@@ -288,7 +289,7 @@
   function tvLink(spec) {
     const sym = String(spec.symbol || "").replace(/[^A-Za-z0-9_&-]/g, "");
     return spec.kind === "stock" && sym ? `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(sym)}`
-      : `https://www.tradingview.com/chart/?symbol=NSE%3A${BN ? "BANKNIFTY" : "NIFTY"}`;
+      : `https://www.tradingview.com/chart/?symbol=${TV_INDEX}`;
   }
   function isNiftyOptionSpec(spec) {
     return spec && spec.kind === "option" && spec.expiry && spec.strike !== null && spec.option_type &&
@@ -338,8 +339,19 @@
     draw(fit);
   }
 
+  // The desk's own index under any of its names (its chart is the main chart, not another instrument).
+  const OWN_INDEX = {
+    nifty: /^NIFTY( 50)?$/i, banknifty: /^(BANKNIFTY|NIFTY BANK|BANK NIFTY)$/i, sensex: /^(S&P )?(BSE )?SENSEX$/i,
+    finnifty: /^(FINNIFTY|NIFTY FIN SERVICE|NIFTY FINANCIAL SERVICES|FIN NIFTY)$/i,
+    midcpnifty: /^(MIDCPNIFTY|NIFTY MID SELECT|NIFTY MIDCAP SELECT|MIDCAP SELECT)$/i,
+    niftynxt50: /^(NIFTYNXT50|NIFTY NEXT 50|NEXT 50)$/i,
+  };
+  function isOwnIndex(name) {
+    return (OWN_INDEX[DK.key || "nifty"] || OWN_INDEX.nifty).test(String(name).trim());
+  }
+
   function openInstrument(spec) {
-    if (!spec || (spec.kind === "index" && (BN ? /^(BANKNIFTY|NIFTY BANK|BANK NIFTY)$/i : /^NIFTY( 50)?$/i).test(spec.name || spec.symbol || ""))) {
+    if (!spec || (spec.kind === "index" && isOwnIndex(spec.name || spec.symbol || ""))) {
       inst = null;
     } else {
       inst = Object.assign({}, spec);

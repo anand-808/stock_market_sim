@@ -3819,6 +3819,7 @@
   function renderSimlab(s, opts) {
     if (!s) return;
     updateSimlabBadge(s);
+    if (window.deskTrade && window.deskTrade.renderOutrights && !(opts && opts.tick)) window.deskTrade.renderOutrights(s.outrights);
     const isLive = !!s.live_mode;
     byId("simlab-live-market").checked = isLive;
     byId("simlab-auto-exit").checked = s.auto_exit_on_levels !== false;

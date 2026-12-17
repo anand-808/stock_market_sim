@@ -45,17 +45,18 @@ pub const LINKS: [(&str, &str); 3] = [
     ("tradingview", "https://www.tradingview.com/chart/?symbol=NSE%3ANIFTY"),
 ];
 
-/// The chart links of the process's index (Nifty: [`LINKS`]).
-pub fn links() -> [(&'static str, &'static str); 3] {
-    if dcore::underlyings::active().is_nifty() {
-        LINKS
-    } else {
-        [
-            ("groww", "https://groww.in/charts/indices/nifty-bank"),
-            ("groww_options", "https://groww.in/options/nifty-bank"),
-            ("tradingview", "https://www.tradingview.com/chart/?symbol=NSE%3ABANKNIFTY"),
-        ]
+/// The chart links of the process's index (Nifty: [`LINKS`]; the others from the index's Groww page and
+/// TradingView symbol).
+pub fn links() -> [(&'static str, String); 3] {
+    let u = dcore::underlyings::active();
+    if u.is_nifty() {
+        return LINKS.map(|(k, v)| (k, v.to_string()));
     }
+    [
+        ("groww", format!("https://groww.in/charts/indices/{}", u.groww_slug)),
+        ("groww_options", format!("https://groww.in/options/{}", u.groww_slug)),
+        ("tradingview", format!("https://www.tradingview.com/chart/?symbol={}", u.tradingview.replace(':', "%3A"))),
+    ]
 }
 
 /// trained/algo_backtest_trades.json of the process's index (None when its model folder cannot be found;
@@ -188,6 +189,9 @@ impl ChartBars {
 
     fn fetch(&self, day: NaiveDate) -> Result<usize> {
         let Some(feed) = (self.feed_getter)() else { return Ok(0) };
+        if self.code.ends_with('_') {
+            return Ok(0); // an index whose broker code is not fixed (found in the instrument master): its own recording only
+        }
         let got = match IndstocksHistory::new(feed.as_ref(), &self.cfg).candles(std::slice::from_ref(&self.code), day, self.interval) {
             Ok(mut g) => g.swap_remove(&self.code).unwrap_or_default(),
             Err(err) => {

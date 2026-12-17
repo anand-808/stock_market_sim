@@ -1,7 +1,8 @@
-"""The index a process trades and trains on: Nifty 50 (the default) or Nifty Bank.
+"""The index a process trades and trains on: Nifty 50 (the default), Nifty Bank, or an index of the desk's
+selector (Sensex, Fin Nifty, Nifty Midcap Select, Nifty Next 50).
 
 One process works on one underlying, chosen by the OPTIONSELLING_UNDERLYING environment variable
-(`nifty`, the default, or `banknifty`). Everything that used to be fixed to Nifty (lot, strike step, the
+(`nifty`, the default, `banknifty`, `sensex`, `finnifty`, `midcpnifty` or `niftynxt50`). Everything that used to be fixed to Nifty (lot, strike step, the
 trained-model folder, the daily history, the minute series, the expiry calendar, point-sized settings such
 as spread widths) reads it from `ACTIVE`, so with the variable unset every Nifty number stays as it was.
 
@@ -15,6 +16,14 @@ Bank Nifty differences worth knowing:
   Nifty's own level over it (the option estimator learns that ratio).
 * the lot changed many times (25, 15, 30, 35, 30); backtests use today's lot on every day, as the Nifty
   labs do with 65, so results read in today's rupees.
+
+The selector's indices (rust/crates/core/src/underlyings.rs has the same table):
+* Sensex: BSE (index BIDX, options BFO), weekly options on Thursday since Sep 2025 (Tuesday Jan-Aug 2025,
+  Friday before), lot 20, strikes 100 apart. Past chains need BSE's F&O bhavcopy, not NSE's.
+* Fin Nifty (lot 60, step 50), Midcap Select (lot 120, step 25), Next 50 (lot 25, step 100): NSE, monthly
+  options only since Nov 2024 (last Tuesday from Sep 2025, last Thursday Jan-Aug 2025).
+Each keeps its model files and daily history in trained/<key>/ (build them with
+tools/build_index_data.py, then train with OPTIONSELLING_UNDERLYING set).
 """
 from __future__ import annotations
 
@@ -45,6 +54,10 @@ class Underlying:
     lab_dir: Path           # lab outputs (data/lab or data/lab/banknifty)
     surfaces: Path          # chain surfaces anchoring the option estimator
     weekly_until: date | None   # last weekly expiry (None: still weekly)
+    exchange: str = "NSE"   # "NSE" or "BSE" (Sensex)
+    # expiry rule after the recorded expiries: ((from, "weekly"|"monthly", weekday), ...), the last era that
+    # starts on or before a day applies to it
+    expiry_rule: tuple = ()
 
     @property
     def history_csv(self) -> Path:
@@ -80,12 +93,43 @@ BANKNIFTY = Underlying(
     minute_series="banknifty_1m", lab_dir=ROOT / "data" / "lab" / "banknifty",
     surfaces=ROOT / "data" / "option_surfaces_banknifty.parquet", weekly_until=date(2024, 11, 13))
 
-ALL = {u.key: u for u in (NIFTY, BANKNIFTY)}
+_MONTHLY_FROM_NOV_2024 = date(2024, 11, 19)
+_NSE_MONTHLY = ((date(2000, 1, 1), "monthly", 3), (date(2025, 9, 1), "monthly", 1))
+
+
+def _selector_index(key, name, fo_symbol, kite_token, strike_step, lot, points_scale, weekly_until, exchange, rule):
+    return Underlying(
+        key=key, name=name, fo_symbol=fo_symbol, kite_token=kite_token, strike_step=strike_step, lot=lot,
+        points_scale=points_scale, trained_dir=PKG / "trained" / key, history_name=f"{key}_vix_daily.csv",
+        minute_series=f"{key}_1m", lab_dir=ROOT / "data" / "lab" / key,
+        surfaces=ROOT / "data" / f"option_surfaces_{key}.parquet", weekly_until=weekly_until, exchange=exchange,
+        expiry_rule=rule)
+
+
+SENSEX = _selector_index(
+    "sensex", "SENSEX", "SENSEX", 265, 100.0, 20, 3.0, None, "BSE",
+    ((date(2000, 1, 1), "weekly", 4), (date(2025, 1, 1), "weekly", 1), (date(2025, 9, 1), "weekly", 3)))
+FINNIFTY = _selector_index("finnifty", "NIFTY FIN SERVICE", "FINNIFTY", 257801, 50.0, 60, 1.0,
+                           _MONTHLY_FROM_NOV_2024, "NSE", _NSE_MONTHLY)
+MIDCPNIFTY = _selector_index("midcpnifty", "NIFTY MID SELECT", "MIDCPNIFTY", 288009, 25.0, 120, 0.5,
+                             _MONTHLY_FROM_NOV_2024, "NSE", _NSE_MONTHLY)
+NIFTYNXT50 = _selector_index("niftynxt50", "NIFTY NEXT 50", "NIFTYNXT50", 270857, 100.0, 25, 3.0,
+                             _MONTHLY_FROM_NOV_2024, "NSE", _NSE_MONTHLY)
+
+ALL = {u.key: u for u in (NIFTY, BANKNIFTY, SENSEX, FINNIFTY, MIDCPNIFTY, NIFTYNXT50)}
+
+_ALIASES = {
+    "bank": "banknifty", "niftybank": "banknifty", "nifty50": "nifty", "bsesensex": "sensex",
+    "niftyfin": "finnifty", "niftyfinservice": "finnifty", "niftyfinancialservices": "finnifty", "fin": "finnifty",
+    "midcap": "midcpnifty", "midcapselect": "midcpnifty", "niftymidcapselect": "midcpnifty",
+    "niftymidselect": "midcpnifty", "next50": "niftynxt50", "niftynext50": "niftynxt50", "niftyjr": "niftynxt50",
+}
 
 
 def get(key: str | None = None) -> Underlying:
-    key = (key or os.environ.get("OPTIONSELLING_UNDERLYING") or "nifty").strip().lower().replace(" ", "")
-    key = {"bank": "banknifty", "niftybank": "banknifty", "nifty50": "nifty"}.get(key, key)
+    key = (key or os.environ.get("OPTIONSELLING_UNDERLYING") or "nifty").strip().lower()
+    key = key.replace(" ", "").replace("-", "").replace("_", "")
+    key = _ALIASES.get(key, key)
     if key not in ALL:
         raise ValueError(f"unknown underlying {key!r}: use one of {', '.join(ALL)}")
     return ALL[key]
@@ -141,3 +185,60 @@ def banknifty_expiry_calendar(trading_days, start: date | None = None, end: date
         if e > last and (start is None or e >= start):
             out.append(e)
     return sorted(set(out))
+
+
+# ---- every index: recorded expiries, then its rule -----------------------------------------------
+
+def _schedule_on(u: Underlying, day: date):
+    out = u.expiry_rule[0] if u.expiry_rule else (date(2000, 1, 1), "weekly", 3)
+    for era in u.expiry_rule:
+        if day >= era[0]:
+            out = era
+    return out
+
+
+def _nominal(kind: str, weekday: int, d: date) -> date:
+    if kind == "weekly":
+        return d + timedelta(days=(weekday - d.weekday()) % 7)
+    return _last_weekday(d.year, d.month, weekday)
+
+
+def expiry_calendar(u: Underlying, trading_days, start: date | None = None, end: date | None = None,
+                    recorded=None) -> list[date]:
+    """u's expiries between start and end: its recorded ones (expiries.csv), then its rule for the time after
+    the last recorded expiry; a holiday moves an expiry to the session before. Bank Nifty keeps
+    banknifty_expiry_calendar (same answers, its own code). Matches expiry_calendar_with in underlyings.rs."""
+    if u is BANKNIFTY and recorded is None:
+        return banknifty_expiry_calendar(trading_days, start, end)
+    days = sorted(trading_days)
+    known = set(days)
+    horizon = (days[-1] if days else date.today()) + timedelta(days=75)
+    rec = [e for e in (recorded_expiries(u) if recorded is None else recorded) if e <= horizon]
+    out = {e for e in rec if (start is None or e >= start) and (end is None or e <= end)}
+    begin = rec[-1] + timedelta(days=1) if rec else (start or (days[0] if days else date.today()))
+    stop = end or ((days[-1] if days else begin) + timedelta(days=200))
+    d = begin
+    while d <= stop:
+        era = _schedule_on(u, d)
+        nominal = _nominal(era[1], era[2], d)
+        later = _schedule_on(u, nominal)
+        if later != era:
+            nominal = _nominal(later[1], later[2], max(d, later[0]))
+        if era[1] == "weekly":
+            nxt = nominal + timedelta(days=1)
+        else:
+            nxt = date(nominal.year + (nominal.month == 12), nominal.month % 12 + 1, 1)
+        if nominal > stop:
+            break
+        e = nominal
+        if days and e <= days[-1]:
+            while e not in known and e > days[0]:
+                e -= timedelta(days=1)
+        elif e.weekday() >= 5:
+            e -= timedelta(days=e.weekday() - 4)
+        # a month whose expiry is recorded (one that came early, say) has no second monthly expiry
+        month_recorded = era[1] == "monthly" and rec and (rec[-1].year, rec[-1].month) == (e.year, e.month)
+        if e >= begin and not month_recorded and (start is None or e >= start):
+            out.add(e)
+        d = nxt
+    return sorted(out)

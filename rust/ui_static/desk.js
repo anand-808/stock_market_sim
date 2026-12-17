@@ -1,20 +1,41 @@
 "use strict";
 
-// The index this desk trades, and the Nifty | Bank Nifty switch shown on every page.
+// The index this desk trades, and the index selector shown on every page (Nifty | Bank Nifty, and Sensex,
+// Fin Nifty, Midcap Select, Next 50 when the server lists them).
 //
-// Each index runs as its own desk process (own algo, own capital, own login); on the server one URL serves both
-// and the reverse proxy picks the process from the `desk_index` cookie. The switch only sets that cookie and
-// reloads. The page's own texts say "Nifty"; on the Bank Nifty desk this file rewrites them before the rest of
-// the page's scripts run, and the scripts read window.DESK for the texts they build.
+// Each index runs as its own desk (own algo, own capital, own database). Bank Nifty is its own process behind
+// the reverse proxy; the selector's other indices run behind the Nifty desk, which forwards the page's requests
+// to them. Either way the `desk_index` cookie names the index, and the selector only sets it and reloads.
+// The page's own texts say "Nifty"; on another index's desk this file rewrites them before the rest of the
+// page's scripts run, and the scripts read window.DESK for the texts they build.
 (function () {
   const DESKS = {
-    nifty: { key: "nifty", symbol: "NIFTY", label: "Nifty", index_name: "Nifty 50", strike_step: 50, example: 25000 },
-    banknifty: { key: "banknifty", symbol: "BANKNIFTY", label: "Bank Nifty", index_name: "Nifty Bank", strike_step: 100, example: 55000 },
+    nifty: { key: "nifty", symbol: "NIFTY", label: "Nifty", index_name: "Nifty 50", strike_step: 50, example: 25000,
+      tradingview: "NSE:NIFTY", groww: "nifty" },
+    banknifty: { key: "banknifty", symbol: "BANKNIFTY", label: "Bank Nifty", index_name: "Nifty Bank", strike_step: 100, example: 55000,
+      tradingview: "NSE:BANKNIFTY", groww: "nifty-bank" },
+    sensex: { key: "sensex", symbol: "SENSEX", label: "Sensex", index_name: "Sensex", strike_step: 100, example: 80000,
+      tradingview: "BSE:SENSEX", groww: "sp-bse-sensex" },
+    finnifty: { key: "finnifty", symbol: "FINNIFTY", label: "Fin Nifty", index_name: "Nifty Fin Service", strike_step: 50, example: 27000,
+      tradingview: "NSE:CNXFINANCE", groww: "nifty-financial-services" },
+    midcpnifty: { key: "midcpnifty", symbol: "MIDCPNIFTY", label: "Midcap Select", index_name: "Nifty Midcap Select", strike_step: 25, example: 13500,
+      tradingview: "NSE:NIFTY_MID_SELECT", groww: "nifty-midcap-select" },
+    niftynxt50: { key: "niftynxt50", symbol: "NIFTYNXT50", label: "Next 50", index_name: "Nifty Next 50", strike_step: 100, example: 68000,
+      tradingview: "NSE:NIFTYJR", groww: "nifty-next-50" },
   };
   const COOKIE = "desk_index";
+  // the selector's indices as the server last listed them (kept, so the selector shows at once on the next page)
+  const LIST_KEY = "desk-indices";
+  function knownList() {
+    try {
+      const v = JSON.parse(localStorage.getItem(LIST_KEY) || "null");
+      if (Array.isArray(v) && v.every((k) => DESKS[k])) return v;
+    } catch (e) { /* no storage */ }
+    return ["nifty", "banknifty"];
+  }
 
   function cookieDesk() {
-    const m = document.cookie.match(/(?:^|;\s*)desk_index=([a-z]+)/);
+    const m = document.cookie.match(/(?:^|;\s*)desk_index=([a-z0-9]+)/);
     return m && DESKS[m[1]] ? m[1] : "nifty";
   }
   function setCookie(key) {
@@ -30,7 +51,8 @@
   window.IXN = DESK.index_name;
   DESK.isNifty = () => DESK.key === "nifty";
 
-  // "Nifty 50" -> "Nifty Bank", "NIFTY 25000" -> "BANKNIFTY 55000", "Nifty" -> "Bank Nifty", "NIFTY" -> "BANKNIFTY".
+  // "Nifty 50" -> "Nifty Bank", "NIFTY 25000" -> "BANKNIFTY 55000", "Nifty" -> "Bank Nifty", "NIFTY" -> "BANKNIFTY"
+  // (and the same for Sensex, Fin Nifty, Midcap Select and Next 50).
   function relabelText(s) {
     if (DESK.key === "nifty" || !s || !/nifty/i.test(s)) return s;
     return s
@@ -57,8 +79,10 @@
       }
     }
     if (/nifty/i.test(document.title)) document.title = relabelText(document.title);
-    for (const e of root.querySelectorAll('a[href*="NSE%3ANIFTY"]')) e.href = e.href.replace("NSE%3ANIFTY", "NSE%3A" + DESK.symbol);
-    for (const e of root.querySelectorAll('a[href$="/charts/indices/nifty"]')) e.href = e.href.replace(/nifty$/, "nifty-bank");
+    const tv = encodeURIComponent(DESK.tradingview || "NSE:" + DESK.symbol);
+    for (const e of root.querySelectorAll('a[href*="symbol=NSE%3ANIFTY"]')) e.href = e.href.replace(/symbol=NSE%3ANIFTY\b/, "symbol=" + tv);
+    for (const e of root.querySelectorAll('a[href$="/charts/indices/nifty"]')) e.href = e.href.replace(/nifty$/, DESK.groww || "nifty");
+    for (const e of root.querySelectorAll('a[href$="/options/nifty"]')) e.href = e.href.replace(/nifty$/, DESK.groww || "nifty");
   }
   DESK.relabel = relabel;
 
@@ -69,12 +93,30 @@
   }
   DESK.switchTo = switchTo;
 
-  function buildSwitch() {
+  function buildSwitch(keys) {
+    const list = keys.filter((k) => DESKS[k]);
+    if (!list.includes(DESK.key)) list.push(DESK.key);
+    if (list.length > 2) {
+      // more indices than fit as buttons on a phone: one drop-down
+      const sel = document.createElement("select");
+      sel.className = "desk-switch desk-select";
+      sel.setAttribute("aria-label", "Index");
+      sel.title = "Pick the index this desk shows";
+      for (const k of list) {
+        const o = document.createElement("option");
+        o.value = k;
+        o.textContent = DESKS[k].label;
+        o.selected = k === DESK.key;
+        sel.appendChild(o);
+      }
+      sel.addEventListener("change", () => switchTo(sel.value));
+      return sel;
+    }
     const box = document.createElement("div");
     box.className = "seg small desk-switch";
     box.setAttribute("role", "tablist");
     box.setAttribute("aria-label", "Index");
-    for (const d of [DESKS.nifty, DESKS.banknifty]) {
+    for (const d of list.map((k) => DESKS[k])) {
       const b = document.createElement("button");
       b.type = "button";
       b.setAttribute("role", "tab");
@@ -87,12 +129,13 @@
     }
     return box;
   }
-  function placeSwitch() {
-    if (document.querySelector(".desk-switch")) return;
-    const spot = document.querySelector(".top-actions") || document.querySelector(".login-head") || document.querySelector("[data-desk-switch]");
+  function placeSwitch(keys) {
+    const old = document.querySelector(".desk-switch");
+    const spot = old ? old.parentNode : document.querySelector(".top-actions") || document.querySelector(".login-head") || document.querySelector("[data-desk-switch]");
     if (!spot) return;
-    const sw = buildSwitch();
-    if (spot.classList.contains("top-actions")) spot.insertBefore(sw, spot.firstChild);
+    const sw = buildSwitch(keys || knownList());
+    if (old) spot.replaceChild(sw, old);
+    else if (spot.classList.contains("top-actions")) spot.insertBefore(sw, spot.firstChild);
     else spot.appendChild(sw);
   }
 
@@ -111,6 +154,16 @@
       if (!u || !u.key || !DESKS[u.key]) return DESK;
       if (typeof u.algo_capital === "number") DESK.algo_capital = u.algo_capital;
       if (u.lot) DESK.lot = u.lot;
+      if (u.exchange) DESK.exchange = u.exchange;
+      if (Array.isArray(u.desks)) {
+        const keys = u.desks.map((d) => d && d.key).filter((k) => DESKS[k]);
+        if (keys.length && keys.join() !== knownList().join()) {
+          try { localStorage.setItem(LIST_KEY, JSON.stringify(keys)); } catch (e) { /* no storage */ }
+          const redo = () => placeSwitch(keys);
+          if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", redo);
+          else redo();
+        }
+      }
       if (u.key !== DESK.key) {
         setCookie(u.key);
         if (!sessionStorage.getItem("desk-index-fixed")) {

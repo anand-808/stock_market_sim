@@ -286,19 +286,25 @@ pub fn handle_request<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str,
     }
 }
 
-/// The process's index, for the page's search and order window (one process, one underlying).
+/// The process's index, for the page's search and order window (one process, one underlying), and the indices
+/// of the page's selector (`desks`: Nifty, Bank Nifty and any set with `--indices`).
 pub fn underlying_info() -> Value {
     let u = dcore::underlyings::active();
+    let desk = |d: &dcore::underlyings::Underlying| {
+        json!({"key": d.key, "symbol": d.fo_symbol, "label": d.short_label(), "name": d.name, "lot": d.lot,
+            "strike_step": d.strike_step, "exchange": d.exchange, "example": d.practice_spot,
+            "tradingview": d.tradingview, "groww": d.groww_slug})
+    };
     json!({
         "key": u.key,
         "symbol": u.fo_symbol,
         "name": u.name,
-        "label": if u.is_nifty() { "Nifty" } else { u.label },
+        "label": u.short_label(),
         "lot": u.lot,
         "strike_step": u.strike_step,
+        "exchange": u.exchange,
         "algo_capital": dcore::underlyings::algo_capital(),
-        "desks": dcore::underlyings::all().iter().map(|d| json!({"key": d.key, "symbol": d.fo_symbol,
-            "label": if d.is_nifty() { "Nifty" } else { d.label }})).collect::<Vec<_>>(),
+        "desks": dcore::underlyings::selector().into_iter().map(desk).collect::<Vec<_>>(),
     })
 }
 
@@ -503,6 +509,11 @@ pub struct ServerOptions {
     pub io_timeout: Duration,
     /// Extra headers on every answer (Caddy adds the security headers in front of the desk).
     pub extra_headers: Vec<(String, String)>,
+    /// The index selector's engines this desk serves behind it (crate::hosted).
+    pub hosted: Option<Arc<crate::hosted::HostedDesks>>,
+    /// Set on an engine of the selector: every request must carry this secret in
+    /// [`crate::hosted::INTERNAL_HEADER`], so only the desk in front of it is answered.
+    pub internal_key: Option<String>,
 }
 
 impl Default for ServerOptions {
@@ -515,6 +526,8 @@ impl Default for ServerOptions {
             idle_timeout: Duration::from_secs(150),
             io_timeout: Duration::from_secs(30),
             extra_headers: Vec::new(),
+            hosted: None,
+            internal_key: None,
         }
     }
 }
@@ -874,6 +887,85 @@ impl<D: Desk> Exchange<'_, D> {
         Ok(true)
     }
 
+    // -- the selector's other indices (crate::hosted)
+
+    /// An engine of the selector answers only the desk in front of it.
+    fn internal_ok(&mut self) -> io::Result<bool> {
+        let Some(key) = self.sh.opts.internal_key.as_deref() else { return Ok(true) };
+        if self.req.header(crate::hosted::INTERNAL_HEADER).is_some_and(|v| crate::hosted::same_secret(v, key)) {
+            return Ok(true);
+        }
+        self.close = true;
+        self.json(&json!({"error": "this index's desk is reached through the main desk"}), 403, &[])?;
+        Ok(false)
+    }
+
+    /// The engine a /data request goes to, when the page's index is one this desk serves behind it.
+    fn hosted_target(&self, path: &str) -> Option<crate::hosted::HostedIndex> {
+        let hosted = self.sh.opts.hosted.as_ref()?;
+        if !path.starts_with("/data/") {
+            return None;
+        }
+        let key = crate::hosted::desk_index(self.req.header("Cookie"))?;
+        if key == dcore::underlyings::active().key {
+            return None;
+        }
+        hosted.get(&key).cloned()
+    }
+
+    fn engine_down(&mut self, h: &crate::hosted::HostedIndex, e: &io::Error) -> Result<(), HErr> {
+        log::info!("desk: the {} engine did not answer: {e}", h.label);
+        let msg = format!("The {} desk is starting or restarting. Try again in a few seconds.", h.label);
+        Ok(self.json(&json!({"error": msg, "starting": true, "index": h.key}), 503, &[("Retry-After", "3")])?)
+    }
+
+    /// Forwards the request to the engine and sends its answer back on this connection.
+    fn proxy(&mut self, h: &crate::hosted::HostedIndex, method: &str, body: &[u8]) -> Result<(), HErr> {
+        let key = self.sh.opts.hosted.as_ref().map(|d| d.internal_key.clone()).unwrap_or_default();
+        let up = match crate::hosted::fetch(h.port, method, &self.req.path, &self.req.headers, body, &key) {
+            Ok(u) => u,
+            Err(e) => return self.engine_down(h, &e),
+        };
+        let len = up.body.len().to_string();
+        let mut headers: Vec<(&str, &str)> = up.headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        headers.push(("Content-Length", &len));
+        Ok(self.send(up.status, &headers, &up.body)?)
+    }
+
+    /// The live price stream of an engine, copied through as it comes.
+    fn proxy_stream(&mut self, h: &crate::hosted::HostedIndex) -> Result<(), HErr> {
+        let key = self.sh.opts.hosted.as_ref().map(|d| d.internal_key.clone()).unwrap_or_default();
+        // the engine sends at least a heartbeat every 5 s
+        let up = match crate::hosted::open(h.port, "GET", &self.req.path, &self.req.headers, b"", &key, Duration::from_secs(30)) {
+            Ok(s) => s,
+            Err(e) => return self.engine_down(h, &e),
+        };
+        let mut r = BufReader::new(up);
+        let (status, headers) = match crate::hosted::read_head(&mut r) {
+            Ok(x) => x,
+            Err(e) => return self.engine_down(h, &e),
+        };
+        self.close = true;
+        let mut hs: Vec<(&str, &str)> = headers
+            .iter()
+            .filter(|(n, _)| !matches!(n.to_ascii_lowercase().as_str(), "connection" | "date" | "server" | "transfer-encoding"))
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        hs.push(("Connection", "keep-alive"));
+        self.send(status, &hs, b"")?;
+        let mut buf = [0u8; 8192];
+        while !self.sh.stop.load(Ordering::Relaxed) {
+            let n = match std::io::Read::read(&mut r, &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => n,
+            };
+            if self.out.stream.write_all(&buf[..n]).and_then(|_| self.out.stream.flush()).is_err() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     // -- the live stream
 
     fn sse(&mut self) -> Result<(), HErr> {
@@ -922,7 +1014,7 @@ impl<D: Desk> Exchange<'_, D> {
         };
         let path = url.path.as_str();
         let result = (|| -> Result<(), HErr> {
-            if !self.gate(path)? {
+            if !self.internal_ok()? || !self.gate(path)? {
                 return Ok(());
             }
             if path == "/auth/status" {
@@ -930,6 +1022,9 @@ impl<D: Desk> Exchange<'_, D> {
             }
             if self.static_file(path)? {
                 return Ok(());
+            }
+            if let Some(h) = self.hosted_target(path) {
+                return if path == "/data/stream" { self.proxy_stream(&h) } else { self.proxy(&h, "GET", b"") };
             }
             if path == "/data/stream" {
                 return self.sse();
@@ -960,7 +1055,7 @@ impl<D: Desk> Exchange<'_, D> {
         };
         let path = url.path.as_str();
         let result = (|| -> Result<(), HErr> {
-            if !self.gate(path)? {
+            if !self.internal_ok()? || !self.gate(path)? {
                 return Ok(());
             }
             if path == "/auth/login" {
@@ -975,6 +1070,9 @@ impl<D: Desk> Exchange<'_, D> {
                 return Ok(self.error(400, "request too large")?);
             }
             let body = self.read_body(length, limit)?;
+            if let Some(h) = self.hosted_target(path) {
+                return self.proxy(&h, "POST", &body);
+            }
             let sh = self.sh;
             let _permit = sh.permits.acquire();
             let (status, payload) = handle_request(&*sh.desk, "POST", &self.req.path, &body, false);

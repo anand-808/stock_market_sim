@@ -4,6 +4,7 @@
 
 pub mod assets;
 pub mod gz;
+pub mod hosted;
 pub mod http1;
 pub mod pyjson_io;
 pub mod pystd;
