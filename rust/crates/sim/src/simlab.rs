@@ -175,6 +175,11 @@ pub struct SimPosition {
     /// levels) and why the trader took it: the trade journal reads it.
     #[serde(default)]
     pub advice: Option<Value>,
+    /// The peak P and L the trailing SL counts from since the trader last set the SL by hand (None: since the
+    /// trade opened, `peak_gd`). Without it a trailed SL could not be moved back down: the next check trailed it up
+    /// again from the old peak.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trail_peak: Option<f64>,
 }
 
 impl SimPosition {
@@ -219,6 +224,31 @@ pub fn trail_levels(pnl: f64, peak: f64, sl: f64, original_sl: f64, target: f64,
         }
     }
     (peak, sl, note)
+}
+
+/// How far the trailing SL has stepped for a peak: 0 none, 1 tightened, 2 at cost, 3 half the target locked.
+pub fn trail_step(peak: f64, target: f64) -> u8 {
+    if !(target > 0.0) {
+        0
+    } else if peak >= 0.75 * target {
+        3
+    } else if peak >= 0.50 * target {
+        2
+    } else if peak >= 0.25 * target {
+        1
+    } else {
+        0
+    }
+}
+
+/// `trail_levels`, for a position whose SL the trader set by hand (`edited`): the trail moves that SL again only
+/// when the P and L climbs to a step it had not reached when the SL was set, so a widened SL stays where they put it.
+pub fn trail_levels_since(pnl: f64, peak: f64, sl: f64, original_sl: f64, target: f64, trailing: bool, edited: bool) -> (f64, f64, Option<&'static str>) {
+    let (new_peak, new_sl, note) = trail_levels(pnl, peak, sl, original_sl, target, trailing);
+    if edited && trail_step(new_peak, target) <= trail_step(peak, target) {
+        return (new_peak, sl, None);
+    }
+    (new_peak, new_sl, note)
 }
 
 /// "sl_hit", "target_hit" or None for a position's P and L against its levels.
@@ -889,6 +919,7 @@ impl SimulationSession {
             auto_exit_armed: true,
             levels_version: 0,
             advice: None,
+            trail_peak: None,
         };
         self.positions.push(pos);
         let pi = self.positions.len() - 1;
@@ -1218,10 +1249,15 @@ impl SimulationSession {
 
     pub fn set_position_levels(&mut self, trade_id: &str, sl_gd: Option<f64>, target_gd: Option<f64>, trailing_sl: Option<bool>) -> LabResult<()> {
         let pi = self.find_pos(trade_id)?;
+        let pnl = self.position_pnl(&self.positions[pi]);
         let pos = &mut self.positions[pi];
         if let Some(val) = sl_gd {
             if !val.is_finite() {
                 return Err(LabError::Value("SL must be a finite number".into()));
+            }
+            if val != pos.sl_gd {
+                // the trailing SL counts on from here, so a trailed SL the trader moves back down stays there
+                pos.trail_peak = Some(if pnl.is_finite() { pnl } else { pos.peak_gd });
             }
             pos.sl_gd = val;
             pos.original_sl_gd = py_min(pos.original_sl_gd, val);
@@ -1308,8 +1344,14 @@ impl SimulationSession {
             let live_mode = self.live_mode;
             let auto = self.auto_exit_on_levels;
             let pos = &mut self.positions[pi];
-            let (peak, sl, note) = trail_levels(pnl, pos.peak_gd, pos.sl_gd, pos.original_sl_gd, pos.target_gd, pos.trailing_sl);
-            pos.peak_gd = peak;
+            let (peak, sl, note) = trail_levels_since(pnl, pos.trail_peak.unwrap_or(pos.peak_gd), pos.sl_gd, pos.original_sl_gd,
+                pos.target_gd, pos.trailing_sl, pos.trail_peak.is_some());
+            if pos.trail_peak.is_some() {
+                pos.trail_peak = Some(peak);
+                pos.peak_gd = py_max(pos.peak_gd, peak);
+            } else {
+                pos.peak_gd = peak;
+            }
             pos.sl_gd = sl;
             if let Some(n) = note {
                 pos.sl_note = n.into();
@@ -1539,7 +1581,11 @@ impl SimulationSession {
             m.insert("sl_gd".into(), fnum(pos.sl_gd));
             m.insert("original_sl_gd".into(), fnum(pos.original_sl_gd));
             m.insert("target_gd".into(), fnum(pos.target_gd));
-            m.insert("peak_gd".into(), fnum(pos.peak_gd));
+            // the peak the trail counts from (since the last SL set by hand)
+            m.insert("peak_gd".into(), fnum(pos.trail_peak.unwrap_or(pos.peak_gd)));
+            if pos.trail_peak.is_some() {
+                m.insert("trail_edited".into(), json!(true));
+            }
             m.insert("trailing_sl".into(), json!(pos.trailing_sl));
             m.insert("armed".into(), json!(self.auto_exit_on_levels && pos.auto_exit_armed));
             m.insert("legs".into(), Value::Array(legs));
@@ -1587,7 +1633,11 @@ impl SimulationSession {
         let get_f = |k: &str, d: f64| event.get(k).and_then(misc::util::py_float).unwrap_or(d);
         let pos = &mut self.positions[pi];
         pos.sl_gd = py_max(pos.sl_gd, get_f("sl_gd", pos.sl_gd));
-        pos.peak_gd = py_max(pos.peak_gd, get_f("peak_gd", pos.peak_gd));
+        let guard_peak = get_f("peak_gd", pos.peak_gd);
+        pos.peak_gd = py_max(pos.peak_gd, guard_peak);
+        if let Some(tp) = pos.trail_peak {
+            pos.trail_peak = Some(py_max(tp, guard_peak));
+        }
         let spot = event.get("spot").and_then(|v| v.as_f64());
         self.exit_legs(&targets, false, Some(&prices), spot, at);
         let hit = match event.get("hit") {

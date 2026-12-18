@@ -281,7 +281,9 @@
 
   // ---------------------------------------------------------------- the order gateway
 
-  const gw = { legs: [], title: "", source: "", sl: null, target: null, trail: true, preview: null, verdict: null, busy: false, seq: 0 };
+  const gw = { legs: [], title: "", source: "", sl: null, target: null, trail: true, preview: null, verdict: null, busy: false, seq: 0,
+    quoteTimer: null, quoting: false, quotedAt: null, previewAt: 0, fromBasket: false };
+  const HOLDS = ["intraday", "btst", "swing", "expiry"];
 
   function gwAlert(msg, kind) {
     const a = byId("gw-alert");
@@ -298,8 +300,14 @@
     gw.sl = null;
     gw.target = null;
     gw.trail = true;
-    const hold = (app() && app().ui.holding) || "intraday";
-    byId("gw-hold").value = ["intraday", "btst", "swing"].includes(hold) ? hold : "intraday";
+    // The same holding time as the basket (shared), and the SL and target the basket showed, so the two agree.
+    const a0 = app();
+    const hold = order.holding || (a0 && a0.orderHold ? a0.orderHold() : "intraday");
+    byId("gw-hold").value = HOLDS.includes(hold) ? hold : "intraday";
+    const lv = order.levels;
+    gw.fromBasket = !!(lv && (isNum(lv.sl_gd) || isNum(lv.target_gd)));
+    if (lv && isNum(lv.sl_gd) && lv.sl_gd < 0) gw.sl = lv.sl_gd;
+    if (lv && isNum(lv.target_gd) && lv.target_gd > 0) gw.target = lv.target_gd;
     gw.preview = null;
     gw.verdict = null;
     const why = byId("gw-why");
@@ -315,19 +323,64 @@
     }
     byId("gw-backdrop").hidden = false;
     gwAlert("");
+    gw.quotedAt = null;
+    priceNote("Reading the live prices…");
     renderGateway();
-    refreshGateway();
+    // the prices now first, then the risk and the verdict on them; again every 5 seconds while it is open
+    quoteNow().finally(() => refreshGateway());
+    clearInterval(gw.quoteTimer);
+    gw.quoteTimer = setInterval(() => { if (!document.hidden) quoteNow(true); }, 5000);
   }
 
   function closeGateway() {
     if (gw.busy) return;
+    clearInterval(gw.quoteTimer);
+    gw.quoteTimer = null;
     byId("gw-backdrop").hidden = true;
+  }
+
+  function priceNote(text) {
+    const n = byId("gw-price-note");
+    if (n) n.textContent = text || "";
+  }
+
+  // Each leg at the market's price now (the server's freshest chain with the stream's ticks), except a price you
+  // typed. While open, a price that moved updates the table, and the risk and verdict follow at most every 30 s.
+  async function quoteNow(again) {
+    const a = app();
+    if (!a || !a.quoteLegs || !gw.legs.length || gw.quoting) return;
+    if (a.ui.mode === "stored") { priceNote("Prices from the stored history at the time shown."); return; }
+    gw.quoting = true;
+    const legs = gw.legs;
+    try {
+      const q = await a.quoteLegs(legs);
+      if (legs !== gw.legs || byId("gw-backdrop").hidden) return;
+      const moved = a.applyQuotes(legs, q);
+      const missing = (q.legs || []).filter((x) => !isNum(x.price)).length;
+      gw.quotedAt = q.ts || null;
+      const when = q.ts ? String(q.ts).slice(11, 19) : "";
+      const where = q.mode === "live" ? "Live prices" : "Practice-market prices";
+      const typed = legs.some((l) => l.entry_typed);
+      priceNote(`${where}${when ? " at " + when : ""}${isNum(q.spot) ? ` (${desk.label} ${num(q.spot, 2)})` : ""}, updated every 5 seconds.`
+        + (typed ? " A price you typed stays." : " Type a price to fix it.")
+        + (missing ? ` ${missing} leg${missing === 1 ? "" : "s"} not in the chain: priced as shown.` : ""));
+      if (moved) {
+        if (document.activeElement && byId("gw-legs").contains(document.activeElement)) return;
+        renderLegs();
+        if (again && Date.now() - gw.previewAt > 30000 && !gw.busy) refreshGateway(true);
+      }
+    } catch (e) {
+      priceNote(`Could not read the prices now (${e.message}); the prices shown are the last ones read.`);
+    } finally {
+      gw.quoting = false;
+    }
   }
 
   // A different order: an SL or target typed for the old one no longer fits.
   function orderChanged() {
     gw.sl = null;
     gw.target = null;
+    gw.fromBasket = false;
     renderGateway();
     refreshGateway();
   }
@@ -356,7 +409,12 @@
       const p = tr.insertCell();
       const pi = el("input");
       pi.type = "number"; pi.min = "0"; pi.step = "0.05"; pi.value = isNum(l.entry) ? String(Number(l.entry.toFixed(2))) : ""; pi.style.width = "6em";
-      pi.addEventListener("change", () => { l.entry = Math.max(0, Number(pi.value) || 0); refreshGateway(); });
+      pi.addEventListener("change", () => {
+        // a price you type stays; an emptied box follows the market again
+        l.entry_typed = pi.value.trim() !== "";
+        l.entry = Math.max(0, Number(pi.value) || 0);
+        if (!l.entry_typed) quoteNow().finally(() => refreshGateway()); else refreshGateway();
+      });
       p.append(pi);
       const x = tr.insertCell();
       if (gw.legs.length > 1) x.append(btn("×", () => { gw.legs.splice(i, 1); orderChanged(); }, "quiet row-btn", "Remove leg"));
@@ -423,7 +481,8 @@
     const tg = byId("gw-target");
     if (document.activeElement !== sl) sl.value = String(Math.round(gw.sl !== null ? gw.sl : p.sl_gd));
     if (document.activeElement !== tg) tg.value = String(Math.round(gw.target !== null ? gw.target : p.target_gd));
-    byId("gw-levels-note").textContent = levelsNote(p);
+    byId("gw-levels-note").textContent = (gw.fromBasket && (gw.sl !== null || gw.target !== null)
+      ? "SL and target as the basket showed them. " : "") + levelsNote(p);
   }
 
   // Where the suggested SL and target come from, in a sentence or two.
@@ -440,14 +499,18 @@
     return `${swing}${why}Charges and slippage are about ₹${num(l.costs)}. You can type your own.`;
   }
 
-  async function refreshGateway() {
+  // quiet: a refresh for moved prices, which keeps the last risk and verdict on screen until the new ones come
+  async function refreshGateway(quiet) {
     const a = app();
     if (!a || !gw.legs.length) return;
     const seq = ++gw.seq;
-    gw.preview = null;
-    gw.verdict = null;
-    renderVerdict();
-    renderLevels();
+    gw.previewAt = Date.now();
+    if (!quiet) {
+      gw.preview = null;
+      gw.verdict = null;
+      renderVerdict();
+      renderLevels();
+    }
     const rules = gw.exit || {};
     const holding = byId("gw-hold").value || "intraday";
     const preview = await a.getJson("/data/simlab", {
@@ -458,12 +521,12 @@
     gw.preview = preview && !preview.error ? preview : null;
     if (preview && preview.error) gwAlert("Could not size the order: " + preview.error, "err");
     renderLevels();
-    await refreshVerdict(seq);
+    await refreshVerdict(seq, quiet);
   }
 
   // The verdict: the desk's entry evaluator on these legs as a custom strategy, on their own expiry, judged on the SL
   // and target shown and the holding time chosen.
-  async function refreshVerdict(seq) {
+  async function refreshVerdict(seq, quiet) {
     const a = app();
     const expiry = gw.legs[0].expiry;
     const body = a.requestBody("none");
@@ -533,7 +596,7 @@
   async function executeSim() {
     const a = app();
     const lv = levelsNow();
-    const live = a.ui.mode === "live" || (a.ui.simlabPrevMode === "live" && a.ui.mode === "simlab");
+    const live = a.orderLive ? a.orderLive() : a.ui.mode === "live";
     gw.busy = true;
     byId("gw-sim").disabled = true;
     try {
@@ -596,9 +659,14 @@
       if (!v.value && a && a.ui.data) v.placeholder = String(Math.round(a.ui.data.spot || 0));
     });
     // an SL is a loss: 1500 means -1500; an emptied box goes back to the suggestion
-    byId("gw-sl").addEventListener("change", () => { const v = Number(byId("gw-sl").value); gw.sl = v ? -Math.abs(v) : null; renderLevels(); levelsEdited(); });
-    byId("gw-target").addEventListener("change", () => { const v = Number(byId("gw-target").value); gw.target = v > 0 ? v : null; renderLevels(); levelsEdited(); });
-    byId("gw-hold").addEventListener("change", () => { gw.sl = null; gw.target = null; refreshGateway(); });
+    byId("gw-sl").addEventListener("change", () => { const v = Number(byId("gw-sl").value); gw.sl = v ? -Math.abs(v) : null; gw.fromBasket = false; renderLevels(); levelsEdited(); });
+    byId("gw-target").addEventListener("change", () => { const v = Number(byId("gw-target").value); gw.target = v > 0 ? v : null; gw.fromBasket = false; renderLevels(); levelsEdited(); });
+    byId("gw-hold").addEventListener("change", () => {
+      gw.sl = null; gw.target = null; gw.fromBasket = false;
+      const a = app();
+      if (a && a.setOrderHold) a.setOrderHold(byId("gw-hold").value);   // the basket follows the same choice
+      refreshGateway();
+    });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !byId("gw-backdrop").hidden) closeGateway(); });
     byId("gw-backdrop").addEventListener("pointerdown", (e) => { if (e.target === byId("gw-backdrop")) closeGateway(); });
   }

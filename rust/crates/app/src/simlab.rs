@@ -114,6 +114,39 @@ impl DeskState {
         Ok(overlay_live_ticks(&lf, &snap, self.now()))
     }
 
+    /// The price of each leg of an order now, for the order gateway: on the live market from a chain no older than
+    /// the live view's (fetched again when it is) with the stream's ticks laid over it, else from the practice market.
+    /// A leg's price is its mid, or its last trade when there is no quote; null for a contract the chain has not got.
+    pub(crate) fn quote_legs(&self, raw: &[Value], source_mode: Option<&str>) -> Result<Value, DeskError> {
+        let (frame, mode) = if source_mode == Some("live") {
+            let lf = self.ensure_live_frame_for_simlab()?;
+            let feed = self.inner.lock().live_feed.clone();
+            let lf = match &feed {
+                Some(f) => {
+                    let with_far = {
+                        let g = self.inner.lock();
+                        with_far_legs(&lf, &**f, &g.simlab, raw)
+                    };
+                    overlay_live_ticks(&with_far, &TickSnap::of(&**f), self.now())
+                }
+                None => lf,
+            };
+            (lf, "live")
+        } else {
+            self.active_chain_for_simlab(Some("synthetic"))
+        };
+        let legs: Vec<Value> = raw
+            .iter()
+            .map(|r| {
+                let row = leg_contract(r).and_then(|(e, k, kind)| frame.lookup(e, k, kind));
+                let price = row.map(|x| x.mid()).filter(|p| p.is_finite() && *p > 0.0);
+                let iv = row.map(|x| x.iv).filter(|v| v.is_finite() && *v > 0.0);
+                json!({"price": price.map(|p| (p * 100.0).round() / 100.0), "iv": iv})
+            })
+            .collect();
+        Ok(json!({"legs": legs, "mode": mode, "spot": fnum(frame.spot), "ts": dcore::clock::dt_iso_seconds(&frame.ts)}))
+    }
+
     /// The day rules SimLab's new trades follow (the shared settings), or None when the golden runs replay the
     /// Python desk, which had none.
     pub(crate) fn day_rules_now(&self) -> Option<misc::day_rules::DayRules> {
@@ -163,7 +196,7 @@ impl DeskState {
             let mut g = self.inner.lock();
             g.simlab.day_rules = rules;
             // a trade held to the next day counts its loss at the stop with the overnight gap allowance
-            g.simlab.day_rules_overnight = matches!(body.get("holding").and_then(Value::as_str), Some("btst" | "swing"));
+            g.simlab.day_rules_overnight = matches!(body.get("holding").and_then(Value::as_str), Some("btst" | "swing" | "expiry"));
         }
         if action.starts_with("outright_") {
             return self.outright_action(&action, body);
@@ -185,6 +218,9 @@ impl DeskState {
             let mut g = self.inner.lock();
             g.simlab.set_live_mode(false);
             return Ok(g.simlab.state());
+        }
+        if action == "quote_legs" {
+            return self.quote_legs(&legs_of(body), source_mode.as_deref());
         }
         let (frame, mode) = self.active_chain_for_simlab(source_mode.as_deref());
         // ticks for a live re-sync after an execute, read before the desk's lock

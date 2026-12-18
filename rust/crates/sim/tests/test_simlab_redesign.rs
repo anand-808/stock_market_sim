@@ -238,3 +238,40 @@ fn every_fill_is_recorded_for_the_desk_and_an_undo_cancels_its_exit() {
     let back: Vec<Value> = dcore::fills::load(&conn, Some("simlab"), None).unwrap().iter().map(|f| f.to_json()).collect();
     assert_eq!(back, all.iter().map(|f| f.to_json()).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_stop_the_trader_moves_back_down_after_the_trail_stays_where_they_put_it() {
+    let _s = SERIAL.lock();
+    let mut lab = lab();
+    let tid = lab
+        .execute_basket("Long call", &long_call(), None, "synthetic", None, None, Some(-3000.0), Some(1000.0), None, None, true, false)
+        .unwrap();
+    let pnl_at = |lab: &SimulationSession| lab.position_pnl(lab.positions.iter().find(|p| p.trade_id == tid).unwrap());
+    let sl_of = |lab: &SimulationSession| lab.positions.iter().find(|p| p.trade_id == tid).unwrap().sl_gd;
+    // Nifty rises until the trade is past 75% of its target: the trailing SL locks half the target
+    let mut spot = 24000.0;
+    while pnl_at(&lab) < 800.0 {
+        spot += 5.0;
+        lab.set_market(Some(spot), None, None).unwrap();
+        assert!(spot < 24600.0, "the call never gained");
+    }
+    assert_eq!(sl_of(&lab), 500.0);
+    // it falls back a little (still above the locked SL) and the trader widens the SL by hand
+    while pnl_at(&lab) > 650.0 {
+        spot -= 2.0;
+        lab.set_market(Some(spot), None, None).unwrap();
+    }
+    let open_before = lab.positions.iter().find(|p| p.trade_id == tid).unwrap().is_open();
+    assert!(open_before);
+    lab.set_position_levels(&tid, Some(-2000.0), None, None).unwrap();
+    lab.evaluate_levels();
+    assert_eq!(sl_of(&lab), -2000.0, "the trail pulled the trader's SL back up");
+    lab.set_market(Some(spot - 4.0), None, None).unwrap();
+    assert_eq!(sl_of(&lab), -2000.0);
+    // a new high counted from the edit still trails it
+    while pnl_at(&lab) < 800.0 && spot < 24800.0 {
+        spot += 5.0;
+        lab.set_market(Some(spot), None, None).unwrap();
+    }
+    assert_eq!(sl_of(&lab), 500.0);
+}

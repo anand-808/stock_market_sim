@@ -47,7 +47,9 @@ impl HoldPlan {
             "intraday" => 0.0,
             "btst" => 1.0,
             "swing" => 3.0,
-            _ => return Err("holding must be intraday, btst or swing".into()),
+            // held to the order's first expiry, however many sessions that is
+            "expiry" => f64::INFINITY,
+            _ => return Err("holding must be intraday, btst, swing or expiry".into()),
         };
         let today = now.date_naive();
         let holidays = Holidays::new();

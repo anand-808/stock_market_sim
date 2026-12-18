@@ -34,7 +34,8 @@ use strat::strategies::{
 pub const SESSION_HOURS: f64 = 6.25;
 /// Steps a session when an order is judged on its own SL and target.
 const PLAN_STEPS: usize = 25;
-pub const CARRY: [&str; 2] = ["btst", "swing"];
+/// Holdings kept overnight ("expiry": the order gateway's "until expiry").
+pub const CARRY: [&str; 3] = ["btst", "swing", "expiry"];
 
 fn is_carry(holding: &str) -> bool {
     CARRY.contains(&holding)
@@ -297,16 +298,20 @@ pub fn holding_sessions(b: &StrategyBuild, now: &Dt, holding: &str, cfg: &Settin
     let today = now.date_naive();
     let (_, close_dt) = session_bounds(today, cfg);
     let rest = py_min(py_max(total_seconds(close_dt - *now) / 3600.0 / SESSION_HOURS, 0.0), 1.0);
+    let to_expiry = || -> Result<f64, String> {
+        let expiry = b.expiry()?;
+        let later = if expiry > today { trading_days(today + Duration::days(1), expiry, &Holidays::new()).len() } else { 0 };
+        Ok(rest + later as f64)
+    };
     if side_of(b) == "buying" {
         return Ok(match holding {
             "btst" => rest + 0.25,
             "swing" => rest + 3.0,
+            "expiry" => py_max(to_expiry()?, 0.05),
             _ => py_max(rest, 0.05),
         });
     }
-    let expiry = b.expiry()?;
-    let later = if expiry > today { trading_days(today + Duration::days(1), expiry, &Holidays::new()).len() } else { 0 };
-    Ok(rest + later as f64)
+    to_expiry()
 }
 
 fn returns_pool(bars: &[Bar], window: usize) -> Vec<f64> {

@@ -297,6 +297,34 @@ fn after_restart_exclusions(method: &str, path: &str) -> Vec<&'static str> {
     }
 }
 
+/// One deliberate change from Python. The script's "set levels" step widens S0001's SL by hand to −3,000 while
+/// the trade is far in profit; Python's trailing SL pulled it straight back up to +750 (half the target) from the
+/// old peak, so the trader could not move it. The desk now keeps the SL the trader sets and trails it again only
+/// from a new high (`sim::simlab::trail_levels_since`). From that step on, S0001's SL and what follows from it (the
+/// note, the level status, whether auto exit is armed) are left out, and the step itself must keep −3,000.
+const TRADER_SL_TRADE: &str = "S0001";
+
+fn trader_sl_differences(i: usize, from: usize, rec: &Value, want: &mut Value, got: &mut Value, out: &mut Vec<String>) {
+    if i < from || rec["path"].as_str() != Some("/data/simlab") {
+        return;
+    }
+    if i == from {
+        let kept = got["positions"].as_array().and_then(|a| a.iter().find(|p| p["trade_id"] == TRADER_SL_TRADE)).map(|p| p["sl_gd"].clone());
+        if kept != Some(rec["body"]["sl_gd"].clone()) {
+            out.push(format!("{TRADER_SL_TRADE}: the SL set by hand was not kept: {kept:?}"));
+        }
+    }
+    for v in [want, got] {
+        if let Some(a) = v.get_mut("positions").and_then(Value::as_array_mut) {
+            for p in a.iter_mut().filter(|p| p["trade_id"] == TRADER_SL_TRADE) {
+                for k in ["sl_gd", "sl_note", "level_status", "auto_exit_armed"] {
+                    drop_path(p, &[k]);
+                }
+            }
+        }
+    }
+}
+
 /// Replay the golden script. Before each record numbered in `restarts` the desk is stopped the way the server
 /// stops it (its session saved, the desk closed) and a new desk is started on the same folder and restores the
 /// session: the restored desk's saved state must equal the old one's, and every answer after that must still
@@ -319,6 +347,10 @@ fn replay(restarts: &[usize]) -> (usize, Vec<String>, [f64; 2]) {
     let mut exported: HashMap<&str, Value> = HashMap::new();
     let records = g["records"].as_array().unwrap();
     let session = dir.join("desk.session.json");
+    let trader_sl_step = records
+        .iter()
+        .position(|r| r["note"] == "set levels" && r["body"]["trade_id"] == TRADER_SL_TRADE)
+        .expect("the script's set levels step");
     for (i, rec) in records.iter().enumerate() {
         clock.set(rec["t"].as_f64().unwrap());
         if restarts.contains(&i) {
@@ -395,6 +427,7 @@ fn replay(restarts: &[usize]) -> (usize, Vec<String>, [f64; 2]) {
             }
         }
         let mut out = vec![];
+        trader_sl_differences(i, trader_sl_step, rec, &mut want, &mut got, &mut out);
         let want_status = rec["status"].as_u64().unwrap() as u16;
         if status != want_status {
             out.push(format!("status python {want_status} != rust {status}"));

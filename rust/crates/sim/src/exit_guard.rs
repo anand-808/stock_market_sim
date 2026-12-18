@@ -17,7 +17,7 @@
 //! [`run_main`]. The feed factory, the clocks (`now_local`, `time.time`, `time.monotonic`), the sleep and the
 //! notifier are injectable.
 
-use crate::simlab::{hit_note, level_hit, trail_levels};
+use crate::simlab::{hit_note, level_hit, trail_levels_since};
 use crate::util::Clock;
 use dcore::clock::{dt_iso_seconds, is_operating_day, now_local, parse_date, parse_dt, session_bounds, Dt, Holidays};
 use dcore::config::Settings;
@@ -543,7 +543,9 @@ impl ExitGuard {
             let (pos_peak, pos_sl, target) = (f(pos, "peak_gd"), f(pos, "sl_gd"), f(pos, "target_gd"));
             let (seen_peak, seen_sl) = self.peaks.get(&key).copied().unwrap_or((pos_peak, pos_sl));
             let trailing = pos.get("trailing_sl").is_some_and(dcore::pyjson::truthy);
-            let (peak, sl, _) = trail_levels(pnl, py_max(seen_peak, pos_peak), py_max(seen_sl, pos_sl), f(pos, "original_sl_gd"), target, trailing);
+            let edited = pos.get("trail_edited").is_some_and(dcore::pyjson::truthy);
+            let (peak, sl, _) =
+                trail_levels_since(pnl, py_max(seen_peak, pos_peak), py_max(seen_sl, pos_sl), f(pos, "original_sl_gd"), target, trailing, edited);
             self.peaks.insert(key.clone(), (peak, sl));
             watching.insert(trade_id.clone(), key.1);
             let hit = level_hit(pnl, sl, target);

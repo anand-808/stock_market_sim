@@ -68,14 +68,19 @@
 
   function drawOpen(rows) {
     const el = byId("algo-open");
-    if (!rows.length) { el.innerHTML = "<tr><td class=\"left note\">No open trades.</td></tr>"; return; }
-    el.innerHTML = "<tr><th class=\"left\">Rule</th><th class=\"left\">In</th><th class=\"left\">Option</th><th>Qty</th>" +
-      `<th>Entry</th><th>Now</th><th>P&amp;L</th><th>Stop (${IXL})</th><th>Target</th><th class=\"left\">Out by</th></tr>` +
-      rows.map((r) => `<tr><td class="left">${esc(r.source)}</td><td class="left">${r.shadow ? "shadow" : "<b>book</b>"}</td>
-        <td class="left">${r.trade === "buy" ? "Buy" : "Sell"} ${contract(r)}</td><td>${num(r.qty)}</td>
-        <td>${num(r.prem_in, 2)}</td><td>${num(r.mark, 2)}</td><td class="${cls(r.open_pnl)}">${signed(r.open_pnl)}</td>
-        <td>${num(r.stop)}${r.moved ? " (trail)" : ""}</td><td>${r.target ? num(r.target) : "—"}</td>
-        <td class="left">${hhmm(r.last_ts)}</td></tr>`).join("");
+    if (!rows.length) { el.innerHTML = "<div class=\"note\">No open trades.</div>"; return; }
+    el.innerHTML = rows.map((r) => {
+      const buy = r.trade === "buy";
+      const up = (r.kind === "CE") === buy;
+      return `<article class="apos"><div class="apos-top"><div class="apos-name"><b>${esc(r.source)}</b> ${sideChip(up ? 1 : -1)}
+          <div class="note">${r.shadow ? "shadow (1 lot, not counted)" : "book (counts against your limits)"}</div></div>
+        <div class="apos-pnl ${cls(r.open_pnl)}">${signed(r.open_pnl)}<div class="note">open P&amp;L</div></div></div>
+        <div class="apos-legs"><div class="apos-leg"><span class="apos-side ${buy ? "buy" : "sell"}">${buy ? "BUY" : "SELL"}</span>
+          <span class="apos-contract">${num(r.strike)} ${esc(r.kind)}<span class="note"> · ${dayMon(r.expiry)} · qty ${num(r.qty)}</span></span>
+          <span class="apos-px">${num(r.prem_in, 2)} → <b>${num(r.mark, 2)}</b></span></div></div>
+        <div class="apos-facts">${fact(`Stop (${IXL})`, num(r.stop) + (r.moved ? " (trailed)" : ""))}${fact("Target", r.target ? num(r.target) : "—")}${fact("Closes by", when(r.last_ts))}</div>
+      </article>`;
+    }).join("");
   }
 
   function drawClosed(rows) {
@@ -183,12 +188,74 @@
   let liveSel = null;
   const PIECE = { intraday: "Intraday model", btst: "BTST model", multiday: "Multi-day model" };
   const pct = (v) => (v === null || v === undefined ? "—" : num(v, 1) + "%");
-  const legsText = (r) => (r.legs || []).map((g) => esc(g.leg) + " @" + num(g.in, 2) +
-    (g.now !== null && g.now !== undefined ? " → " + num(g.now, 2) : "")).join("<br>");
-  const levels = (r) => r.stop !== null && r.stop !== undefined
-    ? `${IXL} stop ${num(r.stop)} · target ${num(r.target)}${r.trail ? " · trailing" : ""}`
-    : `P&amp;L stop ${signed(r.pnl_stop)} · target ${signed(r.pnl_target)}`;
-  const what = (r) => `${esc(r.name)}${r.side ? (r.side > 0 ? " · up" : " · down") : ""}`;
+
+  // ---- open trades as cards: one column on a phone, a grid on a wide screen
+  const istDay = (epoch) => new Date((Number(epoch) + 19800) * 1000).toISOString().slice(0, 10);
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  // "10:15" today, "18 Dec 10:15" another day (India time)
+  const when = (epoch) => {
+    if (!epoch) return "—";
+    const iso = new Date((Number(epoch) + 19800) * 1000).toISOString();
+    const t = iso.slice(11, 16);
+    if (istDay(epoch) === istDay(Date.now() / 1000)) return t;
+    return `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${t}`;
+  };
+  const dayMon = (iso) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : esc(iso || "");
+  };
+  // the desk's own index price, when the desk shows live Nifty data
+  function liveSpot() {
+    const d = window.deskApp && window.deskApp.ui && window.deskApp.ui.data;
+    const nifty = !window.DESK || !window.DESK.isNifty || window.DESK.isNifty();
+    return d && d.mode === "live" && nifty && Number.isFinite(Number(d.spot)) ? Number(d.spot) : null;
+  }
+  function sideChip(side) {
+    if (!side) return "";
+    return side > 0 ? "<span class=\"apos-dir up\">▲ Up</span>" : "<span class=\"apos-dir down\">▼ Down</span>";
+  }
+  // one row per leg: BUY/SELL, the contract, entry → now
+  function legRows(legs, nowKey) {
+    return (legs || []).map((g) => {
+      const sp = g.leg_spec || {};
+      const buy = sp.side ? sp.side === "direct" : String(g.leg || "").startsWith("+");
+      const m = /^[+-](\d+)\s+(\d+)(CE|PE)\s*(\S*)/.exec(String(g.leg || ""));
+      const strike = sp.strike !== undefined ? sp.strike : m && m[2];
+      const kind = sp.kind ? (sp.kind === "U" ? "CE" : "PE") : m && m[3];
+      const exp = sp.expiry ? dayMon(sp.expiry) : m && m[4] ? dayMon("2000-" + m[4]) : "";
+      const qty = sp.qty !== undefined ? sp.qty : m && m[1];
+      const px = g[nowKey];
+      const moved = px !== null && px !== undefined;
+      return `<div class="apos-leg"><span class="apos-side ${buy ? "buy" : "sell"}">${buy ? "BUY" : "SELL"}</span>
+        <span class="apos-contract">${num(strike)} ${esc(kind || "")}<span class="note"> · ${esc(exp)} · qty ${num(qty)}</span></span>
+        <span class="apos-px">${num(g.in, 2)}${moved ? ` → <b>${num(px, 2)}</b>` : ""}</span></div>`;
+    }).join("");
+  }
+  // "+75 24700PE 12-26" -> "24,700 PE · 26 Dec · qty 75"
+  function legLabel(text) {
+    const m = /^[+-](\d+)\s+(\d+)(CE|PE)\s*(\S*)/.exec(String(text || ""));
+    if (!m) return esc(String(text || "").replace(/^[+-]/, ""));
+    return `${num(m[2])} ${m[3]}<span class="note"> · ${m[4] ? dayMon("2000-" + m[4]) : ""} · qty ${num(m[1])}</span>`;
+  }
+  // a bar from the stop to the target with a marker where the trade stands now
+  function meter(lo, hi, now, loLabel, hiLabel, nowLabel) {
+    const ok = [lo, hi].every((v) => v !== null && v !== undefined && Number.isFinite(Number(v))) && Number(hi) !== Number(lo);
+    if (!ok) return "";
+    const has = now !== null && now !== undefined && Number.isFinite(Number(now));
+    const f = has ? Math.min(1, Math.max(0, (Number(now) - Number(lo)) / (Number(hi) - Number(lo)))) : null;
+    return `<div class="apos-meter"><div class="apos-track">${has ? `<span class="apos-mark" style="left:${(f * 100).toFixed(1)}%"></span>` : ""}</div>
+      <div class="apos-ends"><span class="neg">Stop ${loLabel}</span>${has ? `<span>Now ${nowLabel}</span>` : ""}<span class="pos">Target ${hiLabel}</span></div></div>`;
+  }
+  function posMeter(r) {
+    if (r.stop !== null && r.stop !== undefined) {
+      const s = liveSpot();
+      return meter(r.stop, r.target, s, `${IXL} ${num(r.stop)}`, r.target ? num(r.target) : "—", s === null ? "" : num(s))
+        + `<div class="note">${s === null ? `${IXL} was ${num(r.spot_in)} at entry. ` : ""}Exits when ${IXL} reaches the stop or the target${r.trail ? "; the stop trails as it moves your way" : ""}.</div>`;
+    }
+    return meter(r.pnl_stop, r.pnl_target, r.mark, signed(r.pnl_stop), signed(r.pnl_target), signed(r.mark))
+      + `<div class="note">Exits when the trade's P&amp;L reaches the stop or the target${r.trail ? "; the stop trails as profit grows" : ""}.</div>`;
+  }
+  const fact = (k, v) => `<div><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`;
 
   function drawLive(lv) {
     const st = byId("algo-live-state");
@@ -221,28 +288,15 @@
       tile("Today", signed(x.today), cls(x.today)), tile("Open P&L", signed(x.open_pnl), cls(x.open_pnl)),
       tile("Trades closed", num(x.trades)), tile("Won", pct(x.won)), tile("Worst fall", signed(x.dd), cls(x.dd)),
     ].join("");
-    const op = byId("algo-live-open");
-    op.innerHTML = x.positions.length ? "<tr><th class=\"left\">Opened</th><th class=\"left\">Model · signal</th>" +
-      "<th class=\"left\">Trade</th><th class=\"left\">Legs (in → now)</th><th>Lots</th><th>Risk</th><th>Margin</th>" +
-      "<th>Expected</th><th class=\"left\">Exits</th><th>P&amp;L</th><th class=\"left\">Out by</th></tr>" +
-      x.positions.map((r) => `<tr><td class="left">${hhmm(r.entry_ts)}</td>
-        <td class="left">${esc(PIECE[r.piece] || r.piece)} · ${esc(r.signal)}</td><td class="left">${what(r)}</td>
-        <td class="left algo-legs">${legsText(r)}</td><td>${num(r.lots)}</td><td>${rs(r.risk)}</td><td>${rs(r.margin)}</td>
-        <td>${num(r.pred, 2)}R</td><td class="left">${levels(r)}</td><td class="${cls(r.mark)}">${signed(r.mark)}</td>
-        <td class="left">${hhmm(r.last_ts)}</td></tr>`).join("")
-      : "<tr><td class=\"left note\">No open positions.</td></tr>";
     const dec = byId("algo-live-decisions");
-    dec.innerHTML = x.decisions.length ? x.decisions.map((d) => `<li><b>${hhmm(d.ts)}</b> ${esc(PIECE[d.piece] || d.piece)}:
+    dec.innerHTML = x.decisions.length ? x.decisions.map((d) => `<li><b>${when(d.ts)}</b> ${esc(PIECE[d.piece] || d.piece)}:
       ${esc(d.text)}</li>`).join("") : "<li class=\"note\">No decision yet. No trade is a normal outcome.</li>";
     const cl = byId("algo-live-closed");
-    cl.innerHTML = x.closed.length ? "<tr><th class=\"left\">Closed</th><th class=\"left\">Opened</th>" +
-      "<th class=\"left\">Model · signal</th><th class=\"left\">Trade</th><th class=\"left\">Legs (in → out)</th>" +
-      "<th>Lots</th><th class=\"left\">Why</th><th>Net</th><th>R</th></tr>" +
-      x.closed.map((r) => `<tr><td class="left">${hhmm(r.exit_ts)}</td><td class="left">${hhmm(r.entry_ts)}</td>
-        <td class="left">${esc(PIECE[r.piece] || r.piece)} · ${esc(r.signal)}</td><td class="left">${what(r)}</td>
-        <td class="left algo-legs">${legsText(r)}</td><td>${num(r.lots)}</td><td class="left">${esc(r.reason)}</td>
-        <td class="${cls(r.net)}">${signed(r.net)}</td><td>${num(r.r, 2)}</td></tr>`).join("")
-      : "<tr><td class=\"left note\">None yet.</td></tr>";
+    cl.innerHTML = x.closed.length ? x.closed.map((r) => `<div class="aclosed-row">
+        <div class="aclosed-main"><b>${esc(r.name)}</b> ${sideChip(r.side)}<div class="note">${esc(PIECE[r.piece] || r.piece)} · ${esc(r.signal)}
+          · ${when(r.entry_ts)} → ${when(r.exit_ts)}</div><div class="note">${esc(r.reason || "")}</div></div>
+        <div class="aclosed-net"><b class="${cls(r.net)}">${signed(r.net)}</b><div class="note">${r.r === null || r.r === undefined ? "" : num(r.r, 2) + "R"}</div></div>
+      </div>`).join("") : "<div class=\"note\">None yet.</div>";
     drawPanel(x);
   }
 
@@ -265,7 +319,7 @@
     const hero = byId("algo-panel-hero");
     if (!hero) return;
     const openNow = x.positions || [];
-    const closedToday = (x.closed || []).filter((r) => r.exit_ts && hhmm(r.exit_ts).slice(0, 5) === hhmm(Date.now() / 1000).slice(0, 5));
+    const closedToday = (x.closed || []).filter((r) => r.exit_ts && istDay(r.exit_ts) === istDay(Date.now() / 1000));
     const wonToday = closedToday.filter((r) => (r.net || 0) > 0).length;
     hero.innerHTML = `<div class="algo-hero-main"><div class="k">${esc(x.name)} today</div>
       <div class="v ${cls((x.today || 0) + (x.open_pnl || 0))}">${signed((x.today || 0) + (x.open_pnl || 0))}</div>
@@ -275,20 +329,20 @@
 
     const basket = byId("algo-basket");
     basket.replaceChildren();
-    if (!openNow.length) {
-      basket.innerHTML = "<div class=\"note\">Nothing open in this book right now.</div>";
-    }
+    if (!openNow.length) basket.innerHTML = "<div class=\"note\">Nothing open in this book right now.</div>";
     for (const r of openNow) {
-      const box = document.createElement("div");
-      box.className = "algo-basket-item";
-      box.innerHTML = `<div class="algo-basket-head"><div><b>${what(r)}</b><div class="note">${esc(PIECE[r.piece] || r.piece)} · ${esc(r.signal)}
-        · opened ${hhmm(r.entry_ts)} · ${num(r.lots)} lot${r.lots === 1 ? "" : "s"}</div></div>
-        <div class="${cls(r.mark)} algo-basket-pnl">${signed(r.mark)}</div></div>
-        <div class="algo-legs">${legsText(r)}</div><div class="note">${levels(r)}</div>`;
+      const box = document.createElement("article");
+      box.className = "apos";
+      box.innerHTML = `<div class="apos-top"><div class="apos-name"><b>${esc(r.name)}</b> ${sideChip(r.side)}
+          <div class="note">${esc(PIECE[r.piece] || r.piece)} · ${esc(r.signal)} · ${num(r.lots)} lot${r.lots === 1 ? "" : "s"}</div></div>
+        <div class="apos-pnl ${cls(r.mark)}">${signed(r.mark)}<div class="note">open P&amp;L</div></div></div>
+        <div class="apos-legs">${legRows(r.legs, "now")}</div>
+        ${posMeter(r)}
+        <div class="apos-facts">${fact("Opened", when(r.entry_ts))}${fact("Closes by", when(r.last_ts))}${fact("Risk", rs(r.risk))}${fact("Margin", rs(r.margin))}${fact("Expected", r.pred === null || r.pred === undefined ? "—" : num(r.pred, 2) + "R")}</div>`;
       const legs = gatewayLegs(r);
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "quiet row-btn";
+      btn.className = "quiet apos-btn";
       btn.textContent = "Copy to order gateway";
       btn.disabled = !legs.length || !(window.deskTrade && window.deskTrade.openGateway);
       btn.title = "Opens the order gateway with these legs at today's prices. Nothing is sent until you choose Groww or the simulator there.";
@@ -307,22 +361,18 @@
       orders.push({ ts: r.entry_ts, kind: "Entry", r, legs: legLines(r, false) });
     }
     orders.sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
-    const rows = [];
-    for (const o of orders.slice(0, 40)) {
-      for (const g of o.legs) {
+    const rows = orders.slice(0, 40).map((o) => {
+      const lines = o.legs.map((g) => {
         // On exit the side flips: a bought leg is sold back.
         const bought = String(g.leg || "").startsWith("+");
         const buy = o.kind === "Entry" ? bought : !bought;
-        rows.push(`<tr><td class="left">${hhmm(o.ts)}</td><td class="left">${o.kind}</td>
-          <td class="left ${buy ? "pos" : "neg"}">${buy ? "BUY" : "SELL"}</td><td class="left">${esc(String(g.leg || "").replace(/^[+-]/, ""))}</td>
-          <td>${g.px === null || g.px === undefined ? "—" : num(g.px, 2)}</td>
-          <td class="left">${o.kind === "Exit" ? esc(o.r.reason || "") : esc(o.r.signal || "")}</td></tr>`);
-      }
-    }
-    byId("algo-orders").innerHTML = rows.length
-      ? "<tr><th class=\"left\">Time</th><th class=\"left\">Order</th><th class=\"left\">Side</th><th class=\"left\">Contract</th>" +
-        "<th>Price</th><th class=\"left\">Why</th></tr>" + rows.join("")
-      : "<tr><td class=\"left note\">No orders yet.</td></tr>";
+        return `<div class="aorder-leg"><span class="apos-side ${buy ? "buy" : "sell"}">${buy ? "BUY" : "SELL"}</span>
+          <span class="apos-contract">${legLabel(g.leg)}</span><span class="apos-px">${g.px === null || g.px === undefined ? "—" : num(g.px, 2)}</span></div>`;
+      }).join("");
+      return `<div class="aorder"><div class="aorder-head"><b>${when(o.ts)} · ${o.kind}</b> <span class="note">${esc(o.r.name || "")} ·
+        ${o.kind === "Exit" ? esc(o.r.reason || "") : esc(o.r.signal || "")}</span></div>${lines}</div>`;
+    });
+    byId("algo-orders").innerHTML = rows.length ? rows.join("") : "<div class=\"note\">No orders yet.</div>";
   }
 
   function pickLive(ev) {

@@ -823,32 +823,25 @@
         <div class="algo-tiles" id="algo-live-tiles"></div>
         <div class="algo-panel" id="algo-panel">
           <div class="algo-panel-hero" id="algo-panel-hero"></div>
-          <div class="algo-panel-cols">
-            <div>
-              <div class="h3">Basket: what this book holds now</div>
-              <div class="note">Copy a position to the order gateway to take the same trade in Groww or in the simulator.
-                The algo itself only trades on paper.</div>
-              <div id="algo-basket" class="algo-basket"></div>
-            </div>
-            <div>
-              <div class="h3">Orders</div>
-              <div class="note">Every entry and exit this book filled, newest first, at the prices it used.</div>
-              <div class="table-wrap"><table class="num" id="algo-orders"></table></div>
-            </div>
-          </div>
+          <div class="h3">Open now</div>
+          <div class="note">Each open trade with its legs, where it stands between its stop and its target, and when it closes.
+            Copy one to the order gateway to take the same trade in Groww or the simulator; the algo itself trades only on paper.</div>
+          <div id="algo-basket" class="apos-grid"></div>
+          <details class="algo-fold">
+            <summary>Orders: every fill of this book, newest first</summary>
+            <div id="algo-orders" class="aorders"></div>
+          </details>
         </div>
-        <div class="h3">Open positions</div>
-        <div class="table-wrap"><table class="num" id="algo-live-open"></table></div>
         <div class="h3">Decisions</div>
         <ul class="algo-list" id="algo-live-decisions"></ul>
         <div class="h3">Closed trades</div>
-        <div class="table-wrap"><table class="num" id="algo-live-closed"></table></div>
+        <div id="algo-live-closed" class="aclosed"></div>
       </section>
 
       <section class="card" data-page="algo">
         <div class="h2" role="heading" aria-level="2">Open trades</div>
         <div class="note">Book: counted against your limits. Shadow: each rule on its own at 1 lot, to compare with its backtest.</div>
-        <div class="table-wrap"><table class="num" id="algo-open"></table></div>
+        <div id="algo-open" class="apos-grid"></div>
       </section>
 
       <section class="card" data-page="algo">
@@ -1401,6 +1394,7 @@
       </div>
       <div id="gw-alert" class="notice modal-alert" hidden></div>
       <div class="table-wrap"><table id="gw-legs" class="num gw-legs"></table></div>
+      <div class="note gw-price-note" id="gw-price-note"></div>
       <div>
         <div class="group-title">Should you take it?</div>
         <div id="gw-verdict" class="gw-verdict"></div>
@@ -1414,6 +1408,7 @@
               <option value="intraday">Today only</option>
               <option value="btst">Till tomorrow</option>
               <option value="swing">Up to 3 days</option>
+              <option value="expiry">Until expiry</option>
             </select>
           </label>
           <label class="inp"><span>SL (₹ on the whole order)</span><input id="gw-sl" type="number" step="100"></label>

@@ -45,6 +45,8 @@
     basketSLOverride: null,
     basketTargetOverride: null,
     basketTrailingSL: true,
+    basketShown: null,   // the SL and target the basket shows now (typed or suggested), for the order gateway
+    orderHold: null,     // how long an order is meant to be held: the basket and the order gateway share it
     gttLoadedLegs: null,
     gttLoadedTitle: "",
     simlab: null,
@@ -61,8 +63,10 @@
   const UI_KEEP = ["mode", "strategy", "chainView", "settings", "edits", "custom", "family", "afterDays",
     "holding", "riskLimits", "edgeWindow", "pickRank", "suggest", "basket", "basketTitle", "basketExitRules",
     "basketSLOverride", "basketTargetOverride", "basketTrailingSL", "gttLoadedLegs", "gttLoadedTitle",
-    "simlabPrevMode", "autoStep"];
+    "simlabPrevMode", "autoStep", "orderHold"];
   const UI_MODES = ["synthetic", "live", "stored", "simlab", "groww"];
+  // How long an order is meant to be held (the basket's and the order gateway's choice).
+  const HOLD_CHOICES = [["intraday", "Today only"], ["btst", "Till tomorrow"], ["swing", "Up to 3 days"], ["expiry", "Until expiry"]];
   let uiConfirmed = false;  // becomes true once a request with the restored choices has worked
 
   function saveUi() {
@@ -3135,7 +3139,8 @@
   window.deskRedraw = renderCharts;
   // trade.js (search, order gateway) uses these.
   window.deskApp = { ui, getJson, simlabCall, requestBody, setNotice, previewGrowwBasket, setMode, refresh,
-    loadBasket, clearBasket, renderBasket, expiryLabel, num, signed };
+    loadBasket, clearBasket, renderBasket, expiryLabel, num, signed, quoteLegs, applyQuotes, orderLive, orderHold,
+    setOrderHold, HOLD_CHOICES };
 
   // ------------------------------------------------------------------ broker settings, live updates & search
 
@@ -3525,6 +3530,30 @@
     };
   }
 
+  // The live view refreshes on a timer too. A broker that is only polled sends no ticks, so the stream never
+  // asked for a refresh and the Strategies page kept the prices it first got.
+  setInterval(() => {
+    if (ui.mode !== "live" || document.hidden || ui.busy || pendingAction || !byId("live-auto").checked) return;
+    if (Date.now() - ui.liveLastRefresh < 15000) return;
+    ui.liveLastRefresh = Date.now();
+    refresh("none", null, { silent: true });
+  }, 5000);
+
+  // The basket's prices follow the market while you look at it; a price you typed stays.
+  let basketQuoting = false;
+  setInterval(async () => {
+    if (!ui.basket.length || document.hidden || basketQuoting || !["live", "synthetic"].includes(ui.mode)) return;
+    const shown = byId("app") && byId("app").dataset.current;
+    if (shown && shown !== "strategies") return;
+    const card = byId("basket-card");
+    if (card && card.contains(document.activeElement) && ["INPUT", "SELECT"].includes(document.activeElement.tagName)) return;
+    basketQuoting = true;
+    try {
+      const q = await quoteLegs(ui.basket);
+      if (applyQuotes(ui.basket, q)) renderBasket();
+    } catch (e) { /* tried again in 10 seconds */ } finally { basketQuoting = false; }
+  }, 10000);
+
   // ------------------------------------------------------------------ order basket & what-if simulation lab
 
   function addLegsToBasket(legs, title, replaceAll, exitRules) {
@@ -3543,6 +3572,7 @@
         units: Number(c.units || 1),
         entry: isNum(c.entry) ? Number(c.entry) : 0,
         entry_iv: isNum(c.entry_iv) ? Number(c.entry_iv) : null,
+        entry_typed: !!c.entry_typed,
       });
     }
     ui.basketTitle = title || "Custom basket";
@@ -3564,8 +3594,43 @@
     }], `${deskSym()} ${num(strike)} ${KINDS[kind]}`, false, null);
   }
 
+  // ---- what an order is priced on and how long it is held: the basket and the order gateway (trade.js) share these
+
+  function orderHold() {
+    const ok = (h) => HOLD_CHOICES.some((c) => c[0] === h);
+    return ok(ui.orderHold) ? ui.orderHold : (ok(ui.holding) ? ui.holding : "intraday");
+  }
+  function setOrderHold(h) {
+    ui.orderHold = h;
+    saveUi();
+  }
+  // Orders are priced on the live market on the Live page, and on the Simulation and Groww pages when the
+  // simulator follows the live market; otherwise on the practice market.
+  function orderLive() {
+    return ui.mode === "live" || (["simlab", "groww"].includes(ui.mode) && ui.simlabPrevMode === "live");
+  }
+  // Each leg's price now (mid, or last trade), from the server's freshest chain with the stream's ticks.
+  async function quoteLegs(legs) {
+    return getJson("/data/simlab", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "quote_legs", legs, source_mode: orderLive() ? "live" : "synthetic" }),
+    });
+  }
+  // Brings legs to the price now, except a price you typed. True when a price moved.
+  function applyQuotes(legs, q) {
+    let moved = false;
+    (q && q.legs || []).forEach((x, i) => {
+      const l = legs[i];
+      if (!l || l.entry_typed || !isNum(x.price) || x.price <= 0) return;
+      if (Math.abs(Number(l.entry) - x.price) >= 0.005) { l.entry = x.price; moved = true; }
+      if (isNum(x.iv)) l.entry_iv = x.iv;
+    });
+    return moved;
+  }
+
   async function refreshBasketRisk() {
     const bar = byId("basket-risk-bar");
+    ui.basketShown = null;
     if (!ui.basket.length) {
       bar.hidden = true;
       bar.replaceChildren();
@@ -3583,15 +3648,40 @@
           unit_multiple: mult,
           sl_multiple: rules.sl_multiple,
           target_fraction: rules.target_fraction,
-          source_mode: ui.mode === "live" ? "live" : "synthetic",
+          source_mode: orderLive() ? "live" : "synthetic",
+          // the same holding time, and so the same suggested SL and target, as the order gateway
+          holding: orderHold(),
         }),
       });
       if (!ui.basket.length) return;
       bar.hidden = false;
       const slVal = ui.basketSLOverride !== null ? ui.basketSLOverride : p.sl_gd;
       const tgtVal = ui.basketTargetOverride !== null ? ui.basketTargetOverride : p.target_gd;
-      const slIn = numberInput({ step: 100 }, slVal, (v) => { ui.basketSLOverride = v === "" ? null : v; });
-      const tgtIn = numberInput({ step: 100, min: 1 }, tgtVal, (v) => { ui.basketTargetOverride = v === "" ? null : v; });
+      ui.basketShown = { sl_gd: slVal, target_gd: tgtVal };
+      const slIn = numberInput({ step: 100 }, slVal, (v) => {
+        ui.basketSLOverride = v === "" ? null : -Math.abs(v);   // an SL is a loss: 1500 means -1500, as in the gateway
+        ui.basketShown = Object.assign({}, ui.basketShown, { sl_gd: ui.basketSLOverride !== null ? ui.basketSLOverride : p.sl_gd });
+      });
+      const tgtIn = numberInput({ step: 100, min: 1 }, tgtVal, (v) => {
+        ui.basketTargetOverride = v === "" ? null : v;
+        ui.basketShown = Object.assign({}, ui.basketShown, { target_gd: ui.basketTargetOverride !== null ? ui.basketTargetOverride : p.target_gd });
+      });
+      const holdSel = document.createElement("select");
+      holdSel.title = "Sets the suggested SL and target, as in the order gateway. It does not close the trade by itself.";
+      for (const [v, label] of HOLD_CHOICES) {
+        const o = document.createElement("option");
+        o.value = v; o.textContent = label;
+        holdSel.append(o);
+      }
+      holdSel.value = orderHold();
+      holdSel.addEventListener("change", () => {
+        setOrderHold(holdSel.value);
+        ui.basketSLOverride = null;   // typed for the old holding time
+        ui.basketTargetOverride = null;
+        refreshBasketRisk();
+      });
+      const holdLab = document.createElement("label");
+      holdLab.append("Holding for ", holdSel);
       const trailChk = document.createElement("input");
       trailChk.type = "checkbox";
       trailChk.checked = ui.basketTrailingSL;
@@ -3603,6 +3693,7 @@
       const trailLab = document.createElement("label");
       trailLab.append(trailChk, "Auto-trail SL");
       bar.replaceChildren(
+        holdLab,
         div("", `Est. margin: ₹${num(p.margin_required)}`),
         div("", `Max profit: ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"}`),
         div("", `Max loss: ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"}`),
@@ -3659,6 +3750,7 @@
       const entryTd = tr.insertCell();
       const eIn = numberInput({ step: 0.05, min: 0, max: 1e9, aria: "Basket leg entry" }, leg.entry, (v) => {
         leg.entry = v;
+        leg.entry_typed = v !== "";   // a price you type stays; an emptied box follows the market again
         renderBasket();
       });
       eIn.style.width = "6em";
@@ -3737,8 +3829,9 @@
   function basketToGateway() {
     if (!ui.basket.length) return false;
     if (!window.deskTrade) return false;
+    // the gateway opens with the SL, target and holding time the basket shows, so the two agree
     window.deskTrade.openGateway({ title: ui.basketTitle || "Basket", legs: ui.basket, source: "basket",
-      exitRules: ui.basketExitRules });
+      exitRules: ui.basketExitRules, holding: orderHold(), levels: ui.basketShown });
     return true;
   }
 
@@ -3811,6 +3904,8 @@
   }
 
   const SIMLAB_SCROLL_QUIET_MS = 1200;
+  // SL and target typed into a position but not applied yet, by trade: a redraw keeps them in the boxes.
+  const simLevelDraft = {};
   let simlabScrollAt = 0;
   let simlabScrollTimer = null;
   // scroll does not bubble: listen in the capture phase for any leg table scrolled sideways
@@ -3929,7 +4024,9 @@
     );
 
     const posBox = byId("simlab-positions");
-    const editingLevel = document.activeElement && posBox.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
+    // Not redrawn while you change a position's SL or target: a redraw in between lost the press of Update.
+    const ae = document.activeElement;
+    const editingLevel = ae && posBox.contains(ae) && (ae.tagName === "INPUT" || !!ae.closest(".simlab-levels"));
     // A live tick while a leg table is being scrolled sideways waits until the scrolling stops (a rebuilt table
     // would jump back to the left); a click's own result always draws at once.
     const scrolling = opts && opts.tick && Date.now() - simlabScrollAt < SIMLAB_SCROLL_QUIET_MS;
@@ -3980,29 +4077,43 @@
           card.append(head);
 
           const levelsBar = div("simlab-levels");
-          const slIn = numberInput({ step: 100 }, p.sl_gd, () => {});
-          const tgtIn = numberInput({ step: 100, min: 1 }, p.target_gd, () => {});
+          const draft = simLevelDraft[p.trade_id] || {};
+          const slIn = numberInput({ step: 100 }, draft.sl !== undefined ? draft.sl : p.sl_gd,
+            (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).sl = v; });
+          const tgtIn = numberInput({ step: 100, min: 1 }, draft.tgt !== undefined ? draft.tgt : p.target_gd,
+            (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).tgt = v; });
           const trailChk = document.createElement("input");
           trailChk.type = "checkbox";
           trailChk.checked = !!p.trailing_sl;
-          trailChk.addEventListener("change", () => simlabCall({
+          trailChk.addEventListener("change", () => (trailChk.blur(), simlabCall({
             action: "set_levels",
             trade_id: p.trade_id,
             trailing_sl: trailChk.checked,
-          }));
+          })));
           const slLab = document.createElement("label");
-          slLab.append("SL ", slIn);
+          slLab.append("SL (P and L, ₹) ", slIn);
           const tgtLab = document.createElement("label");
           tgtLab.append("Target ", tgtIn);
           const trailLab = document.createElement("label");
           trailLab.append(trailChk, "Auto-trail SL");
-          const applyBtn = button("Update SL/Target", () => simlabCall({
-            action: "set_levels",
-            trade_id: p.trade_id,
-            sl_gd: Number(slIn.value),
-            target_gd: Number(tgtIn.value),
-            trailing_sl: trailChk.checked,
-          }), "quiet row-btn");
+          const applyBtn = button("Update SL/Target", async () => {
+            let sl = Number(slIn.value);
+            const tgt = Number(tgtIn.value);
+            if (slIn.value.trim() === "" || !Number.isFinite(sl)) { setNotice("Type the SL first: the P and L at which the trade closes, e.g. -1500."); return; }
+            // The SL here is the trade's P and L: a loss is negative. A positive SL above the P and L now would close
+            // the trade at once (the order gateway takes 1500 as a loss of 1500).
+            if (sl > 0 && sl > (p.total_pnl || 0)) {
+              const ok = window.confirm(`An SL of +${num(sl)} is above this trade's P and L now (${signed(p.total_pnl)}), so the trade would close at once.\n\nOK: use −${num(sl)} (close at a loss of ${num(sl)}).\nCancel: change nothing.`);
+              if (!ok) return;
+              sl = -sl;
+            }
+            if (document.activeElement) document.activeElement.blur();   // the positions update again once applied
+            try {
+              await simlabCall({ action: "set_levels", trade_id: p.trade_id, sl_gd: sl, target_gd: tgt, trailing_sl: trailChk.checked });
+              delete simLevelDraft[p.trade_id];
+              setNotice(`${p.trade_id}: SL ${signed(sl)}, target ${signed(tgt)}.` + (trailChk.checked ? " The SL trails up from here as the trade gains." : ""));
+            } catch (e) { /* simlabCall showed the error */ }
+          }, "quiet row-btn");
           const tagCls = p.auto_exit_armed === false ? "simlab-level-tag"
             : p.level_status === "sl_hit" ? "simlab-level-tag hit-sl"
             : p.level_status === "target_hit" ? "simlab-level-tag hit-target"

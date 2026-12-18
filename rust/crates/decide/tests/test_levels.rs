@@ -82,3 +82,21 @@ fn the_verdict_is_judged_on_the_levels_shown() {
     assert!(tight.prob_sl > wide.prob_sl, "{} {}", tight.prob_sl, wide.prob_sl);
     assert_eq!(b.legs[0].kind, Kind::Upper);
 }
+
+#[test]
+fn until_expiry_holds_to_the_expiry_and_widens_the_levels() {
+    let (p, t) = (p0(), t0());
+    let expiry = p.frame.expiries()[0];
+    let plan = HoldPlan::new(&t, "expiry", expiry, &cfg()).unwrap();
+    let swing = HoldPlan::new(&t, "swing", expiry, &cfg()).unwrap();
+    assert!(plan.to_expiry && plan.nights >= swing.nights, "{plan:?} {swing:?}");
+    for key in ["long_call", "iron_condor", "short_strangle"] {
+        let b = lib(key, &p);
+        let (mp, ml) = extremes(&b).unwrap();
+        let (sw, ex) = (levels(&b, &p, &t, "swing"), levels(&b, &p, &t, "expiry"));
+        assert!(ex.sl_gd < 0.0 && ex.target_gd > 0.0, "{key} {ex:?}");
+        assert!(ex.swing_points >= sw.swing_points, "{key}: {ex:?} {sw:?}");
+        assert!(!ml.is_finite() || ex.sl_gd >= ml - 1.0, "{key}: SL {} past the max loss {ml}", ex.sl_gd);
+        assert!(!mp.is_finite() || ex.target_gd <= mp, "{key}: target {} past the max profit {mp}", ex.target_gd);
+    }
+}
