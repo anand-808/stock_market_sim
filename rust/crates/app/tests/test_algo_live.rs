@@ -760,3 +760,67 @@ fn test_day_rules_cap_the_books() {
     assert_eq!(books[0].source, "algo");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A BTST held overnight: its stop is first crossed in the 15:28 or 15:29 minute, and the next morning opens back
+/// above it. No exit is decided on those late bars (the strategy reviewer's last fill is 15:27), so the trade is
+/// still open the next morning; a stop crossed again in the morning closes it there.
+#[test]
+fn test_no_stop_is_taken_on_the_late_bars() {
+    let mk = &*MARKET;
+    let cfg = Settings::default();
+    let hol = Holidays::default();
+    let next = day() + Duration::days(1);
+    let base = cut(&mk.m1, day().and_time(t(15, 29)));
+    let n = base.len();
+    let late_low = base.l[n - 2].min(base.l[n - 1]);
+    let before_low = base.l[..n - 2].iter().rev().take(30).copied().fold(f64::INFINITY, f64::min);
+    // a stop below every bar to 15:27 and above one of the last two minutes' lows
+    let stop = late_low + 0.5;
+    let mut l = base.l.clone();
+    if before_low <= stop {
+        // keep the earlier bars clear of the stop (only the last two minutes cross it)
+        for x in l[..n - 2].iter_mut() {
+            *x = x.max(stop + 1.0);
+        }
+    }
+    let morning = |low: f64| {
+        let (mut ts, mut o, mut h, mut lo, mut c) = (base.ts.clone(), base.o.clone(), base.h.clone(), l.clone(), base.c.clone());
+        let start = to_minutes(&next.and_time(t(9, 15)));
+        for k in 0..6 {
+            ts.push(start + k);
+            o.push(stop + 60.0);
+            h.push(stop + 70.0);
+            lo.push(if k == 5 { low } else { stop + 50.0 });
+            c.push(stop + 60.0);
+        }
+        Bars::new(ts, o, h, lo, c)
+    };
+    let run = |bars: &Bars| {
+        let sims = new_sims();
+        let (pos, _) = open_test_call(mk, &sims);
+        let checked = combine(day(), t(15, 27), &cfg).timestamp();
+        let last = combine(next, t(9, 30), &cfg).timestamp();
+        sims.conn
+            .lock()
+            .execute(
+                "UPDATE live_trades SET style = 'btst_am', piece = 'btst', stop = ?, target = ?, checked_ts = ?, last_ts = ?, \
+                 prem_stop = NULL, trail = 0 WHERE id = ?",
+                rusqlite::params![stop, stop + 10_000.0, checked, last, pos["id"].as_i64().unwrap()],
+            )
+            .unwrap();
+        let now = next.and_time(t(9, 21));
+        let spot = bars.c[bars.len() - 1];
+        let quote = move |_: NaiveDate, _: f64, _: bool| Some(Quote { mid: 150.0, bid: 149.0, ask: 151.0 });
+        let ctx = Ctx::new(
+            localize_naive(now, &cfg), Some(bars), None, bars.len() - 1, spot, &quote, None, None, Some(&mk.est), Some(&mk.clock),
+            None, &mk.rows, &[], &hol, &cfg, &[],
+        );
+        let row = sims.rows("status = 'open'", &[]).unwrap().pop().unwrap();
+        sims.manage(&row, &ctx).unwrap()
+    };
+    // the morning stays above the stop: the late cross alone closes nothing
+    assert!(run(&morning(stop + 50.0)).is_none());
+    // the morning's 09:20 minute crosses it: closed there as a stop
+    let got = run(&morning(stop - 5.0)).expect("stopped in the morning");
+    assert_eq!(got["reason"], "stop");
+}

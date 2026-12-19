@@ -161,3 +161,22 @@ fn golden_bank_nifty_live_models() {
         }
     }
 }
+
+#[test]
+fn bank_nifty_desk_reads_the_nifty_desks_token() {
+    // deploy/server_side.sh keeps the Bank Nifty database beside the Nifty one as <stem>_banknifty.db: without
+    // OPTIONSELLING_BROKER_STEM the desk still reads the Nifty desk's broker files, so one token covers both
+    bank();
+    if std::env::var("OPTIONSELLING_BROKER_STEM").is_ok() {
+        return;
+    }
+    assert_eq!(dcore::private_files::shared_stem("telemetry_banknifty"), "telemetry");
+    assert_eq!(dcore::private_files::shared_stem("telemetry"), "telemetry");
+    assert_eq!(dcore::private_files::shared_stem("_banknifty"), "_banknifty");
+    let dir = std::env::temp_dir().join(format!("bn-stem-{}", std::process::id()));
+    std::env::set_var(dcore::private_files::SECRETS_DIR_ENV, &dir);
+    let nifty = dcore::private_files::broker_file("/srv/desk/telemetry.db", "broker").unwrap();
+    let bank_file = dcore::private_files::broker_file("/srv/desk/telemetry_banknifty.db", "broker").unwrap();
+    assert_eq!(nifty, bank_file);
+    assert_eq!(bank_file, dir.join("brokers").join("telemetry.broker.json"));
+}

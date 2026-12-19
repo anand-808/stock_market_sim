@@ -47,6 +47,20 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<PathBuf> {
     Ok(path.to_path_buf())
 }
 
+/// The stem whose broker files a desk reads when OPTIONSELLING_BROKER_STEM is not set: another index's desk
+/// keeps its database beside the Nifty desk's as `<nifty stem>_<index>.db` (deploy/server_side.sh), so it reads the
+/// Nifty desk's files and one token entered on either desk covers both.
+pub fn shared_stem(own: &str) -> String {
+    let und = crate::underlyings::active();
+    if und.is_nifty() {
+        return own.to_string();
+    }
+    match own.strip_suffix(&format!("_{}", und.key)) {
+        Some(base) if !base.is_empty() => base.to_string(),
+        _ => own.to_string(),
+    }
+}
+
 /// The private file for one desk's broker settings, e.g. kind "broker" or "groww". None for ":memory:".
 pub fn broker_file(db_path: &str, kind: &str) -> Option<PathBuf> {
     if db_path == ":memory:" {
@@ -57,7 +71,7 @@ pub fn broker_file(db_path: &str, kind: &str) -> Option<PathBuf> {
     // tokens: one INDstocks and Groww login for both indices)
     let stem = match std::env::var("OPTIONSELLING_BROKER_STEM") {
         Ok(v) if !v.trim().is_empty() && !v.contains('/') && !v.contains("..") => v.trim().to_string(),
-        _ => db.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+        _ => shared_stem(&db.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()),
     };
     let target = secrets_dir().join("brokers").join(format!("{stem}.{kind}.json"));
     let legacy = db.with_extension(format!("{kind}.json"));

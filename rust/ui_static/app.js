@@ -3243,12 +3243,14 @@
       if (ui.mode === "live") showTokenBanner("Indstocks daily token expired (07:00 IST). Enter today's new token.");
     } else if (st.token_status === "missing") {
       parts.push("No token saved yet.");
-      statusEl.className = "note";
+      statusEl.className = "note err";
+      if (ui.mode === "live") showTokenBanner("No broker token for today. Enter it here or on the other desk: one entry covers both desks.");
     } else {
       parts.push(st.last_error || "Adapter not yet implemented.");
       statusEl.className = "note";
     }
     if (st.last_error && st.token_status === "active") parts.push(st.last_error);
+    if (st.token_shared) parts.push("This token is shared by the Nifty and Bank Nifty desks; entering it on either one connects both.");
     statusEl.textContent = parts.join(" · ");
 
     if (Array.isArray(info.watched)) {

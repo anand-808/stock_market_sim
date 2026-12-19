@@ -55,6 +55,9 @@ INSTRUMENTS = ("buy", "sell", "debit_spread", "credit_spread")
 NEUTRALS = {"iron_condor": _U.points(150.0), "iron_butterfly": _U.points(200.0)}     # wing width
 NEUTRAL_EXITS = ((0.5, 2.0), (0.5, 3.0), (0.8, 2.0), (0.8, 3.0))  # (target share of the credit, reward : risk)
 EOD = time(15, 20)
+# no exit is decided on a bar after 15:27 (the strategy reviewer's last fill): a stop or target first crossed in the
+# 15:28 or 15:29 minute waits for the next session's open (booked at the open when it gaps past the level)
+LAST_EXIT_MIN = (15 * 60 + 27) - (9 * 60 + 15)
 BE_LEVELS = (0.5, 1.0, 1.5)         # move the stop to cost once the trade is this many R in profit
 BE_TAGS = {0.5: "05", 1.0: "10", 1.5: "15"}
 # exits on the option prices instead of Nifty's level (directional trades), as extra columns *_be<tag>: the stop when
@@ -186,7 +189,10 @@ class Paths:
 
 # ---- simulation ---------------------------------------------------------------------------------
 
-def _first(mask: np.ndarray) -> int:
+def _first(mask: np.ndarray, ok: np.ndarray | None = None) -> int:
+    """The first bar where mask holds (and ok, the bars an exit may be decided on), else len(mask)."""
+    if ok is not None:
+        mask = mask & ok
     if not mask.size:
         return 0
     k = int(np.argmax(mask))
@@ -336,6 +342,7 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
     k_put = setup.est.strike_for_delta(u, tau, vix, False, 0.5)
     n = last - entry
     O, H, L = mkt.o[entry:last], mkt.h[entry:last], mkt.l[entry:last]
+    ok = mkt.minute[entry:last] <= LAST_EXIT_MIN
     stop0 = u - side * dist
     best = np.maximum.accumulate(H) if side > 0 else np.minimum.accumulate(L)
     trail = np.where(side * (best - u) >= TRAIL_AFTER * dist, best - side * TRAIL_ATR * atr, np.nan)
@@ -373,7 +380,7 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
             g = legs[0]
             mid0 = float(g.path.o[0])
             prem_lvl = mid0 * 0.5 if g.sign > 0 else mid0 * 2.0
-            k_prem = _first(g.path.l[:n] <= prem_lvl) if g.sign > 0 else _first(g.path.h[:n] >= prem_lvl)
+            k_prem = _first(g.path.l[:n] <= prem_lvl, ok) if g.sign > 0 else _first(g.path.h[:n] >= prem_lvl, ok)
         real = float(np.mean([g.path.real.mean() for g in legs]))
         if len(legs) == 1:                   # one option: its own bar high and low
             g = legs[0]
@@ -386,7 +393,7 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
             px_extra = {}
             for tag, share in PX_EXITS.items():
                 tgt = R * risk if share is None else min(R * risk, share * max_profit)
-                k_s, k_t = _first(px_adv <= -risk), _first(px_fav >= tgt)
+                k_s, k_t = _first(px_adv <= -risk, ok), _first(px_fav >= tgt, ok)
                 k = min(k_s, k_t, n)
                 if k == n:
                     reason, px, over, sf, so = "time", [g.path.o[n] for g in legs], None, False, mkt.o[last]
@@ -401,15 +408,15 @@ def sim_directional(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> li
                 po, pg, pc = _finish(setup, legs, px, sf, qty, over)
                 px_extra.update(_be_cols(tag, reason, pg, pc, entry + k, so, po))
             target = u + side * R * dist
-            k_t = _first((H >= target) if side > 0 else (L <= target))
+            k_t = _first((H >= target) if side > 0 else (L <= target), ok)
             rr = min(R * net_delta * dist * qty, max_profit) / risk
             def exit_with(st, armed=None, pnl_tgt=None):
                 """armed: bars on which the stop sits at cost (the position's P and L back to 0, before charges);
                 pnl_tgt: the target as the position's P and L in rupees instead of Nifty's level."""
                 hit = (L <= st) if side > 0 else (H >= st)
-                k_s = _first(hit)
-                k_b = _first(armed & (adv <= 0.0)) if armed is not None else n
-                kt = k_t if pnl_tgt is None else _first(px_fav >= pnl_tgt)
+                k_s = _first(hit, ok)
+                k_b = _first(armed & (adv <= 0.0), ok) if armed is not None else n
+                kt = k_t if pnl_tgt is None else _first(px_fav >= pnl_tgt, ok)
                 k = min(k_s, k_b, k_prem, kt, n)
                 stop_fill, over = False, None
                 if k == n:
@@ -473,6 +480,7 @@ def sim_neutral(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> list[d
     vix = float(mkt.vix[entry])
     n = last - entry
     O, H, L = mkt.o[entry:last], mkt.h[entry:last], mkt.l[entry:last]
+    ok = mkt.minute[entry:last] <= LAST_EXIT_MIN
     qty, cache, rows = LOT_SIZE, {}, []
     for name, wing in NEUTRALS.items():
         if name == "iron_butterfly":
@@ -499,7 +507,7 @@ def sim_neutral(mkt: Market, setup: Setup, paths: Paths, c: int, cand) -> list[d
             loss = tgt / R
 
             def exit_with(floor):   # floor: the stop level in P and L on each bar
-                k_s, k_t = _first(adv <= floor), _first(fav >= tgt)
+                k_s, k_t = _first(adv <= floor, ok), _first(fav >= tgt, ok)
                 k = min(k_s, k_t, n)
                 if k == n:
                     reason, px, over, stop_fill = "time", [g.path.o[n] for g in legs], None, False
