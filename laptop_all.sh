@@ -15,21 +15,29 @@
 #   btst      tools/run_btst_v2_lab.py simulate/fit/report with the 15:27 exit fix, the BTST v2 report page,
 #             the reviewer, then tools/btst_v2_rework.py on the new report
 #   rust      cargo test --workspace (only when cargo is installed)
+#   deploy    only when the tests above passed in this run: branch release/monday-dec21 to your Oracle server with
+#             deploy/deploy_oracle.sh, using this laptop's own ssh keys. The server (user@address or an ssh alias)
+#             comes from DEPLOY_HOST, else ~/.config/optionselling/deploy/oracle_host, else it asks once at the start
+#             and saves it there. The address never goes into the logs or the results.
 #   results   commit the summary, the log, the reports, the weights and the chart data (compressed) to a new branch
 #             laptop-results/<date-time> and push it; if the push fails, one .tar.gz in your home folder to upload
 #
 # A failed job is written down and the next job still runs; a setup problem stops the run with a plain message.
-# Options:  --jobs pytests,chart,multiday,btst,rust   (default: all)
+# Options:  --jobs pytests,chart,multiday,btst,rust,deploy   (default: all)
+#           --no-deploy      everything but the deploy
 #           --no-push        keep the results local (the .tar.gz is still made)
 #           --dry-run        do the setup, print each job's commands, run none of them
 #           --quick          tiny chart model run (1 seed, 1 epoch) to check the pipeline end to end
 # Environment: CHART_DIR (default ~/Downloads/optionselling_training_data/chart), CHART_WHAT (default all),
-#              MULTIDAY_SEEDS=1 (refit the ten networks on export), OPTIONDESK_BRANCH (default laptop/run-all).
+#              MULTIDAY_SEEDS=1 (refit the ten networks on export), OPTIONDESK_BRANCH (default laptop/run-all),
+#              DEPLOY_BRANCH (default release/monday-dec21), DEPLOY_HOST, SSH_OPTS (passed to the deploy script).
 
 set -uo pipefail
 
 BRANCH="${OPTIONDESK_BRANCH:-laptop/run-all}"
-JOBS="pytests,chart,multiday,btst,rust"
+JOBS="pytests,chart,multiday,btst,rust,deploy"
+DEPLOY_BRANCH="${DEPLOY_BRANCH:-release/monday-dec21}"
+HOST_FILE="$HOME/.config/optionselling/deploy/oracle_host"
 PUSH=1
 DRY=0
 QUICK=0
@@ -42,6 +50,7 @@ while [ $# -gt 0 ]; do
         --jobs) JOBS="$2"; shift 2 ;;
         --jobs=*) JOBS="${1#*=}"; shift ;;
         --no-push) PUSH=0; shift ;;
+        --no-deploy) JOBS="$(sed -E 's/(^|,)deploy(,|$)/\1\2/; s/,,/,/; s/^,|,$//g' <<< "$JOBS")"; shift ;;
         --dry-run) DRY=1; shift ;;
         --quick) QUICK=1; shift ;;
         -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}" 2>/dev/null || true; exit 0 ;;
@@ -117,6 +126,31 @@ echo "run folder: $WT"
 mkdir -p "$MAIN/python/data"
 ln -s "$MAIN/python/data" "$WT/python/data" || die "Could not link $MAIN/python/data into the run folder."
 RES="$WT/laptop_results"
+
+# ---------------------------------------------------------------- setup: deploy target (asked now, used last)
+DHOST=""
+if want deploy; then
+    say "Setup: deploy target"
+    DHOST="${DEPLOY_HOST:-}"
+    [ -z "$DHOST" ] && [ -s "$HOST_FILE" ] && DHOST="$(head -1 "$HOST_FILE" | tr -d '[:space:]')"
+    if [ -z "$DHOST" ] && [ "$DRY" = 0 ] && { exec 3</dev/tty; } 2>/dev/null; then
+        printf 'Oracle server for the deploy (user@address or your ssh alias; Enter = no deploy this run): '
+        read -r DHOST <&3 || DHOST=""
+        exec 3<&-
+        DHOST="$(tr -d '[:space:]' <<< "$DHOST")"
+        if [ -n "$DHOST" ]; then mkdir -p "$(dirname "$HOST_FILE")" && printf '%s\n' "$DHOST" > "$HOST_FILE" && chmod 600 "$HOST_FILE"; fi
+    fi
+    if [ -z "$DHOST" ]; then
+        echo "no deploy target: the deploy will be skipped"
+    elif [ "$DRY" = 0 ]; then
+        # shellcheck disable=SC2086
+        if ssh -o BatchMode=yes -o ConnectTimeout=15 ${SSH_OPTS:-} "$DHOST" true 2>/dev/null; then
+            echo "ssh to the server works (address kept out of the logs)"
+        else
+            echo "ssh to the server failed now (BatchMode, keys only): the deploy will be skipped unless it works by then"
+        fi
+    fi
+fi
 mkdir -p "$RES"
 
 # ---------------------------------------------------------------- setup: Python
@@ -173,9 +207,11 @@ fi
 cd "$WT/python" || die "Run folder is missing its python folder."
 
 # ---------------------------------------------------------------- jobs
+PY_OK=0
+RUST_OK=0   # 1 passed, 2 cargo not installed
 if want pytests; then
     say "Job: Python tests"
-    if run pytests "$PY" -m pytest -q tests; then note "pytests: passed"; else note "pytests: FAILED (see log)"; FAILED=1; fi
+    if run pytests "$PY" -m pytest -q tests; then note "pytests: passed"; PY_OK=1; else note "pytests: FAILED (see log)"; FAILED=1; fi
 fi
 
 if want chart; then
@@ -256,9 +292,49 @@ if want rust; then
         tail -5 "$RES/rust_tests.txt"
         passed=$(grep -o '[0-9]* passed' "$RES/rust_tests.txt" | awk '{s+=$1} END {print s+0}')
         failed=$(grep -o '[0-9]* failed' "$RES/rust_tests.txt" | awk '{s+=$1} END {print s+0}')
-        if [ "$rc" = 0 ]; then note "rust: $passed passed"; else note "rust: $passed passed, $failed FAILED (laptop_results/rust_tests.txt)"; FAILED=1; fi
+        if [ "$rc" = 0 ]; then note "rust: $passed passed"; RUST_OK=1; else note "rust: $passed passed, $failed FAILED (laptop_results/rust_tests.txt)"; FAILED=1; fi
     else
-        note "rust: skipped (cargo not installed)"
+        note "rust: skipped (cargo not installed)"; RUST_OK=2
+    fi
+fi
+
+if want deploy; then
+    say "Job: deploy $DEPLOY_BRANCH to the Oracle server"
+    if [ -z "$DHOST" ]; then
+        note "deploy: skipped (no server given)"
+    elif [ "$PY_OK" != 1 ] || { want rust && [ "$RUST_OK" = 0 ]; } || ! want rust; then
+        note "deploy: NOT RUN, the tests did not all pass in this run (deploy needs the pytests and rust jobs to pass)"
+        FAILED=1
+    elif [ "$DRY" = 1 ]; then
+        echo "(dry run: would deploy $DEPLOY_BRANCH with deploy/deploy_oracle.sh)"; note "deploy: dry run, not run"
+    else
+        DWT="$(dirname "$MAIN")/stock_market_sim_deploy"
+        if git -C "$MAIN" fetch origin "$DEPLOY_BRANCH"; then
+            DTARGET="$(git -C "$MAIN" rev-parse FETCH_HEAD)"
+            [ -e "$DWT" ] && { git -C "$MAIN" worktree remove --force "$DWT" 2>/dev/null || rm -rf "$DWT"; }
+            git -C "$MAIN" worktree prune
+            git -C "$MAIN" worktree add --force --detach "$DWT" "$DTARGET" >/dev/null
+            echo
+            echo "################################################################"
+            echo "#  DEPLOYING $DEPLOY_BRANCH ($DTARGET) TO THE LIVE SERVER NOW"
+            echo "################################################################"
+            [ "$RUST_OK" = 2 ] && echo "(Rust tests were not run on this laptop: cargo is missing; they passed in the cloud)"
+            t0=$SECONDS
+            (cd "$DWT" && bash deploy/deploy_oracle.sh "$DHOST") > "$RES/deploy.txt" 2>&1; rc=$?
+            # the server address stays out of the results
+            hostpart="${DHOST#*@}"
+            sed -i -e "s|$(printf '%s' "$DHOST" | sed 's/[.[\*^$|]/\\&/g')|<server>|g" \
+                   -e "s|$(printf '%s' "$hostpart" | sed 's/[.[\*^$|]/\\&/g')|<server>|g" "$RES/deploy.txt"
+            cat "$RES/deploy.txt"
+            if [ "$rc" = 0 ]; then
+                note "deploy: DONE, $DEPLOY_BRANCH ${DTARGET:0:7} is live after $((SECONDS - t0))s (laptop_results/deploy.txt)"
+            else
+                note "deploy: FAILED with exit $rc (laptop_results/deploy.txt); the script backs up the old binary first"
+                FAILED=1
+            fi
+        else
+            note "deploy: FAILED, could not fetch $DEPLOY_BRANCH"; FAILED=1
+        fi
     fi
 fi
 
@@ -275,6 +351,10 @@ say "Results"
 } > "$RES/summary.md"
 cat "$RES/summary.md"
 cp "$LOG" "$RES/run.log" 2>/dev/null || true
+if [ -n "$DHOST" ] && [ -f "$RES/run.log" ]; then
+    sed -i -e "s|$(printf '%s' "$DHOST" | sed 's/[.[\*^$|]/\\&/g')|<server>|g" \
+           -e "s|$(printf '%s' "${DHOST#*@}" | sed 's/[.[\*^$|]/\\&/g')|<server>|g" "$RES/run.log"
+fi
 
 cd "$WT" || die "Run folder vanished."
 rm -f python/data   # the link, never the data
