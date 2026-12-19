@@ -298,7 +298,7 @@ else
 fi
 
 echo
-cat "$RES/summary.md" | sed -n '5,$p'
+sed -n '7,$p' "$RES/summary.md"
 if [ "$FAILED" = 1 ]; then
     echo; echo "DONE WITH PROBLEMS: some jobs failed (listed above). Results were still saved. Log: $LOG"; exit 1
 fi
