@@ -99,6 +99,8 @@ fn legs() -> Value {
 
 #[test]
 fn desk_groww_endpoints_leave_market_data_independent() {
+    // the broker files are shared per test process and the desk now reloads them when another desk writes them
+    let _turn = serial();
     let dir = TmpDir::new("groww-routes");
     let (http, _) = mock_transport();
     let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, groww_factory: Some(factory(http)), live_orders: true, ..Default::default() });
@@ -125,6 +127,8 @@ fn desk_groww_endpoints_leave_market_data_independent() {
 
 #[test]
 fn real_orders_off_by_default_and_need_confirming() {
+    // the broker files are shared per test process and the desk now reloads them when another desk writes them
+    let _turn = serial();
     let (http, calls) = mock_transport();
     let one = json!([{"side": "direct", "kind": "U", "strike": 26050, "expiry": "2026-12-08", "units": 1, "entry": 46.6}]);
 
@@ -154,6 +158,8 @@ fn real_orders_off_by_default_and_need_confirming() {
 
 #[test]
 fn groww_token_kept_outside_the_project() {
+    // the broker files are shared per test process and the desk now reloads them when another desk writes them
+    let _turn = serial();
     // (the broker_file half of test_broker_settings_kept_outside_the_project is in the core crate)
     let dir = TmpDir::new("groww-private");
     let (http, _) = mock_transport();
