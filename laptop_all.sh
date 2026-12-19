@@ -279,8 +279,10 @@ cp "$LOG" "$RES/run.log" 2>/dev/null || true
 cd "$WT" || die "Run folder vanished."
 rm -f python/data   # the link, never the data
 git add -A laptop_results python/reports >/dev/null 2>&1
-git -c user.name="${GIT_AUTHOR_NAME:-Option Desk laptop run}" -c user.email="${GIT_AUTHOR_EMAIL:-laptop-run@localhost}" \
-    commit -q -m "Laptop run $STAMP: results" || echo "(nothing new to commit)"
+ID=()   # your own git name and email when set, else a plain stand-in
+git config user.name >/dev/null || ID+=(-c "user.name=Option Desk laptop run")
+git config user.email >/dev/null || ID+=(-c "user.email=laptop-run@localhost")
+git "${ID[@]}" commit -q -m "Laptop run $STAMP: results" || echo "(nothing new to commit)"
 ln -s "$MAIN/python/data" python/data 2>/dev/null || true
 
 OUTBR="laptop-results/$STAMP"
