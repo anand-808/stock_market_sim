@@ -35,7 +35,7 @@ DRY=0
 QUICK=0
 CHART_DIR="${CHART_DIR:-$HOME/Downloads/optionselling_training_data/chart}"
 CHART_WHAT="${CHART_WHAT:-all}"
-STAMP="$(date +%Y%m%d-%H%M)"
+STAMP="$(date +%Y%m%d-%H%M%S)"
 
 while [ $# -gt 0 ]; do
     case "$1" in
