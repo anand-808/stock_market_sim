@@ -31,9 +31,12 @@ git fetch origin laptop/run-all && bash <(git show FETCH_HEAD:laptop_all.sh)
 It leaves your own checkout alone: it runs branch `laptop/run-all` in `../stock_market_sim_laptop_run`, uses your
 `python/data`, and makes or reuses `python/.venv`, installing only what is missing. Then it runs the Python tests,
 the chart data pull and chart model, the multi-day export and review, the BTST v2 lab rerun with the 15:27 fix, and
-the Rust tests (when cargo is installed). A job with no data on the machine is skipped and said so. Results go to a
+the Rust tests (when cargo is installed), and last, only when those tests passed, deploys `release/monday-dec21`
+with `deploy/deploy_oracle.sh` and the laptop's own ssh keys. The server comes from `DEPLOY_HOST`, else
+`~/.config/optionselling/deploy/oracle_host`, else it asks once at the start; it is kept out of logs and results.
+A job with no data on the machine is skipped and said so. Results go to a
 new branch `laptop-results/<date-time>`; if the push fails, to `~/optiondesk_results_<date-time>.tar.gz`. The log is
-in `/tmp/optiondesk_laptop_run_<date-time>.log`. Options: `--jobs pytests,chart,multiday,btst,rust`, `--no-push`,
+in `/tmp/optiondesk_laptop_run_<date-time>.log`. Options: `--jobs pytests,chart,multiday,btst,rust,deploy`, `--no-deploy`, `--no-push`,
 `--dry-run`, `--quick`.
 
 Fallback prompt for Claude Code on the laptop: `run: git fetch origin laptop/run-all && bash <(git show FETCH_HEAD:laptop_all.sh) ; then show only the last 15 lines`
