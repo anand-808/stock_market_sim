@@ -49,6 +49,8 @@ def first_slot(df: pd.DataFrame, col: str, bar: float = 0.0, forced: bool = Fals
     """The row the live book would take each day: slots in time order, the first whose best choice clears the bar
     (forced: the first slot's best), so a later slot is never known when an earlier one is passed over."""
     d = df if inst is None else df[df["instrument"].isin(inst)]
+    if col == "p_mean" and "p_mean" not in d:   # predicted.parquet keeps the two models; the report may pick their average
+        d = d.assign(p_mean=(d["p_lgbm"] + d["p_dl"]) / 2)
     d = d[np.isfinite(d[col])]
     best = d.loc[d.groupby(["day", "slot"])[col].idxmax()].sort_values(["day", "slot"])
     ok = best if forced else best[best[col] > bar]
