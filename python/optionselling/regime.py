@@ -16,6 +16,7 @@ volatility (whole-day estimator, log scale) and the VIX level.
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass
 
@@ -334,10 +335,25 @@ def regime_model_cached(bars, seed: int = 0) -> tuple[HiddenMarkovModel, list[st
     return hit
 
 
+# regime_view's answer per history (length, first and last day and close): the HMM filter and the rule baseline run over every
+# stored day (~4,600), so they are worked out once per new daily bar, not on every page refresh.
+_VIEW_CACHE: dict = {}
+
+
 def regime_view(bars) -> dict | None:
     """Today's regime from the model with its probability, and the rule-based baseline."""
     if not bars or len(bars) < 60:
         return None
+    key = (len(bars), bars[0]["day"], float(bars[0]["close"]), bars[-1]["day"], float(bars[-1]["close"]))
+    hit = _VIEW_CACHE.get(key)
+    if hit is None:
+        if len(_VIEW_CACHE) > 16:
+            _VIEW_CACHE.clear()
+        hit = _VIEW_CACHE[key] = _regime_view(bars)
+    return copy.deepcopy(hit)   # callers may change what they get; the cached reading stays as computed
+
+
+def _regime_view(bars) -> dict | None:
     model, days, X = regime_model_cached(bars)
     probs = model.calls(X)[-1]
     regime = max(probs, key=probs.get)

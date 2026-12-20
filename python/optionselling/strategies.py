@@ -25,7 +25,7 @@ from .clock import session_bounds
 from .config import DEFAULT, Settings
 from .costs import CostModel
 from .model import Kind, ChainRow, finite
-from .pricing import PricedChain, Greeks, black_76_greeks, black_76_value
+from .pricing import black_76_value_array, PricedChain, Greeks, black_76_greeks, black_76_value
 
 DIRECT = 1
 INVERSE = -1
@@ -794,7 +794,10 @@ def payoff_today(b: StrategyBuild, prices, tau: float, rate: float, iv_for=None,
     for c in b.legs:
         iv = _leg_iv(c, iv_for, iv_shift, iv_floor)
         qty = c.side * c.units * b.multiple
-        values = np.array([black_76_value(x * ratio, c.strike, tau, iv, rate, c.kind) for x in s])
+        if s.size <= 4:
+            values = np.array([black_76_value(x * ratio, c.strike, tau, iv, rate, c.kind) for x in s])
+        else:
+            values = black_76_value_array(s * ratio, c.strike, tau, iv, rate, c.kind)
         total += qty * (values - c.entry)
     return total
 
@@ -926,11 +929,21 @@ def margin_estimate(b: StrategyBuild, spot: float, tau: float, rate: float, cfg:
     for frac in (cfg.extreme_move_multiple, -cfg.extreme_move_multiple):
         scenarios.append((frac * cfg.scan_move_pct, 0.0, cfg.extreme_weight))
     worst, worst_move, worst_shift = 0.0, 0.0, 0.0
-    for move, shift, weight in scenarios:
-        value = float(payoff_today(b, [spot * (1.0 + move)], later, rate, iv_for, shift, iv_floor=cfg.iv_floor)[0])
-        loss = (base - value) * weight
+    moves = np.array([m for m, _, _ in scenarios]); shifts = np.array([sh for _, sh, _ in scenarios])
+    weights = np.array([w for _, _, w in scenarios])
+    ratio = b.futures_at_build / b.spot_at_build
+    values = np.zeros(len(scenarios))
+    for c in b.legs:
+        base_iv = iv_for(c) if iv_for is not None else c.entry_iv
+        if not finite(base_iv):
+            base_iv = c.entry_iv
+        ivs = np.maximum(base_iv + shifts, cfg.iv_floor)
+        v = black_76_value_array(spot * (1.0 + moves) * ratio, c.strike, later, ivs, rate, c.kind)
+        values += c.side * c.units * b.multiple * (v - c.entry)
+    losses = (base - values) * weights
+    for (move, shift, _), loss in zip(scenarios, losses):
         if loss > worst:
-            worst, worst_move, worst_shift = loss, move, shift
+            worst, worst_move, worst_shift = float(loss), move, shift
     net_issued = 0
     total_issued = 0
     for kind in (Kind.UPPER, Kind.LOWER):

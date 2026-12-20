@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import threading
+from collections import OrderedDict
 from datetime import date, datetime
 
 import numpy as np
@@ -446,14 +448,44 @@ def news_view(items, events, now: datetime, cfg: Settings, sl=None, limit: int =
     })
 
 
+# ---- the slow half of the view, kept between refreshes -------------------------------------------------------------
+# The strategy library, picks, evaluation, volatility, carry and regime sections take most of a view's time (hundreds
+# of ms of Python on a small cloud server) and the page asks for the view every few seconds. A caller that knows when
+# its chain really changed passes `heavy_key` (for example the time of the broker's last chain snapshot); while that
+# key and every page input stay the same, those sections are reused and only the chain table, spot and features are
+# worked out again. Without a key (tests, stored history, the phone build) nothing is cached.
+HEAVY_CACHE_SIZE = 8
+_HEAVY_CACHE: OrderedDict = OrderedDict()
+_HEAVY_LOCK = threading.Lock()
+
+
+def _stamp(value):
+    """A small hashable stand-in for an input: daily bars by size and ends, other values by their repr."""
+    if isinstance(value, dict):
+        return tuple(sorted((str(k), _stamp(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        if value and isinstance(value[0], dict) and "day" in value[0] and "close" in value[0]:
+            first, last = value[0], value[-1]
+            return ("bars", len(value), str(first.get("day")), first.get("close"), str(last.get("day")),
+                    last.get("close"))
+        return tuple(_stamp(v) for v in value)
+    return repr(value)
+
+
+def clear_heavy_cache() -> None:
+    with _HEAVY_LOCK:
+        _HEAVY_CACHE.clear()
+
+
 def desk_view(frame: ChainFrame, cfg: Settings = DEFAULT, prev: ChainFrame | None = None,
               now: datetime | None = None, templates: dict | None = None, custom: dict | None = None,
               strikes_each_side: int = 12, after_days: float = 1.0, volatility_bars=None,
               edge_window_days: float = 1.0, events=(), carry_context: dict | None = None,
               evaluation_context: dict | None = None, pick_context: dict | None = None,
-              chain_expiry: date | None = None) -> dict:
+              chain_expiry: date | None = None, heavy_key=None) -> dict:
     """Everything the desk page shows for one snapshot, with the page's inputs applied.
-    chain_expiry picks the option chain's expiry (default: the nearest, as the rest of the page)."""
+    chain_expiry picks the option chain's expiry (default: the nearest, as the rest of the page).
+    heavy_key: reuse the slow sections while it and the inputs are unchanged (see HEAVY_CACHE_SIZE above)."""
     priced = price_chain(frame, cfg, now)
     expiry = priced.nearest_expiry()
     if expiry is None:
@@ -494,26 +526,39 @@ def desk_view(frame: ChainFrame, cfg: Settings = DEFAULT, prev: ChainFrame | Non
         }
 
     after_days = float(_bounded("after days", after_days, float, 0.0, 60.0))
-    strategies = []
-    for key, default in FULL_LIBRARY.items():
-        template, units = templates.get(key, (default, 1))
-        strategies.append(_library_view(key, template, units, priced, expiry, cfg, key in templates, after_days))
-    if custom:
-        strategies.append(_custom_view(custom, priced, expiry, cfg, after_days))
+    cache_key = None
+    heavy = None
+    if heavy_key is not None:
+        cache_key = (_stamp(heavy_key), repr(cfg), expiry, _stamp(templates), _stamp(custom), after_days,
+                     _stamp(volatility_bars), _stamp(edge_window_days), _stamp(list(events or ())),
+                     _stamp(carry_context), _stamp(evaluation_context), _stamp(pick_context))
+        with _HEAVY_LOCK:
+            heavy = _HEAVY_CACHE.get(cache_key)
+            if heavy is not None:
+                _HEAVY_CACHE.move_to_end(cache_key)
+    if heavy is None:
+        strategies = []
+        for key, default in FULL_LIBRARY.items():
+            template, units = templates.get(key, (default, 1))
+            strategies.append(_library_view(key, template, units, priced, expiry, cfg, key in templates, after_days))
+        if custom:
+            strategies.append(_custom_view(custom, priced, expiry, cfg, after_days))
 
-    volatility = _volatility_view(priced, expiry, volatility_bars, edge_window_days, cfg, events)
-    carry = _carry_view(priced, carry_context, cfg, events)
-    regime = regime_view(volatility_bars) if volatility_bars else None
-    evaluation = _evaluation_view(priced, expiry, evaluation_context, templates, custom, cfg, events,
-                                  regime["regime"] if regime else None)
-    picks = _picks_view(priced, pick_context, cfg, events, templates)
+        volatility = _volatility_view(priced, expiry, volatility_bars, edge_window_days, cfg, events)
+        carry = _carry_view(priced, carry_context, cfg, events)
+        regime = regime_view(volatility_bars) if volatility_bars else None
+        evaluation = _evaluation_view(priced, expiry, evaluation_context, templates, custom, cfg, events,
+                                      regime["regime"] if regime else None)
+        picks = _picks_view(priced, pick_context, cfg, events, templates)
+        heavy = jsonable({"volatility": volatility, "carry": carry, "regime": regime, "evaluation": evaluation,
+                          "picks": picks, "strategies": strategies})
+        if cache_key is not None:
+            with _HEAVY_LOCK:
+                _HEAVY_CACHE[cache_key] = heavy
+                while len(_HEAVY_CACHE) > HEAVY_CACHE_SIZE:
+                    _HEAVY_CACHE.popitem(last=False)
 
-    return jsonable({
-        "volatility": volatility,
-        "carry": carry,
-        "regime": regime,
-        "evaluation": evaluation,
-        "picks": picks,
+    view = jsonable({
         "ts": frame.ts,
         "source": frame.source,
         "spot": frame.spot,
@@ -542,7 +587,6 @@ def desk_view(frame: ChainFrame, cfg: Settings = DEFAULT, prev: ChainFrame | Non
         "chain_walls": {name: (info.strike if info else None)
                         for name, info in (("call_wall", chain_feats.call_wall), ("put_wall", chain_feats.put_wall))},
         "curve": curve_view,
-        "strategies": strategies,
         "templates": [template_to_dict(t) for t in FULL_LIBRARY.values()],
         "implied_move": implied_move(priced, expiry),
         "implied_move_day": implied_move(priced, expiry, window_days=1.0),
@@ -550,3 +594,6 @@ def desk_view(frame: ChainFrame, cfg: Settings = DEFAULT, prev: ChainFrame | Non
         "settings": {name: getattr(cfg, name) for name in SETTING_LIMITS},
         "unit_multiple": cfg.unit_multiple,
     })
+    # Cached sections are shared between views (nothing changes them after this); each view gets its own top level.
+    view.update({k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in heavy.items()})
+    return view
