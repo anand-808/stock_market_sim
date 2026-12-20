@@ -309,8 +309,8 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         std::process::exit(1)
     });
     let mut server_opts = ServerOptions { internal_key: internal_key.clone(), ..ServerOptions::default() };
-    // The Nifty desk serves the selector's other indices behind it, each in an engine of its own. Bank Nifty
-    // keeps its own desk (Caddy sends it its pages), and an engine never starts engines.
+    // One desk: the Nifty desk serves the selector's other indices behind it (Bank Nifty always, then --indices),
+    // each in an engine of its own, and an engine never starts engines.
     let extra = dcore::underlyings::selector_extra();
     let engines = if dcore::underlyings::active().is_nifty() && internal_key.is_none() && !extra.is_empty() {
         match app::indices::Engines::start(extra, &db, config) {

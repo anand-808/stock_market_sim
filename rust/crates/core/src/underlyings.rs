@@ -359,28 +359,36 @@ pub fn all() -> [&'static Underlying; 6] {
 
 static SELECTOR_EXTRA: OnceCell<Vec<&'static Underlying>> = OnceCell::new();
 
-/// The selector's indices besides Nifty and Bank Nifty from a list such as "sensex,finnifty" (Nifty and Bank
-/// Nifty in the list are left out: they have their own desks).
+/// The selector's indices besides Nifty from a list such as "banknifty,sensex,finnifty" (Nifty in the list is left
+/// out: it is the desk itself).
 pub fn parse_indices(list: &str) -> Result<Vec<&'static Underlying>, String> {
     let mut out: Vec<&'static Underlying> = vec![];
     for part in list.split([',', ' ']).map(str::trim).filter(|p| !p.is_empty()) {
         let u = get(part)?;
-        if u.key != "nifty" && u.key != "banknifty" && !out.iter().any(|o| o.key == u.key) {
+        if u.key != "nifty" && !out.iter().any(|o| o.key == u.key) {
             out.push(u);
         }
     }
     Ok(out)
 }
 
+/// One desk: Bank Nifty is always in the selector (first after Nifty), then the listed indices.
+fn with_bank_nifty(listed: Vec<&'static Underlying>) -> Vec<&'static Underlying> {
+    let mut out: Vec<&'static Underlying> = vec![&BANKNIFTY];
+    out.extend(listed.into_iter().filter(|u| u.key != "banknifty"));
+    out
+}
+
 /// Sets the selector's extra indices (`--indices`); the first call wins.
 pub fn set_selector_indices(list: &str) -> Result<(), String> {
     let v = parse_indices(list)?;
-    let _ = SELECTOR_EXTRA.set(v);
+    let _ = SELECTOR_EXTRA.set(with_bank_nifty(v));
     Ok(())
 }
 
-/// The selector's indices besides Nifty and Bank Nifty: `--indices`, else `$OPTIONSELLING_INDICES`, else none
-/// (an unknown name in the variable is skipped with a warning).
+/// The selector's indices besides Nifty, each served behind the Nifty desk by an engine of its own: Bank Nifty
+/// always, then `--indices`, else `$OPTIONSELLING_INDICES` (an unknown name in the variable is skipped with a
+/// warning).
 pub fn selector_extra() -> &'static [&'static Underlying] {
     SELECTOR_EXTRA.get_or_init(|| {
         let raw = std::env::var("OPTIONSELLING_INDICES").unwrap_or_default();
@@ -391,13 +399,13 @@ pub fn selector_extra() -> &'static [&'static Underlying] {
                 Err(e) => log::warn!("OPTIONSELLING_INDICES: {e}"),
             }
         }
-        out
+        with_bank_nifty(out)
     })
 }
 
 /// Every index the page's selector lists: Nifty, Bank Nifty, then the extra ones.
 pub fn selector() -> Vec<&'static Underlying> {
-    let mut v: Vec<&'static Underlying> = vec![&NIFTY, &BANKNIFTY];
+    let mut v: Vec<&'static Underlying> = vec![&NIFTY];
     v.extend(selector_extra().iter().copied());
     v
 }
@@ -743,7 +751,10 @@ mod tests {
         assert_eq!(SENSEX.default_db(), "data/telemetry_sensex.db");
         assert_eq!(NIFTY.default_db(), "data/telemetry.db");
         let picked: Vec<&str> = parse_indices("nifty, Sensex,fin nifty,banknifty,sensex,next50").unwrap().iter().map(|u| u.key).collect();
-        assert_eq!(picked, ["sensex", "finnifty", "niftynxt50"]);
+        assert_eq!(picked, ["sensex", "finnifty", "banknifty", "niftynxt50"]);
+        let one_desk: Vec<&str> = with_bank_nifty(parse_indices("sensex,banknifty").unwrap()).iter().map(|u| u.key).collect();
+        assert_eq!(one_desk, ["banknifty", "sensex"]);
+        assert_eq!(with_bank_nifty(vec![]).len(), 1);
         assert!(parse_indices("sensex,dow").is_err());
         let keys: Vec<&str> = all().iter().map(|u| u.key).collect();
         assert_eq!(keys, ["nifty", "banknifty", "sensex", "finnifty", "midcpnifty", "niftynxt50"]);

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Run the preview desk on this Windows laptop, in Git Bash, simulator only, no login (it listens on 127.0.0.1 only):
 #
-#   bash deploy/run_preview_windows.sh          # start:  http://localhost:8771 (Nifty and the new indices)
-#                                               #         http://localhost:8772 (Bank Nifty)
-#   bash deploy/run_preview_windows.sh stop     # stop both
+#   bash deploy/run_preview_windows.sh          # start:  http://localhost:8771, one desk with Nifty, Bank Nifty
+#                                               #         and the new indices in its index selector
+#   bash deploy/run_preview_windows.sh stop     # stop it
 #
 # Its files are in ~/optiondesk_preview (binary, databases, logs); the server, the live desk and your other
 # folders are not touched. No broker token is copied, so it shows simulated prices until you enter one in Settings.
@@ -13,7 +13,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 ROOT="$HOME/optiondesk_preview"
 PORT="${PREVIEW_PORT:-8771}"
-BN_PORT="${PREVIEW_BN_PORT:-8772}"
 INDICES="${PREVIEW_INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
 EXE="$ROOT/bin/optionselling-rs.exe"
 win() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
@@ -32,7 +31,7 @@ mkdir -p "$ROOT/bin" "$ROOT/data" "$ROOT/run" "$ROOT/home"
 GZ="$HERE/bin/optionselling-rs-windows-x86_64.exe.gz"
 want="$(cut -d' ' -f1 "$GZ.sha256")"; got="$(sha256sum "$GZ" | cut -d' ' -f1)"
 [ "$want" = "$got" ] || { echo "checksum mismatch on $GZ" >&2; exit 1; }
-"$0" stop >/dev/null 2>&1 || true
+"$0" stop >/dev/null 2>&1 || true   # also stops the separate Bank Nifty desk an older version of this script started
 gunzip -c "$GZ" >"$EXE"
 
 export OPTIONSELLING_TRAINED_DIR; OPTIONSELLING_TRAINED_DIR="$(win "$REPO/python/optionselling/trained")"
@@ -45,12 +44,9 @@ cd "$ROOT"
 nohup "$EXE" ui --host 127.0.0.1 --port "$PORT" --db "$(win "$ROOT/data/preview.db")" --no-login --no-telegram \
   --indices "$INDICES" >"$ROOT/run/nifty.log" 2>&1 &
 echo $! >"$ROOT/run/nifty.pid"
-nohup "$EXE" --underlying banknifty ui --host 127.0.0.1 --port "$BN_PORT" --db "$(win "$ROOT/data/preview_banknifty.db")" \
-  --no-login --no-telegram >"$ROOT/run/banknifty.log" 2>&1 &
-echo $! >"$ROOT/run/banknifty.pid"
 
 ok=1
-for pair in "Nifty and the new indices:$PORT:nifty" "Bank Nifty:$BN_PORT:banknifty"; do
+for pair in "One desk (Nifty, Bank Nifty and the new indices):$PORT:nifty"; do
   IFS=: read -r name port log <<<"$pair"
   code=000
   for _ in $(seq 1 45); do

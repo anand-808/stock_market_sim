@@ -3,9 +3,9 @@
 // The index this desk trades, and the index selector shown on every page (Nifty | Bank Nifty, and Sensex,
 // Fin Nifty, Midcap Select, Next 50 when the server lists them).
 //
-// Each index runs as its own desk (own algo, own capital, own database). Bank Nifty is its own process behind
-// the reverse proxy; the selector's other indices run behind the Nifty desk, which forwards the page's requests
-// to them. Either way the `desk_index` cookie names the index, and the selector only sets it and reloads.
+// One desk: each index runs as its own engine (own algo, own capital, own database) behind the Nifty desk, which
+// forwards the page's requests to it, Bank Nifty included. The `desk_index` cookie names the index, and the
+// selector only sets it and reloads.
 // The page's own texts say "Nifty"; on another index's desk this file rewrites them before the rest of the
 // page's scripts run, and the scripts read window.DESK for the texts they build.
 (function () {

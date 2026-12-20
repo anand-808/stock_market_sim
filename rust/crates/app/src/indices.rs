@@ -1,5 +1,5 @@
-//! The index selector's engines: the Nifty desk starts one engine per extra index (Sensex, Fin Nifty, Midcap
-//! Select, Next 50) and keeps it running, and its web server forwards the page's requests for that index to it
+//! The index selector's engines: the Nifty desk starts one engine per extra index (Bank Nifty always; Sensex, Fin
+//! Nifty, Midcap Select, Next 50 when listed) and keeps it running, and its web server forwards the page's requests for that index to it
 //! (`server::hosted`). One page, one address, one login.
 //!
 //! Each engine is this same program run as `--underlying <key> ui` on 127.0.0.1 and a free port, with:
