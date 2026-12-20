@@ -81,6 +81,12 @@ impl Desk for DeskState {
     fn instrument_chart(&self, query: &Query) -> DeskResult {
         self.instrument_chart_impl(query)
     }
+    fn fno_stocks(&self) -> DeskResult {
+        self.fno_stocks_impl()
+    }
+    fn stock_chain(&self, query: &Query) -> DeskResult {
+        self.stock_chain_impl(query)
+    }
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
     }

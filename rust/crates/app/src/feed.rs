@@ -101,6 +101,14 @@ pub trait DeskFeed: Send + Sync {
     fn expiries(&self) -> Option<i64> {
         None
     }
+    /// Every stock with running NSE options (None: this feed cannot list them).
+    fn fno_stocks(&self) -> Option<FeedResult<Vec<feeds::stock_chain::FnoStock>>> {
+        None
+    }
+    /// One F&O stock's option chain as the page shows it (None: this feed cannot fetch stock chains).
+    fn stock_chain(&self, _symbol: &str, _expiry: Option<NaiveDate>, _each_side: i64) -> Option<FeedResult<Value>> {
+        None
+    }
     fn set_expiries(&self, _n: i64) {}
 }
 
@@ -258,6 +266,12 @@ impl DeskFeed for IndDesk {
     }
     fn broker_get(&self) -> Option<Arc<dyn BrokerGet + Send + Sync>> {
         Some(self.get.clone() as Arc<dyn BrokerGet + Send + Sync>)
+    }
+    fn fno_stocks(&self) -> Option<FeedResult<Vec<feeds::stock_chain::FnoStock>>> {
+        Some(self.feed.fno_stocks())
+    }
+    fn stock_chain(&self, symbol: &str, expiry: Option<NaiveDate>, each_side: i64) -> Option<FeedResult<Value>> {
+        Some(self.feed.stock_chain(symbol, expiry, each_side))
     }
 }
 

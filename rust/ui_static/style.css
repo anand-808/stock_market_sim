@@ -1474,3 +1474,17 @@ img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; fl
 #ox-side { margin-top: 10px; }
 .ox-pos { color: var(--good-text); }
 .ox-neg { color: var(--critical); }
+
+/* stock option chain (Market page) */
+.sc-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; margin: 0 0 10px; }
+.sc-controls .inp input, .sc-controls .inp select { min-width: 0; }
+.sc-controls .sc-stock { flex: 1 1 200px; }
+.sc-controls .inp:not(.sc-stock) { flex: 0 1 130px; }
+.sc-controls .sc-sim[hidden] { display: none; }
+table.sc-table th, table.sc-table td { white-space: nowrap; }
+table.sc-table td.sc-strike { font-weight: 700; text-align: center; background: var(--wash); }
+table.sc-table tr.sc-atm td { border-top: 2px solid var(--text-secondary); }
+table.sc-table td.sc-itm { background: color-mix(in srgb, var(--series-1) 7%, transparent); }
+table.sc-table td.sc-bs { padding: 2px 4px; }
+table.sc-table td.sc-bs .chain-bs { margin: 0 1px; }
+table.sc-table .sc-chg { display: block; font-size: 11px; }

@@ -791,6 +791,8 @@ pub struct MasterInstrument {
     pub option_type: Option<Arc<str>>,
     /// The code prefix: NIDX/BIDX (index), NFO/BFO (F&O), NSE/BSE (equity).
     pub prefix: &'static str,
+    /// Units in one lot, for F&O rows whose master gives it (not part of the instrument's JSON).
+    pub lot_size: Option<f64>,
 }
 
 /// An instrument: a master row, or a dict the page sent (kept as it came, like Python keeps the dict).
@@ -1077,6 +1079,7 @@ pub fn parse_instrument_row(row: &DictRec<'_>, source: &str, intern: &mut Intern
             strike: None,
             option_type: None,
             prefix,
+            lot_size: None,
         });
     }
     let sym = py_strip(row.pick(&["TRADING_SYMBOL", "SYMBOL", "trading_symbol", "symbol"]).unwrap_or("")).to_uppercase();
@@ -1128,6 +1131,7 @@ pub fn parse_instrument_row(row: &DictRec<'_>, source: &str, intern: &mut Intern
             strike: if finite(strike) && strike > 0.0 { Some(strike) } else { None },
             option_type: if opt.is_empty() { None } else { Some(intern.get(&opt)) },
             prefix,
+            lot_size: Some(row.first_number(&["LOT_SIZE", "LOT_UNITS", "LOTSIZE", "lot_size", "MARKET_LOT"])).filter(|x| finite(*x) && *x > 0.0),
         });
     }
     let prefix = if exchange.starts_with('B') { "BSE" } else { "NSE" };
@@ -1143,6 +1147,7 @@ pub fn parse_instrument_row(row: &DictRec<'_>, source: &str, intern: &mut Intern
         strike: None,
         option_type: None,
         prefix,
+        lot_size: None,
     })
 }
 
@@ -2415,6 +2420,7 @@ impl IndstocksFeed {
         rows_out: &mut Vec<ChainRow>,
         watch_list: &mut Vec<Arc<Instrument>>,
         extra: &mut ChainExtra,
+        contracts: Option<Arc<FnoMap>>,
     ) -> FeedResult<(f64, f64, f64)> {
         let Value::Object(data) = data else {
             return Err(BrokerError::Other(format!("'{}' object has no attribute 'get'", json_type(data))));
@@ -2478,7 +2484,7 @@ impl IndstocksFeed {
         }
         let (ticks, fno_map) = {
             let st = self.sh.st.lock();
-            (st.ticks.clone(), st.fno_contracts.clone())
+            (st.ticks.clone(), contracts.unwrap_or_else(|| st.fno_contracts.clone()))
         };
         let mut add_option_row = |strike_val: f64, kind: Kind, item: &Map<String, Value>| {
             if !finite(strike_val) {
@@ -2590,7 +2596,7 @@ impl IndstocksFeed {
             let body = self.get_json("/market/option-chain", &params, 20.0)?;
             let mut got: Vec<ChainRow> = vec![];
             let mut extra = ChainExtra::default();
-            let (s, f, v) = self.extract_chain_payload(&body, *expiry, &mut got, &mut watch_contracts, &mut extra)?;
+            let (s, f, v) = self.extract_chain_payload(&body, *expiry, &mut got, &mut watch_contracts, &mut extra, None)?;
             if self.sh.display_each_side > self.sh.strikes_each_side {
                 let wide = (2 * self.sh.display_each_side + 1) as usize;
                 (got, extra.far) = split_window(got, self.sh.strikes_each_side.max(0) as usize, wide, s);
@@ -2690,6 +2696,61 @@ impl IndstocksFeed {
             vix: if finite(vix) { vix } else { f64::NAN },
             source: Self::NAME.into(),
         })
+    }
+
+    // ---- F&O stocks and their option chains ----------------------------------------------
+
+    /// Every stock with running NSE options, from the instrument master (symbol, company name, the stock's own
+    /// instrument, lot size, expiries), by symbol.
+    pub fn fno_stocks(&self) -> FeedResult<Vec<crate::stock_chain::FnoStock>> {
+        let now = self.now();
+        self.require_token(Some(&now))?;
+        self.ensure_instruments(Some(&now))?;
+        let pool = self.sh.st.lock().instruments.clone();
+        Ok(crate::stock_chain::stock_universe(&pool, localize(now, &self.sh.cfg).date_naive()).into_values().collect())
+    }
+
+    /// One F&O stock's option chain from the broker (`segment=EQUITY` with the stock's own scrip id): the
+    /// nearest expiry unless `expiry` is one of its running ones, `each_side` strikes each side of the money
+    /// (INDstocks sends 50 at most). Live ticks of contracts the stream already watches are laid over it.
+    pub fn stock_chain(&self, symbol: &str, expiry: Option<NaiveDate>, each_side: i64) -> FeedResult<Value> {
+        use crate::stock_chain::{chain_view, stock_contracts, stock_universe, ChainHeader};
+        let now = localize(self.now(), &self.sh.cfg);
+        self.require_token(Some(&now))?;
+        self.ensure_instruments(Some(&now))?;
+        let sym = py_strip(symbol).to_uppercase();
+        let pool = self.sh.st.lock().instruments.clone();
+        let universe = stock_universe(&pool, now.date_naive());
+        let Some(stock) = universe.get(&sym) else {
+            return Err(BrokerError::Broker(format!("{sym} has no running stock options in the INDstocks instrument list.")));
+        };
+        let expiries: Vec<NaiveDate> = stock.expiries.iter().copied().filter(|e| tau_years(&now, *e, &self.sh.cfg) > 0.0).collect();
+        let chosen = match expiry {
+            Some(e) if expiries.contains(&e) => e,
+            _ => *expiries.first().ok_or_else(|| BrokerError::Broker(format!("{sym} has no option expiry still running.")))?,
+        };
+        let contracts = Arc::new(stock_contracts(&pool, &sym, chosen));
+        let params = json_params(&[
+            ("exchange", json!("NSE")),
+            ("segment", json!("EQUITY")),
+            ("underlying-scrip", json!(stock.equity.id())),
+            ("expiry", json!(date_iso(chosen))),
+            ("strike_count", json!(each_side.clamp(1, 50))),
+        ]);
+        let body = self.get_json("/market/option-chain", &params, 20.0)?;
+        let (mut rows, mut watch, mut extra) = (vec![], vec![], ChainExtra::default());
+        let (mut spot, _, _) = self.extract_chain_payload(&body, chosen, &mut rows, &mut watch, &mut extra, Some(contracts.clone()))?;
+        if let Some(l) = self.sh.st.lock().ticks.get(&*stock.equity.id()).and_then(|t| t.ltp) {
+            spot = l;
+        }
+        let name = stock.equity.name().into_owned();
+        let h = ChainHeader { symbol: &sym, name: &name, spot, expiry: chosen, expiries: &expiries, lot_size: stock.lot_size, source: Self::NAME, ts: &now };
+        let mut view = chain_view(&h, &rows, &extra, &|k, kind| contracts.get(&(chosen, strike_key(k), kind)).map(|c| Value::Object(c.to_json())));
+        if let Some(m) = view.as_object_mut() {
+            m.insert("stock".into(), Value::Object(stock.equity.to_json()));
+            m.insert("strike_step".into(), json!(crate::stock_chain::strike_step_of(&rows.iter().map(|r| r.strike).collect::<Vec<_>>())));
+        }
+        Ok(view)
     }
 
     /// Snapshot of the cached ticks.

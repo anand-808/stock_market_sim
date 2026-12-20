@@ -2185,7 +2185,7 @@ impl SimulationSession {
             entry: price,
             last: price,
             last_ts: Some(now),
-            price_source: if price_source == "live" { "live".into() } else { "manual".into() },
+            price_source: if price_source == "live" || price_source == "sim" { price_source.into() } else { "manual".into() },
             sl_price,
             target_price,
             status: "open".into(),
