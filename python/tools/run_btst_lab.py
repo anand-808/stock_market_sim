@@ -74,6 +74,8 @@ def book(df: pd.DataFrame, col: str | None, bar: float = 0.0, forced: bool = Fal
         picked = [pick(g) for _, g in d.groupby("day")]
         chosen = pd.concat(picked) if picked else d.iloc[:0]
     else:
+        if col == "p_mean" and "p_mean" not in d:   # predicted files keep the two models; the report may pick their average
+            d = d.assign(p_mean=(d["p_lgbm"] + d["p_dl"]) / 2)
         d = d[np.isfinite(d[col])]
         chosen = d.loc[d.groupby("day")[col].idxmax()]
     out = []

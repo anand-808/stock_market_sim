@@ -461,6 +461,8 @@ def run_book(df: pd.DataFrame, col: str, bar: float = 0.0, one_at_a_time: bool =
         d = d[d["key"] == fixed_key]
         best = d.drop_duplicates(["day", "slot"])
     else:
+        if col == "p_mean" and "p_mean" not in d:   # predicted files keep the two models; the report may pick their average
+            d = d.assign(p_mean=(d["p_lgbm"] + d["p_dl"]) / 2)
         d = d[np.isfinite(d[col])]
         best = d.loc[d.groupby(["day", "slot"])[col].idxmax()]
     choices = d.groupby(["day", "slot"]).size()
