@@ -58,7 +58,8 @@ def _d(x) -> date:
 def expiry_index(days: list[date], t: int) -> int | None:
     """Index of the weekly expiry after day t: the Thursday (Tuesday from September 2025) after it, or the last
     session before that when it is a holiday. Bank Nifty: its next real expiry after day t (weekly to Nov 2024,
-    monthly since), from the bhavcopy calendar."""
+    monthly since), from the bhavcopy calendar. Every other index: its own recorded expiries, then its rule
+    (underlyings.expiry_calendar)."""
     from .underlyings import ACTIVE
     if not ACTIVE.is_nifty:
         return _calendar_expiry_index(days, t)
@@ -77,10 +78,11 @@ _CAL: dict[tuple, list[date]] = {}
 
 
 def _calendar_expiry_index(days: list[date], t: int) -> int | None:
-    from .underlyings import banknifty_expiry_calendar
-    key = (days[0], days[-1], len(days))
+    from .underlyings import ACTIVE, expiry_calendar
+    key = (ACTIVE.key, days[0], days[-1], len(days))
     if key not in _CAL:
-        _CAL[key] = banknifty_expiry_calendar(days, days[0], days[-1] + timedelta(days=60))
+        # Bank Nifty goes to banknifty_expiry_calendar inside, as before
+        _CAL[key] = expiry_calendar(ACTIVE, days, days[0], days[-1] + timedelta(days=60))
     cal = _CAL[key]
     k = bisect_right(cal, days[t])                  # first expiry strictly after day t
     if k >= len(cal) or cal[k] > days[-1]:
@@ -436,7 +438,11 @@ CORE = ("short_straddle", "short_strangle", "iron_condor", "iron_butterfly", "bu
 TREE_PARAMS = dict(n_trees=300, learning_rate=0.05, max_depth=3, min_leaf=300, subsample=0.8, early_stop=40,
                    clip=0.005, seed=1)
 LABEL_CLIP = 1.5        # results beyond 150% of capital either way are counted as 150%
-FIRST_TEST_YEAR = 2014 if __import__("optionselling.underlyings", fromlist=["ACTIVE"]).ACTIVE.is_nifty else 2017  # walk-forward scores every year from here (Bank Nifty: weekly options from mid 2016)
+# walk-forward scores every year from here: the first full year of the index's options with a year of them to learn
+# from where they exist (Bank Nifty: weekly options from mid 2016; Fin Nifty options from Jan 2021, Midcap Select
+# from Jan 2022, Next 50 from Apr 2024, Sensex weekly again from May 2023). The same years as rank/ranker.rs.
+FIRST_TEST_YEAR = {"nifty": 2014, "banknifty": 2017, "sensex": 2024, "finnifty": 2022, "midcpnifty": 2023,
+                   "niftynxt50": 2025}.get(__import__("optionselling.underlyings", fromlist=["ACTIVE"]).ACTIVE.key, 2017)
 
 
 class Ranker:
