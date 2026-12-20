@@ -70,7 +70,9 @@ def book(df: pd.DataFrame, col: str | None, bar: float = 0.0, forced: bool = Fal
     taken when its prediction clears `bar` (always when forced); lots so the risk is at most 2% of capital."""
     d = df if inst is None else df[df["instrument"].isin(inst)]
     if pick is not None:
-        chosen = d.groupby("day", group_keys=False).apply(pick)
+        # one frame per day, picked by hand: groupby.apply drops the grouping column in newer pandas
+        picked = [pick(g) for _, g in d.groupby("day")]
+        chosen = pd.concat(picked) if picked else d.iloc[:0]
     else:
         d = d[np.isfinite(d[col])]
         chosen = d.loc[d.groupby("day")[col].idxmax()]

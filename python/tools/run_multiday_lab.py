@@ -25,7 +25,10 @@ from optionselling import multiday_lab as ml  # noqa: E402
 
 OUT = LAB_DIR / "multiday"
 CFG = replace(DEFAULT, unit_multiple=_UNDERLYING.lot)   # today's lot (Nifty 65, Bank Nifty 30) for every year
-CHAINS = (Path.home() / "Downloads" / "optionselling_training_data" / ("premium" if _UNDERLYING.is_nifty else "banknifty/premium"))
+# Nifty: premium/; any other index: <key>/premium/ (banknifty/premium, finnifty/premium, ...; tools/build_new_indices.py)
+CHAINS = Path(__import__("os").environ.get("OPTIONSELLING_CHAINS_DIR") or
+              Path.home() / "Downloads" / "optionselling_training_data" /
+              ("premium" if _UNDERLYING.is_nifty else f"{_UNDERLYING.key}/premium"))
 FO = _UNDERLYING.fo_symbol.lower()   # nifty_fo_eod*.csv / banknifty_fo_eod*.csv
 
 
@@ -45,7 +48,10 @@ def main(stage: str) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     bars = history_bars()
     if stage == "simulate":
-        df = ml.load_chains([CHAINS / f"{FO}_fo_eod_2015_2023.csv", CHAINS / f"{FO}_fo_eod.csv"])
+        files = [p for p in (CHAINS / f"{FO}_fo_eod_2015_2023.csv", CHAINS / f"{FO}_fo_eod.csv") if p.exists()]
+        if not files:
+            raise SystemExit(f"no {FO}_fo_eod*.csv in {CHAINS}")
+        df = ml.load_chains(files)
         print(f"chains: {len(df):,} rows, {df['day'].nunique()} sessions {time.time() - t0:.0f}s", flush=True)
         frames = ml._frames(df, {b["day"]: b for b in bars})
         del df

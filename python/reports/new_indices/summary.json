@@ -1,0 +1,67 @@
+{
+ "sensex": {
+  "daily": {
+   "days": 4698,
+   "first": "2008-01-01",
+   "last": "2026-12-18",
+   "source": "shipped history (Kite daily candles)"
+  },
+  "review": {
+   "verdict": "fail",
+   "prices": "synthetic",
+   "trades": 386,
+   "fails": [
+    "Chosen period against the later one",
+    "Concentration",
+    "Bootstrap"
+   ]
+  }
+ },
+ "finnifty": {
+  "daily": {
+   "days": 3670,
+   "first": "2012-02-27",
+   "last": "2026-12-18",
+   "source": "shipped history (Kite daily candles)"
+  },
+  "review": {
+   "verdict": "fail",
+   "prices": "synthetic",
+   "trades": 153,
+   "fails": [
+    "Choices against trades",
+    "Chosen period against the later one",
+    "Concentration",
+    "Bootstrap"
+   ]
+  }
+ },
+ "niftynxt50": {
+  "daily": {
+   "days": 4698,
+   "first": "2008-01-01",
+   "last": "2026-12-18",
+   "source": "shipped history (Kite daily candles)"
+  },
+  "review": {
+   "verdict": "fail",
+   "prices": "synthetic",
+   "trades": 10,
+   "fails": [
+    "Choices against trades",
+    "Concentration"
+   ]
+  }
+ },
+ "midcpnifty": {
+  "daily": {
+   "days": 1226,
+   "first": "2022-01-10",
+   "last": "2026-12-18",
+   "source": "shipped history (Kite daily candles)"
+  },
+  "review": {
+   "error": "no ranker picks at /home/claude/stock_market_sim/python/data/lab/midcpnifty/ranker_picks.json: train the ranker first"
+  }
+ }
+}

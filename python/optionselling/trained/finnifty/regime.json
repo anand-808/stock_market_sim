@@ -1,0 +1,281 @@
+{
+ "kind": "regime",
+ "version": 1,
+ "trained_at": "2026-12-20T16:14:38+00:00",
+ "history": {
+  "first_day": "2012-02-27",
+  "last_day": "2026-12-18",
+  "days": 3670,
+  "days_with_vix": 3661,
+  "source": "optionselling/trained/nifty_vix_daily.csv",
+  "csv_sha256": "52d98793b5f6e72d"
+ },
+ "model": {
+  "n_states": 3,
+  "center": [
+   0.822026957500309,
+   -3.667543186851334,
+   16.832461743854132
+  ],
+  "scale": [
+   0.6767591070551854,
+   0.8248031995512404,
+   5.7927937411310655
+  ],
+  "means": [
+   [
+    -0.13813532006984933,
+    -0.07537145795919041,
+    -0.09920506956012239
+   ],
+   [
+    0.3611110211293147,
+    1.162199194503389,
+    1.0419735669994006
+   ],
+   [
+    -0.12089726988946724,
+    -0.8711492687582647,
+    -0.7397330569910557
+   ]
+  ],
+  "vols": [
+   [
+    0.6820684223154043,
+    0.2318666455654863,
+    0.07526920147764259
+   ],
+   [
+    1.6563166519582426,
+    0.8211644806837708,
+    1.8365700338896822
+   ],
+   [
+    0.7192652771765047,
+    0.2589748889084039,
+    0.043677745478433394
+   ]
+  ],
+  "trans": [
+   [
+    0.9574183485702038,
+    0.02665299204763054,
+    0.015928659382165634
+   ],
+   [
+    0.04246312794720127,
+    0.949544549319262,
+    0.007992322733536715
+   ],
+   [
+    0.020894222662104514,
+    0.006454995266418452,
+    0.9726507820714769
+   ]
+  ],
+  "start": [
+   4.2678149795601364e-172,
+   1.0,
+   3.02e-321
+  ],
+  "names": {
+   "1": "stressed",
+   "0": "calm",
+   "2": "calm"
+  },
+  "trend_split": 1.0,
+  "loglik": -10357.916780843414,
+  "features": [
+   "abs_trend",
+   "log_volatility",
+   "vix"
+  ]
+ },
+ "states": {
+  "calm (normal)": {
+   "means": {
+    "abs_trend": 0.7285426216370555,
+    "log_volatility": -3.7297098065309164,
+    "vix": 16.257787237817784
+   },
+   "stay_probability": 0.9574183485702038
+  },
+  "stressed": {
+   "means": {
+    "abs_trend": 1.0664121297075702,
+    "log_volatility": -2.708957572709065,
+    "vix": 22.86839970119227
+   },
+   "stay_probability": 0.949544549319262
+  },
+  "calm (quiet)": {
+   "means": {
+    "abs_trend": 0.7402086290845034,
+    "log_volatility": -4.386069891009875,
+    "vix": 12.547340721208595
+   },
+   "stay_probability": 0.9726507820714769
+  }
+ },
+ "trend_split": 1.0,
+ "validation": {
+  "method": "walk-forward: each day's regime from a model fitted on data up to that day; scored by how well it separates the realised volatility of the next 5 sessions (explained_share), against the rule-based tags",
+  "warmup": 750,
+  "refit_every": 500,
+  "model": {
+   "days": 2900,
+   "by_label": {
+    "calm": {
+     "share": 0.5621,
+     "next5_vol": 0.1402
+    },
+    "trending": {
+     "share": 0.2528,
+     "next5_vol": 0.1536
+    },
+    "stressed": {
+     "share": 0.1852,
+     "next5_vol": 0.28
+    }
+   },
+   "explained_share": 0.191,
+   "stressed_before_wildest_tenth": 0.6069
+  },
+  "rules": {
+   "days": 2900,
+   "by_label": {
+    "calm": {
+     "share": 0.6369,
+     "next5_vol": 0.159
+    },
+    "trending": {
+     "share": 0.3021,
+     "next5_vol": 0.1678
+    },
+    "stressed": {
+     "share": 0.061,
+     "next5_vol": 0.2868
+    }
+   },
+   "explained_share": 0.062,
+   "stressed_before_wildest_tenth": 0.1759
+  },
+  "beats_rules": true
+ },
+ "stressed_spells": [
+  {
+   "first": "2012-03-19",
+   "last": "2012-04-25",
+   "sessions": 26
+  },
+  {
+   "first": "2012-05-07",
+   "last": "2012-06-29",
+   "sessions": 40
+  },
+  {
+   "first": "2013-07-17",
+   "last": "2013-12-16",
+   "sessions": 103
+  },
+  {
+   "first": "2014-04-01",
+   "last": "2014-05-28",
+   "sessions": 37
+  },
+  {
+   "first": "2015-01-30",
+   "last": "2015-02-27",
+   "sessions": 20
+  },
+  {
+   "first": "2015-08-24",
+   "last": "2015-10-09",
+   "sessions": 32
+  },
+  {
+   "first": "2016-02-09",
+   "last": "2016-03-10",
+   "sessions": 22
+  },
+  {
+   "first": "2018-10-05",
+   "last": "2018-11-06",
+   "sessions": 22
+  },
+  {
+   "first": "2019-04-15",
+   "last": "2019-05-29",
+   "sessions": 29
+  },
+  {
+   "first": "2019-09-20",
+   "last": "2019-10-14",
+   "sessions": 15
+  },
+  {
+   "first": "2020-02-28",
+   "last": "2020-08-24",
+   "sessions": 120
+  },
+  {
+   "first": "2020-08-31",
+   "last": "2020-12-03",
+   "sessions": 67
+  },
+  {
+   "first": "2021-01-06",
+   "last": "2021-05-19",
+   "sessions": 89
+  },
+  {
+   "first": "2022-01-24",
+   "last": "2022-02-10",
+   "sessions": 13
+  },
+  {
+   "first": "2022-02-14",
+   "last": "2022-04-11",
+   "sessions": 39
+  },
+  {
+   "first": "2022-04-22",
+   "last": "2022-06-07",
+   "sessions": 32
+  },
+  {
+   "first": "2022-06-13",
+   "last": "2022-07-07",
+   "sessions": 19
+  },
+  {
+   "first": "2022-09-26",
+   "last": "2022-10-14",
+   "sessions": 14
+  },
+  {
+   "first": "2024-05-22",
+   "last": "2024-06-11",
+   "sessions": 15
+  },
+  {
+   "first": "2025-04-07",
+   "last": "2025-04-23",
+   "sessions": 10
+  },
+  {
+   "first": "2026-03-04",
+   "last": "2026-04-20",
+   "sessions": 30
+  }
+ ],
+ "regime_at_end": {
+  "day": "2026-12-18",
+  "probabilities": {
+   "calm": 0.9989062911230429,
+   "trending": 0.0,
+   "stressed": 0.001093708876355741
+  }
+ },
+ "use": "the desk filters the stored Nifty history with these parameters (regime.trained_regime_model) in the regime view, the picker, the trade generator and the overnight planner"
+}
