@@ -35,299 +35,293 @@
   "periods": {
    "2021-2025": {
     "all": {
-     "n": 1121,
-     "net": 547452,
-     "per_trade": 488,
-     "won": 62.7
+     "n": 1088,
+     "net": 520709,
+     "per_trade": 479,
+     "won": 62.4
     },
     "by_trade": {
      "Buy option down": {
-      "n": 46,
-      "net": 8618,
-      "per_trade": 187,
-      "won": 43.5
+      "n": 35,
+      "net": 18706,
+      "per_trade": 534,
+      "won": 34.3
      },
      "Buy option up": {
-      "n": 16,
-      "net": 9880,
-      "per_trade": 618,
-      "won": 68.8
+      "n": 8,
+      "net": 12825,
+      "per_trade": 1603,
+      "won": 87.5
      },
      "Sell option down": {
-      "n": 201,
-      "net": 89773,
-      "per_trade": 447,
-      "won": 61.2
+      "n": 121,
+      "net": 37357,
+      "per_trade": 309,
+      "won": 62.0
      },
      "Sell option up": {
-      "n": 858,
-      "net": 439181,
-      "per_trade": 512,
-      "won": 64.0
+      "n": 924,
+      "net": 451821,
+      "per_trade": 489,
+      "won": 63.3
      }
     },
-    "bullish_share": 0.78,
+    "bullish_share": 0.86,
     "beyond_stop": {
-     "n": 133,
-     "share": 0.119,
-     "net": -884811
+     "n": 134,
+     "share": 0.123,
+     "net": -916122
     }
    },
    "2026": {
     "all": {
-     "n": 141,
-     "net": -18377,
-     "per_trade": -130,
-     "won": 55.3
+     "n": 133,
+     "net": -36895,
+     "per_trade": -277,
+     "won": 54.9
     },
     "by_trade": {
      "Buy option down": {
-      "n": 4,
-      "net": -171,
-      "per_trade": -43,
-      "won": 50.0
-     },
-     "Buy option up": {
-      "n": 2,
-      "net": -4395,
-      "per_trade": -2198,
-      "won": 50.0
+      "n": 6,
+      "net": 24934,
+      "per_trade": 4156,
+      "won": 83.3
      },
      "Sell option down": {
-      "n": 51,
-      "net": 33975,
-      "per_trade": 666,
-      "won": 60.8
+      "n": 38,
+      "net": 3157,
+      "per_trade": 83,
+      "won": 57.9
      },
      "Sell option up": {
-      "n": 84,
-      "net": -47786,
-      "per_trade": -569,
-      "won": 52.4
+      "n": 89,
+      "net": -64986,
+      "per_trade": -730,
+      "won": 51.7
      }
     },
-    "bullish_share": 0.61,
+    "bullish_share": 0.67,
     "beyond_stop": {
-     "n": 28,
-     "share": 0.199,
-     "net": -193501
+     "n": 31,
+     "share": 0.233,
+     "net": -210242
     }
    }
   }
  },
  "filters": [
   {
-   "filter": "no bullish trade after Nifty fell more than 1% over the last 5 sessions",
-   "2021-2025": {
-    "n": 946,
-    "net": 553729,
-    "per_trade": 585,
-    "won": 63.2
-   },
-   "2026": {
-    "n": 115,
-    "net": -5889,
-    "per_trade": -51,
-    "won": 53.9
-   }
-  },
-  {
    "filter": "no bearish trade when Nifty is within 1% of its 50-day average",
    "2021-2025": {
-    "n": 1063,
-    "net": 548715,
-    "per_trade": 516,
-    "won": 62.8
+    "n": 1052,
+    "net": 560152,
+    "per_trade": 532,
+    "won": 62.9
    },
    "2026": {
-    "n": 123,
-    "net": -47077,
-    "per_trade": -383,
-    "won": 52.0
+    "n": 118,
+    "net": -63245,
+    "per_trade": -536,
+    "won": 51.7
    }
   },
   {
    "filter": "none",
    "2021-2025": {
-    "n": 1121,
-    "net": 547452,
-    "per_trade": 488,
-    "won": 62.7
+    "n": 1088,
+    "net": 520709,
+    "per_trade": 479,
+    "won": 62.4
    },
    "2026": {
-    "n": 141,
-    "net": -18377,
-    "per_trade": -130,
-    "won": 55.3
-   }
-  },
-  {
-   "filter": "no option buying",
-   "2021-2025": {
-    "n": 1059,
-    "net": 528954,
-    "per_trade": 499,
-    "won": 63.5
-   },
-   "2026": {
-    "n": 135,
-    "net": -13811,
-    "per_trade": -102,
-    "won": 55.6
+    "n": 133,
+    "net": -36895,
+    "per_trade": -277,
+    "won": 54.9
    }
   },
   {
    "filter": "no trade held over an FOMC decision",
    "2021-2025": {
-    "n": 1088,
-    "net": 525695,
-    "per_trade": 483,
-    "won": 62.5
+    "n": 1059,
+    "net": 505248,
+    "per_trade": 477,
+    "won": 62.2
    },
    "2026": {
-    "n": 137,
-    "net": -17842,
-    "per_trade": -130,
-    "won": 55.5
+    "n": 129,
+    "net": -36360,
+    "per_trade": -282,
+    "won": 55.0
+   }
+  },
+  {
+   "filter": "no bullish trade after Nifty fell more than 1% over the last 5 sessions",
+   "2021-2025": {
+    "n": 891,
+    "net": 503254,
+    "per_trade": 565,
+    "won": 62.7
+   },
+   "2026": {
+    "n": 106,
+    "net": -25968,
+    "per_trade": -245,
+    "won": 52.8
+   }
+  },
+  {
+   "filter": "no option buying",
+   "2021-2025": {
+    "n": 1045,
+    "net": 489178,
+    "per_trade": 468,
+    "won": 63.2
+   },
+   "2026": {
+    "n": 127,
+    "net": -61829,
+    "per_trade": -487,
+    "won": 53.5
    }
   },
   {
    "filter": "no bullish trade when the morning opened more than 0.3% lower",
    "2021-2025": {
-    "n": 982,
-    "net": 501251,
-    "per_trade": 510,
-    "won": 63.0
+    "n": 937,
+    "net": 464363,
+    "per_trade": 496,
+    "won": 62.8
    },
    "2026": {
-    "n": 124,
-    "net": 9167,
-    "per_trade": 74,
-    "won": 54.0
+    "n": 115,
+    "net": -4078,
+    "per_trade": -35,
+    "won": 53.9
    }
   },
   {
    "filter": "no bullish trade when fewer than 55% of the last 20 mornings opened higher",
    "2021-2025": {
-    "n": 1046,
-    "net": 495184,
-    "per_trade": 473,
-    "won": 62.8
+    "n": 998,
+    "net": 458675,
+    "per_trade": 460,
+    "won": 62.4
    },
    "2026": {
-    "n": 84,
-    "net": 48483,
-    "per_trade": 577,
-    "won": 60.7
+    "n": 76,
+    "net": 24275,
+    "per_trade": 319,
+    "won": 59.2
    }
   },
   {
    "filter": "no bullish trade when the last 20 mornings' gaps average below zero",
    "2021-2025": {
-    "n": 977,
-    "net": 482180,
-    "per_trade": 494,
-    "won": 63.2
+    "n": 924,
+    "net": 443738,
+    "per_trade": 480,
+    "won": 62.8
    },
    "2026": {
-    "n": 115,
-    "net": -14693,
-    "per_trade": -128,
-    "won": 53.0
-   }
-  },
-  {
-   "filter": "sell puts only when the 10-day realised volatility is 14 or less",
-   "2021-2025": {
-    "n": 919,
-    "net": 434497,
-    "per_trade": 473,
-    "won": 63.0
-   },
-   "2026": {
-    "n": 123,
-    "net": -1011,
-    "per_trade": -8,
-    "won": 56.1
+    "n": 106,
+    "net": -20803,
+    "per_trade": -196,
+    "won": 53.8
    }
   },
   {
    "filter": "no trade when the last 20 morning gaps were wide (sd over 55 bp)",
    "2021-2025": {
-    "n": 855,
-    "net": 434269,
-    "per_trade": 508,
-    "won": 63.3
+    "n": 831,
+    "net": 421694,
+    "per_trade": 507,
+    "won": 62.6
    },
    "2026": {
-    "n": 106,
-    "net": 3453,
-    "per_trade": 33,
-    "won": 54.7
+    "n": 100,
+    "net": -17445,
+    "per_trade": -174,
+    "won": 54.0
+   }
+  },
+  {
+   "filter": "sell puts only when the 10-day realised volatility is 14 or less",
+   "2021-2025": {
+    "n": 867,
+    "net": 407097,
+    "per_trade": 470,
+    "won": 62.5
+   },
+   "2026": {
+    "n": 116,
+    "net": -14511,
+    "per_trade": -125,
+    "won": 56.0
    }
   },
   {
    "filter": "no bullish trade when Nifty is over 1% below its 50-day average",
    "2021-2025": {
-    "n": 945,
-    "net": 424565,
-    "per_trade": 449,
-    "won": 62.4
+    "n": 892,
+    "net": 397042,
+    "per_trade": 445,
+    "won": 62.1
    },
    "2026": {
-    "n": 104,
-    "net": 28808,
-    "per_trade": 277,
-    "won": 57.7
-   }
-  },
-  {
-   "filter": "no bullish trade after a fall of more than 0.5% the day before",
-   "2021-2025": {
-    "n": 946,
-    "net": 404986,
-    "per_trade": 428,
-    "won": 62.2
-   },
-   "2026": {
-    "n": 123,
-    "net": -39061,
-    "per_trade": -318,
-    "won": 54.5
+    "n": 96,
+    "net": 15453,
+    "per_trade": 161,
+    "won": 57.3
    }
   },
   {
    "filter": "no bullish trade when Nifty is over 1% below its 20-day average",
    "2021-2025": {
-    "n": 946,
-    "net": 402832,
-    "per_trade": 426,
-    "won": 62.8
+    "n": 891,
+    "net": 389759,
+    "per_trade": 437,
+    "won": 62.5
    },
    "2026": {
-    "n": 108,
-    "net": 35675,
-    "per_trade": 330,
-    "won": 58.3
+    "n": 100,
+    "net": 16905,
+    "per_trade": 169,
+    "won": 57.0
+   }
+  },
+  {
+   "filter": "no bullish trade after a fall of more than 0.5% the day before",
+   "2021-2025": {
+    "n": 899,
+    "net": 381724,
+    "per_trade": 425,
+    "won": 62.0
+   },
+   "2026": {
+    "n": 113,
+    "net": -53119,
+    "per_trade": -470,
+    "won": 54.0
    }
   },
   {
    "filter": "no bullish trade when VIX rose by more than 1 over 5 days",
    "2021-2025": {
-    "n": 955,
-    "net": 384654,
-    "per_trade": 403,
-    "won": 61.6
+    "n": 907,
+    "net": 344106,
+    "per_trade": 379,
+    "won": 61.2
    },
    "2026": {
-    "n": 121,
-    "net": -13401,
-    "per_trade": -111,
-    "won": 54.5
+    "n": 112,
+    "net": -33480,
+    "per_trade": -299,
+    "won": 53.6
    }
   }
  ],
- "chosen": "no bullish trade after Nifty fell more than 1% over the last 5 sessions",
+ "chosen": "no bearish trade when Nifty is within 1% of its 50-day average",
  "budget_trades": [
   {
    "day": "2025-01-31",
@@ -340,10 +334,10 @@
  ],
  "fomc_trades": {
   "2021-2025": {
-   "n": 33,
-   "net": 21757,
-   "per_trade": 659,
-   "won": 69.7
+   "n": 29,
+   "net": 15461,
+   "per_trade": 533,
+   "won": 69.0
   },
   "2026": {
    "n": 4,
@@ -352,85 +346,68 @@
    "won": 50.0
   }
  },
- "nearby": [
-  {
-   "ret5": -0.005,
-   "2021-2025": 520628
-  },
-  {
-   "ret5": -0.0075,
-   "2021-2025": 532580
-  },
-  {
-   "ret5": -0.0125,
-   "2021-2025": 557207
-  },
-  {
-   "ret5": -0.015,
-   "2021-2025": 502279
-  }
- ],
+ "nearby": [],
  "walk_forward": {
   "picks": [
    {
     "year": 2022,
     "filter": "none",
-    "net": 8092,
-    "none": 8092
+    "net": 24606,
+    "none": 24606
    },
    {
     "year": 2023,
     "filter": "no bullish trade when the morning opened more than 0.3% lower",
-    "net": 182333,
-    "none": 192570
+    "net": 142794,
+    "none": 153049
    },
    {
     "year": 2024,
-    "filter": "no bullish trade when the morning opened more than 0.3% lower",
-    "net": 32520,
-    "none": 52567
+    "filter": "no option buying",
+    "net": 36288,
+    "none": 38621
    },
    {
     "year": 2025,
     "filter": "no bearish trade when Nifty is within 1% of its 50-day average",
-    "net": 97143,
-    "none": 99011
+    "net": 130927,
+    "none": 128255
    },
    {
     "year": 2026,
-    "filter": "no bullish trade after Nifty fell more than 1% over the last 5 sessions",
-    "net": -5889,
-    "none": -18377
+    "filter": "no bearish trade when Nifty is within 1% of its 50-day average",
+    "net": -63245,
+    "none": -36895
    }
   ],
-  "net": 314199,
-  "none": 333863,
+  "net": 271370,
+  "none": 307636,
   "kept": false
  },
  "shifted": {
-  "as_built": 577187,
-  "inputs_one_day_later": 618697
+  "as_built": 526254,
+  "inputs_one_day_later": 477107
  },
  "reworked": {
   "2021-2025": {
-   "n": 945,
-   "net": 556764,
-   "per_trade": 589,
-   "won": 63.3
+   "n": 1051,
+   "net": 563187,
+   "per_trade": 536,
+   "won": 63.0
   },
   "2026": {
-   "n": 114,
-   "net": 20423,
-   "per_trade": 179,
-   "won": 54.4
+   "n": 117,
+   "net": -36933,
+   "per_trade": -316,
+   "won": 52.1
   },
   "years": {
-   "2021": 153193,
-   "2022": 50661,
-   "2023": 171601,
-   "2024": 53558,
-   "2025": 127751,
-   "2026": 20423
+   "2021": 168792,
+   "2022": 17610,
+   "2023": 154919,
+   "2024": 87904,
+   "2025": 133962,
+   "2026": -36933
   }
  },
  "review_passed": false

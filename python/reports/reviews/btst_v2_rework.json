@@ -1,15 +1,15 @@
 {
- "name": "BTST v2 reworked: skip the Union Budget night and no bullish trade after Nifty fell more than 1% over the last 5 sessions",
- "reviewed": "2026-12-17 11:53",
+ "name": "BTST v2 reworked: skip the Union Budget night and no bearish trade when Nifty is within 1% of its 50-day average",
+ "reviewed": "2026-12-20 23:09",
  "verdict": "fail",
  "counts": {
-  "pass": 6,
+  "pass": 5,
   "warn": 2,
   "fail": 5,
-  "missing": 3
+  "missing": 4
  },
- "trades": 1059,
- "fill_trades": 47,
+ "trades": 1168,
+ "fill_trades": 54,
  "capital": 250000,
  "acceptable_fall": 25000.0,
  "acceptable_fall_note": "stand-in: the desk's pause at a fall of 10% of the Rs 2.5 lakh capital, until the acceptable day and month losses are set",
@@ -27,7 +27,7 @@
   "Only keeps or skips the report's trades; no trade is re-priced (the lab's minute bars are not in the repo).",
   "The filter was the best of 13 listed in advance, scored on 2021-2025 alone. The list was written after looking at how 2026 lost, so 2026 is not fully unseen.",
   "The Union Budget night is skipped on principle: 1 trade in 2021-2025 (-Rs 3,035) is no evidence either way.",
-  "Reworked book 2026: 114 trades, Rs 20,423; 2021-2025: 945 trades, Rs 5,56,764.",
+  "Reworked book 2026: 117 trades, -Rs 36,933; 2021-2025: 1051 trades, Rs 5,63,187.",
   "The two 15:29 stop exits (10 Sep and 21 Oct 2026) are still in these trades: the fix (no exit decided after 15:27) changes them only when the lab is rerun on the laptop."
  ],
  "checks": [
@@ -35,31 +35,28 @@
    "id": "choices_vs_trades",
    "group": "overfitting",
    "name": "Choices against trades",
-   "status": "warn",
-   "detail": "114 test trades (at least 100 needed); 38 trades per tuned setting (1059 trades, 28 settings; at least 20).",
+   "status": "pass",
+   "detail": "117 test trades (at least 100 needed); 42 trades per tuned setting (1168 trades, 28 settings; at least 20).",
    "numbers": {
-    "test_trades": 114,
+    "test_trades": 117,
     "settings": 28,
-    "per_setting": 37.82142857142857
+    "per_setting": 41.714285714285715
    }
   },
   {
    "id": "nearby_settings",
    "group": "overfitting",
    "name": "Nearby settings",
-   "status": "pass",
-   "detail": "chosen Rs 5,56,764; 4 neighbours from Rs 5,02,279 to Rs 5,57,207.",
-   "numbers": {
-    "base": 556764.0,
-    "worst": 502279.0
-   }
+   "status": "missing",
+   "detail": "Not checked: needs the results of the settings next to the chosen one (evidence.nearby).",
+   "numbers": {}
   },
   {
    "id": "chosen_vs_later",
    "group": "overfitting",
    "name": "Chosen period against the later one",
    "status": "fail",
-   "detail": "2021-01-01 to 2025-12-31 Rs 589 a trade, 2026-01-01 to 2026-12-11 Rs 179 (30% kept).",
+   "detail": "2021-01-01 to 2025-12-31 Rs 536 a trade, 2026-01-01 to 2026-12-11 -Rs 316 (it loses).",
    "numbers": {}
   },
   {
@@ -67,7 +64,7 @@
    "group": "overfitting",
    "name": "Many tries against luck",
    "status": "fail",
-   "detail": "28 tries. Walk-forward: choosing the filter each year from the earlier years only earned Rs 314,199 over 2022-2026 against Rs 333,863 with no filter, so choosing a filter has not beaten taking every trade.",
+   "detail": "28 tries. Walk-forward: choosing the filter each year from the earlier years only earned Rs 271,370 over 2022-2026 against Rs 307,636 with no filter, so choosing a filter has not beaten taking every trade.",
    "numbers": {
     "tries": 28
    }
@@ -85,12 +82,12 @@
    "group": "overfitting",
    "name": "Concentration",
    "status": "pass",
-   "detail": "total Rs 5,77,187; without the best 5 trades: Rs 5,20,256, best month (2023-06): Rs 5,36,661, best year (2023): Rs 4,05,586.",
+   "detail": "total Rs 5,26,254; without the best 5 trades: Rs 4,35,521, best month (2022-07): Rs 4,87,362, best year (2021): Rs 3,57,462.",
    "numbers": {
-    "total": 577187.0,
-    "best_5_trades": 520256.0,
-    "best_month": 536661.0,
-    "best_year": 405586.0
+    "total": 526254.0,
+    "best_5_trades": 435521.0,
+    "best_month": 487362.0,
+    "best_year": 357462.0
    }
   },
   {
@@ -98,13 +95,13 @@
    "group": "overfitting",
    "name": "Bootstrap",
    "status": "fail",
-   "detail": "10,000 resampled years of 180 trades: deepest fall -Rs 66,374 at the 5% end (median -Rs 32,764); the year's total Rs 11,300 to Rs 1,81,404, below zero 3% of the time; acceptable fall Rs 25,000.",
+   "detail": "10,000 resampled years of 199 trades: deepest fall -Rs 77,036 at the 5% end (median -Rs 38,788); the year's total -Rs 5,909 to Rs 1,85,713, below zero 6% of the time; acceptable fall Rs 25,000.",
    "numbers": {
-    "fall_5": -66374.2,
-    "fall_median": -32764.5,
-    "total_5": 11299.750000000002,
-    "total_95": 181404.25,
-    "lose_share": 0.0324,
+    "fall_5": -77036.35,
+    "fall_median": -38788.5,
+    "total_5": -5909.499999999998,
+    "total_95": 185713.09999999963,
+    "lose_share": 0.0599,
     "acceptable": 25000.0
    }
   },
@@ -112,11 +109,11 @@
    "id": "lookahead",
    "group": "overfitting",
    "name": "Look-ahead",
-   "status": "fail",
-   "detail": "as built Rs 5,77,187, inputs one bar later Rs 6,18,697.",
+   "status": "pass",
+   "detail": "as built Rs 5,26,254, inputs one bar later Rs 4,77,107.",
    "numbers": {
-    "base": 577187.0,
-    "shifted": 618697.0
+    "base": 526254.0,
+    "shifted": 477107.0
    }
   },
   {
@@ -131,13 +128,13 @@
    "id": "double_slippage",
    "group": "fills",
    "name": "Slippage on every leg",
-   "status": "pass",
-   "detail": "47 trades: Rs 10,892 with the model's slippage (Rs 3,653 of it), Rs 7,239 at double.",
+   "status": "fail",
+   "detail": "54 trades: Rs 1,448 with the model's slippage (Rs 4,143 of it), -Rs 2,695 at double.",
    "numbers": {
-    "net": 10892.0,
-    "slippage": 3653.08905,
-    "net_double": 7238.9109499999995,
-    "trades": 47
+    "net": 1448.0,
+    "slippage": 4143.1013,
+    "net_double": -2695.1013000000003,
+    "trades": 54
    }
   },
   {
@@ -153,10 +150,10 @@
    "group": "fills",
    "name": "Gaps through stops",
    "status": "pass",
-   "detail": "7 overnight stops checked; 2 opened through the stop, and every one was booked at or beyond the open.",
+   "detail": "9 overnight stops checked; 4 opened through the stop, and every one was booked at or beyond the open.",
    "numbers": {
-    "checked": 7,
-    "gapped": 2,
+    "checked": 9,
+    "gapped": 4,
     "booked_better": 0
    }
   },
@@ -164,23 +161,23 @@
    "id": "costs",
    "group": "fills",
    "name": "Costs",
-   "status": "pass",
-   "detail": "47 trades: Rs 10,892 after Rs 3,240 of costs; Rs 9,272 at 1.5x costs, Rs 7,652 at 2x.",
+   "status": "fail",
+   "detail": "54 trades: Rs 1,448 after Rs 3,731 of costs; -Rs 418 at 1.5x costs, -Rs 2,283 at 2x.",
    "numbers": {
-    "net": 10892.0,
-    "costs": 3240.0,
-    "net_15x": 9272.0,
-    "net_2x": 7652.0
+    "net": 1448.0,
+    "costs": 3731.0,
+    "net_15x": -417.5,
+    "net_2x": -2283.0
    }
   },
   {
    "id": "fill_timing",
    "group": "fills",
    "name": "Fill timing",
-   "status": "fail",
-   "detail": "47 trades: 2 fills after 15:27 (first: 2026-09-10 exit at 15:29); signal times not given, so a fill at the signal bar's own price is not checked.",
+   "status": "warn",
+   "detail": "54 trades: 0 fills after 15:27; signal times not given, so a fill at the signal bar's own price is not checked.",
    "numbers": {
-    "late": 2,
+    "late": 0,
     "same_bar": 0
    }
   },
@@ -189,7 +186,7 @@
    "group": "fills",
    "name": "Size against liquidity",
    "status": "warn",
-   "detail": "0 of 47 trades need more margin than the Rs 2,50,000 capital (largest Rs 1,34,008); minute volumes not given, so order size against volume is not checked.",
+   "detail": "0 of 54 trades need more margin than the Rs 2,50,000 capital (largest Rs 1,34,008); minute volumes not given, so order size against volume is not checked.",
    "numbers": {}
   },
   {
@@ -197,9 +194,9 @@
    "group": "fills",
    "name": "Impossible marks",
    "status": "pass",
-   "detail": "3 trades with a maximum loss; 0 marked or closed beyond it (44 without a maximum loss, such as sold options, not checked).",
+   "detail": "2 trades with a maximum loss; 0 marked or closed beyond it (52 without a maximum loss, such as sold options, not checked).",
    "numbers": {
-    "checked": 3,
+    "checked": 2,
     "beyond": 0
    }
   }
