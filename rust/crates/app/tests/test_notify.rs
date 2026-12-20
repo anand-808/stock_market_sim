@@ -77,10 +77,10 @@ fn desk_notify_routes_and_trade_messages() {
 
     let (status, _) = call(&d, "POST", "/data/view", Some(&json!({"simulator": {"action": "place", "key": "long_call", "holding": "intraday"}})));
     assert!(status == 200 && notifier.flush(10.0));
-    assert!(telegram.texts().iter().any(|t| t.contains(" placed: long_call (buying, intraday)")), "{:?}", telegram.texts());
+    assert!(telegram.texts().iter().any(|t| t.contains("placed</b> · long_call") && t.contains("buying · intraday")), "{:?}", telegram.texts());
 
     let (status, _) = call(&d, "POST", "/data/notify", Some(&json!({"action": "test"})));
-    assert!(status == 200 && telegram.texts().last().unwrap().ends_with("test message from the desk. Notifications are working."));
+    assert!(status == 200 && telegram.texts().last().unwrap().contains("Test message: alerts are working"));
 
     let (status, st) = call(&d, "POST", "/data/notify", Some(&json!({"action": "categories", "categories": {"trades": false, "overnight": true}})));
     assert!(status == 200 && st["categories"]["trades"] == false && st["categories"]["overnight"] == true, "{st}");

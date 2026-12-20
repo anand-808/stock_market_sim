@@ -306,12 +306,12 @@ fn test_notifier_categories_cooldown_pacing_and_retries() {
     assert!(n.notify("alerts", "four", None, None).unwrap()); // a fourth inside the same minute waits
     assert_eq!(clock.slept().len(), 1);
     assert!((clock.slept()[0] - 60.0).abs() < 1e-9);
-    assert!(telegram.texts()[0] == "Option selling desk · one" && n.sent() == 5);
+    assert!(telegram.texts()[0] == "one\n<i>Option selling desk</i>" && n.sent() == 5);
     assert!(n.notify("nonsense", "x", None, None).is_err());
 
     telegram.st.lock().fail_next.push((429, json!({"ok": false, "description": "slow down", "parameters": {"retry_after": 3}})));
     assert!(n.notify("trades", "after a retry", None, None).unwrap());
-    assert!(clock.slept().contains(&3.0) && telegram.texts().last().unwrap().ends_with("after a retry"));
+    assert!(clock.slept().contains(&3.5) && telegram.texts().last().unwrap().starts_with("after a retry"));
     telegram.st.lock().fail_next.push((400, json!({"ok": false, "description": "Bad Request: chat not found"})));
     n.notify("trades", "bad chat", None, None).unwrap();
     assert!(n.failed() == 1 && n.status()["last_error"].as_str().unwrap().contains("chat not found"));
@@ -340,7 +340,7 @@ fn test_background_notifier_sends_and_drops_when_full() {
         n.notify("trades", &format!("message {i}"), None, None).unwrap();
     }
     assert!(n.flush(10.0));
-    assert_eq!(telegram.texts(), (0..5).map(|i| format!("Option selling desk · message {i}")).collect::<Vec<_>>());
+    assert_eq!(telegram.texts(), (0..5).map(|i| format!("message {i}\n<i>Option selling desk</i>")).collect::<Vec<_>>());
     n.close(5.0);
 
     let slow = TelegramClient::with_transport(&token, BASE, 1.0, Arc::new(Unreachable(0.2))).unwrap();
@@ -359,17 +359,20 @@ fn test_journal_records_become_messages() {
                    "net_premium": -1234.5, "sl": -600.0, "target": "inf"}});
     let (cat, text, key) = describe(&place).unwrap();
     assert!(cat == "trades" && key.as_deref() == Some("place-R0001"));
-    assert_eq!(text, "10:00 trade R0001 placed: long_call (buying, intraday). Net premium -1,234, SL -600, target none.");
+    assert_eq!(
+        text,
+        "📥 <b>Trade R0001 placed</b> · long_call\nbuying · intraday · Nifty 50\nPremium −₹1,234 · SL −₹600 · Target none\n<i>10:00</i>"
+    );
     let exit = json!({"ts": "2026-12-09T11:30:00+05:30", "trade_id": "R0001", "action": "exit",
         "detail": {"reason": "time_stop", "gd": 1520.0}});
-    assert_eq!(describe(&exit).unwrap().1, "11:30 trade R0001 exited (time_stop): P and L +1,520.");
+    assert_eq!(describe(&exit).unwrap().1, "🟢 <b>+₹1,520</b> · Trade R0001 closed\ntime stop\nNifty 50\n<i>11:30</i>");
     let news = json!({"ts": "2026-12-09T11:31:00+05:30", "trade_id": null, "action": "news_alert",
-        "detail": {"headline": "Shares slide", "topic": "market", "importance": 3,
+        "detail": {"headline": "Shares slide & <fall>", "topic": "market", "importance": 3,
                    "paused_until": "2026-12-09T13:31:00+05:30", "actions": [{"trade_id": "R0002"}]}});
     let d = describe(&news).unwrap();
     assert_eq!(
         (d.0.as_str(), d.1.as_str()),
-        ("news", "11:31 news alert: Shares slide (market, importance 3). New trades paused until 13:31; 1 trade(s) acted on.")
+        ("news", "📰 <b>New trades paused until 13:31</b>\nShares slide &amp; &lt;fall&gt;\nmarket · importance 3 · 1 trade(s) acted on\n<i>11:31</i>")
     );
     let gen = |payoff: &str, extra: Value| {
         let mut detail = json!({"payoff": payoff});
@@ -380,20 +383,23 @@ fn test_journal_records_become_messages() {
     };
     let shut = gen("shutdown", json!({"reason": "by hand", "exited": ["R1", "R2"]}));
     assert_eq!(describe(&shut).unwrap().0, "generator");
-    assert!(describe(&shut).unwrap().1.contains("2 open trade(s) exited"));
+    assert_eq!(
+        describe(&shut).unwrap().1,
+        "🛑 <b>Kill switch: trading stopped</b>\n2 open trade(s) exited · by hand\nNo new trades until you resume.\n<i>12:00</i>"
+    );
     assert!(describe(&gen("daily_loss_limit", json!({"day_gd": -10500, "limit": 10000, "exited": []})))
         .unwrap()
         .1
-        .contains("daily loss limit reached (P and L -10,500, limit 10,000)"));
-    assert!(describe(&gen("proposed", json!({"top": [{"label": "fwd", "score": 0.42}]}))).unwrap().1.contains("top fwd (score 0.42)"));
+        .starts_with("🛑 <b>Daily loss limit hit: −₹10,500</b>\nLimit ₹10,000 · 0 open trade(s) exited"));
+    assert!(describe(&gen("proposed", json!({"top": [{"label": "fwd", "score": 0.42}]}))).unwrap().1.contains("Top pick: fwd · score 0.42"));
     assert_eq!(describe(&gen("refused", json!({"reasons": ["cool-off"]}))).unwrap().0, "limits");
     assert!(describe(&gen("placed", json!({}))).is_none() && describe(&gen("skip", json!({}))).is_none());
     let sl = json!({"ts": "2026-12-09T12:05:00+05:30", "trade_id": "R3", "action": "sl",
         "detail": {"old": -800, "new": 0, "reason": "trail"}});
-    assert_eq!(describe(&sl), Some(("sl_moves".into(), "12:05 trade R3: SL -800 -> 0 (trail).".into(), None)));
+    assert_eq!(describe(&sl), Some(("sl_moves".into(), "✏️ <b>SL moved</b> · Trade R3\n−₹800 → ₹0 · trail\n<i>12:05</i>".into(), None)));
     let refused = json!({"ts": "2026-12-09T12:06:00+05:30", "trade_id": null, "action": "refused",
         "detail": {"strategy": "long_call", "reasons": ["weekly premium cap", "cool-off"]}});
-    assert_eq!(describe(&refused).unwrap().1, "12:06 order refused: long_call: weekly premium cap; cool-off");
+    assert_eq!(describe(&refused).unwrap().1, "🚫 <b>Order refused</b> · long_call\n• weekly premium cap\n• cool-off\n<i>12:06</i>");
     assert!(describe(&json!({"action": "mode", "detail": {}})).is_none());
 }
 
@@ -406,5 +412,31 @@ fn test_journal_listener_sends_wanted_records() {
     let listen = journal_listener(n.clone());
     listen(&json!({"ts": "2026-12-09T12:05:00+05:30", "trade_id": "R3", "action": "sl", "detail": {"old": 1, "new": 2}}));
     listen(&json!({"ts": "2026-12-09T12:06:00+05:30", "trade_id": "R3", "action": "exit", "detail": {"reason": "x", "gd": -5}}));
-    assert_eq!(telegram.texts(), vec!["Option selling desk · 12:06 trade R3 exited (x): P and L -5.".to_string()]);
+    assert_eq!(telegram.texts(), vec!["🔴 <b>−₹5</b> · Trade R3 closed\nx\nNifty 50\n<i>12:06 · Option selling desk</i>".to_string()]);
+}
+
+#[test]
+fn test_bad_formatting_is_sent_as_plain_text_and_long_messages_in_pieces() {
+    let token = made_up_token();
+    let telegram = FakeTelegram::new(&token);
+    let clock = Clock::default();
+    let opts = NotifierOptions { sync: true, prefix: String::new(), clock: clock.clock_fn(), sleep: clock.sleep_fn(), ..Default::default() };
+    let n = Notifier::new(client(&telegram, &token), "55", Some(&["trades"]), opts).unwrap();
+    telegram.st.lock().fail_next.push((400, json!({"ok": false, "description": "Bad Request: can't parse entities: Unsupported start tag"})));
+    assert!(n.notify("trades", "🟢 <b>+₹5 &amp; more</b> <x", None, None).unwrap());
+    assert_eq!(telegram.texts().last().unwrap(), "🟢 +₹5 & more ");
+    assert!(n.sent() == 1 && n.failed() == 0);
+    let long: Vec<String> = (0..400).map(|k| format!("line {k:04} with some words")).collect();
+    assert!(n.notify("trades", &long.join("\n"), None, None).unwrap());
+    let texts = telegram.texts();
+    assert!(texts.len() >= 4 && texts[1..].iter().all(|t| t.chars().count() <= misc::notify::MAX_TEXT));
+    assert_eq!(texts[1..].join("\n"), long.join("\n"));
+    // a network outage longer than a few seconds is ridden out
+    for _ in 0..6 {
+        telegram.st.lock().fail_next.push((502, json!({"ok": false, "description": "Bad Gateway"})));
+    }
+    assert!(n.notify("trades", "after an outage", None, None).unwrap());
+    assert_eq!(telegram.texts().last().unwrap(), "after an outage");
+    assert_eq!(n.failed(), 0);
+    assert!(clock.slept().iter().sum::<f64>() >= 31.0);
 }

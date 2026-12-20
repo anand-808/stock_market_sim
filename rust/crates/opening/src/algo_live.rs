@@ -2962,3 +2962,37 @@ pub fn exit_check(
     let ctx = Ctx::new(now, None, None, 0, spot, quote, None, frame, est, clock, None, &[], &[], holidays, cfg, &[]);
     sims_.check_exits(&ctx)
 }
+
+// ---- Telegram alerts of the profile books -------------------------------------------------------------------
+
+/// A profile trade in a few words for its alert: (what it is, its legs), e.g. ("Credit spread",
+/// "Sell 2 × 24500 CE @ ₹112.50 · Buy 2 × 24700 CE @ ₹61.00"), with the index's option symbol.
+pub fn alert_trade(r: &Row) -> (String, String) {
+    let name = inst_name(rs(r, "name"));
+    let sym = dcore::underlyings::active().fo_symbol;
+    let lot = dcore::underlyings::active().lot.max(1) as f64;
+    let legs = LiveSims::parse_legs(r).unwrap_or_default();
+    let parts: Vec<String> = legs
+        .iter()
+        .map(|g| {
+            let q = gf(g, "q");
+            let lots = (q.abs() / lot).round().max(1.0) as i64;
+            let px = gf(g, "in");
+            let at = if px.is_finite() { format!(" @ {}", dcore::tgfmt::price(px)) } else { String::new() };
+            format!(
+                "{} {lots} × {sym} {} {}{at}",
+                if q > 0.0 { "Buy" } else { "Sell" },
+                gf(g, "x") as i64,
+                g.get("k").and_then(|v| v.as_str()).unwrap_or("")
+            )
+        })
+        .collect();
+    (name, parts.join(" · "))
+}
+
+impl LiveSims {
+    /// A profile's name from its id ("Profile 2"); the id itself when unknown.
+    pub fn sim_name(&self, id: &str) -> String {
+        self.sims.iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_else(|| id.to_string())
+    }
+}

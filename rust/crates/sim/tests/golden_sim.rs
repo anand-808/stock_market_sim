@@ -619,7 +619,21 @@ fn golden_exit_guard_steps() {
         steps.push(Value::Object(step));
     }
     mine.insert("guard_steps".into(), Value::Array(steps));
-    let sent: Vec<Value> = rec.0.lock().iter().map(|(a, b)| json!([a, b])).collect();
+    // the alert texts are the desk's own Telegram layout now; each must name its trade and the result, and the
+    // rest of the record (what was sent, how many, in which category) still matches Python's
+    let py_sent = g["guard_sent"].as_array().unwrap();
+    let got = rec.0.lock().clone();
+    assert_eq!(got.len(), py_sent.len());
+    let sent: Vec<Value> = got
+        .iter()
+        .zip(py_sent)
+        .map(|((a, b), py)| {
+            let py_text = py[1].as_str().unwrap();
+            let tid = py_text.split_whitespace().nth(3).unwrap();
+            assert!(b.contains(&format!("SimLab {tid} exited by the exit guard")) && b.ends_with("<i>Exit guard</i>"), "{b}");
+            json!([a, py_text])
+        })
+        .collect();
     mine.insert("guard_sent".into(), Value::Array(sent));
     mine.insert("guard_rows".into(), db_rows(&conn));
     mine.insert("guard_watching".into(), eg::ints_json(&eg::guard_watching(&conn, eg::GUARD_FRESH_SECONDS, WALL).unwrap()));

@@ -13,6 +13,7 @@ pub mod num;
 pub mod private_files;
 pub mod pyjson;
 pub mod pyrand;
+pub mod tgfmt;
 pub mod trained;
 pub mod underlyings;
 mod ziggurat;

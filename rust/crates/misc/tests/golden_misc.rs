@@ -97,9 +97,12 @@ impl notify::Transport for Silent {
 #[test]
 fn notify_messages_payloads_and_files() {
     let g = &golden()["notify"];
+    // the message texts are the Rust desk's own Telegram layout now (HTML, key fact first): the category and the
+    // dedupe key still match Python's, and a record Python does not send is not sent
     for case in g["describe"].as_array().unwrap() {
-        let got = notify::describe(&case[0]).map(|(c, t, k)| json!([c, t, k]));
-        assert_eq!(got.unwrap_or(Value::Null), case[1], "{}", case[0]);
+        let got = notify::describe(&case[0]).map(|(c, _t, k)| json!([c, k]));
+        let want = if case[1].is_null() { Value::Null } else { json!([case[1][0], case[1][2]]) };
+        assert_eq!(got.unwrap_or(Value::Null), want, "{}", case[0]);
     }
     for case in g["n"].as_array().unwrap() {
         assert_eq!(notify::fmt_n(Some(&case[0]), case[1].as_str().unwrap()), case[2].as_str().unwrap(), "{}", case[0]);
@@ -110,7 +113,12 @@ fn notify_messages_payloads_and_files() {
     client.get_updates(Some(12), 25).unwrap();
     let bodies = rec.0.lock().unwrap().clone();
     let want: Vec<String> = g["payloads"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
-    assert_eq!(bodies, want);
+    // sendMessage now names Telegram's HTML mode; otherwise the same bytes as Python's
+    let with_mode: Value = serde_json::from_str(&bodies[0]).unwrap();
+    let mut py: Value = serde_json::from_str(&want[0]).unwrap();
+    py["parse_mode"] = json!("HTML");
+    assert_eq!(with_mode, py);
+    assert_eq!(bodies[1..], want[1..]);
     let dir = std::env::temp_dir().join(format!("misc-golden-tg-{}", std::process::id()));
     let path = dir.join("telegram.json");
     notify::save_telegram("123:ABC", "-100987654321", Some(&path), Some(&HashMap::new()), Some(&["trades", "news", "algo"])).unwrap();

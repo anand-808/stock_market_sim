@@ -206,7 +206,7 @@ fn stale_bars_alert_once_a_day() {
     assert!(desk.told.lock().is_empty());
     auto.watch_stale(&desk, &at(9, 47), Some("2026-12-14T09:39")); // 5 minutes stale
     assert_eq!(desk.told.lock().len(), 1);
-    assert!(desk.told.lock()[0].1.contains("no fresh Nifty minute bar"));
+    assert!(desk.told.lock()[0].1.starts_with("⚠️ <b>Algo paused: no fresh Nifty 50 bars for 5 min</b>"), "{}", desk.told.lock()[0].1);
     for m in 48..59 {
         auto.watch_stale(&desk, &at(9, m), None);
     }
@@ -267,4 +267,47 @@ fn switched_off_loop_still_reads_the_bars_for_the_live_books() {
     assert_eq!(lines[0], "Profile simulators (paper):");
     assert_eq!(lines[1], "Profile 1: 0 opened today, today Rs +0, open 0 (Rs +0), total Rs +0");
     assert_eq!(lines.len(), 1 + opening::algo_live::sims().len());
+}
+
+#[test]
+fn day_report_covers_every_index_with_the_total_first() {
+    use opening::algo_auto::{day_report_text, IndexDay};
+    let lo = 1_000;
+    let nifty = IndexDay::from_view(
+        "Nifty 50",
+        &json!({"book": {"trades": 2, "net": 2800, "wins": 1, "by_source": {}}, "shadow": {"trades": 5, "net": 1900, "wins": 3}, "open": 0}),
+        &json!({"sims": [
+            {"name": "Profile 1", "today": 800, "open": 1, "open_pnl": 450, "closed": [{"exit_ts": 2000}, {"exit_ts": 10}]},
+            {"name": "Profile 2", "today": 0, "open": 0, "open_pnl": 0, "closed": []}
+        ]}),
+        lo,
+    );
+    let bank = IndexDay::from_view(
+        "Bank Nifty",
+        &json!({"book": {"trades": 1, "net": -600, "wins": 0}, "shadow": {"trades": 0, "net": 0}, "open": 0}),
+        &json!({"sims": [{"name": "Profile 1", "today": -300, "open": 0, "open_pnl": 0, "closed": [{"exit_ts": 1500}]}]}),
+        lo,
+    );
+    let sensex = IndexDay::missing("Sensex", "its desk did not answer (connection refused)");
+    assert_eq!(nifty.net(), 3600.0);
+    assert_eq!(nifty.trades(), 3);
+    let text = day_report_text(&[nifty, bank, sensex], "Mon 21 Dec");
+    let want = "🟢 <b>Today +₹2,700</b> · 5 trades\n\
+Algo book +₹2,200 · 3 trades, 1 won\n\
+Profiles +₹500 · 2 trades\n\
+Held overnight: 1 position · open P&amp;L +₹450\n\
+\n\
+<b>By index</b>\n\
+🟢 Nifty 50 <b>+₹3,600</b> · 3 trades · 1 open\n\
+🔴 Bank Nifty <b>−₹900</b> · 2 trades\n\
+⚠️ Sensex: its desk did not answer (connection refused)\n\
+\n\
+<b>Profiles</b>\n\
+🟢 Profile 1 <b>+₹500</b> · 2 trades · 1 open\n\
+\n\
+<i>Shadow, not traded: 5 trades · +₹1,900</i>\n\
+<i>Day report · Mon 21 Dec · all paper</i>";
+    assert_eq!(text, want);
+    let quiet = day_report_text(&[IndexDay::from_view("Nifty 50", &json!({"book": {"trades": 0, "net": 0}}), &json!({"sims": []}), lo)], "Tue 22 Dec");
+    assert!(quiet.starts_with("📊 <b>No trades closed today</b>\nAlgo book ₹0 · 0 trades"), "{quiet}");
 }

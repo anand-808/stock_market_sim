@@ -7,6 +7,7 @@
 //! HTTP goes through a [`Transport`] (ureq by default) so tests can use a fake.
 
 use crate::util::{self, Env};
+use dcore::tgfmt as tg;
 use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -415,7 +416,18 @@ impl TelegramClient {
         self.call("getMe", None, None)
     }
 
+    /// One message in Telegram's HTML mode (see `dcore::tgfmt`); cut at [`MAX_TEXT`] characters.
     pub fn send_message(&self, chat_id: &str, text: &str) -> Result<Value, TelegramError> {
+        let cut: String = text.chars().take(MAX_TEXT).collect();
+        self.call(
+            "sendMessage",
+            Some(&json!({"chat_id": chat_id, "text": cut, "parse_mode": "HTML", "disable_web_page_preview": true})),
+            None,
+        )
+    }
+
+    /// One message as plain text (no parse mode): the resend of a message Telegram could not parse.
+    pub fn send_plain(&self, chat_id: &str, text: &str) -> Result<Value, TelegramError> {
         let cut: String = text.chars().take(MAX_TEXT).collect();
         self.call("sendMessage", Some(&json!({"chat_id": chat_id, "text": cut, "disable_web_page_preview": true})), None)
     }
@@ -505,7 +517,9 @@ impl Default for NotifierOptions {
             cooldown_seconds: 60.0,
             per_minute: 20,
             queue_size: 200,
-            retries: 3,
+            // a Telegram or network outage of up to about two and a half minutes is ridden out (1, 2, 4, 8, 16,
+            // then 30 s between tries); a "retry after" from Telegram is waited out as asked
+            retries: 8,
             sync: false,
             clock: Arc::new(dcore::clock::monotonic),
             sleep: Arc::new(|s: f64| std::thread::sleep(Duration::from_secs_f64(s.max(0.0)))),
@@ -671,6 +685,12 @@ impl Notifier {
                     return Ok(false);
                 }
             }
+            // a full queue drops this message, so it is not remembered as sent (the next try is not a repeat)
+            if !inner.opts.sync && inner.opts.queue_size > 0 && inner.queue.lock().items.len() >= inner.opts.queue_size {
+                st.dropped += 1;
+                log::warn!("telegram queue full: message dropped ({category})");
+                return Ok(false);
+            }
             st.seq += 1;
             let seq = st.seq;
             match st.recent.get_mut(key) {
@@ -778,12 +798,9 @@ impl Drop for Notifier {
 }
 
 impl Inner {
+    /// The sender's name (the desk and its index) in the message's footer.
     fn prefixed(&self, text: &str) -> String {
-        if self.opts.prefix.is_empty() {
-            text.to_string()
-        } else {
-            format!("{} · {}", self.opts.prefix, text)
-        }
+        dcore::tgfmt::with_sender(text, &self.opts.prefix)
     }
 
     fn pace(&self) {
@@ -804,21 +821,53 @@ impl Inner {
         }
     }
 
+    /// Sends a message (in pieces of at most [`MAX_TEXT`] characters, cut at line breaks); true when every piece
+    /// went out.
     fn deliver(&self, message: &str) -> bool {
+        let mut all = true;
+        for piece in dcore::tgfmt::split_lines(message, MAX_TEXT) {
+            all &= self.deliver_one(&piece);
+        }
+        all
+    }
+
+    /// Whether Telegram refused the message's HTML (a formatting fault, not a delivery one).
+    fn is_parse_error(err: &TelegramError) -> bool {
+        err.status == Some(400) && {
+            let m = err.message.to_ascii_lowercase();
+            m.contains("parse") || m.contains("entit") || m.contains("tag")
+        }
+    }
+
+    fn deliver_one(&self, message: &str) -> bool {
         let retries = self.opts.retries;
-        for attempt in 0..=retries {
+        let mut plain = false;
+        let mut attempt = 0u32;
+        loop {
             self.pace();
-            match self.client.send_message(&self.chat_id, message) {
+            let sent = if plain {
+                self.client.send_plain(&self.chat_id, &dcore::tgfmt::to_plain(message))
+            } else {
+                self.client.send_message(&self.chat_id, message)
+            };
+            match sent {
                 Err(err) => {
                     self.state.lock().last_error = Some(err.message.clone());
+                    if !plain && Self::is_parse_error(&err) {
+                        // never lose an alert to a formatting fault: send it again as plain text, at once
+                        log::warn!("telegram could not read a message's formatting ({}); sending it as plain text", err.message);
+                        plain = true;
+                        continue;
+                    }
                     let retryable = err.retry_after.is_some() || err.status.is_none_or(|s| s >= 500);
                     if attempt >= retries || !retryable {
                         break;
                     }
                     let wait = match err.retry_after {
-                        Some(r) => dcore::num::py_min(r, 60.0),
-                        None => 2.0f64.powi(attempt as i32),
+                        Some(r) => dcore::num::py_min(r + 0.5, 60.0),
+                        None => dcore::num::py_min(2.0f64.powi(attempt as i32), 30.0),
                     };
+                    attempt += 1;
                     (self.opts.sleep)(wait);
                     continue;
                 }
@@ -833,7 +882,8 @@ impl Inner {
         }
         let mut st = self.state.lock();
         st.failed += 1;
-        log::warn!("telegram message not sent: {}", st.last_error.as_deref().unwrap_or("None"));
+        let head: String = dcore::tgfmt::to_plain(message).lines().next().unwrap_or("").chars().take(80).collect();
+        log::warn!("telegram message not sent ({head}): {}", st.last_error.as_deref().unwrap_or("None"));
         false
     }
 
@@ -890,10 +940,6 @@ pub fn hhmm(iso: Option<&Value>) -> String {
     }
 }
 
-fn get<'a>(d: &'a Value, k: &str) -> Option<&'a Value> {
-    d.get(k)
-}
-
 fn s(d: &Value, k: &str) -> String {
     util::py_str(d.get(k).unwrap_or(&Value::Null))
 }
@@ -902,51 +948,78 @@ fn len_or_empty(d: &Value, k: &str) -> usize {
     d.get(k).filter(|v| dcore::pyjson::truthy(v)).map(util::py_len).unwrap_or(0)
 }
 
-fn reasons_text(d: &Value) -> String {
-    let joined = match d.get("reasons").filter(|v| dcore::pyjson::truthy(v)) {
-        Some(Value::Array(a)) => a.iter().map(util::py_str).collect::<Vec<_>>().join("; "),
-        Some(Value::String(t)) => t.chars().map(|c| c.to_string()).collect::<Vec<_>>().join("; "),
-        Some(Value::Object(m)) => m.keys().cloned().collect::<Vec<_>>().join("; "),
-        _ => String::new(),
-    };
-    if joined.is_empty() {
-        "no reason given".into()
-    } else {
-        joined
+/// A number of a record, None when it is not one (or NaN).
+fn num(d: &Value, k: &str) -> Option<f64> {
+    d.get(k).and_then(util::py_float).filter(|x| !x.is_nan())
+}
+
+fn rs_of(d: &Value, k: &str) -> String {
+    match num(d, k) {
+        Some(x) if x.is_infinite() => "none".into(),
+        Some(x) => tg::rs(x),
+        None => "–".into(),
     }
 }
 
-/// `GENERATOR_TEXT[payoff](d)`; None for a payoff that is not sent.
+/// The record's reasons as a bullet list (HTML).
+fn reason_lines(d: &Value) -> Vec<String> {
+    let items: Vec<String> = match d.get("reasons").filter(|v| dcore::pyjson::truthy(v)) {
+        Some(Value::Array(a)) => a.iter().map(util::py_str).collect(),
+        Some(Value::String(t)) => vec![t.clone()],
+        Some(Value::Object(m)) => m.keys().cloned().collect(),
+        _ => vec![],
+    };
+    if items.is_empty() {
+        return vec!["• no reason given".into()];
+    }
+    items.iter().take(6).map(|r| format!("• {}", tg::esc(r))).collect()
+}
+
+fn trade_name(id: &str) -> String {
+    if id.is_empty() || id == "None" {
+        "Trade".into()
+    } else {
+        format!("Trade {id}")
+    }
+}
+
+/// The index the desk trades (Nifty desks leave it out: the footer names the desk).
+fn index_label() -> &'static str {
+    dcore::underlyings::active().label
+}
+
+/// `GENERATOR_TEXT[payoff](d)` as an HTML card; None for a payoff that is not sent.
 pub fn generator_text(payoff: &str, d: &Value) -> Option<String> {
+    let exited = len_or_empty(d, "exited");
     Some(match payoff {
-        "shutdown" => format!(
-            "trade generator: kill switch ({}); {} open trade(s) exited, no new trades until resumed.",
-            d.get("reason").map(util::py_str).unwrap_or_else(|| "by hand".into()),
-            len_or_empty(d, "exited")
-        ),
-        "resume" => "trade generator resumed.".into(),
-        "daily_loss_limit" => format!(
-            "trade generator: daily loss limit reached (P and L {}, limit {}); {} open trade(s) exited, no new trades today.",
-            fmt_n(get(d, "day_gd"), ",.0f"),
-            fmt_n(get(d, "limit"), ",.0f"),
-            len_or_empty(d, "exited")
-        ),
+        "shutdown" => tg::Card::new("🛑", &tg::b("Kill switch: trading stopped"))
+            .text(&format!(
+                "{exited} open trade(s) exited · {}",
+                d.get("reason").filter(|v| dcore::pyjson::truthy(v)).map(util::py_str).unwrap_or_else(|| "by hand".into())
+            ))
+            .text("No new trades until you resume.")
+            .html(),
+        "resume" => tg::Card::new("▶️", &tg::b("Trade generator resumed")).text("New trades are allowed again.").html(),
+        "daily_loss_limit" => tg::Card::new("🛑", &tg::b(&format!("Daily loss limit hit: {}", num(d, "day_gd").map(tg::rs_signed).unwrap_or_else(|| "–".into()))))
+            .text(&format!("Limit {} · {exited} open trade(s) exited", rs_of(d, "limit")))
+            .text("No new trades today.")
+            .html(),
         "proposed" => {
             let top = d.get("top").filter(|v| dcore::pyjson::truthy(v)).and_then(|t| t.get(0));
-            let extra = match top {
-                Some(t) => format!("; top {} (score {})", s(t, "label"), fmt_n(t.get("score"), ".2f")),
-                None => String::new(),
-            };
-            format!("trade generator: proposals ready{extra}.")
+            let mut c = tg::Card::new("💡", &tg::b("New trade proposals ready"));
+            if let Some(t) = top {
+                c = c.text(&format!("Top pick: {} · score {}", s(t, "label"), fmt_n(t.get("score"), ".2f")));
+            }
+            c.text("Open the desk to review them.").html()
         }
         _ => return None,
     })
 }
 
-/// One message to send: category, text and the dedupe key.
+/// One message to send: category, text (HTML) and the dedupe key.
 pub type Described = (String, String, Option<String>);
 
-/// (category, text, dedupe key) for a simulator journal record, or None when it is not sent.
+/// (category, HTML text, dedupe key) for a simulator journal record, or None when it is not sent.
 pub fn describe(record: &Value) -> Option<Described> {
     let action = record.get("action").and_then(Value::as_str).unwrap_or("");
     let trade_id = s(record, "trade_id");
@@ -956,39 +1029,53 @@ pub fn describe(record: &Value) -> Option<Described> {
         _ => &empty,
     };
     let at = hhmm(record.get("ts"));
-    let n = |k: &str, spec: &str| fmt_n(get(d, k), spec);
-    let out = |cat: &str, text: String, key: Option<String>| Some((cat.to_string(), text, key));
+    let at = if at == "?" { String::new() } else { at };
+    let tname = trade_name(&trade_id);
+    let out = |cat: &str, card: tg::Card, key: Option<String>| Some((cat.to_string(), card.foot(&at).html(), key));
+    let move_line = |unit_rs: bool| {
+        let f = |k: &str| match num(d, k) {
+            Some(x) if unit_rs => tg::rs(x),
+            Some(x) => tg::level(x),
+            None => "–".into(),
+        };
+        format!("{} → {}", f("old"), f("new"))
+    };
     match action {
         "place" => out(
             "trades",
-            format!(
-                "{at} trade {trade_id} placed: {} ({}, {}). Net premium {}, SL {}, target {}.",
-                s(d, "strategy"),
-                s(d, "family"),
-                s(d, "holding"),
-                n("net_premium", ",.0f"),
-                n("sl", ",.0f"),
-                n("target", ",.0f")
-            ),
+            tg::Card::new("📥", &format!("{} · {}", tg::b(&format!("{tname} placed")), tg::esc(&s(d, "strategy"))))
+                .text(&format!("{} · {} · {}", s(d, "family"), s(d, "holding"), index_label()))
+                .text(&format!("Premium {} · SL {} · Target {}", rs_of(d, "net_premium"), rs_of(d, "sl"), rs_of(d, "target"))),
             Some(format!("place-{trade_id}")),
         ),
-        "exit" => out(
-            "trades",
-            format!("{at} trade {trade_id} exited ({}): P and L {}.", s(d, "reason"), n("gd", "+,.0f")),
-            Some(format!("exit-{trade_id}")),
+        "exit" => {
+            let gd = num(d, "gd").unwrap_or(f64::NAN);
+            out(
+                "trades",
+                tg::Card::new(tg::dot(gd), &format!("{} · {tname} closed", tg::b(&tg::rs_signed(gd))))
+                    .text(&tg::reason_words(&s(d, "reason")))
+                    .text(index_label()),
+                Some(format!("exit-{trade_id}")),
+            )
+        }
+        "alert" => out("alerts", tg::Card::new("⚠️", &tg::b(&format!("{tname} needs a look"))).text(&s(d, "reason")), None),
+        "safe_exit_armed" => out(
+            "alerts",
+            tg::Card::new("🛡️", &format!("{} · {tname}", tg::b("Safe Exit armed")))
+                .text(&format!("It exits if the P&L falls back; armed at {}", num(d, "gd").map(tg::rs_signed).unwrap_or_else(|| "–".into()))),
+            None,
         ),
-        "alert" => out("alerts", format!("{at} trade {trade_id} alert: {}", s(d, "reason")), None),
-        "safe_exit_armed" => out("alerts", format!("{at} trade {trade_id}: safe Exit armed at P and L {}.", n("gd", "+,.0f")), None),
         "underlying_sl" => out(
             "alerts",
-            format!("{at} trade {trade_id}: underlying SL {} -> {} ({}).", n("old", ",.0f"), n("new", ",.0f"), s(d, "reason")),
+            tg::Card::new("✏️", &format!("{} · {tname}", tg::b("Underlying SL moved")))
+                .text(&format!("{} · {}", move_line(false), s(d, "reason"))),
             None,
         ),
         "sl" | "target" => {
-            let name = if action == "sl" { "SL" } else { "target" };
+            let name = if action == "sl" { "SL moved" } else { "Target moved" };
             out(
                 "sl_moves",
-                format!("{at} trade {trade_id}: {name} {} -> {} ({}).", n("old", ",.0f"), n("new", ",.0f"), s(d, "reason")),
+                tg::Card::new("✏️", &format!("{} · {tname}", tg::b(name))).text(&format!("{} · {}", move_line(true), s(d, "reason"))),
                 None,
             )
         }
@@ -997,30 +1084,44 @@ pub fn describe(record: &Value) -> Option<Described> {
                 .iter()
                 .find_map(|k| d.get(*k).filter(|v| dcore::pyjson::truthy(v)).map(util::py_str))
                 .unwrap_or_default();
-            let text = format!("{at} trade {trade_id}: {action} {why}");
-            out("sl_moves", format!("{}.", util::py_rstrip(&text)), None)
+            let what = match action {
+                "book" => "Profit booked",
+                "milestone" => "Milestone reached",
+                "hedge" => "Hedge added",
+                _ => "Trade abandoned",
+            };
+            out("sl_moves", tg::Card::new("✏️", &format!("{} · {tname}", tg::b(what))).text(&why), None)
         }
-        "refused" => out("limits", format!("{at} order refused: {}: {}", s(d, "strategy"), reasons_text(d)), None),
+        "refused" => {
+            let mut c = tg::Card::new("🚫", &format!("{} · {}", tg::b("Order refused"), tg::esc(&s(d, "strategy"))));
+            for l in reason_lines(d) {
+                c = c.line(l);
+            }
+            out("limits", c, None)
+        }
         "news_alert" => out(
             "news",
-            format!(
-                "{at} news alert: {} ({}, importance {}). New trades paused until {}; {} trade(s) acted on.",
-                s(d, "headline"),
-                s(d, "topic"),
-                s(d, "importance"),
-                hhmm(d.get("paused_until")),
-                len_or_empty(d, "actions")
-            ),
+            tg::Card::new("📰", &tg::b(&format!("New trades paused until {}", hhmm(d.get("paused_until")))))
+                .text(&s(d, "headline"))
+                .text(&format!("{} · importance {} · {} trade(s) acted on", s(d, "topic"), s(d, "importance"), len_or_empty(d, "actions"))),
             Some(format!("news-{}", s(d, "headline"))),
         ),
-        "overnight_plan" => out("overnight", format!("{at} trade {trade_id} overnight plan: {} ({}).", s(d, "plan"), s(d, "reason")), None),
+        "overnight_plan" => out(
+            "overnight",
+            tg::Card::new("🌙", &format!("{} · {tname}", tg::b("Overnight plan"))).text(&format!("{} · {}", s(d, "plan"), s(d, "reason"))),
+            None,
+        ),
         "generator" => {
             let payoff = d.get("payoff").and_then(Value::as_str).unwrap_or("");
             if payoff == "refused" {
-                return out("limits", format!("{at} trade generator refused by the risk limits: {}", reasons_text(d)), None);
+                let mut c = tg::Card::new("🚫", &tg::b("Trade generator blocked by the risk limits"));
+                for l in reason_lines(d) {
+                    c = c.line(l);
+                }
+                return out("limits", c, None);
             }
             let text = generator_text(payoff, d)?;
-            out("generator", format!("{at} {text}"), None)
+            Some(("generator".to_string(), if at.is_empty() { text } else { tg::with_sender(&text, &at) }, None))
         }
         _ => None,
     }

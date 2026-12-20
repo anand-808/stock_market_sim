@@ -239,6 +239,11 @@ pub struct DeskState {
     pub(crate) notify_transport: Mutex<Option<Arc<dyn misc::notify::Transport>>>,
     pub(crate) notify_default_file: Mutex<Option<PathBuf>>,
     pub(crate) notify_listening: std::sync::atomic::AtomicBool,
+    /// When the Telegram settings file was last looked at, and its modified time then (an index engine picks up
+    /// the categories chosen on the Nifty desk's Settings this way).
+    pub(crate) notify_file_seen: Mutex<(Option<std::time::Instant>, Option<std::time::SystemTime>)>,
+    /// The other indices' engines behind this desk (the day's report reads their Algo data).
+    pub hosted: Mutex<Option<Arc<server::hosted::HostedDesks>>>,
     pub(crate) track_replay: Arc<Mutex<Value>>,
     pub(crate) track_stop: Arc<AtomicBool>,
     pub(crate) background: AtomicBool,
@@ -379,6 +384,8 @@ impl DeskState {
             notify_transport: Mutex::new(None),
             notify_default_file: Mutex::new(None),
             notify_listening: std::sync::atomic::AtomicBool::new(false),
+            notify_file_seen: Mutex::new((None, None)),
+            hosted: Mutex::new(None),
             track_replay: Arc::new(Mutex::new(json!({"state": "idle", "done": 0, "total": 0, "written": 0}))),
             track_stop: Arc::new(AtomicBool::new(false)),
             background: AtomicBool::new(false),
@@ -490,9 +497,45 @@ impl DeskState {
         *self.notify_transport.lock() = transport;
     }
 
+    /// Whether this desk is an index engine behind the Nifty desk.
+    pub fn is_engine() -> bool {
+        std::env::var("OPTIONSELLING_INTERNAL_KEY").is_ok_and(|k| !k.trim().is_empty())
+    }
+
+    /// Takes up a change of the categories in the Telegram settings file (at most once a minute).
+    fn refresh_categories(&self, n: &Notifier) {
+        let Some(file) = self.notify_settings_file.lock().clone() else { return };
+        {
+            let mut seen = self.notify_file_seen.lock();
+            if seen.0.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) {
+                return;
+            }
+            seen.0 = Some(std::time::Instant::now());
+            let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+            if modified.is_none() || modified == seen.1 {
+                return;
+            }
+            let first = seen.1.is_none();
+            seen.1 = modified;
+            if first {
+                return; // as loaded at start
+            }
+        }
+        if let Ok(Some(tg)) = misc::notify::load_telegram(Some(&file), None) {
+            let chosen: Vec<(String, bool)> =
+                misc::notify::CATEGORIES.iter().map(|(c, _)| (c.to_string(), tg.categories.contains(*c))).collect();
+            let _ = n.set_categories(&chosen);
+        }
+    }
+
     pub fn notify_text(&self, category: &str, text: &str, key: Option<&str>, cooldown: Option<f64>) {
+        // one broker token for every index: the Nifty desk tells about it, not each engine
+        if category == "feed" && key.is_some_and(|k| k.starts_with("token-")) && Self::is_engine() {
+            return;
+        }
         let n = self.notifier.lock().clone();
         if let Some(n) = n {
+            self.refresh_categories(&n);
             if let Err(e) = n.notify(category, text, key, cooldown) {
                 log::error!("notification failed: {e}");
             }

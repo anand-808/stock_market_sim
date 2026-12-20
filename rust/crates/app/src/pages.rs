@@ -107,7 +107,7 @@ impl DeskState {
         let opts = misc::notify::NotifierOptions { prefix: "Option Desk".into(), ..Default::default() };
         let n = misc::notify::Notifier::new(client, &chat, Some(&current), opts).map_err(|e| DeskError::bad(e.to_string()))?;
         let n = Arc::new(n);
-        n.send_now("notifications are on. You will get the kinds of alerts you pick in the desk's Settings here.")
+        n.send_now("✅ <b>Telegram alerts are on</b>\nYou'll get the kinds of alerts you pick in the desk's Settings here.")
             .map_err(|e| DeskError::bad(format!("saved, but the confirmation message failed: {e}")))?;
         self.set_notifier(Some(n), Some(path));
         let mut v = self.notify_status_impl();
@@ -140,7 +140,7 @@ impl DeskState {
             return Err(DeskError::bad("Telegram is not set up: trade python -m optionselling.cli telegram-setup, then restart the desk"));
         };
         match body.get("action").and_then(Value::as_str) {
-            Some("test") => n.send_now("test message from the desk. Notifications are working.").map_err(|e| DeskError::bad(e.to_string()))?,
+            Some("test") => n.send_now("✅ <b>Test message: alerts are working</b>").map_err(|e| DeskError::bad(e.to_string()))?,
             Some("categories") => {
                 let Some(Value::Object(chosen)) = body.get("categories") else {
                     return Err(DeskError::bad("categories must be an object of name: true/false"));

@@ -73,7 +73,7 @@ fn one_token_entry_covers_both_desks() {
     bank.warn_if_no_token();
     let errs = errors(&bank);
     assert_eq!(errs.len(), 1, "{errs:?}");
-    assert!(errs[0].contains("no broker token for today") && errs[0].contains("either desk"), "{}", errs[0]);
+    assert!(errs[0].contains("no broker token for today") && errs[0].contains("every index"), "{}", errs[0]);
 
     // today's token entered once, on the Nifty desk
     std::thread::sleep(std::time::Duration::from_millis(20));

@@ -151,7 +151,7 @@ fn desk_login_lockout_is_sent() {
         notes,
         vec![(
             "login".to_string(),
-            "desk login locked for 60 s after repeated wrong passwords (from 127.0.0.1).".to_string(),
+            "🔐 <b>Desk login locked for 60 s</b>\nRepeated wrong passwords. If this wasn't you, check who has the desk's address.\nFrom 127.0.0.1".to_string(),
             Some(0.0)
         )]
     );

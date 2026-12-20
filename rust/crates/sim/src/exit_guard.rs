@@ -596,13 +596,19 @@ impl ExitGuard {
             }
         }
         for e in exits {
-            let text = format!(
-                "Exit guard: SimLab {} ({}) {} at P and L {}. The desk is not running; it applies the exit when it starts.",
-                crate::util::py_str_v(&e["trade_id"]),
-                crate::util::py_str_v(&e["title"]),
-                crate::util::py_str_v(&e["note"]),
-                fmt_f(e["pnl"].as_f64().unwrap_or(f64::NAN), 0, false, true)
-            );
+            let pnl = e["pnl"].as_f64().unwrap_or(f64::NAN);
+            let text = dcore::tgfmt::Card::new(
+                dcore::tgfmt::dot(pnl),
+                &format!(
+                    "{} · SimLab {} exited by the exit guard",
+                    dcore::tgfmt::b(&dcore::tgfmt::rs_signed(pnl)),
+                    dcore::tgfmt::esc(&crate::util::py_str_v(&e["trade_id"]))
+                ),
+            )
+            .text(&format!("{} · {}", crate::util::py_str_v(&e["title"]), crate::util::py_str_v(&e["note"])))
+            .text("The desk is not running; it records the exit when it starts.")
+            .foot("Exit guard")
+            .html();
             if let Err(err) = notifier.notify("trades", &text) {
                 log::error!("exit guard alert failed: {err}");
             }

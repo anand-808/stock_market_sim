@@ -365,8 +365,19 @@ fn golden_opening_auto_replayed_morning() {
     auto2.run(&desk, "predict", &at(ymd(2026, 12, 10), 9, 10, 5));
     check("replay.no_broker", &auto2.status(), &r["no_broker"]);
     // (the Python lists of notes and messages were read at the end, so they hold the failure too)
-    check("replay.notes", &Value::Array(desk.notes.lock().clone()), &r["notes"]);
-    check("replay.sent", &Value::Array(desk.sent.lock().clone()), &r["sent"]);
+    let notes = desk.notes.lock().clone();
+    assert_eq!(notes.len(), r["notes"].as_array().unwrap().len());
+    assert_eq!(notes.iter().map(|n| n[0].clone()).collect::<Vec<_>>(), r["notes"].as_array().unwrap().iter().map(|n| n[0].clone()).collect::<Vec<_>>());
+    assert!(notes.iter().all(|n| !n[1].as_str().unwrap_or("").contains('<')), "{notes:?}");
+    // the Telegram texts are the desk's own layout now (HTML, key fact first); what is sent, when and under which
+    // key still matches Python
+    let sent = desk.sent.lock().clone();
+    let no_text = |v: &[Value]| Value::Array(v.iter().map(|m| json!([m[0], m[2], m[3]])).collect());
+    check("replay.sent", &no_text(&sent), &no_text(r["sent"].as_array().unwrap()));
+    let t0 = sent[0][1].as_str().unwrap();
+    assert!(t0.starts_with("🌅 <b>Opening gap +177.8</b> · futures 24089.9 → 24267.7"), "{t0}");
+    assert!(sent[1][1].as_str().unwrap().starts_with("🎯 <b>Opening model scored</b>\n322 contracts"), "{}", sent[1][1]);
+    assert!(sent[2][1].as_str().unwrap().starts_with("⚠️ <b>Opening model: predict failed</b>"), "{}", sent[2][1]);
     report_max();
 }
 
@@ -719,9 +730,16 @@ fn golden_algo_helpers() {
     assert_eq!(text, s(&h["settings_saved_text"]));
     let sample: Vec<Row> = inputs()["sample_rows"].as_array().unwrap().iter().map(row).collect();
     check("row_view", &json!(sample.iter().map(aa::row_view).collect::<Vec<_>>()), &h["row_view"]);
-    check("entry_text", &json!(sample.iter().map(aa::entry_text).collect::<Vec<_>>()), &h["entry_text"]);
+    // entry and exit messages: the desk's own Telegram layout (Python's texts are in the golden file for reference)
+    let entries: Vec<String> = sample.iter().map(aa::entry_text).collect();
+    assert_eq!(entries.len(), h["entry_text"].as_array().unwrap().len());
+    assert!(entries.iter().all(|t| t.starts_with("📥 <b>") && t.contains(" NIFTY ") && t.contains("<i>Algo paper · ")), "{entries:?}");
     let exits: Vec<String> = sample.iter().filter(|r| r.get("prem_out").is_some_and(|v| !v.is_null())).map(aa::exit_text).collect();
-    check("exit_text", &json!(exits), &h["exit_text"]);
+    assert_eq!(exits.len(), h["exit_text"].as_array().unwrap().len());
+    for (r, t) in sample.iter().filter(|r| r.get("prem_out").is_some_and(|v| !v.is_null())).zip(&exits) {
+        let net = r.get("net").and_then(Value::as_f64).unwrap_or(f64::NAN);
+        assert!(t.starts_with(&format!("{} <b>{}</b> · NIFTY ", dcore::tgfmt::dot(net), dcore::tgfmt::rs_signed(net))), "{t}");
+    }
     check("stats", &aa::stats(&sample.iter().collect::<Vec<_>>()), &h["stats"]);
     check("by_source", &aa::by_source(&sample), &h["by_source"]);
     let cand: Vec<aa::CandleRow> = inputs()["candle_rows"]
@@ -749,6 +767,14 @@ fn golden_algo_helpers() {
     check("source_minimal", &minimal.to_json(), &h["source_minimal"]);
     let report = aa::report_text(&inputs()["day_summary"], &localize_naive(naive("2026-12-14T15:36:00"), &cfg()));
     assert_eq!(report, s(&h["report"]));
+    // the day's report as sent: the same day summary, one index, no profile books
+    let sum = &inputs()["day_summary"];
+    let day = aa::IndexDay::from_view("Nifty 50", sum, &json!({"sims": []}), 0);
+    let text = aa::day_report_text(&[day.clone()], "Mon 14 Dec");
+    let book_net = sum["book"]["net"].as_f64().unwrap_or(0.0);
+    assert_eq!(day.book_net, book_net);
+    assert_eq!(day.book_trades, sum["book"]["trades"].as_i64().unwrap_or(0));
+    assert!(text.contains(&format!("Algo book {}", dcore::tgfmt::rs_signed(book_net))), "{text}");
     report_max();
 }
 

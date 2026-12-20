@@ -6,7 +6,9 @@
 //! * its own database next to the Nifty desk's (`telemetry_sensex.db` beside `telemetry.db`), its own footprint
 //!   folder and session, so no two indices ever mix days, positions or models;
 //! * the Nifty desk's broker files (`OPTIONSELLING_BROKER_STEM`): one INDstocks login for every index;
-//! * no login of its own, no Telegram bot and never real orders (no `--allow-live-orders`): paper trading only;
+//! * no login of its own and never real orders (no `--allow-live-orders`): paper trading only; its Telegram
+//!   alerts go out from the same bot and settings file as the Nifty desk's, named for its index (the day's report
+//!   is the Nifty desk's, covering every index);
 //! * a secret made for this run (`OPTIONSELLING_INTERNAL_KEY`), so it answers only the Nifty desk;
 //! * the algo capital `$OPTIONSELLING_ALGO_CAPITAL_<KEY>` (e.g. `OPTIONSELLING_ALGO_CAPITAL_SENSEX`), else the
 //!   default 2.5 lakh.
@@ -82,7 +84,7 @@ pub fn engine_capital(key: &str) -> f64 {
 
 impl Engines {
     /// Starts an engine for each of `indices` behind the desk whose database is `desk_db`.
-    pub fn start(indices: &[&'static Underlying], desk_db: &str, config: Option<&str>) -> std::io::Result<Engines> {
+    pub fn start(indices: &[&'static Underlying], desk_db: &str, config: Option<&str>, telegram: &[String]) -> std::io::Result<Engines> {
         let exe = std::env::current_exe()?;
         let secret = new_secret();
         let broker_stem = std::env::var("OPTIONSELLING_BROKER_STEM")
@@ -105,6 +107,7 @@ impl Engines {
                 secret: secret.clone(),
                 broker_stem: broker_stem.clone(),
                 indices: list.join(","),
+                telegram: telegram.to_vec(),
             };
             let (e2, s2) = (e.clone(), stop.clone());
             threads.push(std::thread::Builder::new().name(format!("engine-{}", u.key)).spawn(move || keep_running(&e2, &spec, &s2))?);
@@ -165,6 +168,8 @@ struct Spawn {
     secret: String,
     broker_stem: String,
     indices: String,
+    /// Telegram arguments passed on from the desk (`--no-telegram`, or `--telegram-file PATH`)
+    telegram: Vec<String>,
 }
 
 /// The command line and environment of one engine.
@@ -177,7 +182,8 @@ fn command(e: &Engine, s: &Spawn) -> Command {
     c.arg("--algo-capital").arg(format!("{}", engine_capital(e.u.key)));
     c.args(["ui", "--host", "127.0.0.1", "--port"]).arg(e.port.to_string());
     c.arg("--db").arg(&e.db);
-    c.args(["--no-login", "--no-telegram"]);
+    c.arg("--no-login");
+    c.args(&s.telegram);
     c.env_remove("PORT")
         .env_remove("OPTIONSELLING_ALGO_CAPITAL")
         .env("OPTIONSELLING_UNDERLYING", e.u.key)
@@ -238,5 +244,25 @@ mod tests {
         let a = new_secret();
         assert_eq!(a.len(), 48);
         assert_ne!(a, new_secret());
+    }
+
+    #[test]
+    fn engines_send_telegram_unless_the_desk_does_not() {
+        let u = dcore::underlyings::get("banknifty").unwrap();
+        let e = Engine { u, port: 1234, db: PathBuf::from("/tmp/t_banknifty.db"), pid: AtomicI32::new(0) };
+        let spec = |telegram: Vec<String>| Spawn {
+            exe: PathBuf::from("/bin/true"),
+            config: None,
+            secret: "s".into(),
+            broker_stem: "t".into(),
+            indices: "banknifty".into(),
+            telegram,
+        };
+        let args = |s: &Spawn| command(&e, s).get_args().map(|a| a.to_string_lossy().to_string()).collect::<Vec<_>>();
+        let plain = args(&spec(vec![]));
+        assert!(plain.contains(&"--no-login".to_string()) && !plain.contains(&"--no-telegram".to_string()), "{plain:?}");
+        let file = args(&spec(vec!["--telegram-file".into(), "/x/tg.json".into()]));
+        assert!(file.ends_with(&["--telegram-file".to_string(), "/x/tg.json".to_string()]), "{file:?}");
+        assert!(args(&spec(vec!["--no-telegram".into()])).contains(&"--no-telegram".to_string()));
     }
 }

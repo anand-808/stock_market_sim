@@ -321,6 +321,6 @@ fn test_guard_alerts_when_desk_is_down() {
     let sent = rec.0.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, "trades");
-    assert!(sent[0].1.starts_with("Exit guard: SimLab S0001 (Iron condor) ") && sent[0].1.ends_with("The desk is not running; it applies the exit when it starts."));
+    assert!(sent[0].1.contains("SimLab S0001 exited by the exit guard\nIron condor · ") && sent[0].1.contains("The desk is not running; it records the exit when it starts."), "{}", sent[0].1);
     g.close();
 }

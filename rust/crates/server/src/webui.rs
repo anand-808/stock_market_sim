@@ -1403,12 +1403,12 @@ pub fn make_server<D: Desk>(desk: Arc<D>, host: &str, port: u16, login_sl: Optio
         if desk.has_notifier() && sl.on_lockout.is_none() {
             let d = desk.clone();
             sl.on_lockout = Some(Box::new(move |seconds: f64, client: Option<&str>| {
-                let from = match client {
-                    Some(c) if !c.is_empty() => format!(" (from {c})"),
-                    _ => String::new(),
-                };
-                let text =
-                    format!("desk login locked for {} s after repeated wrong passwords{from}.", (seconds + 0.999) as i64);
+                let mut card = dcore::tgfmt::Card::new("🔐", &dcore::tgfmt::b(&format!("Desk login locked for {} s", (seconds + 0.999) as i64)))
+                    .text("Repeated wrong passwords. If this wasn't you, check who has the desk's address.");
+                if let Some(c) = client.filter(|c| !c.is_empty()) {
+                    card = card.text(&format!("From {c}"));
+                }
+                let text = card.html();
                 d.notify("login", &text, None, Some(0.0));
             }));
         }

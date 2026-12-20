@@ -131,6 +131,33 @@ impl AlgoDesk for AlgoAdapter {
         self.0.notify_text(kind, text, Some(key), None);
         Ok(())
     }
+    fn sends_day_report(&self) -> bool {
+        !DeskState::is_engine()
+    }
+    fn other_indices_algo(&self) -> Vec<(String, Result<Value, String>)> {
+        let Some(hosted) = self.0.hosted.lock().clone() else { return vec![] };
+        hosted
+            .entries
+            .iter()
+            .map(|h| {
+                let got = server::hosted::fetch(h.port, "GET", "/data/algo", &[], b"", &hosted.internal_key)
+                    .map_err(|e| format!("its desk did not answer ({e})"))
+                    .and_then(|up| {
+                        if up.status != 200 {
+                            return Err(format!("its desk answered {}", up.status));
+                        }
+                        let body = match up.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("content-encoding")) {
+                            Some((_, v)) if v.contains("gzip") => {
+                                return Err("its desk sent a compressed answer".into());
+                            }
+                            _ => up.body,
+                        };
+                        serde_json::from_slice::<Value>(&body).map_err(|e| format!("its answer was not readable ({e})"))
+                    });
+                (h.label.clone(), got)
+            })
+            .collect()
+    }
     fn db_path(&self) -> Option<String> {
         Some(self.0.db_path.clone())
     }
@@ -586,8 +613,18 @@ impl DeskState {
                     let hhmm: String = at.chars().skip(11).take(5).collect();
                     let text = format!("SimLab {} ({}) closed by the exit guard: {} at {hhmm}.", p.trade_id, p.title, misc::util::py_str(e.get("note").unwrap_or(&Value::Null)));
                     let gd = g.simlab.position_pnl(p);
+                    let (ptid, ptitle) = (p.trade_id.clone(), p.title.clone());
                     g.note(&now, "simlab", &text, vec![("gd", dcore::pyjson::fnum(gd))]);
-                    notices.push(text);
+                    notices.push(
+                        dcore::tgfmt::Card::new(
+                            dcore::tgfmt::dot(gd),
+                            &format!("{} · SimLab {} closed", dcore::tgfmt::b(&dcore::tgfmt::rs_signed(gd)), dcore::tgfmt::esc(&ptid)),
+                        )
+                        .text(&format!("{} · {}", ptitle, misc::util::py_str(e.get("note").unwrap_or(&Value::Null))))
+                        .foot(&hhmm)
+                        .foot("Exit guard")
+                        .html(),
+                    );
                 } else {
                     let text = format!("Exit guard's exit of {} not applied: {outcome}.", misc::util::py_str(&e["trade_id"]));
                     g.note(&now, "simlab", &text, vec![]);

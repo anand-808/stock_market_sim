@@ -1344,37 +1344,258 @@ pub fn row_view(r: &Row) -> Value {
     Value::Object(out)
 }
 
-/// `_entry_text`: the message on a book entry.
+/// `_entry_text`: the Telegram message (HTML) on a book entry: what was bought or sold first, then the stop and
+/// target, then where it came from.
 pub fn entry_text(r: &Row) -> String {
+    use dcore::tgfmt as tg;
     let side = if ri0(r, "side") > 0 { "long" } else { "short" };
     let act = if rs(r, "trade") == "buy" { "Bought" } else { "Sold" };
-    let tgt = match r.get("target") {
-        Some(v) if truthy(v) => format!(", target Nifty {}", fmt(v.as_f64().unwrap_or(f64::NAN), ",.0f")),
-        _ => String::new(),
-    };
-    format!(
-        "Algo paper: {act} {} lot(s) NIFTY {} {} {} at {} ({}, {side}). Stop Nifty {}{tgt}.",
-        ri0(r, "lots"),
+    let und = dcore::underlyings::active();
+    let lots = ri0(r, "lots");
+    let head = format!(
+        "{} {lots} lot{} {} {} {}",
+        act,
+        if lots == 1 { "" } else { "s" },
+        und.fo_symbol,
         rf(r, "strike").unwrap_or(f64::NAN) as i64,
-        rs(r, "kind"),
-        rs(r, "expiry"),
-        fmt(rf(r, "prem_in").unwrap_or(f64::NAN), ".2f"),
-        rs(r, "source"),
-        fmt(rf(r, "stop").unwrap_or(f64::NAN), ",.0f")
-    )
+        rs(r, "kind")
+    );
+    let mut levels = format!("Stop {} {}", und.label, tg::level(rf(r, "stop").unwrap_or(f64::NAN)));
+    if let Some(v) = r.get("target").filter(|v| truthy(v)) {
+        levels.push_str(&format!(" · Target {}", tg::level(v.as_f64().unwrap_or(f64::NAN))));
+    }
+    tg::Card::new("📥", &format!("{} @ {}", tg::b(&head), tg::price(rf(r, "prem_in").unwrap_or(f64::NAN))))
+        .text(&levels)
+        .foot(&format!("Algo paper · {} · {side} · expiry {}", rs(r, "source"), rs(r, "expiry")))
+        .html()
 }
 
-/// `_exit_text`: the message on a book exit.
+/// `_exit_text`: the Telegram message (HTML) on a book exit: the result first.
 pub fn exit_text(r: &Row) -> String {
-    format!(
-        "Algo paper: closed NIFTY {} {} at {} ({}), net Rs {} ({}).",
-        rf(r, "strike").unwrap_or(f64::NAN) as i64,
-        rs(r, "kind"),
-        fmt(rf(r, "prem_out").unwrap_or(f64::NAN), ".2f"),
-        rs(r, "reason"),
-        fmt(rf(r, "net").unwrap_or(f64::NAN), ",.0f"),
-        rs(r, "source")
+    use dcore::tgfmt as tg;
+    let net = rf(r, "net").unwrap_or(f64::NAN);
+    let und = dcore::underlyings::active();
+    tg::Card::new(
+        tg::dot(net),
+        &format!("{} · {} {} {} closed", tg::b(&tg::rs_signed(net)), und.fo_symbol, rf(r, "strike").unwrap_or(f64::NAN) as i64, rs(r, "kind")),
     )
+    .text(&format!("{} · exit {}", tg::reason_words(rs(r, "reason")), tg::price(rf(r, "prem_out").unwrap_or(f64::NAN))))
+    .foot(&format!("Algo paper · {}", rs(r, "source")))
+    .html()
+}
+
+/// The Telegram message (HTML) for profile-book entries of one step, one line per profile; None for none.
+pub fn profile_entries_text(live: &crate::algo_live::LiveSims, rows: &[Row]) -> Option<String> {
+    use dcore::tgfmt as tg;
+    if rows.is_empty() {
+        return None;
+    }
+    let (name0, legs0) = crate::algo_live::alert_trade(&rows[0]);
+    let same = rows.iter().all(|r| crate::algo_live::alert_trade(r) == (name0.clone(), legs0.clone()));
+    let names: Vec<String> = rows.iter().map(|r| live.sim_name(rs(r, "sim"))).collect();
+    let who = if names.len() == 1 { names[0].clone() } else { format!("{} profiles", names.len()) };
+    let mut c = if same {
+        tg::Card::new("📥", &format!("{} · {}", tg::b(&format!("{who} entered")), tg::esc(&name0))).text(&legs0)
+    } else {
+        tg::Card::new("📥", &tg::b(&format!("{who} entered")))
+    };
+    for (r, n) in rows.iter().zip(&names) {
+        let risk = rf(r, "risk").filter(|x| x.is_finite() && *x > 0.0).map(|x| format!(" · risk {}", tg::rs(x))).unwrap_or_default();
+        if same {
+            if rows.len() > 1 {
+                c = c.line(format!("{}{}", tg::esc(n), tg::esc(&risk)));
+            } else if !risk.is_empty() {
+                c = c.text(risk.trim_start_matches(" · "));
+            }
+        } else {
+            let (nm, legs) = crate::algo_live::alert_trade(r);
+            c = c.line(format!("<b>{}</b> · {}: {}{}", tg::esc(n), tg::esc(&nm), tg::esc(&legs), tg::esc(&risk)));
+        }
+    }
+    Some(c.foot("Profile paper").html())
+}
+
+/// The Telegram message (HTML) for profile-book exits of one step: the total first, one line per trade; None for
+/// none.
+pub fn profile_exits_text(live: &crate::algo_live::LiveSims, rows: &[Row]) -> Option<String> {
+    use dcore::tgfmt as tg;
+    if rows.is_empty() {
+        return None;
+    }
+    let total: f64 = rows.iter().map(|r| rf0(r, "net")).sum();
+    let mut c = if rows.len() == 1 {
+        let r = &rows[0];
+        let (name, legs) = crate::algo_live::alert_trade(r);
+        tg::Card::new(tg::dot(total), &format!("{} · {} closed", tg::b(&tg::rs_signed(total)), tg::esc(&live.sim_name(rs(r, "sim")))))
+            .text(&format!("{name} · {}", tg::reason_words(rs(r, "reason"))))
+            .text(&legs)
+    } else {
+        tg::Card::new(tg::dot(total), &format!("{} · {} profile trades closed", tg::b(&tg::rs_signed(total)), rows.len()))
+    };
+    if rows.len() > 1 {
+        for r in rows {
+            let net = rf0(r, "net");
+            c = c.line(format!(
+                "{} {} · {} · {}",
+                tg::dot(net),
+                tg::esc(&live.sim_name(rs(r, "sim"))),
+                tg::b(&tg::rs_signed(net)),
+                tg::esc(&format!("{} · {}", crate::algo_live::inst_name(rs(r, "name")), tg::reason_words(rs(r, "reason"))))
+            ));
+        }
+    }
+    Some(c.foot("Profile paper").html())
+}
+
+// ---- the day's report -----------------------------------------------------------------------------------------
+
+/// One index's day for the report, read from its Algo page data (`day_summary` and the profile books' view).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IndexDay {
+    pub label: String,
+    /// why this index's numbers are missing (its desk did not answer)
+    pub error: Option<String>,
+    pub book_trades: i64,
+    pub book_wins: i64,
+    pub book_net: f64,
+    pub book_open: i64,
+    pub shadow_trades: i64,
+    pub shadow_net: f64,
+    /// (profile name, today's closed net, trades closed today, open positions, open P and L)
+    pub profiles: Vec<(String, f64, i64, i64, f64)>,
+}
+
+impl IndexDay {
+    /// From the Algo page's `today` (day_summary) and `live` (profile books) values; `lo` is the day's start in
+    /// epoch seconds, to count today's profile trades.
+    pub fn from_view(label: &str, today: &Value, live: &Value, lo: i64) -> IndexDay {
+        let n = |v: &Value| v.as_f64().unwrap_or(0.0);
+        let mut d = IndexDay {
+            label: label.to_string(),
+            book_trades: today["book"]["trades"].as_i64().unwrap_or(0),
+            book_wins: today["book"]["wins"].as_i64().unwrap_or(0),
+            book_net: n(&today["book"]["net"]),
+            book_open: today["open"].as_i64().unwrap_or(0),
+            shadow_trades: today["shadow"]["trades"].as_i64().unwrap_or(0),
+            shadow_net: n(&today["shadow"]["net"]),
+            ..Default::default()
+        };
+        if let Some(e) = live.get("error").and_then(Value::as_str) {
+            d.error = Some(format!("profile books not read ({e})"));
+        }
+        for s in live["sims"].as_array().into_iter().flatten() {
+            let closed_today = s["closed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|r| r["exit_ts"].as_i64().unwrap_or(0) >= lo)
+                .count() as i64;
+            d.profiles.push((s["name"].as_str().unwrap_or("").to_string(), n(&s["today"]), closed_today, s["open"].as_i64().unwrap_or(0), n(&s["open_pnl"])));
+        }
+        d
+    }
+
+    pub fn missing(label: &str, why: &str) -> IndexDay {
+        IndexDay { label: label.to_string(), error: Some(why.to_string()), ..Default::default() }
+    }
+
+    /// Everything closed today: the book and every profile book.
+    pub fn net(&self) -> f64 {
+        self.book_net + self.profiles.iter().map(|p| p.1).sum::<f64>()
+    }
+
+    pub fn trades(&self) -> i64 {
+        self.book_trades + self.profiles.iter().map(|p| p.2).sum::<i64>()
+    }
+
+    pub fn open(&self) -> i64 {
+        self.book_open + self.profiles.iter().map(|p| p.3).sum::<i64>()
+    }
+}
+
+/// The day's report (HTML): the total across every index first, then the book and the profiles, each index, each
+/// profile, and the shadow trades (not traded) last.
+pub fn day_report_text(days: &[IndexDay], date_label: &str) -> String {
+    use dcore::tgfmt as tg;
+    let ok: Vec<&IndexDay> = days.iter().filter(|d| d.error.is_none() || d.trades() > 0 || !d.profiles.is_empty()).collect();
+    let total: f64 = ok.iter().map(|d| d.net()).sum();
+    let trades: i64 = ok.iter().map(|d| d.trades()).sum();
+    let book_net: f64 = ok.iter().map(|d| d.book_net).sum();
+    let (book_trades, book_wins): (i64, i64) = (ok.iter().map(|d| d.book_trades).sum(), ok.iter().map(|d| d.book_wins).sum());
+    let prof_net: f64 = ok.iter().flat_map(|d| d.profiles.iter().map(|p| p.1)).sum();
+    let prof_trades: i64 = ok.iter().flat_map(|d| d.profiles.iter().map(|p| p.2)).sum();
+    let open: i64 = ok.iter().map(|d| d.open()).sum();
+    let open_pnl: f64 = ok.iter().flat_map(|d| d.profiles.iter().map(|p| p.4)).sum();
+    let head = if trades == 0 { "No trades closed today".to_string() } else { format!("Today {}", tg::rs_signed(total)) };
+    let mut c = tg::Card::new(if trades == 0 { "📊" } else { tg::dot(total) }, &format!("{} · {trades} trade{}", tg::b(&head), if trades == 1 { "" } else { "s" }));
+    if trades == 0 {
+        c = tg::Card::new("📊", &tg::b("No trades closed today"));
+    }
+    c = c.text(&format!(
+        "Algo book {} · {book_trades} trade{}{}",
+        tg::rs_signed(book_net),
+        if book_trades == 1 { "" } else { "s" },
+        if book_trades > 0 { format!(", {book_wins} won") } else { String::new() }
+    ));
+    c = c.text(&format!("Profiles {} · {prof_trades} trade{}", tg::rs_signed(prof_net), if prof_trades == 1 { "" } else { "s" }));
+    if open > 0 {
+        c = c.text(&format!("Held overnight: {open} position{} · open P&L {}", if open == 1 { "" } else { "s" }, tg::rs_signed(open_pnl)));
+    }
+    if days.len() > 1 {
+        c = c.gap().line(tg::b("By index"));
+        for d in days {
+            let line = match &d.error {
+                Some(e) if d.trades() == 0 && d.profiles.is_empty() => format!("⚠️ {}: {}", tg::esc(&d.label), tg::esc(e)),
+                _ if d.trades() == 0 => format!("⚪ {}: no trades{}", tg::esc(&d.label), if d.open() > 0 { format!(" · {} open", d.open()) } else { String::new() }),
+                _ => format!(
+                    "{} {} {} · {} trade{}{}",
+                    tg::dot(d.net()),
+                    tg::esc(&d.label),
+                    tg::b(&tg::rs_signed(d.net())),
+                    d.trades(),
+                    if d.trades() == 1 { "" } else { "s" },
+                    if d.open() > 0 { format!(" · {} open", d.open()) } else { String::new() }
+                ),
+            };
+            c = c.line(line);
+        }
+    }
+    // each profile across the indices, only those that did something
+    let mut names: Vec<String> = vec![];
+    for d in &ok {
+        for p in &d.profiles {
+            if !names.contains(&p.0) {
+                names.push(p.0.clone());
+            }
+        }
+    }
+    let mut plines = vec![];
+    for name in &names {
+        let (mut net, mut tr, mut op) = (0.0, 0i64, 0i64);
+        for d in &ok {
+            for p in d.profiles.iter().filter(|p| &p.0 == name) {
+                net += p.1;
+                tr += p.2;
+                op += p.3;
+            }
+        }
+        if tr > 0 || op > 0 {
+            let extra = if op > 0 { format!(" · {op} open") } else { String::new() };
+            plines.push(format!("{} {} {} · {tr} trade{}{extra}", tg::dot(net), tg::esc(name), tg::b(&tg::rs_signed(net)), if tr == 1 { "" } else { "s" }));
+        }
+    }
+    if !plines.is_empty() {
+        c = c.gap().line(tg::b("Profiles"));
+        for l in plines {
+            c = c.line(l);
+        }
+    }
+    let shadow_trades: i64 = ok.iter().map(|d| d.shadow_trades).sum();
+    if shadow_trades > 0 {
+        let shadow_net: f64 = ok.iter().map(|d| d.shadow_net).sum();
+        c = c.gap().line(tg::i(&format!("Shadow, not traded: {shadow_trades} trade{} · {}", if shadow_trades == 1 { "" } else { "s" }, tg::rs_signed(shadow_net))));
+    }
+    c.foot(&format!("Day report · {date_label} · all paper")).html()
 }
 
 /// One candle row of `_bars_from`: (epoch seconds, open, high, low, close).
@@ -1438,6 +1659,16 @@ pub trait AlgoDesk: Send + Sync {
     fn live_frame(&self) -> PyResult<Option<ChainFrame>>;
     /// `state._notify(kind, text, key=key)`.
     fn notify(&self, kind: &str, text: &str, key: &str) -> Result<(), String>;
+    /// Whether this desk sends the day's report: an index engine behind the Nifty desk does not (the Nifty desk's
+    /// report covers it).
+    fn sends_day_report(&self) -> bool {
+        true
+    }
+    /// The other indices' Algo page data, for the day's report: (index label, its `/data/algo` answer or why it
+    /// is missing). Empty for a desk with no indices behind it.
+    fn other_indices_algo(&self) -> Vec<(String, Result<Value, String>)> {
+        vec![]
+    }
     /// `state.db_path` (None: ".").
     fn db_path(&self) -> Option<String> {
         None
@@ -1748,7 +1979,13 @@ impl AlgoAuto {
         if !problems.is_empty() {
             Self::tell(
                 &**state,
-                &format!("Algo pre-open check found problems:\n- {}\nNo new paper entries until they are fixed.", problems.join("\n- ")),
+                &{
+                    let mut c = dcore::tgfmt::Card::new("⚠️", &dcore::tgfmt::b("Algo paused: pre-open check failed"));
+                    for p in &problems {
+                        c = c.line(format!("• {}", dcore::tgfmt::esc(p)));
+                    }
+                    c.text("No new paper entries until these are fixed.").foot("Algo paper").html()
+                },
                 &format!("algo-preopen-{}", date_iso(now.date_naive())),
             );
         }
@@ -1778,10 +2015,11 @@ impl AlgoAuto {
             drop(s);
             Self::tell(
                 state,
-                &format!(
-                    "Algo: no fresh Nifty minute bar for {STALE_MINUTES} minutes (INDstocks token or \
-                     feed). No new paper entries until bars return."
-                ),
+                &dcore::tgfmt::Card::new("⚠️", &dcore::tgfmt::b(&format!("Algo paused: no fresh {} bars for {STALE_MINUTES} min", dcore::underlyings::active().label)))
+                    .text("Check the INDstocks token or the feed. No new paper entries until bars return.")
+                    .foot(&wall.format("%H:%M").to_string())
+                    .foot("Algo paper")
+                    .html(),
                 &format!("algo-stale-{}", date_iso(wall.date())),
             );
         }
@@ -1910,7 +2148,12 @@ impl AlgoAuto {
             log::error!("algo step failed: {err}");
             Self::tell(
                 &**state,
-                &format!("Algo paper loop: a step failed ({}). No new entries until it works again.", err.described()),
+                &dcore::tgfmt::Card::new("⚠️", &dcore::tgfmt::b("Algo step failed: no new entries"))
+                    .text(&err.described())
+                    .text("It retries every minute.")
+                    .foot(&now.format("%H:%M").to_string())
+                    .foot("Algo paper")
+                    .html(),
                 &format!("algo-fail-{}", now.format("%Y%m%d%H")),
             );
         }
@@ -2089,6 +2332,12 @@ impl AlgoAuto {
             &holidays,
             &self.cfg,
         )?;
+        if let Some(t) = profile_entries_text(&live, &out.opened) {
+            Self::tell(state, &t, &format!("live-open-{}", out.opened.iter().map(|r| ri0(r, "id").to_string()).collect::<Vec<_>>().join("-")));
+        }
+        if let Some(t) = profile_exits_text(&live, &out.closed) {
+            Self::tell(state, &t, &format!("live-close-{}", out.closed.iter().map(|r| ri0(r, "id").to_string()).collect::<Vec<_>>().join("-")));
+        }
         Ok(out.skipped.filter(|s| !s.is_empty()))
     }
 
@@ -2103,7 +2352,10 @@ impl AlgoAuto {
             let (est, clock, holidays) = self.engine_parts();
             let live = self.live(&**state)?;
             let spot = frame.spot;
-            crate::algo_live::exit_check(&live, now, spot, Some(frame), &*quote, est.as_deref(), clock.as_deref(), &holidays, &self.cfg)?;
+            let closed = crate::algo_live::exit_check(&live, now, spot, Some(frame), &*quote, est.as_deref(), clock.as_deref(), &holidays, &self.cfg)?;
+            if let Some(t) = profile_exits_text(&live, &closed) {
+                Self::tell(&**state, &t, &format!("live-close-{}", closed.iter().map(|r| ri0(r, "id").to_string()).collect::<Vec<_>>().join("-")));
+            }
             Ok(())
         })();
         if let Err(err) = got {
@@ -2185,21 +2437,32 @@ impl AlgoAuto {
             }
             s.reported = Some(today);
         }
+        if !state.sends_day_report() {
+            return;
+        }
         let made = (|| -> PyResult<String> {
             self.ensure_engine(state)?;
             // Release the engine before the live simulators: `live()` may build them and lock the engine
             // itself (parking_lot mutexes are not re-entrant), which froze the desk on the first report after
             // a restart.
-            let mut text = {
+            let summary = {
                 let slot = self.engine.lock();
                 let eng = slot.as_ref().ok_or_else(|| PyErr::new("RuntimeError", "no engine"))?;
-                report_text(&eng.day_summary(today)?, now)
+                eng.day_summary(today)?
             };
-            for line in self.live_report_lines(state, now) {
-                text.push('\n');
-                text.push_str(&line);
+            let live = match self.live(state).and_then(|l| l.view(today)) {
+                Ok(v) => v,
+                Err(err) => json!({"error": err.described()}),
+            };
+            let lo = dcore::clock::combine(today, NaiveTime::MIN, &self.cfg).timestamp();
+            let mut days = vec![IndexDay::from_view(dcore::underlyings::active().label, &summary, &live, lo)];
+            for (label, got) in state.other_indices_algo() {
+                days.push(match got {
+                    Ok(v) => IndexDay::from_view(&label, &v["today"], &v["live"], lo),
+                    Err(e) => IndexDay::missing(&label, &e),
+                });
             }
-            Ok(text)
+            Ok(day_report_text(&days, &now.format("%a %d %b").to_string()))
         })();
         match made {
             Ok(text) => Self::tell(state, &text, &format!("algo-report-{}", date_iso(today))),

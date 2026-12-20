@@ -845,7 +845,11 @@ impl OpeningAuto {
             }
             Self::tell(
                 state,
-                &format!("Opening model: {job} failed ({err}). Retrying every minute."),
+                &dcore::tgfmt::Card::new("⚠️", &dcore::tgfmt::b(&format!("Opening model: {job} failed")))
+                    .text(&err.to_string())
+                    .text("Retrying every minute.")
+                    .foot("Opening model")
+                    .html(),
                 &format!("opening-{job}-fail-{}", date_iso(now.date_naive())),
             );
         }
@@ -875,13 +879,18 @@ impl OpeningAuto {
         let i = &inputs;
         Self::tell(
             state,
-            &format!(
-                "Opening model: predicted {n} contracts over {} expiries for the 9:15 open. Futures {} -> {} ({}).",
-                runs.len(),
-                fmt(i.fut_close, ".1f"),
-                fmt(i.fut_preopen, ".1f"),
-                fmt(i.fut_preopen - i.fut_close, "+.1f")
-            ),
+            &dcore::tgfmt::Card::new(
+                "🌅",
+                &format!(
+                    "{} · futures {} → {}",
+                    dcore::tgfmt::b(&format!("Opening gap {}", fmt(i.fut_preopen - i.fut_close, "+.1f"))),
+                    fmt(i.fut_close, ".1f"),
+                    fmt(i.fut_preopen, ".1f")
+                ),
+            )
+            .text(&format!("Predicted {n} contracts over {} expiries for the 9:15 open.", runs.len()))
+            .foot("Opening model")
+            .html(),
             &format!("opening-predict-{}", date_iso(now.date_naive())),
         );
         Ok(())
@@ -944,7 +953,11 @@ impl OpeningAuto {
         };
         let line = fmt_summary(&result["summary"]);
         *self.status.lock() = json!({"state": "scored", "at": dt_iso_seconds(now), "batch_id": batch_id, "message": line});
-        Self::tell(state, &format!("Opening model scored: {line}."), &format!("opening-score-{}", date_iso(now.date_naive())));
+        Self::tell(
+            state,
+            &dcore::tgfmt::Card::new("🎯", &dcore::tgfmt::b("Opening model scored")).text(&line).foot("Opening model").html(),
+            &format!("opening-score-{}", date_iso(now.date_naive())),
+        );
         Ok(())
     }
 
@@ -1009,7 +1022,9 @@ impl OpeningAuto {
     fn tell(state: &dyn OpeningDesk, text: &str, key: &str) {
         {
             let _g = state.desk_lock().lock();
-            state.note("opening", text);
+            // the desk's own card shows plain text: the Telegram layout's lines joined
+            let plain = dcore::tgfmt::to_plain(text);
+            state.note("opening", &plain.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join(" · "));
         }
         let _ = state.notify("opening", text, key, 6.0 * 3600.0);
     }

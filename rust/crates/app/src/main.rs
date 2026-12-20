@@ -313,9 +313,19 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
     // each in an engine of its own, and an engine never starts engines.
     let extra = dcore::underlyings::selector_extra();
     let engines = if dcore::underlyings::active().is_nifty() && internal_key.is_none() && !extra.is_empty() {
-        match app::indices::Engines::start(extra, &db, config) {
+        // each engine sends its own index's Telegram alerts, from the same bot and settings file as this desk
+        let telegram: Vec<String> = if args.on("no-telegram") {
+            vec!["--no-telegram".into()]
+        } else {
+            match args.get("telegram-file") {
+                Some(f) if !f.is_empty() => vec!["--telegram-file".into(), f.to_string()],
+                _ => vec![],
+            }
+        };
+        match app::indices::Engines::start(extra, &db, config, &telegram) {
             Ok(e) => {
                 server_opts.hosted = Some(e.hosted.clone());
+                *desk.hosted.lock() = Some(e.hosted.clone());
                 Some(e)
             }
             Err(e) => {

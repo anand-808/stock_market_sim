@@ -400,7 +400,7 @@ impl DeskState {
         self.broker_stamps.lock().warned_day = Some(day);
         let und = dcore::underlyings::active();
         let text = format!(
-            "{} desk: no broker token for today (token {status}). Enter today's token on either desk; both desks read it from {}.",
+            "{} desk: no broker token for today (token {status}). Enter today's token on the desk; every index reads it from {}.",
             und.label,
             path.display()
         );
@@ -409,7 +409,10 @@ impl DeskState {
             let mut g = self.inner.lock();
             g.note(&now, "error", &text, vec![]);
         }
-        self.notify_text("feed", &text, Some("token-missing"), Some(3.0 * 3600.0));
+        let card = dcore::tgfmt::Card::new("🔌", &dcore::tgfmt::b("No broker token for today"))
+            .text(&format!("Token {status}. Enter today's token on the desk; every index uses it."))
+            .html();
+        self.notify_text("feed", &card, Some("token-missing"), Some(3.0 * 3600.0));
     }
 
     pub fn groww_status_view(&self) -> Value {
@@ -640,7 +643,7 @@ impl DeskState {
                     Ok(()) => {}
                     Err(BrokerError::TokenExpired(m)) => {
                         // Keep the feed so status shows token_status="expired" and last_error.
-                        self.notify_text("feed", "the broker token has expired; enter today's token on the desk.", Some("token-expired"), Some(3.0 * 3600.0));
+                        self.notify_text("feed", &dcore::tgfmt::Card::new("🔌", &dcore::tgfmt::b("Broker token expired")).text("Enter today's token on the desk. Live prices and paper trades wait for it.").html(), Some("token-expired"), Some(3.0 * 3600.0));
                         let mut out = obj(self.broker_status_view());
                         out.insert("error".into(), json!(m));
                         return Ok(Value::Object(out));
@@ -1001,12 +1004,19 @@ impl DeskState {
         let (frame, prev) = match fetched {
             Ok(x) => x,
             Err(BrokerError::TokenExpired(m)) => {
-                self.notify_text("feed", "the broker token has expired; enter today's token on the desk.", Some("token-expired"), Some(3.0 * 3600.0));
+                self.notify_text("feed", &dcore::tgfmt::Card::new("🔌", &dcore::tgfmt::b("Broker token expired")).text("Enter today's token on the desk. Live prices and paper trades wait for it.").html(), Some("token-expired"), Some(3.0 * 3600.0));
                 return Ok(self.live_failure(true, m));
             }
             Err(BrokerError::NotImplemented(m)) => return Ok(self.live_failure(false, m)),
             Err(e) => {
-                self.notify_text("feed", &format!("live feed error ({}); the live view is not updating.", e.class_name()), Some("feed-error"), Some(1800.0));
+                self.notify_text(
+                    "feed",
+                    &dcore::tgfmt::Card::new("🔌", &dcore::tgfmt::b("Live feed error: prices not updating"))
+                        .text(&format!("{}: {}", e.class_name(), e.message().chars().take(160).collect::<String>()))
+                        .html(),
+                    Some("feed-error"),
+                    Some(1800.0),
+                );
                 return Ok(self.live_failure(false, format!("Live feed error: {}", e.message())));
             }
         };

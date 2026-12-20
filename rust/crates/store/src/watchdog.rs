@@ -150,14 +150,17 @@ impl<N: Notifier> Watchdog<N> {
             if !self.alerting {
                 self.episodes += 1;
             }
-            let text = format!("Data logger silent: {}. Intraday history is being lost; check the logger.", health.reason);
+            let text = dcore::tgfmt::Card::new("⚠️", &dcore::tgfmt::b("Data logger silent: history is being lost"))
+                .text(&health.reason)
+                .text("Check the logger.")
+                .html();
             let key = format!("{ALERT_KEY}:{}", self.episodes);
             self.send(&text, &key, self.rules.repeat_minutes * 60.0);
             self.alerting = true;
         } else if self.alerting && health.in_session {
             log::info!("data logger watchdog: snapshots resumed");
             let key = format!("watchdog:resumed:{}", self.episodes);
-            self.send("Data logger is writing snapshots again.", &key, 0.0);
+            self.send(&dcore::tgfmt::Card::new("✅", &dcore::tgfmt::b("Data logger is writing again")).html(), &key, 0.0);
             self.alerting = false;
         } else if !health.in_session {
             self.alerting = false;

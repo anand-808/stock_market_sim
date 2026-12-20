@@ -106,7 +106,7 @@ fn telegram_is_set_up_used_and_removed_from_settings() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o077, 0, "owner-only file");
     }
-    assert!(telegram.texts().iter().any(|t| t.contains("notifications are on")), "{:?}", telegram.texts());
+    assert!(telegram.texts().iter().any(|t| t.contains("Telegram alerts are on")), "{:?}", telegram.texts());
     let st = post(&d, "/data/notify", &json!({"action": "test"}));
     assert_eq!(st["configured"], true);
 
@@ -115,9 +115,9 @@ fn telegram_is_set_up_used_and_removed_from_settings() {
     let before = telegram.texts().len();
     let (code, _) = call(&d, "POST", "/data/view", Some(&json!({"simulator": {"action": "place", "key": "long_call", "holding": "intraday"}})));
     assert_eq!(code, 200);
-    assert!(wait_for(|| telegram.texts().iter().skip(before).any(|t| t.contains("placed: long_call"))), "{:?}", telegram.texts());
+    assert!(wait_for(|| telegram.texts().iter().skip(before).any(|t| t.contains("placed</b> · long_call"))), "{:?}", telegram.texts());
     std::thread::sleep(Duration::from_millis(400));
-    let placed = telegram.texts().iter().skip(before).filter(|t| t.contains("placed: long_call")).count();
+    let placed = telegram.texts().iter().skip(before).filter(|t| t.contains("placed</b> · long_call")).count();
     assert_eq!(placed, 1, "{:?}", telegram.texts());
 
     // removed: off, and the settings file is gone
