@@ -1360,9 +1360,9 @@ pub fn entry_text(r: &Row) -> String {
         rf(r, "strike").unwrap_or(f64::NAN) as i64,
         rs(r, "kind")
     );
-    let mut levels = format!("Stop {} {}", und.label, tg::level(rf(r, "stop").unwrap_or(f64::NAN)));
+    let mut levels = format!("{} stop {}", und.label, tg::level(rf(r, "stop").unwrap_or(f64::NAN)));
     if let Some(v) = r.get("target").filter(|v| truthy(v)) {
-        levels.push_str(&format!(" · Target {}", tg::level(v.as_f64().unwrap_or(f64::NAN))));
+        levels.push_str(&format!(" · target {}", tg::level(v.as_f64().unwrap_or(f64::NAN))));
     }
     tg::Card::new("📥", &format!("{} @ {}", tg::b(&head), tg::price(rf(r, "prem_in").unwrap_or(f64::NAN))))
         .text(&levels)

@@ -365,7 +365,7 @@ fn test_journal_records_become_messages() {
     );
     let exit = json!({"ts": "2026-12-09T11:30:00+05:30", "trade_id": "R0001", "action": "exit",
         "detail": {"reason": "time_stop", "gd": 1520.0}});
-    assert_eq!(describe(&exit).unwrap().1, "🟢 <b>+₹1,520</b> · Trade R0001 closed\ntime stop\nNifty 50\n<i>11:30</i>");
+    assert_eq!(describe(&exit).unwrap().1, "🟢 <b>+₹1,520</b> · Trade R0001 closed\nTime stop\nNifty 50\n<i>11:30</i>");
     let news = json!({"ts": "2026-12-09T11:31:00+05:30", "trade_id": null, "action": "news_alert",
         "detail": {"headline": "Shares slide & <fall>", "topic": "market", "importance": 3,
                    "paused_until": "2026-12-09T13:31:00+05:30", "actions": [{"trade_id": "R0002"}]}});
@@ -412,7 +412,7 @@ fn test_journal_listener_sends_wanted_records() {
     let listen = journal_listener(n.clone());
     listen(&json!({"ts": "2026-12-09T12:05:00+05:30", "trade_id": "R3", "action": "sl", "detail": {"old": 1, "new": 2}}));
     listen(&json!({"ts": "2026-12-09T12:06:00+05:30", "trade_id": "R3", "action": "exit", "detail": {"reason": "x", "gd": -5}}));
-    assert_eq!(telegram.texts(), vec!["🔴 <b>−₹5</b> · Trade R3 closed\nx\nNifty 50\n<i>12:06 · Option selling desk</i>".to_string()]);
+    assert_eq!(telegram.texts(), vec!["🔴 <b>−₹5</b> · Trade R3 closed\nX\nNifty 50\n<i>12:06 · Option selling desk</i>".to_string()]);
 }
 
 #[test]

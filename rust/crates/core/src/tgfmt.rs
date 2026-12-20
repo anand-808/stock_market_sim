@@ -108,9 +108,9 @@ pub fn dot(x: f64) -> &'static str {
     }
 }
 
-/// A reason code in plain words ("stop" -> "stop hit").
+/// A reason code in plain words, capitalised ("stop" -> "Stop hit").
 pub fn reason_words(r: &str) -> String {
-    match r.trim() {
+    let w: String = match r.trim() {
         "stop" | "sl" => "stop hit".into(),
         "target" => "target hit".into(),
         "time" | "time_exit" | "eod" | "close" => "time exit".into(),
@@ -120,6 +120,11 @@ pub fn reason_words(r: &str) -> String {
         "manual" | "by hand" => "closed by hand".into(),
         "" => "no reason given".into(),
         other => other.replace('_', " "),
+    };
+    let mut c = w.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => w,
     }
 }
 
