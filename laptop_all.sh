@@ -14,9 +14,11 @@
 #   multiday  tools/run_multiday_tune.py live (only if needed) + export, then the strategy reviewer on its trades
 #   btst      tools/run_btst_v2_lab.py simulate/fit/report with the 15:27 exit fix, the BTST v2 report page,
 #             the reviewer, then tools/btst_v2_rework.py on the new report
-#   newindices  tools/build_new_indices.py: daily history and NSE option chains for Sensex, Fin Nifty, Midcap
-#             Select and Next 50, their models trained into optionselling/trained/<key>/ and the strategy reviewer on
-#             each one's ranker (reports/new_indices/summary.md; the model files are copied to laptop_results)
+#   newindices  tools/build_new_indices.py for Sensex, Fin Nifty, Midcap Select and Next 50: the shipped Kite daily
+#             history, the Kite minute bars (branch data/new-index-minutes) into the minute store, NSE option chains,
+#             their models in optionselling/trained/<key>/, the reviewer on each ranker, then the intraday, BTST and
+#             multi-day labs and the four profiles with the reviewer on each (hours per index; not Sensex's labs:
+#             its chains are on BSE). Summary: reports/new_indices/summary.md; model files copied to laptop_results
 #   rust      cargo test --workspace (only when cargo is installed)
 #   deploy    only when the tests above passed in this run: branch release/monday-dec21 to your Oracle server with
 #             deploy/deploy_oracle.sh, using this laptop's own ssh keys. The server (user@address or an ssh alias)
@@ -58,7 +60,7 @@ while [ $# -gt 0 ]; do
         --no-deploy) JOBS="$(sed -E 's/(^|,)deploy(,|$)/\1\2/; s/,,/,/; s/^,|,$//g' <<< "$JOBS")"; shift ;;
         --dry-run) DRY=1; shift ;;
         --quick) QUICK=1; shift ;;
-        -h|--help) sed -n '2,38p' "${BASH_SOURCE[0]}" 2>/dev/null || true; exit 0 ;;
+        -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}" 2>/dev/null || true; exit 0 ;;
         *) echo "Unknown option: $1 (try --help)"; exit 2 ;;
     esac
 done
@@ -175,7 +177,7 @@ say "Setup: Python"
 NEED_MODS="numpy pandas pyarrow scipy pytest"
 want chart && NEED_MODS="$NEED_MODS lightgbm torch"
 { want multiday || want btst; } && NEED_MODS="$NEED_MODS lightgbm torch sklearn"
-want newindices && NEED_MODS="$NEED_MODS lightgbm sklearn"
+want newindices && NEED_MODS="$NEED_MODS lightgbm torch sklearn"
 missing() { local py="$1" m out=""; for m in $NEED_MODS; do "$py" -c "import $m" 2>/dev/null || out="$out $m"; done; echo "$out"; }
 
 PY=""
@@ -309,7 +311,7 @@ fi
 if want newindices; then
     say "Job: history, models and the reviewer for Sensex, Fin Nifty, Midcap Select and Next 50"
     NI_ARGS=(--chart-dir "$CHART_DIR")
-    [ "$QUICK" = 1 ] && NI_ARGS+=(--keys finnifty)
+    [ "$QUICK" = 1 ] && NI_ARGS+=(--keys finnifty --jobs daily,minutes,chains,train,review)
     if run newindices "$PY" tools/build_new_indices.py "${NI_ARGS[@]}"; then
         mkdir -p "$RES/new_indices"
         for k in sensex finnifty midcpnifty niftynxt50; do
