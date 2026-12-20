@@ -7,11 +7,14 @@
 <title>Book report · Option Desk</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script>try{const t=localStorage.getItem("desk-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
 <style>
 :root{color-scheme:light;--page:#f5f6f8;--card:#fff;--ink:#121212;--ink2:#44475b;--mut:#7c7e8c;--line:#e6e8ee;--wash:rgba(18,18,18,.045);
 --good:#00a078;--goodbg:rgba(0,179,134,.10);--bad:#eb5b3c;--badbg:rgba(235,91,60,.10);--open:#d99a00;--none:#e4e6eb;--off:#f1f2f4}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0f0f10;--card:#1b1b1e;--ink:#f2f2f4;--ink2:#c4c6d0;--mut:#8b8d99;--line:#2c2c32;
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--page:#0f0f10;--card:#1b1b1e;--ink:#f2f2f4;--ink2:#c4c6d0;--mut:#8b8d99;--line:#2c2c32;
 --wash:rgba(255,255,255,.06);--good:#00d09c;--goodbg:rgba(0,208,156,.13);--bad:#ff6a4d;--badbg:rgba(255,106,77,.12);--none:#2a2a2f;--off:#18181b}}
+:root[data-theme=dark]{color-scheme:dark;--page:#0f0f10;--card:#1b1b1e;--ink:#f2f2f4;--ink2:#c4c6d0;--mut:#8b8d99;--line:#2c2c32;
+--wash:rgba(255,255,255,.06);--good:#00d09c;--goodbg:rgba(0,208,156,.13);--bad:#ff6a4d;--badbg:rgba(255,106,77,.12);--none:#2a2a2f;--off:#18181b}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 a{color:inherit}
@@ -196,7 +199,7 @@ function header() {
   $("headline").className = "big " + cls(net);
   $("sub").textContent = C.length ? `made on ${C.length} closed trade${C.length === 1 ? "" : "s"}, after costs` : "No closed trade yet.";
   const figs = [[won == null ? "—" : won.toFixed(0) + "%", "Won"], [srs(dd), "Deepest fall", dd < 0 ? "neg" : ""]];
-  figs.push(O.length ? [srs(open), `Open now (${O.length})`, cls(open)] : [String(C.length), "Trades closed"]);
+  figs.push(O.length ? [srs(open), `Open now (${O.length})`, cls(open)] : [String(C.length), "Trades"]);
   $("figs").innerHTML = figs.map(([v, l, c]) => `<div class="stat"><div class="k">${esc(l)}</div><div class="v ${c || ""}">${v}</div></div>`).join("");
 }
 
