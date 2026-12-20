@@ -1,0 +1,246 @@
+
+== NIFTY FIN SERVICE: labs
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py
+  profile 1 2021-01-01..2021-12-31: 74 trades, -21,328
+  profile 1 2022-01-01..2022-12-31: 13 trades, -18,573
+  profile 1 2023-01-01..2023-12-31: 32 trades, -24,602
+  profile 1 2024-01-01..2024-12-31: 5 trades, -9,532
+  profile 1 2025-01-01..2025-12-31: 1 trades, 5,173
+  profile 1 2026-01-01..2026-08-07: 0 trades, 0
+  profile 1 2026-08-10..2026-12-11: 9 trades, 3,421
+profile 1 test {'n': 9, 'net': 3421, 'won': 55.6, 'dd': -4900, 'worst_r': -1.12, 'buying_share': 0.3333333333333333, 'by_piece': {'intraday': {'n': 9, 'net': 3421, 'won': 55.6}}}
+  intraday intraday all bar 0.0: 751 trades
+  intraday intraday all bar 0.1: 460 trades
+  intraday intraday all bar 0.2: 302 trades
+  intraday intraday all bar 0.3: 194 trades
+  intraday intraday hedged bar 0.0: 466 trades
+  intraday intraday hedged bar 0.1: 267 trades
+  intraday intraday hedged bar 0.2: 196 trades
+  intraday intraday hedged bar 0.3: 129 trades
+  intraday intraday buying bar 0.0: 466 trades
+  intraday intraday buying bar 0.1: 266 trades
+  intraday intraday buying bar 0.2: 196 trades
+  intraday intraday buying bar 0.3: 129 trades
+  intraday all all bar 0.0: 705 trades
+  intraday all all bar 0.1: 450 trades
+  intraday all all bar 0.2: 266 trades
+  intraday all all bar 0.3: 205 trades
+  intraday all hedged bar 0.0: 615 trades
+  intraday all hedged bar 0.1: 403 trades
+  intraday all hedged bar 0.2: 262 trades
+  intraday all hedged bar 0.3: 154 trades
+  intraday all buying bar 0.0: 605 trades
+  intraday all buying bar 0.1: 389 trades
+  intraday all buying bar 0.2: 251 trades
+  intraday all buying bar 0.3: 145 trades
+  btst all bar 0.0: 339 trades
+  btst all bar 0.1: 155 trades
+  btst all bar 0.2: 43 trades
+  btst all bar 0.3: 10 trades
+  btst hedged bar 0.0: 39 trades
+  btst hedged bar 0.1: 12 trades
+  btst hedged bar 0.2: 2 trades
+  btst hedged bar 0.3: 1 trades
+  btst buying bar 0.0: 38 trades
+  btst buying bar 0.1: 12 trades
+  btst buying bar 0.2: 2 trades
+  btst buying bar 0.3: 1 trades
+  multi-day all bar 0.0: 2591 candidates
+  multi-day all bar 0.25: 1833 candidates
+  multi-day all bar 0.5: 1112 candidates
+  multi-day hedged bar 0.0: 395 candidates
+  multi-day hedged bar 0.25: 282 candidates
+  multi-day hedged bar 0.5: 146 candidates
+  multi-day buying bar 0.0: 222 candidates
+  multi-day buying bar 0.25: 75 candidates
+  multi-day buying bar 0.5: 22 candidates
+chosen {'intraday': None, 'btst': ('all', 0.2), 'multiday': ('all', 0.0), 'per_day': 2, 'md_open': 1, 'n': 92, 'net': 219890, 'won': 54.3, 'dd': -51907, 'worst_r': -3.11, 'buying': 0.0, 'intraday_n': 0}
+selection {'n': 92, 'net': 219890, 'won': 54.3, 'dd': -51907, 'worst_r': -3.11, 'buying_share': 0.0, 'by_piece': {'btst': {'n': 15, 'net': 38956, 'won': 80.0}, 'multiday': {'n': 77, 'net': 180934, 'won': 49.4}}} 
+test {'n': 18, 'net': 108667, 'won': 38.9, 'dd': -20567, 'worst_r': -1.17, 'buying_share': 0.0, 'by_piece': {'multiday': {'n': 18, 'net': 108667, 'won': 38.9}}}
+chosen {'intraday': None, 'btst': ('buying', 0.0), 'multiday': ('hedged', 0.25), 'per_day': 1, 'md_open': 1, 'n': 26, 'net': -7463, 'won': 50.0, 'dd': -32581, 'worst_r': -3.99, 'buying': 61.5, 'intraday_n': 0}
+selection {'n': 26, 'net': -7463, 'won': 50.0, 'dd': -32581, 'worst_r': -3.99, 'buying_share': 0.6153846153846154, 'by_piece': {'btst': {'n': 16, 'net': -1133, 'won': 62.5}, 'multiday': {'n': 10, 'net': -6330, 'won': 30.0}}} 
+test {'n': 0, 'net': 0, 'won': 0.0, 'dd': 0, 'worst_r': 0.0, 'by_piece': {}, 'buying_share': 0.0}
+base {'n': 422, 'net': 641215, 'dd': -86651}
+chosen {'intraday': ('all', 0.0, 'all'), 'btst': ('all', 0.2), 'multiday': ('all', 0.0), 'per_day': 2, 'md_open': 2, 'n': 807, 'net': 791931, 'won': 45.2, 'dd': -91222, 'worst_r': -9.06, 'buying': 9.8, 'intraday_n': 308}
+selection {'n': 807, 'net': 791931, 'won': 45.2, 'dd': -91222, 'worst_r': -9.06, 'buying_share': 0.09789343246592318, 'by_piece': {'intraday': {'n': 308, 'net': -38305, 'won': 42.2}, 'multiday': {'n': 479, 'net': 768934, 'won': 45.7}, 'btst': {'n': 20, 'net': 61302, 'won': 80.0}}} 
+test {'n': 29, 'net': 238493, 'won': 48.3, 'dd': -27921, 'worst_r': -1.71, 'buying_share': 0.0, 'by_piece': {'multiday': {'n': 29, 'net': 238493, 'won': 48.3}}}
+written
+  labs done: profiles; reviewer: {'profile 1': 'fail (134 trades)', 'profile 2': 'fail (440 trades)', 'profile 3': 'fail (121 trades)', 'profile 4': 'fail (836 trades)'}
+
+== NIFTY MID SELECT: labs
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py
+  profile 1 2021-01-01..2021-12-31: 0 trades, 0
+  profile 1 2022-01-01..2022-12-31: 0 trades, 0
+  profile 1 2023-01-01..2023-12-31: 0 trades, 0
+  profile 1 2024-01-01..2024-12-31: 57 trades, 271
+  profile 1 2025-01-01..2025-12-31: 61 trades, 10,595
+  profile 1 2026-01-01..2026-08-07: 17 trades, -3,735
+  profile 1 2026-08-10..2026-12-11: 9 trades, -6,616
+profile 1 test {'n': 9, 'net': -6616, 'won': 33.3, 'dd': -6616, 'worst_r': -1.37, 'buying_share': 0.0, 'by_piece': {'intraday': {'n': 9, 'net': -6616, 'won': 33.3}}}
+  intraday intraday all bar 0.0: 130 trades
+  intraday intraday all bar 0.1: 44 trades
+  intraday intraday all bar 0.2: 12 trades
+  intraday intraday all bar 0.3: 5 trades
+  intraday intraday hedged bar 0.0: 23 trades
+  intraday intraday hedged bar 0.1: 2 trades
+  intraday intraday hedged bar 0.2: 0 trades
+  intraday intraday hedged bar 0.3: 0 trades
+  intraday intraday buying bar 0.0: 23 trades
+  intraday intraday buying bar 0.1: 2 trades
+  intraday intraday buying bar 0.2: 0 trades
+  intraday intraday buying bar 0.3: 0 trades
+  intraday all all bar 0.0: 152 trades
+  intraday all all bar 0.1: 54 trades
+  intraday all all bar 0.2: 19 trades
+  intraday all all bar 0.3: 10 trades
+  intraday all hedged bar 0.0: 40 trades
+  intraday all hedged bar 0.1: 9 trades
+  intraday all hedged bar 0.2: 3 trades
+  intraday all hedged bar 0.3: 0 trades
+  intraday all buying bar 0.0: 29 trades
+  intraday all buying bar 0.1: 6 trades
+  intraday all buying bar 0.2: 2 trades
+  intraday all buying bar 0.3: 0 trades
+  btst all bar 0.0: 199 trades
+  btst all bar 0.1: 169 trades
+  btst all bar 0.2: 122 trades
+  btst all bar 0.3: 67 trades
+  btst hedged bar 0.0: 35 trades
+  btst hedged bar 0.1: 9 trades
+  btst hedged bar 0.2: 2 trades
+  btst hedged bar 0.3: 2 trades
+  btst buying bar 0.0: 35 trades
+  btst buying bar 0.1: 9 trades
+  btst buying bar 0.2: 2 trades
+  btst buying bar 0.3: 2 trades
+  multi-day all bar 0.0: 269 candidates
+  multi-day all bar 0.25: 187 candidates
+  multi-day all bar 0.5: 134 candidates
+  multi-day hedged bar 0.0: 132 candidates
+  multi-day hedged bar 0.25: 103 candidates
+  multi-day hedged bar 0.5: 75 candidates
+  multi-day buying bar 0.0: 108 candidates
+  multi-day buying bar 0.25: 80 candidates
+  multi-day buying bar 0.5: 59 candidates
+chosen {'intraday': ('all', 0.3, 'intraday'), 'btst': ('all', 0.1), 'multiday': ('all', 0.0), 'per_day': 1, 'md_open': 1, 'n': 91, 'net': 164028, 'won': 53.8, 'dd': -19275, 'worst_r': -2.09, 'buying': 1.1, 'intraday_n': 3}
+selection {'n': 91, 'net': 164028, 'won': 53.8, 'dd': -19275, 'worst_r': -2.09, 'buying_share': 0.01098901098901099, 'by_piece': {'intraday': {'n': 3, 'net': -23, 'won': 33.3}, 'multiday': {'n': 33, 'net': 104304, 'won': 54.5}, 'btst': {'n': 55, 'net': 59747, 'won': 54.5}}} 
+test {'n': 9, 'net': -13806, 'won': 22.2, 'dd': -23399, 'worst_r': -1.17, 'buying_share': 0.1111111111111111, 'by_piece': {'multiday': {'n': 9, 'net': -13806, 'won': 22.2}}}
+chosen {'intraday': ('hedged', 0.0, 'intraday'), 'btst': ('hedged', 0.1), 'multiday': ('buying', 0.25), 'per_day': 1, 'md_open': 1, 'n': 24, 'net': 32591, 'won': 50.0, 'dd': -17735, 'worst_r': -1.62, 'buying': 100.0, 'intraday_n': 11}
+selection {'n': 24, 'net': 32591, 'won': 50.0, 'dd': -17735, 'worst_r': -1.62, 'buying_share': 1.0, 'by_piece': {'intraday': {'n': 11, 'net': -5883, 'won': 36.4}, 'btst': {'n': 3, 'net': 3581, 'won': 33.3}, 'multiday': {'n': 10, 'net': 34894, 'won': 70.0}}} 
+test {'n': 2, 'net': 5988, 'won': 100.0, 'dd': 0, 'worst_r': 0.3, 'buying_share': 1.0, 'by_piece': {'multiday': {'n': 2, 'net': 5988, 'won': 100.0}}}
+base {'n': 177, 'net': 145809, 'dd': -69570}
+chosen {'intraday': ('all', 0.0, 'intraday'), 'btst': ('all', 0.1), 'multiday': ('all', 0.0), 'per_day': 2, 'md_open': 1, 'n': 277, 'net': 136409, 'won': 48.7, 'dd': -72808, 'worst_r': -4.42, 'buying': 0.7, 'intraday_n': 100}
+selection {'n': 277, 'net': 136409, 'won': 48.7, 'dd': -72808, 'worst_r': -4.42, 'buying_share': 0.007220216606498195, 'by_piece': {'btst': {'n': 143, 'net': 45876, 'won': 50.3}, 'intraday': {'n': 100, 'net': -9208, 'won': 45.0}, 'multiday': {'n': 34, 'net': 99740, 'won': 52.9}}} 
+test {'n': 13, 'net': -16165, 'won': 30.8, 'dd': -27304, 'worst_r': -1.37, 'buying_share': 0.07692307692307693, 'by_piece': {'multiday': {'n': 9, 'net': -13806, 'won': 22.2}, 'intraday': {'n': 4, 'net': -2359, 'won': 50.0}}}
+written
+  labs done: profiles; reviewer: {'profile 1': 'fail (144 trades)', 'profile 2': 'fail (187 trades)', 'profile 3': 'fail (42 trades)', 'profile 4': 'fail (290 trades)'}
+
+== NIFTY NEXT 50: labs
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py
+  profile 1 2021-01-01..2021-12-31: 0 trades, 0
+  profile 1 2022-01-01..2022-12-31: 3 trades, -15,420
+  profile 1 2023-01-01..2023-12-31: 12 trades, 22,234
+  profile 1 2024-01-01..2024-12-31: 13 trades, 1,909
+  profile 1 2025-01-01..2025-12-31: 113 trades, 37,765
+  profile 1 2026-01-01..2026-08-07: 58 trades, 416
+  profile 1 2026-08-10..2026-12-11: 24 trades, -7,265
+profile 1 test {'n': 24, 'net': -7265, 'won': 37.5, 'dd': -13035, 'worst_r': -1.78, 'buying_share': 0.25, 'by_piece': {'intraday': {'n': 24, 'net': -7265, 'won': 37.5}}}
+  intraday intraday all bar 0.0: 236 trades
+  intraday intraday all bar 0.1: 149 trades
+  intraday intraday all bar 0.2: 96 trades
+  intraday intraday all bar 0.3: 54 trades
+  intraday intraday hedged bar 0.0: 170 trades
+  intraday intraday hedged bar 0.1: 103 trades
+  intraday intraday hedged bar 0.2: 63 trades
+  intraday intraday hedged bar 0.3: 35 trades
+  intraday intraday buying bar 0.0: 170 trades
+  intraday intraday buying bar 0.1: 103 trades
+  intraday intraday buying bar 0.2: 63 trades
+  intraday intraday buying bar 0.3: 35 trades
+  intraday all all bar 0.0: 260 trades
+  intraday all all bar 0.1: 168 trades
+  intraday all all bar 0.2: 106 trades
+  intraday all all bar 0.3: 61 trades
+  intraday all hedged bar 0.0: 187 trades
+  intraday all hedged bar 0.1: 115 trades
+  intraday all hedged bar 0.2: 72 trades
+  intraday all hedged bar 0.3: 43 trades
+  intraday all buying bar 0.0: 186 trades
+  intraday all buying bar 0.1: 115 trades
+  intraday all buying bar 0.2: 72 trades
+  intraday all buying bar 0.3: 43 trades
+  btst all bar 0.0: 392 trades
+  btst all bar 0.1: 278 trades
+  btst all bar 0.2: 193 trades
+  btst all bar 0.3: 125 trades
+  btst hedged bar 0.0: 258 trades
+  btst hedged bar 0.1: 171 trades
+  btst hedged bar 0.2: 116 trades
+  btst hedged bar 0.3: 64 trades
+  btst buying bar 0.0: 258 trades
+  btst buying bar 0.1: 171 trades
+  btst buying bar 0.2: 116 trades
+  btst buying bar 0.3: 64 trades
+  multi-day all bar 0.0: 407 candidates
+  multi-day all bar 0.25: 407 candidates
+  multi-day all bar 0.5: 395 candidates
+  multi-day hedged bar 0.0: 406 candidates
+  multi-day hedged bar 0.25: 404 candidates
+  multi-day hedged bar 0.5: 387 candidates
+  multi-day buying bar 0.0: 253 candidates
+  multi-day buying bar 0.25: 249 candidates
+  multi-day buying bar 0.5: 230 candidates
+chosen {'intraday': ('all', 0.1, 'intraday'), 'btst': ('all', 0.1), 'multiday': ('all', 0.0), 'per_day': 1, 'md_open': 1, 'n': 169, 'net': 344490, 'won': 60.4, 'dd': -23639, 'worst_r': -11.06, 'buying': 26.0, 'intraday_n': 66}
+selection {'n': 169, 'net': 344490, 'won': 60.4, 'dd': -23639, 'worst_r': -11.06, 'buying_share': 0.2603550295857988, 'by_piece': {'intraday': {'n': 66, 'net': 52316, 'won': 57.6}, 'btst': {'n': 72, 'net': 42002, 'won': 56.9}, 'multiday': {'n': 31, 'net': 250172, 'won': 74.2}}} 
+test {'n': 19, 'net': -8093, 'won': 42.1, 'dd': -37031, 'worst_r': -7.0, 'buying_share': 0.3157894736842105, 'by_piece': {'intraday': {'n': 7, 'net': -4566, 'won': 28.6}, 'multiday': {'n': 12, 'net': -3527, 'won': 50.0}}}
+chosen {'intraday': ('hedged', 0.0, 'intraday'), 'btst': None, 'multiday': ('hedged', 0.25), 'per_day': 1, 'md_open': 1, 'n': 121, 'net': 412009, 'won': 57.9, 'dd': -26793, 'worst_r': -11.06, 'buying': 81.8, 'intraday_n': 84}
+selection {'n': 121, 'net': 412009, 'won': 57.9, 'dd': -26793, 'worst_r': -11.06, 'buying_share': 0.8181818181818182, 'by_piece': {'intraday': {'n': 84, 'net': 34285, 'won': 52.4}, 'multiday': {'n': 37, 'net': 377724, 'won': 70.3}}} 
+test {'n': 27, 'net': -5100, 'won': 40.7, 'dd': -39707, 'worst_r': -7.0, 'buying_share': 0.7407407407407407, 'by_piece': {'intraday': {'n': 15, 'net': 409, 'won': 33.3}, 'multiday': {'n': 12, 'net': -5509, 'won': 50.0}}}
+base {'n': 296, 'net': 318244, 'dd': -74315}
+chosen {'intraday': ('all', 0.1, 'intraday'), 'btst': ('all', 0.1), 'multiday': ('all', 0.0), 'per_day': 2, 'md_open': 2, 'n': 393, 'net': 573559, 'won': 57.8, 'dd': -74315, 'worst_r': -11.06, 'buying': 36.1, 'intraday_n': 84}
+selection {'n': 393, 'net': 573559, 'won': 57.8, 'dd': -74315, 'worst_r': -11.06, 'buying_share': 0.361323155216285, 'by_piece': {'btst': {'n': 261, 'net': 74258, 'won': 53.6}, 'intraday': {'n': 84, 'net': 78984, 'won': 60.7}, 'multiday': {'n': 48, 'net': 420317, 'won': 75.0}}} 
+test {'n': 28, 'net': 5014, 'won': 46.4, 'dd': -44411, 'worst_r': -7.0, 'buying_share': 0.39285714285714285, 'by_piece': {'intraday': {'n': 8, 'net': -8562, 'won': 25.0}, 'btst': {'n': 4, 'net': 3822, 'won': 75.0}, 'multiday': {'n': 16, 'net': 9755, 'won': 50.0}}}
+written
+  labs done: profiles; reviewer: {'profile 1': 'fail (223 trades)', 'profile 2': 'fail (375 trades)', 'profile 3': 'fail (154 trades)', 'profile 4': 'fail (421 trades)'}
+
+Summary: C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\reports\new_indices\summary.md
+# New indices: history, models and the reviewer
+
+Run 2026-12-21 02:55
+
+## NIFTY FIN SERVICE (finnifty)
+- Daily history: not run
+- Option chains: not run
+- Models in trained/finnifty/: volatility, regime, fall, gap, ranker (not used: the reviewer failed it), premium, move, option_estimator
+- Minute bars: not run
+- Reviewer: not run
+- Strategy labs run: profiles
+  - reviewer on profile 1: fail (134 trades)
+  - reviewer on profile 2: fail (440 trades)
+  - reviewer on profile 3: fail (121 trades)
+  - reviewer on profile 4: fail (836 trades)
+
+## NIFTY MID SELECT (midcpnifty)
+- Daily history: not run
+- Option chains: not run
+- Models in trained/midcpnifty/: regime, premium, move, option_estimator
+- Minute bars: not run
+- Reviewer: not run
+- Strategy labs run: profiles
+  - reviewer on profile 1: fail (144 trades)
+  - reviewer on profile 2: fail (187 trades)
+  - reviewer on profile 3: fail (42 trades)
+  - reviewer on profile 4: fail (290 trades)
+
+## NIFTY NEXT 50 (niftynxt50)
+- Daily history: not run
+- Option chains: not run
+- Models in trained/niftynxt50/: volatility, regime, fall, gap, ranker (not used: lost to the rules), premium, move, option_estimator
+- Minute bars: not run
+- Reviewer: not run
+- Strategy labs run: profiles
+  - reviewer on profile 1: fail (223 trades)
+  - reviewer on profile 2: fail (375 trades)
+  - reviewer on profile 3: fail (154 trades)
+  - reviewer on profile 4: fail (421 trades)
+

@@ -1,0 +1,142 @@
+{
+ "kind": "volatility",
+ "version": 1,
+ "trained_at": "2026-12-20T17:43:13+00:00",
+ "history": {
+  "first_day": "2008-01-01",
+  "last_day": "2026-12-18",
+  "days": 4698,
+  "days_with_vix": 4399,
+  "source": "optionselling/trained/nifty_vix_daily.csv",
+  "csv_sha256": "76795e1645652b49"
+ },
+ "har_rv": {
+  "estimator": "total",
+  "coef": [
+   2.0334277473324535e-05,
+   0.24878970523671728,
+   0.38104207782378796,
+   0.3659561134108576
+  ],
+  "coef_names": [
+   "constant",
+   "last day",
+   "last week",
+   "last month"
+  ]
+ },
+ "gjr_garch": {
+  "omega": 1.8736631240843181e-06,
+  "alpha": 0.033793354035040114,
+  "lean": 0.11075521123102124,
+  "beta": 0.8976216991000124,
+  "persistence": 0.9867926587505632,
+  "long_run_vol": 0.18907683567966,
+  "half_life_sessions": 52.13462036660975
+ },
+ "validation": {
+  "method": "walk-forward, next-day variance, QLIKE (lower is better) against the 20-day realised variance; improvement_pct > 0 means better than the baseline",
+  "start_index": 1000,
+  "refit_every": 60,
+  "har_rv": {
+   "overall": {
+    "days": 3697,
+    "qlike_model": -8.434721,
+    "qlike_baseline": -8.421947,
+    "mse_model": 0.0,
+    "mse_baseline": 0.0,
+    "beats_baseline": true,
+    "improvement_pct": 0.151667
+   },
+   "by_period": [
+    {
+     "first": "2012-01-17",
+     "last": "2017-01-05",
+     "days": 1231,
+     "qlike_model": -8.285383,
+     "qlike_baseline": -8.294,
+     "mse_model": 0.0,
+     "mse_baseline": 0.0,
+     "beats_baseline": false,
+     "improvement_pct": -0.103893
+    },
+    {
+     "first": "2017-01-06",
+     "last": "2021-12-29",
+     "days": 1232,
+     "qlike_model": -8.4205,
+     "qlike_baseline": -8.424359,
+     "mse_model": 0.0,
+     "mse_baseline": 0.0,
+     "beats_baseline": false,
+     "improvement_pct": -0.045802
+    },
+    {
+     "first": "2021-12-30",
+     "last": "2026-12-18",
+     "days": 1232,
+     "qlike_model": -8.59695,
+     "qlike_baseline": -8.545898,
+     "mse_model": 0.0,
+     "mse_baseline": 0.0,
+     "beats_baseline": true,
+     "improvement_pct": 0.597385
+    }
+   ]
+  },
+  "gjr_garch": {
+   "overall": {
+    "days": 3697,
+    "qlike_model": -8.478499,
+    "qlike_baseline": -8.421947,
+    "mse_model": 0.0,
+    "mse_baseline": 0.0,
+    "beats_baseline": true,
+    "improvement_pct": 0.671476
+   },
+   "by_period": [
+    {
+     "first": "2012-01-17",
+     "last": "2017-01-05",
+     "days": 1231,
+     "qlike_model": -8.338519,
+     "qlike_baseline": -8.294,
+     "mse_model": 0.0,
+     "mse_baseline": 0.0,
+     "beats_baseline": true,
+     "improvement_pct": 0.536757
+    },
+    {
+     "first": "2017-01-06",
+     "last": "2021-12-29",
+     "days": 1232,
+     "qlike_model": -8.498702,
+     "qlike_baseline": -8.424359,
+     "mse_model": 0.0,
+     "mse_baseline": 0.0,
+     "beats_baseline": true,
+     "improvement_pct": 0.882482
+    },
+    {
+     "first": "2021-12-30",
+     "last": "2026-12-18",
+     "days": 1232,
+     "qlike_model": -8.597002,
+     "qlike_baseline": -8.545898,
+     "mse_model": 0.0,
+     "mse_baseline": 0.0,
+     "beats_baseline": true,
+     "improvement_pct": 0.598001
+    }
+   ]
+  }
+ },
+ "forecast_at_end": {
+  "next_day": 0.13188905097707665,
+  "five_sessions": 0.13369072714075714,
+  "twenty_sessions": 0.13973218311823754,
+  "har_next_day": 0.1420390648060076,
+  "vix_close": 13.39
+ },
+ "use": "the desk uses these parameters on the stored Nifty history, rolled forward to the last day (volatility.trained_forecaster); a fresh fit only for other histories"
+}

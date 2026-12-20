@@ -1,0 +1,227 @@
+{
+ "sensex": {
+  "daily": {
+   "days": 4698,
+   "first": "2008-01-01",
+   "last": "2026-12-18",
+   "source": "shipped history (Kite daily candles)"
+  },
+  "minutes": {
+   "bars": 734124,
+   "first": "2019-01-01",
+   "last": "2026-12-18"
+  },
+  "chains": {
+   "error": "Sensex options trade on BSE, whose daily F&O file this project cannot download yet"
+  },
+  "train": {
+   "trained": [
+    "volatility",
+    "regime",
+    "fall",
+    "gap",
+    "ranker"
+   ],
+   "failed": {},
+   "chains": false
+  },
+  "review": {
+   "verdict": "fail",
+   "prices": "synthetic",
+   "trades": 386,
+   "fails": [
+    "Chosen period against the later one",
+    "Concentration",
+    "Bootstrap"
+   ]
+  },
+  "labs": {
+   "error": "no option estimator for this index (it needs the option chains): labs not run"
+  }
+ },
+ "finnifty": {
+  "daily": {
+   "days": 3670,
+   "first": "2012-02-27",
+   "last": "2026-12-18",
+   "source": "shipped history (Kite daily candles)"
+  },
+  "minutes": {
+   "bars": 737534,
+   "first": "2019-01-01",
+   "last": "2026-12-18"
+  },
+  "chains": {
+   "sessions": 1465,
+   "first": "2021-01-11",
+   "last": "2026-12-18",
+   "expiries": 230,
+   "csv": "C:\\Users\\anand\\Downloads\\optionselling_training_data\\finnifty\\premium\\finnifty_fo_eod.csv"
+  },
+  "train": {
+   "trained": [
+    "volatility",
+    "regime",
+    "fall",
+    "gap",
+    "ranker",
+    "premium",
+    "move",
+    "option_estimator"
+   ],
+   "failed": {},
+   "chains": true
+  },
+  "review": {
+   "verdict": "fail",
+   "prices": "real",
+   "trades": 621,
+   "fails": [
+    "Chosen period against the later one",
+    "Concentration",
+    "Bootstrap"
+   ]
+  },
+  "labs": {
+   "done": [
+    "inputs",
+    "starter rules",
+    "trade lab simulate",
+    "trade lab fit",
+    "trade lab years",
+    "btst simulate",
+    "btst fit",
+    "btst report",
+    "multiday simulate",
+    "multiday fit",
+    "profiles (rerun after the p_mean and combos fixes)"
+   ],
+   "failed": {},
+   "verdicts": {
+    "profile 1": "fail (134 trades)",
+    "profile 2": "fail (440 trades)",
+    "profile 3": "fail (121 trades)",
+    "profile 4": "fail (836 trades)"
+   }
+  }
+ },
+ "midcpnifty": {
+  "daily": {
+   "days": 1226,
+   "first": "2022-01-10",
+   "last": "2026-12-18",
+   "source": "shipped history (Kite daily candles)"
+  },
+  "minutes": {
+   "bars": 454201,
+   "first": "2022-01-21",
+   "last": "2026-12-18"
+  },
+  "chains": {
+   "sessions": 1209,
+   "first": "2022-01-24",
+   "last": "2026-12-18",
+   "expiries": 176,
+   "csv": "C:\\Users\\anand\\Downloads\\optionselling_training_data\\midcpnifty\\premium\\midcpnifty_fo_eod.csv"
+  },
+  "train": {
+   "trained": [
+    "regime",
+    "premium",
+    "move",
+    "option_estimator"
+   ],
+   "failed": {
+    "volatility": "exit 1: python.exe -m optionselling.cli train",
+    "fall": "exit 1: python.exe -m optionselling.cli train",
+    "gap": "exit 1: python.exe -m optionselling.cli train",
+    "ranker": "exit 1: python.exe -m optionselling.cli train"
+   },
+   "chains": true
+  },
+  "review": {
+   "error": "no ranker picks at C:\\Users\\anand\\OneDrive\\Documents\\Claude_code_projects\\stock_market\\stock_market_sim_laptop_run\\python\\data\\lab\\midcpnifty\\ranker_picks.json: train the ranker first"
+  },
+  "labs": {
+   "done": [
+    "inputs",
+    "starter rules",
+    "trade lab simulate",
+    "trade lab fit",
+    "trade lab years",
+    "btst simulate",
+    "btst fit",
+    "btst report",
+    "multiday simulate",
+    "multiday fit",
+    "profiles (rerun after the p_mean and combos fixes)"
+   ],
+   "failed": {},
+   "verdicts": {
+    "profile 1": "fail (144 trades)",
+    "profile 2": "fail (187 trades)",
+    "profile 3": "fail (42 trades)",
+    "profile 4": "fail (290 trades)"
+   }
+  }
+ },
+ "niftynxt50": {
+  "daily": {
+   "days": 4698,
+   "first": "2008-01-01",
+   "last": "2026-12-18",
+   "source": "shipped history (Kite daily candles)"
+  },
+  "minutes": {
+   "bars": 691413,
+   "first": "2019-07-02",
+   "last": "2026-12-18"
+  },
+  "chains": {
+   "sessions": 656,
+   "first": "2024-04-24",
+   "last": "2026-12-18",
+   "expiries": 34,
+   "csv": "C:\\Users\\anand\\Downloads\\optionselling_training_data\\niftynxt50\\premium\\niftynxt50_fo_eod.csv"
+  },
+  "train": {
+   "trained": [
+    "volatility",
+    "regime",
+    "fall",
+    "gap",
+    "ranker",
+    "premium",
+    "move",
+    "option_estimator"
+   ],
+   "failed": {},
+   "chains": true
+  },
+  "review": {
+   "error": "the ranker stood aside on every day: nothing to review"
+  },
+  "labs": {
+   "done": [
+    "inputs",
+    "starter rules",
+    "trade lab simulate",
+    "trade lab fit",
+    "trade lab years",
+    "btst simulate",
+    "btst fit",
+    "btst report",
+    "multiday simulate",
+    "multiday fit",
+    "profiles (rerun after the p_mean and combos fixes)"
+   ],
+   "failed": {},
+   "verdicts": {
+    "profile 1": "fail (223 trades)",
+    "profile 2": "fail (375 trades)",
+    "profile 3": "fail (154 trades)",
+    "profile 4": "fail (421 trades)"
+   }
+  }
+ }
+}

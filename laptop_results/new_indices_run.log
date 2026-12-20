@@ -1,0 +1,1695 @@
+
+==> Option Desk laptop run 20261220-231114 (log: /tmp/optiondesk_laptop_run_20261220-231114.log)
+jobs: newindices   branch: laptop/run-all   push: 0   dry run: 0   quick: 0
+
+==> Setup: repository
+your clone: C:/Users/anand/OneDrive/Documents/Claude_code_projects/stock_market/-stock_market_sim
+From https://github.com/anand-808/-stock_market_sim
+ * branch            laptop/run-all -> FETCH_HEAD
+branch laptop/run-all is at 1a5ce7288723afe5ebb7a06837d483e5828364fd
+error: failed to delete '.git/worktrees/baseline': Permission denied
+error: failed to delete '.git/worktrees/headcheck': Permission denied
+Preparing worktree (detached HEAD 1a5ce72)
+Updating files:  98% (566/572)Updating files:  99% (567/572)Updating files: 100% (572/572)Updating files: 100% (572/572), done.
+run folder: C:/Users/anand/OneDrive/Documents/Claude_code_projects/stock_market/stock_market_sim_laptop_run
+data folder: C:/Users/anand/OneDrive/Documents/Claude_code_projects/stock_market/-stock_market_sim/data
+
+==> Setup: Python
+python: /c/Users/anand/AppData/Local/Programs/Python/Python313/python (Python 3.13.5)
+
+==> Job: history, models and the reviewer for Sensex, Fin Nifty, Midcap Select and Next 50
+
+--- [newindices] /c/Users/anand/AppData/Local/Programs/Python/Python313/python tools/build_new_indices.py --chart-dir /c/Users/anand/Downloads/optionselling_training_data/chart
+
+== SENSEX: daily
+  kept C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\sensex\sensex_vix_daily.csv: 4698 days 2008-01-01 .. 2026-12-18
+
+== SENSEX: minutes
+  $ git -C C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run fetch -q origin data/new-index-minutes
+  minute/sensex_1m.parquet from data/new-index-minutes -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\minute\sensex_1m.parquet
+  sensex_1m: 734,124 bars 2019-01-01 .. 2026-12-18
+
+== SENSEX: chains
+  FAILED: Sensex options trade on BSE, whose daily F&O file this project cannot download yet
+
+== SENSEX: train
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train volatility
+== volatility
+Fitting HAR-RV and GJR-GARCH on 4698 days (2008-01-01 to 2026-12-18) ...
+  GJR-GARCH: omega 1.87e-06, alpha 0.0338 (any shock), lean 0.1108 (extra for falls), beta 0.8976 (memory)
+    persistence 0.9868: a shock halves in 52 sessions; long-run volatility 18.9% a year
+  HAR-RV next-day variance = 2.03e-05 x constant + 0.249 x last day + 0.381 x last week + 0.366 x last month
+Walk-forward validation of har_rv: train on the first 1000 days, then refit every 60 days and forecast each next day (3697 forecasts) ...
+  QLIKE -8.4347 vs baseline (20-day realised) -8.4219: +0.15% (beats the baseline)
+    2012-01-17 to 2017-01-05: -0.10%
+    2017-01-06 to 2021-12-29: -0.05%
+    2021-12-30 to 2026-12-18: +0.60%
+Walk-forward validation of gjr_garch: train on the first 1000 days, then refit every 60 days and forecast each next day (3697 forecasts) ...
+  QLIKE -8.4785 vs baseline (20-day realised) -8.4219: +0.67% (beats the baseline)
+    2012-01-17 to 2017-01-05: +0.54%
+    2017-01-06 to 2021-12-29: +0.88%
+    2021-12-30 to 2026-12-18: +0.60%
+Forecast after 2026-12-18: GJR-GARCH next day 13.19%, 5 sessions 13.37%, 20 sessions 13.97%; HAR-RV next day 14.20% (VIX 13.39)
+Saved trained\sensex\volatility.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train regime
+== regime
+Fitting the 3-state hidden Markov model on 4683 days (2008-01-22 to 2026-12-18); observations: abs_trend, log_volatility, vix ...
+  calm (normal)  trend 0.80 sd, volatility 13.8%, VIX 18.7; stays 0.963 a day (about 27 sessions)
+  calm (quiet)   trend 0.80 sd, volatility 9.7%, VIX 13.3; stays 0.976 a day (about 41 sessions)
+  stressed       trend 1.00 sd, volatility 25.9%, VIX 32.0; stays 0.965 a day (about 29 sessions)
+  The two quieter states differ in volatility, not trend: trending is taken from the day's own 5-day move (at least 1.0 sd), stressed from the model.
+Walk-forward: fit on the first 750 days, refit every 500, call each day from data up to its close ...
+  refit on 751 days (to 2011-02-07)
+  refit on 1251 days (to 2013-02-06)
+  refit on 1751 days (to 2015-02-18)
+  refit on 2251 days (to 2017-02-23)
+  refit on 2751 days (to 2019-03-01)
+  refit on 3251 days (to 2021-03-09)
+  refit on 3751 days (to 2023-03-15)
+  refit on 4251 days (to 2025-03-20)
+  model: calm 64% of days -> next 5 sessions 13.0%, trending 32% of days -> next 5 sessions 13.5%, stressed 5% of days -> next 5 sessions 28.1%
+    explains 12.8% of the next-5-session volatility; flagged stressed before 21% of the wildest tenth of weeks
+  rules: calm 63% of days -> next 5 sessions 13.4%, trending 32% of days -> next 5 sessions 13.4%, stressed 5% of days -> next 5 sessions 23.3%
+    explains 5.7% of the next-5-session volatility; flagged stressed before 13% of the wildest tenth of weeks
+Stressed spells (filtered with the final model, at least 10 sessions): 2008-01-22 to 2008-04-23 (62); 2008-06-02 to 2008-08-20 (57); 2008-09-01 to 2009-12-07 (307); 2010-01-27 to 2010-03-02 (24); 2010-05-07 to 2010-06-14 (27); 2011-02-01 to 2011-03-11 (28); 2011-08-05 to 2012-01-11 (107); 2012-02-27 to 2012-03-20 (17); 2012-05-22 to 2012-06-18 (20); 2013-08-20 to 2013-10-14 (38); 2014-04-10 to 2014-05-23 (28); 2015-08-24 to 2015-09-16 (18); 2019-05-08 to 2019-05-29 (16); 2020-02-28 to 2020-07-28 (101); 2021-01-28 to 2021-02-10 (10); 2022-02-17 to 2022-03-25 (25); 2022-05-12 to 2022-05-26 (11); 2025-04-07 to 2025-04-23 (10); 2026-03-02 to 2026-03-16 (10); 2026-03-20 to 2026-04-17 (17)
+Regime after 2026-12-18: calm 100%, trending 0%, stressed 0%
+Saved trained\sensex\regime.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train fall
+== fall
+Fall study on 4698 days with regimes from the trained regime model (the regime at the previous close) ...
+  1189 sessions fell 0.5% or more out of 4676
+  after a fall of ...   count   VIX next session (median, 10%..90%)   volatility next session / 5 sessions vs the 20 before
+  0.5-1%                  537   -0.07 (-1.17..+1.08)                 x0.93 / x0.98
+  1-2%                    404   -0.29 (-1.58..+1.09)                 x1.00 / x1.04
+  2-3%                     94   -0.53 (-2.25..+1.07)                 x1.12 / x1.08
+  3%+                      31   -1.28 (-4.75..+4.05)                 x1.03 / x1.17
+  no fall                3329   -0.02 (-0.89..+0.98)                 x0.82 / x0.92
+  falls of 1-2% starting calm     :  229, VIX next session -0.16, volatility x1.01
+  falls of 1-2% starting trending :   76, VIX next session -0.33, volatility x1.04
+  falls of 1-2% starting stressed :   99, VIX next session -0.64, volatility x0.91
+  out of sample (2019-01-01 on, 458 falls) vix_change: 79% inside the 10%..90% range (aim 80%); quantile loss +4.5% vs 'what follows any day'
+  out of sample (2019-01-01 on, 458 falls) vol_multiple_1: 76% inside the 10%..90% range (aim 80%); quantile loss +10.4% vs 'what follows any day'
+  out of sample (2019-01-01 on, 457 falls) vol_multiple_5: 74% inside the 10%..90% range (aim 80%); quantile loss +7.3% vs 'what follows any day'
+  stable across 3 periods: no (vix_change: no clear fall effect (-0.020 per % of fall, se 0.112); vol_multiple_1: the fall effect differs by more than 50% between periods; vol_multiple_5: the fall effect differs by more than 50% between periods)
+Saved trained\sensex\fall.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train gap
+== gap
+Overnight gaps from 2011-01-03 (index opens before 2011 are mostly the previous close, so they are left out); 3956 nights
+  259 scheduled events (FOMC, RBI, Budget, elections): 130 nights before an open they can move (FOMC after the close, election counting before the open; RBI and Budget come inside the session); US close cue on 3955 nights
+  gap (open vs previous close): sd 0.57%, 10%..90% -0.37%..+0.62%, beyond 0.5% on 22% of nights, beyond 1% on 6%
+  regime calm       2309 nights: mean +0.109%, sd 0.43%, beyond 0.5% 17%
+  regime stressed    563 nights: mean +0.224%, sd 1.03%, beyond 0.5% 48%
+  regime trending   1084 nights: mean +0.126%, sd 0.47%, beyond 0.5% 19%
+  strength mid        1036 nights: mean +0.128%, sd 0.48%, beyond 0.5% 21%
+  strength strong     1446 nights: mean +0.187%, sd 0.59%, beyond 0.5% 23%
+  strength weak       1474 nights: mean +0.075%, sd 0.60%, beyond 0.5% 22%
+  long_break False      3000 nights: mean +0.134%, sd 0.51%, beyond 0.5% 21%
+  long_break True        956 nights: mean +0.117%, sd 0.71%, beyond 0.5% 27%
+  out of sample (2021-01-01 on, 1479 nights) all_past_gaps          : quantile loss 14.14 bp (+0.0% vs all past gaps), 75% inside 10%..90%, predicts a gap beyond 0.5% on 21% of nights
+  out of sample (2021-01-01 on, 1479 nights) conditioned            : quantile loss 13.90 bp (+1.7% vs all past gaps), 68% inside 10%..90%, predicts a gap beyond 0.5% on 18% of nights
+  out of sample (2021-01-01 on, 1479 nights) conditioned_vix_scaled : quantile loss 13.81 bp (+2.3% vs all past gaps), 63% inside 10%..90%, predicts a gap beyond 0.5% on 14% of nights
+  out of sample (2021-01-01 on, 1479 nights) recent_conditioned_vix_scaled: quantile loss 13.66 bp (+3.4% vs all past gaps), 72% inside 10%..90%, predicts a gap beyond 0.5% on 21% of nights
+  actual gaps beyond 0.5% from 2021-01-01: 25% of nights
+  conditions none          : choose 2016-2020 loss 12.31 bp; test 2021 on loss 13.64 bp, 73% inside 10%..90%, gap beyond 0.5% expected on 21% of nights
+  conditions event         : choose 2016-2020 loss 12.31 bp; test 2021 on loss 13.64 bp, 72% inside 10%..90%, gap beyond 0.5% expected on 21% of nights
+  conditions cue           : choose 2016-2020 loss 12.18 bp; test 2021 on loss 13.67 bp, 73% inside 10%..90%, gap beyond 0.5% expected on 21% of nights
+  conditions event and cue : choose 2016-2020 loss 12.18 bp; test 2021 on loss 13.68 bp, 73% inside 10%..90%, gap beyond 0.5% expected on 21% of nights
+  chosen on 2016-2020: cue (a condition must lower the loss by 0.5% or more; the best one gained +1.06%)
+Saved trained\sensex\gap.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train ranker
+== ranker
+Replaying every session at the close: 61 strategies on a chain priced from the close and the VIX, managed to expiry (sales) or the next close (buys), 8 processes ...
+replaying 4380 sessions x 61 strategies
+  1/64 chunks, 4207 rows
+  2/64 chunks, 8416 rows
+  3/64 chunks, 12623 rows
+  4/64 chunks, 16828 rows
+  5/64 chunks, 21033 rows
+  6/64 chunks, 25240 rows
+  7/64 chunks, 29447 rows
+  8/64 chunks, 33652 rows
+  9/64 chunks, 37859 rows
+  10/64 chunks, 42062 rows
+  11/64 chunks, 46265 rows
+  12/64 chunks, 50472 rows
+  13/64 chunks, 54679 rows
+  14/64 chunks, 58886 rows
+  15/64 chunks, 63087 rows
+  16/64 chunks, 67292 rows
+  17/64 chunks, 71497 rows
+  18/64 chunks, 75706 rows
+  19/64 chunks, 79910 rows
+  20/64 chunks, 84117 rows
+  21/64 chunks, 88322 rows
+  22/64 chunks, 92527 rows
+  23/64 chunks, 96736 rows
+  24/64 chunks, 100945 rows
+  25/64 chunks, 105148 rows
+  26/64 chunks, 109353 rows
+  27/64 chunks, 113557 rows
+  28/64 chunks, 117703 rows
+  29/64 chunks, 121845 rows
+  30/64 chunks, 126048 rows
+  31/64 chunks, 130196 rows
+  32/64 chunks, 134342 rows
+  33/64 chunks, 138486 rows
+  34/64 chunks, 142634 rows
+  35/64 chunks, 146721 rows
+  36/64 chunks, 150806 rows
+  37/64 chunks, 154950 rows
+  38/64 chunks, 159096 rows
+  39/64 chunks, 163242 rows
+  40/64 chunks, 167390 rows
+  41/64 chunks, 171535 rows
+  42/64 chunks, 175679 rows
+  43/64 chunks, 179825 rows
+  44/64 chunks, 183973 rows
+  45/64 chunks, 188115 rows
+  46/64 chunks, 192263 rows
+  47/64 chunks, 196411 rows
+  48/64 chunks, 200559 rows
+  49/64 chunks, 204703 rows
+  50/64 chunks, 208849 rows
+  51/64 chunks, 212997 rows
+  52/64 chunks, 217143 rows
+  53/64 chunks, 221289 rows
+  54/64 chunks, 225372 rows
+  55/64 chunks, 229459 rows
+  56/64 chunks, 233607 rows
+  57/64 chunks, 237755 rows
+  58/64 chunks, 241897 rows
+  59/64 chunks, 246045 rows
+  60/64 chunks, 250189 rows
+  61/64 chunks, 254337 rows
+  62/64 chunks, 258485 rows
+  63/64 chunks, 262627 rows
+  64/64 chunks, 266773 rows
+  266773 rows, 4376 sessions (2009-03-09 to 2026-12-16); label = result after costs as a share of the capital tied up
+Walk-forward by year from 2024 (fit on the years before, score the year) over the 6 core credit trades, against the rule-based pick of all 61 and always the short straddle ...
+  2024: fitted on 21798 rows, 40 trees
+  2025: fitted on 23276 rows, 51 trees
+  2026: fitted on 24751 rows, 9 trees
+  synthetic: model +0.31% (sd 8.2%, 0.038 per sd, worst 5% -22.6%); model_gate +0.28% (sd 6.7%, 0.042 per sd, worst 5% -19.9%); short_straddle +0.34% (sd 8.7%, 0.039 per sd, worst 5% -23.3%); rules -1.06% (sd 7.6%, -0.139 per sd, worst 5% -21.9%); rules_core -0.22% (sd 2.5%, -0.086 per sd, worst 5% -6.4%); average -0.55% (sd 6.4%, -0.086 per sd, worst 5% -9.9%)
+    stand-aside model ahead of the rules in 3 of 3 years, of always the straddle in 2
+  day picks -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\lab\sensex\ranker_picks.json
+Fitting the final model on every session ...
+Verdict: the model ranks the core credit trades in Best for now
+Saved trained\sensex\ranker.json
+
+== SENSEX: review
+  the ranker passed its own test but the reviewer failed it: set to not used by the desk
+  verdict fail on 386 trades (synthetic prices) -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\reports\reviews\sensex_ranker.md
+
+== SENSEX: labs
+  FAILED: no option estimator for this index (it needs the option chains): labs not run
+
+== NIFTY FIN SERVICE: daily
+  kept C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\finnifty\finnifty_vix_daily.csv: 3670 days 2012-02-27 .. 2026-12-18
+
+== NIFTY FIN SERVICE: minutes
+  $ git -C C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run fetch -q origin data/new-index-minutes
+  minute/finnifty_1m.parquet from data/new-index-minutes -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\minute\finnifty_1m.parquet
+  finnifty_1m: 737,534 bars 2019-01-01 .. 2026-12-18
+
+== NIFTY FIN SERVICE: chains
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\fetch_nse_fo_bhavcopy.py --start 2021-01-11 --end 2026-12-20 --raw-dir C:\Users\anand\Downloads\nse_fo_bhavcopy --out C:\Users\anand\Downloads\optionselling_training_data\finnifty\premium\finnifty_fo_eod.csv --symbol FINNIFTY
+2021-03-23: 50 days, 76664 Nifty rows
+2021-06-09: 100 days, 152106 Nifty rows
+2021-08-20: 150 days, 221834 Nifty rows
+2021-11-02: 200 days, 294766 Nifty rows
+2022-01-13: 250 days, 370953 Nifty rows
+2022-03-29: 300 days, 449353 Nifty rows
+2022-06-10: 350 days, 529187 Nifty rows
+2022-08-23: 400 days, 608953 Nifty rows
+2022-11-04: 450 days, 707097 Nifty rows
+2023-01-16: 500 days, 789705 Nifty rows
+2023-03-29: 550 days, 840087 Nifty rows
+2023-06-14: 600 days, 889251 Nifty rows
+2023-08-25: 650 days, 937963 Nifty rows
+2023-11-08: 700 days, 986505 Nifty rows
+2024-01-23: 750 days, 1039497 Nifty rows
+2024-04-08: 800 days, 1096559 Nifty rows
+2024-06-24: 850 days, 1156673 Nifty rows
+2024-09-04: 900 days, 1217923 Nifty rows
+2024-11-14: 950 days, 1274833 Nifty rows
+2025-01-28: 1000 days, 1298027 Nifty rows
+2025-04-15: 1050 days, 1319497 Nifty rows
+2025-06-26: 1100 days, 1343173 Nifty rows
+2025-09-08: 1150 days, 1363481 Nifty rows
+2025-11-20: 1200 days, 1385011 Nifty rows
+2026-02-03: 1250 days, 1405447 Nifty rows
+2026-04-21: 1300 days, 1434231 Nifty rows
+2026-07-03: 1350 days, 1462921 Nifty rows
+2026-09-11: 1400 days, 1486441 Nifty rows
+2026-11-27: 1450 days, 1513453 Nifty rows
+done: 1465 trading days, 85 weekdays without a file (holidays), 1522828 Nifty rows -> C:\Users\anand\Downloads\optionselling_training_data\finnifty\premium\finnifty_fo_eod.csv
+  1465 sessions 2021-01-11 .. 2026-12-18, 230 expiries -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\finnifty\expiries.csv
+
+== NIFTY FIN SERVICE: train
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train volatility
+== volatility
+Fitting HAR-RV and GJR-GARCH on 3670 days (2012-02-27 to 2026-12-18) ...
+  GJR-GARCH: omega 3.59e-06, alpha 0.0384 (any shock), lean 0.0882 (extra for falls), beta 0.8957 (memory)
+    persistence 0.9782: a shock halves in 31 sessions; long-run volatility 20.4% a year
+  HAR-RV next-day variance = 3.61e-05 x constant + 0.041 x last day + 0.66 x last week + 0.164 x last month
+Walk-forward validation of har_rv: train on the first 1000 days, then refit every 60 days and forecast each next day (2669 forecasts) ...
+  QLIKE -8.0473 vs baseline (20-day realised) -7.9880: +0.74% (beats the baseline)
+    2016-03-10 to 2019-10-18: +0.15%
+    2019-10-22 to 2023-05-19: +0.83%
+    2023-05-22 to 2026-12-18: +1.28%
+Walk-forward validation of gjr_garch: train on the first 1000 days, then refit every 60 days and forecast each next day (2669 forecasts) ...
+  QLIKE -8.0579 vs baseline (20-day realised) -7.9880: +0.88% (beats the baseline)
+    2016-03-10 to 2019-10-18: +0.76%
+    2019-10-22 to 2023-05-19: +0.94%
+    2023-05-22 to 2026-12-18: +0.98%
+Forecast after 2026-12-18: GJR-GARCH next day 15.57%, 5 sessions 15.80%, 20 sessions 16.55%; HAR-RV next day 16.21% (VIX 13.39)
+Saved trained\finnifty\volatility.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train regime
+== regime
+Fitting the 3-state hidden Markov model on 3655 days (2012-03-19 to 2026-12-18); observations: abs_trend, log_volatility, vix ...
+  calm (normal)  trend 0.73 sd, volatility 15.5%, VIX 16.3; stays 0.957 a day (about 23 sessions)
+  stressed       trend 1.07 sd, volatility 25.8%, VIX 22.9; stays 0.950 a day (about 20 sessions)
+  calm (quiet)   trend 0.74 sd, volatility 11.2%, VIX 12.5; stays 0.973 a day (about 37 sessions)
+  The two quieter states differ in volatility, not trend: trending is taken from the day's own 5-day move (at least 1.0 sd), stressed from the model.
+Walk-forward: fit on the first 750 days, refit every 500, call each day from data up to its close ...
+  refit on 751 days (to 2015-03-27)
+  refit on 1251 days (to 2017-04-07)
+  refit on 1751 days (to 2019-04-12)
+  refit on 2251 days (to 2021-04-23)
+  refit on 2751 days (to 2023-04-28)
+  refit on 3251 days (to 2025-05-06)
+  model: calm 56% of days -> next 5 sessions 14.0%, trending 25% of days -> next 5 sessions 15.4%, stressed 19% of days -> next 5 sessions 28.0%
+    explains 19.1% of the next-5-session volatility; flagged stressed before 61% of the wildest tenth of weeks
+  rules: calm 64% of days -> next 5 sessions 15.9%, trending 30% of days -> next 5 sessions 16.8%, stressed 6% of days -> next 5 sessions 28.7%
+    explains 6.2% of the next-5-session volatility; flagged stressed before 18% of the wildest tenth of weeks
+Stressed spells (filtered with the final model, at least 10 sessions): 2012-03-19 to 2012-04-25 (26); 2012-05-07 to 2012-06-29 (40); 2013-07-17 to 2013-12-16 (103); 2014-04-01 to 2014-05-28 (37); 2015-01-30 to 2015-02-27 (20); 2015-08-24 to 2015-10-09 (32); 2016-02-09 to 2016-03-10 (22); 2018-10-05 to 2018-11-06 (22); 2019-04-15 to 2019-05-29 (29); 2019-09-20 to 2019-10-14 (15); 2020-02-28 to 2020-08-24 (120); 2020-08-31 to 2020-12-03 (67); 2021-01-06 to 2021-05-19 (89); 2022-01-24 to 2022-02-10 (13); 2022-02-14 to 2022-04-11 (39); 2022-04-22 to 2022-06-07 (32); 2022-06-13 to 2022-07-07 (19); 2022-09-26 to 2022-10-14 (14); 2024-05-22 to 2024-06-11 (15); 2025-04-07 to 2025-04-23 (10); 2026-03-04 to 2026-04-20 (30)
+Regime after 2026-12-18: calm 100%, trending 0%, stressed 0%
+Saved trained\finnifty\regime.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train fall
+== fall
+Fall study on 3670 days with regimes from the trained regime model (the regime at the previous close) ...
+  991 sessions fell 0.5% or more out of 3648
+  after a fall of ...   count   VIX next session (median, 10%..90%)   volatility next session / 5 sessions vs the 20 before
+  0.5-1%                  464   +0.02 (-0.83..+0.97)                 x0.88 / x0.95
+  1-2%                    354   -0.16 (-1.10..+1.02)                 x0.97 / x1.01
+  2-3%                    112   -0.35 (-1.46..+1.08)                 x1.09 / x1.10
+  3%+                      58   -0.68 (-2.64..+2.06)                 x1.18 / x1.11
+  no fall                2649   -0.03 (-0.82..+0.87)                 x0.80 / x0.91
+  falls of 1-2% starting calm     :  183, VIX next session -0.09, volatility x0.97
+  falls of 1-2% starting trending :   57, VIX next session -0.35, volatility x0.99
+  falls of 1-2% starting stressed :  114, VIX next session -0.25, volatility x0.95
+  out of sample (2019-01-01 on, 524 falls) vix_change: 74% inside the 10%..90% range (aim 80%); quantile loss +4.4% vs 'what follows any day'
+  out of sample (2019-01-01 on, 524 falls) vol_multiple_1: 75% inside the 10%..90% range (aim 80%); quantile loss +7.6% vs 'what follows any day'
+  out of sample (2019-01-01 on, 523 falls) vol_multiple_5: 78% inside the 10%..90% range (aim 80%); quantile loss +4.2% vs 'what follows any day'
+  stable across 3 periods: no (vix_change: no clear fall effect (+0.014 per % of fall, se 0.101); vol_multiple_1: the fall effect differs by more than 50% between periods)
+Saved trained\finnifty\fall.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train gap
+== gap
+Overnight gaps from 2012-02-27 (index opens before 2011 are mostly the previous close, so they are left out); 3669 nights
+  259 scheduled events (FOMC, RBI, Budget, elections): 121 nights before an open they can move (FOMC after the close, election counting before the open; RBI and Budget come inside the session); US close cue on 3668 nights
+  gap (open vs previous close): sd 0.73%, 10%..90% -0.56%..+0.71%, beyond 0.5% on 29% of nights, beyond 1% on 9%
+  regime calm       1952 nights: mean +0.052%, sd 0.52%, beyond 0.5% 21%
+  regime stressed    977 nights: mean +0.157%, sd 1.11%, beyond 0.5% 49%
+  regime trending    740 nights: mean +0.097%, sd 0.53%, beyond 0.5% 24%
+  strength mid         990 nights: mean +0.073%, sd 0.63%, beyond 0.5% 28%
+  strength strong     1384 nights: mean +0.168%, sd 0.76%, beyond 0.5% 29%
+  strength weak       1295 nights: mean +0.018%, sd 0.75%, beyond 0.5% 30%
+  long_break False      2783 nights: mean +0.090%, sd 0.66%, beyond 0.5% 27%
+  long_break True        886 nights: mean +0.087%, sd 0.89%, beyond 0.5% 35%
+  out of sample (2021-01-01 on, 1479 nights) all_past_gaps          : quantile loss 16.61 bp (+0.0% vs all past gaps), 77% inside 10%..90%, predicts a gap beyond 0.5% on 28% of nights
+  out of sample (2021-01-01 on, 1479 nights) conditioned            : quantile loss 16.16 bp (+2.7% vs all past gaps), 73% inside 10%..90%, predicts a gap beyond 0.5% on 25% of nights
+  out of sample (2021-01-01 on, 1479 nights) conditioned_vix_scaled : quantile loss 16.13 bp (+2.9% vs all past gaps), 71% inside 10%..90%, predicts a gap beyond 0.5% on 23% of nights
+  out of sample (2021-01-01 on, 1479 nights) recent_conditioned_vix_scaled: quantile loss 16.01 bp (+3.6% vs all past gaps), 75% inside 10%..90%, predicts a gap beyond 0.5% on 27% of nights
+  actual gaps beyond 0.5% from 2021-01-01: 31% of nights
+  conditions none          : choose 2016-2020 loss 16.98 bp; test 2021 on loss 16.01 bp, 76% inside 10%..90%, gap beyond 0.5% expected on 28% of nights
+  conditions event         : choose 2016-2020 loss 16.97 bp; test 2021 on loss 16.00 bp, 75% inside 10%..90%, gap beyond 0.5% expected on 27% of nights
+  conditions cue           : choose 2016-2020 loss 17.08 bp; test 2021 on loss 16.09 bp, 75% inside 10%..90%, gap beyond 0.5% expected on 28% of nights
+  conditions event and cue : choose 2016-2020 loss 17.08 bp; test 2021 on loss 16.10 bp, 75% inside 10%..90%, gap beyond 0.5% expected on 28% of nights
+  chosen on 2016-2020: none (a condition must lower the loss by 0.5% or more; the best one gained +0.03%)
+Saved trained\finnifty\gap.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train ranker --chain-csv C:\Users\anand\Downloads\optionselling_training_data\finnifty\premium\finnifty_fo_eod.csv
+== ranker
+Replaying every session at the close: 61 strategies on a chain priced from the close and the VIX, managed to expiry (sales) or the next close (buys), 8 processes ...
+replaying 3375 sessions x 61 strategies
+  1/64 chunks, 1690 rows
+  2/64 chunks, 3379 rows
+  3/64 chunks, 5069 rows
+  4/64 chunks, 6759 rows
+  5/64 chunks, 8448 rows
+  6/64 chunks, 10138 rows
+  7/64 chunks, 11828 rows
+  8/64 chunks, 13519 rows
+  9/64 chunks, 15256 rows
+  10/64 chunks, 16994 rows
+  11/64 chunks, 18731 rows
+  12/64 chunks, 20468 rows
+  13/64 chunks, 22206 rows
+  14/64 chunks, 23944 rows
+  15/64 chunks, 25682 rows
+  16/64 chunks, 27418 rows
+  17/64 chunks, 29160 rows
+  18/64 chunks, 30898 rows
+  19/64 chunks, 32640 rows
+  20/64 chunks, 34382 rows
+  21/64 chunks, 36124 rows
+  22/64 chunks, 37866 rows
+  23/64 chunks, 39608 rows
+  24/64 chunks, 41350 rows
+  25/64 chunks, 43094 rows
+  26/64 chunks, 44836 rows
+  27/64 chunks, 46580 rows
+  28/64 chunks, 48324 rows
+  29/64 chunks, 50068 rows
+  30/64 chunks, 51812 rows
+  31/64 chunks, 53557 rows
+  32/64 chunks, 55301 rows
+  33/64 chunks, 57048 rows
+  34/64 chunks, 58794 rows
+  35/64 chunks, 60541 rows
+  36/64 chunks, 62288 rows
+  37/64 chunks, 64035 rows
+  38/64 chunks, 65780 rows
+  39/64 chunks, 67525 rows
+  40/64 chunks, 69272 rows
+  41/64 chunks, 71021 rows
+  42/64 chunks, 72768 rows
+  43/64 chunks, 74515 rows
+  44/64 chunks, 76262 rows
+  45/64 chunks, 78011 rows
+  46/64 chunks, 79760 rows
+  47/64 chunks, 81507 rows
+  48/64 chunks, 83195 rows
+  49/64 chunks, 84883 rows
+  50/64 chunks, 86571 rows
+  51/64 chunks, 88259 rows
+  52/64 chunks, 89947 rows
+  53/64 chunks, 91635 rows
+  54/64 chunks, 93323 rows
+  55/64 chunks, 95011 rows
+  56/64 chunks, 96699 rows
+  57/64 chunks, 98387 rows
+  58/64 chunks, 100075 rows
+  59/64 chunks, 101763 rows
+  60/64 chunks, 103451 rows
+  61/64 chunks, 105140 rows
+  62/64 chunks, 106828 rows
+  63/64 chunks, 108516 rows
+  64/64 chunks, 110204 rows
+  110204 rows, 1831 sessions (2019-07-04 to 2026-11-20); label = result after costs as a share of the capital tied up
+Walk-forward by year from 2022 (fit on the years before, score the year) over the 6 core credit trades, against the rule-based pick of all 61 and always the short straddle ...
+  2022: fitted on 3141 rows, 65 trees
+  2023: fitted on 4635 rows, 123 trees
+  2024: fitted on 6117 rows, 184 trees
+  2025: fitted on 7605 rows, 31 trees
+  2026: fitted on 9099 rows, 0 trees
+Real prices: every session in C:\Users\anand\Downloads\optionselling_training_data\finnifty\premium\finnifty_fo_eod.csv, built on that day's NSE chain and valued at NSE closes ...
+real chains: 1397 sessions replayed, 68 skipped
+  synthetic: model -0.98% (sd 12.6%, -0.078 per sd, worst 5% -35.3%); model_gate +0.08% (sd 6.4%, 0.012 per sd, worst 5% -20.7%); short_straddle -0.17% (sd 15.9%, -0.011 per sd, worst 5% -40.8%); rules +0.49% (sd 19.7%, 0.025 per sd, worst 5% -28.0%); rules_core +0.12% (sd 8.7%, 0.014 per sd, worst 5% -18.9%); average -0.34% (sd 5.5%, -0.062 per sd, worst 5% -8.3%)
+    stand-aside model ahead of the rules in 2 of 5 years, of always the straddle in 3
+  real: model +0.01% (sd 13.2%, 0.001 per sd, worst 5% -37.0%); model_gate -0.02% (sd 7.2%, -0.003 per sd, worst 5% -23.3%); short_straddle +1.54% (sd 15.9%, 0.097 per sd, worst 5% -39.5%); rules -0.58% (sd 26.0%, -0.022 per sd, worst 5% -53.0%); rules_core +0.33% (sd 10.8%, 0.031 per sd, worst 5% -26.7%); average -0.55% (sd 5.6%, -0.098 per sd, worst 5% -10.1%)
+    stand-aside model ahead of the rules in 3 of 6 years, of always the straddle in 2
+  day picks -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\lab\finnifty\ranker_picks.json
+Fitting the final model on every session ...
+Verdict: not used: the rule-based suggestions stay
+Saved trained\finnifty\ranker.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train premium --chain-csv C:\Users\anand\Downloads\optionselling_training_data\finnifty\premium\finnifty_fo_eod.csv
+== premium
+Reading daily Nifty chains from C:\Users\anand\Downloads\optionselling_training_data\finnifty\premium\finnifty_fo_eod.csv ...
+  1465 sessions (2021-01-11 to 2026-12-18), 173654 traded option closes on the nearest 4 expiries
+Pricing every chain (Black-76 IV per option, smile per expiry) ...
+  1458 sessions priced
+  50700 training rows over 1378 sessions: each an out-of-the-money option on the 2 nearest expiries; aim = its IV change to the next close (sd 3.59 vol points)
+Walk-forward: first 250 sessions to train, then every 20-session block predicted by a model fitted only on rows known before it ...
+  squared error 8.481 vs 'IV unchanged' 10.462 pts^2 (+18.9%); mean abs 1.727 vs 1.835 pts
+  ahead in 84% of 58 blocks, t 1.70, without the best blocks +14.3%
+  premium error once the spot move is known: 11.71 vs 11.41 with IV unchanged (-2.7%)
+  by regime: calm +25.0% (31590), stressed +5.4% (5440), trending +23.1% (11698)
+  by days to expiry: 2-5 days +41.0% (3121), 5-10 days -9.9% (18992), 10+ days +6.0% (26615)
+  beats 'IV unchanged' consistently: no (t-statistic over blocks 1.70 (need 2))
+  used by the desk: no, see above
+Fitted on all 50700 rows: 122 trees; top features: days_to_expiry 50%, atm_gap 7%, moneyness_sd 5%, vix 5%, trough_distance_pct 5%, wall_distance_pct 5%
+Saved trained\finnifty\premium.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train move --chain-csv C:\Users\anand\Downloads\optionselling_training_data\finnifty\premium\finnifty_fo_eod.csv
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+== move
+Reading daily Nifty chains from C:\Users\anand\Downloads\optionselling_training_data\finnifty\premium\finnifty_fo_eod.csv ...
+  with the US (S&P 500) move known at each close and 259 scheduled events (event in the next 3 days, event before the next close)
+  1437 decision samples (2021-02-09 to 2026-12-17), one per session at the close; 28 features (trend, range, chain walls and OI build-up, ATM IV, VIX, regime, days to expiry); label = the move to the next close (sd 1.10%)
+Walk-forward in 4 expanding folds with backend lightgbm (probability of a move up / down beyond the threshold, calibrated; quantiles of the move) against the rule 'follow yesterday's direction' ...
+  fold 1: Brier 0.2122 vs 0.2186; calls 2 hit 0.50 after costs +86.6 pts vs rule hit 0.54 +9.1 pts -> beats
+  fold 2: Brier 0.2234 vs 0.2256; calls 0 hit nan after costs +nan pts vs rule hit 0.51 -5.3 pts -> beats
+  fold 3: Brier 0.2293 vs 0.2270; calls 0 hit nan after costs +nan pts vs rule hit 0.52 -3.8 pts -> does not beat
+  fold 4: Brier 0.2365 vs 0.2409; calls 0 hit nan after costs +nan pts vs rule hit 0.46 -16.6 pts -> beats
+  regime calm         model hit 1.00 (1 calls), rule hit 0.52
+  regime trending     model hit nan (0 calls), rule hit 0.48
+  regime stressed     model hit 0.00 (1 calls), rule hit 0.51
+  day type weekday      model hit 0.00 (1 calls), rule hit 0.50
+  day type pre-weekend  model hit 1.00 (1 calls), rule hit 0.53
+Verdict: the model beats the rule consistently after costs
+Saved trained\finnifty\move.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\fit_option_estimator.py C:\Users\anand\Downloads\optionselling_training_data\finnifty\premium\finnifty_fo_eod.csv
+NIFTY FIN SERVICE: 1,282,522 option rows, 1465 days 2021-01-11 .. 2026-12-18
+held-out model only: {'since': '2026-01-01', 'all': {'rows': 7375, 'median_abs_pct': 19.93, 'bias_pct': -15.3, 'median_abs_rs': 9.54, 'flat_vix_median_abs_pct': 33.85}, 'by_dte': {'<=1': {'rows': 453, 'median_abs_pct': 45.95, 'bias_pct': -45.15, 'median_abs_rs': 2.12, 'flat_vix_median_abs_pct': 97.46}, '1-3': {'rows': 878, 'median_abs_pct': 34.51, 'bias_pct': -26.16, 'median_abs_rs': 3.64, 'flat_vix_median_abs_pct': 82.28}, '3-5': {'rows': 1180, 'median_abs_pct': 25.25, 'bias_pct': -20.46, 'median_abs_rs': 4.82, 'flat_vix_median_abs_pct': 57.82}, '5-10': {'rows': 1984, 'median_abs_pct': 20.0, 'bias_pct': -14.49, 'median_abs_rs': 10.68, 'flat_vix_median_abs_pct': 31.76}, '10-45': {'rows': 2880, 'median_abs_pct': 15.07, 'bias_pct': -11.47, 'median_abs_rs': 19.56, 'flat_vix_median_abs_pct': 20.3}}, 'by_premium': {'<10': {'rows': 1564, 'median_abs_pct': 44.86, 'bias_pct': -30.79, 'median_abs_rs': 1.55, 'flat_vix_median_abs_pct': 99.61}, '10-30': {'rows': 1065, 'median_abs_pct': 31.01, 'bias_pct': -25.84, 'median_abs_rs': 5.22, 'flat_vix_median_abs_pct': 70.54}, '30-75': {'rows': 1223, 'median_abs_pct': 21.58, 'bias_pct': -17.13, 'median_abs_rs': 10.5, 'flat_vix_median_abs_pct': 35.59}, '75-150': {'rows': 1230, 'median_abs_pct': 15.79, 'bias_pct': -12.67, 'median_abs_rs': 16.88, 'flat_vix_median_abs_pct': 21.86}, '150+': {'rows': 2293, 'median_abs_pct': 13.26, 'bias_pct': -11.52, 'median_abs_rs': 34.8, 'flat_vix_median_abs_pct': 14.84}}}
+held-out anchored: {'since': '2026-01-01', 'all': {'rows': 9199, 'anchored_median_abs_pct': 8.85, 'anchored_bias_pct': -0.78, 'model_median_abs_pct': 15.98}, 'change': {'rows': 9184, 'corr': 0.995, 'median_abs_miss_pct_of_price': 7.22, 'median_abs_actual_change_pct': 33.3}, 'by_dte': {'<=1': {'rows': 570, 'anchored_median_abs_pct': 22.66, 'anchored_bias_pct': -18.76, 'model_median_abs_pct': 33.83}, '1-3': {'rows': 1074, 'anchored_median_abs_pct': 15.41, 'anchored_bias_pct': -0.92, 'model_median_abs_pct': 24.2}, '3-5': {'rows': 1440, 'anchored_median_abs_pct': 11.05, 'anchored_bias_pct': -4.82, 'model_median_abs_pct': 19.48}, '5-10': {'rows': 2458, 'anchored_median_abs_pct': 8.37, 'anchored_bias_pct': 1.97, 'model_median_abs_pct': 16.68}, '10-45': {'rows': 3657, 'anchored_median_abs_pct': 6.5, 'anchored_bias_pct': -0.38, 'model_median_abs_pct': 12.5}}, 'by_premium': {'<10': {'rows': 1561, 'anchored_median_abs_pct': 28.96, 'anchored_bias_pct': -12.91, 'model_median_abs_pct': 44.89}, '10-30': {'rows': 1062, 'anchored_median_abs_pct': 16.1, 'anchored_bias_pct': -3.65, 'model_median_abs_pct': 31.01}, '30-75': {'rows': 1220, 'anchored_median_abs_pct': 11.53, 'anchored_bias_pct': -0.97, 'model_median_abs_pct': 21.56}, '75-150': {'rows': 1260, 'anchored_median_abs_pct': 8.81, 'anchored_bias_pct': -0.06, 'model_median_abs_pct': 15.83}, '150+': {'rows': 4096, 'anchored_median_abs_pct': 5.36, 'anchored_bias_pct': 0.4, 'model_median_abs_pct': 10.32}}}
+saved C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\finnifty\option_estimator.json and C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\option_surfaces_finnifty.parquet (1841 surfaces)
+
+== NIFTY FIN SERVICE: review
+  verdict fail on 621 trades (real prices) -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\reports\reviews\finnifty_ranker.md
+
+== NIFTY FIN SERVICE: labs
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -c from optionselling.strategy_lab import load_lab; from optionselling.features import model_inputs; from optionselling.underlyings import ACTIVE as U; U.model_dir.mkdir(parents=True, exist_ok=True); model_inputs(load_lab().mkt.f).to_parquet(U.model_dir / 'inputs_full.parquet')
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_lab.py rules
+lab loaded 14s, 735,334 minutes, recorded prices: True
+rsi_reversal_5m          trades 1326 net -433373 pf 0.59 avg_r -0.284 years+ 0/7 80s
+ema_cross_5m             trades 2253 net -592623 pf 0.63 avg_r -0.281 years+ 0/7 179s
+vwap_pullback            trades 2306 net -685377 pf 0.59 avg_r -0.281 years+ 0/7 273s
+supertrend_15m           trades 659 net -135622 pf 0.82 avg_r -0.083 years+ 1/7 298s
+orb_15m                  trades 1608 net -570392 pf 0.6 avg_r -0.282 years+ 0/7 374s
+bb_squeeze_15m           trades 1123 net -55841 pf 0.95 avg_r -0.045 years+ 2/7 425s
+rsi_reversal_d           trades 0 net None pf None avg_r None years+ None/None 430s
+ema_cross_d              trades 39 net 102392 pf 1.61 avg_r 0.301 years+ 3/4 443s
+supertrend_d             trades 2 net 33214 pf inf avg_r 1.068 years+ 1/1 449s
+bb_squeeze_d             trades 4 net 7087 pf 2.04 avg_r 0.185 years+ 1/1 454s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_trade_lab.py simulate
+lab loaded 13s
+candidates 15,252: {'btst': 181, 'intraday': 12948, 'neutral': 1942, 'swing': 181}
+  simulated 2,000 of 15,252 candidates
+  simulated 4,000 of 15,252 candidates
+  simulated 6,000 of 15,252 candidates
+  simulated 8,000 of 15,252 candidates
+  simulated 10,000 of 15,252 candidates
+  simulated 12,000 of 15,252 candidates
+  simulated 14,000 of 15,252 candidates
+outcomes 334,682 482s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_trade_lab.py fit
+lab loaded 10s
+  fit until 2025-01-01: 211,970 train, 41,096 early-stop, 67,016 to predict
+  LightGBM 110 rounds, network 8 epochs
+valid: fitted 42s
+  fit until 2026-08-10: 278,610 train, 41,472 early-stop, 14,600 to predict
+  LightGBM 192 rounds, network 8 epochs
+test: fitted 63s
+done 64s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_trade_lab.py years
+lab loaded 13s
+  fit until 2021-01-01: 43,104 train, 42,144 early-stop, 43,026 to predict
+  LightGBM 335 rounds, network 3 epochs
+2021: fitted 37s
+  fit until 2022-01-01: 85,248 train, 43,026 early-stop, 40,952 to predict
+  LightGBM 300 rounds, network 6 epochs
+2022: fitted 49s
+  fit until 2023-01-01: 128,274 train, 40,952 early-stop, 42,640 to predict
+  LightGBM 136 rounds, network 8 epochs
+2023: fitted 60s
+  fit until 2024-01-01: 169,226 train, 42,640 early-stop, 41,200 to predict
+  LightGBM 98 rounds, network 6 epochs
+2024: fitted 74s
+done 76s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py simulate
+lab loaded 13s
+candidates 3,884 on 1,942 sessions
+  simulated 2,000 of 3,884 candidates
+outcomes 93,180 86s
+{'buy': -0.109, 'credit_spread': -5.281, 'debit_spread': -5.071, 'sell': -0.072}
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py fit
+lab loaded 10s
+  fit until 2020-01-01: 0 train, 11,040 early-stop, 12,000 to predict
+  skipped: fewer than 1,000 rows to learn from before 2020-01-01
+  fit until 2021-01-01: 11,088 train, 11,952 early-stop, 11,796 to predict
+  LightGBM 182 rounds, network 4 epochs
+  fine-tuned network: 35,424 pretraining rows, 17 epochs on this index
+  fit until 2022-01-01: 23,040 train, 11,796 early-stop, 11,832 to predict
+  LightGBM 243 rounds, network 1 epochs
+  fine-tuned network: 47,232 pretraining rows, 1 epochs on this index
+  fit until 2023-01-01: 34,836 train, 11,832 early-stop, 11,760 to predict
+  LightGBM 94 rounds, network 1 epochs
+  fine-tuned network: 59,088 pretraining rows, 1 epochs on this index
+  fit until 2024-01-01: 46,668 train, 11,760 early-stop, 11,760 to predict
+  LightGBM 102 rounds, network 21 epochs
+  fine-tuned network: 70,848 pretraining rows, 1 epochs on this index
+  fit until 2025-01-01: 58,476 train, 11,712 early-stop, 11,856 to predict
+  LightGBM 99 rounds, network 15 epochs
+  fine-tuned network: 82,608 pretraining rows, 2 epochs on this index
+  fit until 2026-01-01: 70,188 train, 11,856 early-stop, 11,136 to predict
+  LightGBM 142 rounds, network 2 epochs
+  fine-tuned network: 94,464 pretraining rows, 12 epochs on this index
+fit done 60s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py report
+lab loaded 11s
+  main: {'n': 153, 'net': 94484, 'won': 58.8, 'avg_r': 0.156, 'dd': -49600} | 2026 {'n': 2, 'net': -14113, 'won': 0.0, 'avg_r': -1.578, 'dd': -14113}
+  forced: {'n': 956, 'net': -3231, 'won': 49.0, 'avg_r': 0.005, 'dd': -120364} | 2026 {'n': 86, 'net': -98438, 'won': 40.7, 'avg_r': -0.278, 'dd': -113918}
+  buy: {'n': 9, 'net': 19889, 'won': 77.8, 'avg_r': 0.565, 'dd': -5366} | 2026 {'n': 0, 'net': 0.0, 'won': 0.0, 'avg_r': 0.0, 'dd': 0.0}
+  buy_forced: {'n': 958, 'net': -257266, 'won': 36.8, 'avg_r': -0.074, 'dd': -323708} | 2026 {'n': 91, 'net': -122177, 'won': 35.2, 'avg_r': -0.296, 'dd': -136408}
+  sell: {'n': 153, 'net': 94484, 'won': 58.8, 'avg_r': 0.156, 'dd': -49600} | 2026 {'n': 2, 'net': -14113, 'won': 0.0, 'avg_r': -1.578, 'dd': -14113}
+  spreads: {'n': 6, 'net': -5439, 'won': 33.3, 'avg_r': -0.161, 'dd': -15071} | 2026 {'n': 0, 'net': 0.0, 'won': 0.0, 'avg_r': 0.0, 'dd': 0.0}
+  cost2: {'n': 153, 'net': 82222, 'won': 58.8, 'avg_r': 0.136, 'dd': -49790} | 2026 {'n': 2, 'net': -14293, 'won': 0.0, 'avg_r': -1.599, 'dd': -14293}
+  random: {'n': 1089, 'net': -1700147, 'won': 37.9, 'avg_r': -0.374, 'dd': -1741275} | 2026 {'n': 161, 'net': -523779, 'won': 31.7, 'avg_r': -0.868, 'dd': -528249}
+  follow: {'n': 960, 'net': -86408, 'won': 38.3, 'avg_r': -0.029, 'dd': -225020} | 2026 {'n': 89, 'net': -15033, 'won': 34.8, 'avg_r': -0.021, 'dd': -85115}
+  call: {'n': 968, 'net': -408216, 'won': 37.6, 'avg_r': -0.107, 'dd': -444190} | 2026 {'n': 89, 'net': -116672, 'won': 33.7, 'avg_r': -0.324, 'dd': -130938}
+  put: {'n': 949, 'net': -441067, 'won': 34.4, 'avg_r': -0.134, 'dd': -460541} | 2026 {'n': 88, 'net': 81494, 'won': 45.5, 'avg_r': 0.25, 'dd': -39290}
+  sellput: {'n': 949, 'net': 29237, 'won': 52.4, 'avg_r': 0.015, 'dd': -109703} | 2026 {'n': 88, 'net': -67579, 'won': 45.5, 'avg_r': -0.221, 'dd': -97583}
+report written 24s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_multiday_lab.py simulate
+chains: 961,556 rows, 1465 sessions 3s
+frames 1465 13s
+minutes 735,334 26s
+  2021-01-14: 604 cases
+  2021-06-14: 15,447 cases
+  2021-11-08: 21,315 cases
+  2022-04-01: 30,499 cases
+  2022-08-26: 43,167 cases
+  2023-01-19: 60,729 cases
+  2023-06-19: 80,137 cases
+  2024-04-08: 118,422 cases
+  2024-09-03: 137,895 cases
+  2025-01-27: 154,283 cases
+  2025-06-24: 174,561 cases
+  2025-11-18: 195,101 cases
+  2026-04-16: 214,944 cases
+  2026-09-08: 234,761 cases
+cases: 244,356 over 1396 sessions 449s
+                   r  r_pess  r_exp
+slot  family                       
+0920  buying  -0.026  -0.110 -0.105
+      selling  0.113   0.049  0.001
+1100  buying  -0.056  -0.125 -0.131
+      selling  0.120   0.067 -0.014
+1300  buying  -0.058  -0.163 -0.161
+      selling  0.130   0.055  0.073
+close buying  -0.040  -0.128 -0.150
+      selling  0.123   0.016  0.035
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_multiday_lab.py fit
+  fit until 2021-01-01: 0 train, 0 early-stop, 23,274 to predict
+  skipped: fewer than 1,000 rows to learn from before 2021-01-01
+  fit until 2022-01-01: 10,789 train, 12,402 early-stop, 34,724 to predict
+  LightGBM 61 rounds, network 3 epochs
+  fit until 2023-01-01: 32,131 train, 25,069 early-stop, 47,517 to predict
+  LightGBM 104 rounds, network 11 epochs
+  fit until 2024-01-01: 72,824 train, 31,880 early-stop, 48,540 to predict
+  LightGBM 107 rounds, network 5 epochs
+  fit until 2025-01-01: 120,593 train, 33,231 early-stop, 47,064 to predict
+  LightGBM 88 rounds, network 1 epochs
+  fit until 2026-01-01: 166,023 train, 34,705 early-stop, 43,237 to predict
+  LightGBM 57 rounds, network 3 epochs
+fit done 33s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py
+  profile 1 2021-01-01..2021-12-31: 74 trades, -21,328
+  profile 1 2022-01-01..2022-12-31: 13 trades, -18,573
+  profile 1 2023-01-01..2023-12-31: 32 trades, -24,602
+  profile 1 2024-01-01..2024-12-31: 5 trades, -9,532
+  profile 1 2025-01-01..2025-12-31: 1 trades, 5,173
+  profile 1 2026-01-01..2026-08-07: 0 trades, 0
+  profile 1 2026-08-10..2026-12-11: 9 trades, 3,421
+profile 1 test {'n': 9, 'net': 3421, 'won': 55.6, 'dd': -4900, 'worst_r': -1.12, 'buying_share': 0.3333333333333333, 'by_piece': {'intraday': {'n': 9, 'net': 3421, 'won': 55.6}}}
+  intraday intraday all bar 0.0: 751 trades
+  intraday intraday all bar 0.1: 460 trades
+  intraday intraday all bar 0.2: 302 trades
+  intraday intraday all bar 0.3: 194 trades
+  intraday intraday hedged bar 0.0: 466 trades
+  intraday intraday hedged bar 0.1: 267 trades
+  intraday intraday hedged bar 0.2: 196 trades
+  intraday intraday hedged bar 0.3: 129 trades
+  intraday intraday buying bar 0.0: 466 trades
+  intraday intraday buying bar 0.1: 266 trades
+  intraday intraday buying bar 0.2: 196 trades
+  intraday intraday buying bar 0.3: 129 trades
+  intraday all all bar 0.0: 705 trades
+  intraday all all bar 0.1: 450 trades
+  intraday all all bar 0.2: 266 trades
+  intraday all all bar 0.3: 205 trades
+  intraday all hedged bar 0.0: 615 trades
+  intraday all hedged bar 0.1: 403 trades
+  intraday all hedged bar 0.2: 262 trades
+  intraday all hedged bar 0.3: 154 trades
+  intraday all buying bar 0.0: 605 trades
+  intraday all buying bar 0.1: 389 trades
+  intraday all buying bar 0.2: 251 trades
+  intraday all buying bar 0.3: 145 trades
+Traceback (most recent call last):
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\indexes\base.py", line 3812, in get_loc
+    return self._engine.get_loc(casted_key)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "pandas/_libs/index.pyx", line 167, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas/_libs/index.pyx", line 196, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas/_libs/hashtable_class_helper.pxi", line 7088, in pandas._libs.hashtable.PyObjectHashTable.get_item
+  File "pandas/_libs/hashtable_class_helper.pxi", line 7096, in pandas._libs.hashtable.PyObjectHashTable.get_item
+KeyError: 'p_mean'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py", line 418, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py", line 397, in main
+    pieces = {"intraday": intraday_pieces(lab, events, modes), "btst": btst_pieces(lab, modes),
+                                                                       ~~~~~~~~~~~^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py", line 137, in btst_pieces
+    tr = bt.book(df, col, bar, inst=MODES[mode])
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py", line 77, in book
+    d = d[np.isfinite(d[col])]
+                      ~^^^^^
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\frame.py", line 4107, in __getitem__
+    indexer = self.columns.get_loc(key)
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\indexes\base.py", line 3819, in get_loc
+    raise KeyError(key) from err
+KeyError: 'p_mean'
+  labs done: inputs, starter rules, trade lab simulate, trade lab fit, trade lab years, btst simulate, btst fit, btst report, multiday simulate, multiday fit; reviewer: {'profile 1': 'fail (134 trades)'}
+
+== NIFTY MID SELECT: daily
+  kept C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\midcpnifty\midcpnifty_vix_daily.csv: 1226 days 2022-01-10 .. 2026-12-18
+
+== NIFTY MID SELECT: minutes
+  $ git -C C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run fetch -q origin data/new-index-minutes
+  minute/midcpnifty_1m.parquet from data/new-index-minutes -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\minute\midcpnifty_1m.parquet
+  midcpnifty_1m: 454,201 bars 2022-01-21 .. 2026-12-18
+
+== NIFTY MID SELECT: chains
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\fetch_nse_fo_bhavcopy.py --start 2022-01-24 --end 2026-12-21 --raw-dir C:\Users\anand\Downloads\nse_fo_bhavcopy --out C:\Users\anand\Downloads\optionselling_training_data\midcpnifty\premium\midcpnifty_fo_eod.csv --symbol MIDCPNIFTY
+2022-04-06: 50 days, 73728 Nifty rows
+2022-06-20: 100 days, 150350 Nifty rows
+2022-09-01: 150 days, 230148 Nifty rows
+2022-11-15: 200 days, 317311 Nifty rows
+2023-01-24: 250 days, 383391 Nifty rows
+2023-04-11: 300 days, 430957 Nifty rows
+2023-06-22: 350 days, 480407 Nifty rows
+2023-09-04: 400 days, 535263 Nifty rows
+2023-11-17: 450 days, 591657 Nifty rows
+2024-02-01: 500 days, 656963 Nifty rows
+2024-04-18: 550 days, 726029 Nifty rows
+2024-07-02: 600 days, 800855 Nifty rows
+2024-09-12: 650 days, 875971 Nifty rows
+2024-11-26: 700 days, 937963 Nifty rows
+2025-02-05: 750 days, 972993 Nifty rows
+2025-04-24: 800 days, 1012153 Nifty rows
+2025-07-04: 850 days, 1051407 Nifty rows
+2025-09-16: 900 days, 1083835 Nifty rows
+2025-11-28: 950 days, 1116691 Nifty rows
+2026-02-11: 1000 days, 1149317 Nifty rows
+2026-04-29: 1050 days, 1192017 Nifty rows
+2026-07-13: 1100 days, 1241483 Nifty rows
+2026-09-22: 1150 days, 1279853 Nifty rows
+2026-12-07: 1200 days, 1324435 Nifty rows
+done: 1209 trading days, 72 weekdays without a file (holidays), 1333264 Nifty rows -> C:\Users\anand\Downloads\optionselling_training_data\midcpnifty\premium\midcpnifty_fo_eod.csv
+  1209 sessions 2022-01-24 .. 2026-12-18, 176 expiries -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\midcpnifty\expiries.csv
+
+== NIFTY MID SELECT: train
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train volatility
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 1898, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 1894, in main
+    args.fn(args)
+    ~~~~~~~^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 864, in _cmd_train
+    train(name, bars, **({"chain_csv": args.chain_csv} if name in CHAIN_MODELS + CHAIN_CHECKED else {}))
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\training.py", line 921, in train
+    payload = TRAINERS[name](bars, say=say, **options)
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\training.py", line 51, in train_volatility
+    raise ValueError(f"need at least {start + 250} daily bars, have {len(bars)}")
+ValueError: need at least 1250 daily bars, have 1226
+== volatility
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train regime
+== regime
+Fitting the 3-state hidden Markov model on 1211 days (2022-02-01 to 2026-12-18); observations: abs_trend, log_volatility, vix ...
+  calm (normal)  trend 0.75 sd, volatility 15.6%, VIX 14.3; stays 0.962 a day (about 26 sessions)
+  stressed       trend 0.83 sd, volatility 21.4%, VIX 19.8; stays 0.968 a day (about 31 sessions)
+  calm (quiet)   trend 0.85 sd, volatility 11.7%, VIX 11.5; stays 0.975 a day (about 39 sessions)
+  The two quieter states differ in volatility, not trend: trending is taken from the day's own 5-day move (at least 1.0 sd), stressed from the model.
+Walk-forward: fit on the first 750 days, refit every 500, call each day from data up to its close ...
+  refit on 751 days (to 2025-02-06)
+  model: calm 37% of days -> next 5 sessions 16.5%, trending 39% of days -> next 5 sessions 13.3%, stressed 25% of days -> next 5 sessions 21.3%
+    explains 15.2% of the next-5-session volatility; flagged stressed before 67% of the wildest tenth of weeks
+  rules: calm 67% of days -> next 5 sessions 15.2%, trending 27% of days -> next 5 sessions 17.9%, stressed 6% of days -> next 5 sessions 23.2%
+    explains 6.5% of the next-5-session volatility; flagged stressed before 17% of the wildest tenth of weeks
+Stressed spells (filtered with the final model, at least 10 sessions): 2022-02-01 to 2022-10-28 (184); 2024-05-09 to 2024-06-12 (25); 2025-04-07 to 2025-06-03 (38); 2026-03-02 to 2026-05-26 (56)
+Regime after 2026-12-18: calm 100%, trending 0%, stressed 0%
+Saved trained\midcpnifty\regime.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train fall
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 1898, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 1894, in main
+    args.fn(args)
+    ~~~~~~~^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 864, in _cmd_train
+    train(name, bars, **({"chain_csv": args.chain_csv} if name in CHAIN_MODELS + CHAIN_CHECKED else {}))
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\training.py", line 921, in train
+    payload = TRAINERS[name](bars, say=say, **options)
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\training.py", line 256, in train_fall
+    train_table = FallResponseTable.from_bars(bars[:cut], regimes or None)
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\fall_response.py", line 342, in from_bars
+    return cls.from_events(fall_events(bars, regimes, trailing), min_count,
+                           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\fall_response.py", line 118, in fall_events
+    raise ValueError(f"need at least {trailing + 3} daily bars")
+ValueError: need at least 23 daily bars
+== fall
+Fall study on 1226 days with regimes from the trained regime model (the regime at the previous close) ...
+  307 sessions fell 0.5% or more out of 1204
+  after a fall of ...   count   VIX next session (median, 10%..90%)   volatility next session / 5 sessions vs the 20 before
+  0.5-1%                  136   -0.04 (-0.79..+0.92)                 x0.89 / x0.98
+  1-2%                    114   -0.03 (-1.08..+0.84)                 x1.04 / x1.08
+  2-3%                     42   -0.04 (-1.59..+1.09)                 x1.37 / x1.18
+  3%+                      15   -0.53 (-4.09..+0.05)                 x1.25 / x1.19
+  no fall                 897   -0.04 (-0.75..+0.86)                 x0.79 / x0.88
+  falls of 1-2% starting calm     :   64, VIX next session +0.02, volatility x1.12
+  falls of 1-2% starting trending :   20, VIX next session -0.13, volatility x1.10
+  falls of 1-2% starting stressed :   30, VIX next session -0.12, volatility x0.97
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train gap
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 1898, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 1894, in main
+    args.fn(args)
+    ~~~~~~~^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 864, in _cmd_train
+    train(name, bars, **({"chain_csv": args.chain_csv} if name in CHAIN_MODELS + CHAIN_CHECKED else {}))
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\training.py", line 921, in train
+    payload = TRAINERS[name](bars, say=say, **options)
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\training.py", line 369, in train_gap
+    loss, ok, p_big = _gap_scores(rec["gap"], sample)
+                      ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\training.py", line 310, in _gap_scores
+    qs = np.quantile(sample, _GAP_Q)
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\numpy\lib\_function_base_impl.py", line 4504, in quantile
+    return _quantile_unchecked(
+        a, q, axis, out, overwrite_input, method, keepdims, weights)
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\numpy\lib\_function_base_impl.py", line 4517, in _quantile_unchecked
+    return _ureduce(a,
+                    func=_quantile_ureduce_func,
+    ...<5 lines>...
+                    overwrite_input=overwrite_input,
+                    method=method)
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\numpy\lib\_function_base_impl.py", line 3848, in _ureduce
+    r = func(a, **kwargs)
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\numpy\lib\_function_base_impl.py", line 4694, in _quantile_ureduce_func
+    result = _quantile(arr,
+                       quantiles=q,
+    ...<2 lines>...
+                       out=out,
+                       weights=wgt)
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\numpy\lib\_function_base_impl.py", line 4816, in _quantile
+    slices_having_nans = np.isnan(arr[-1, ...])
+                                  ~~~^^^^^^^^^
+IndexError: index -1 is out of bounds for axis 0 with size 0
+== gap
+Overnight gaps from 2022-01-10 (index opens before 2011 are mostly the previous close, so they are left out); 1225 nights
+  259 scheduled events (FOMC, RBI, Budget, elections): 41 nights before an open they can move (FOMC after the close, election counting before the open; RBI and Budget come inside the session); US close cue on 1224 nights
+  gap (open vs previous close): sd 0.62%, 10%..90% -0.40%..+0.66%, beyond 0.5% on 27% of nights, beyond 1% on 7%
+  regime calm        608 nights: mean +0.124%, sd 0.56%, beyond 0.5% 20%
+  regime stressed    346 nights: mean +0.197%, sd 0.83%, beyond 0.5% 44%
+  regime trending    271 nights: mean +0.185%, sd 0.37%, beyond 0.5% 20%
+  strength mid         308 nights: mean +0.180%, sd 0.47%, beyond 0.5% 23%
+  strength strong      525 nights: mean +0.259%, sd 0.54%, beyond 0.5% 28%
+  strength weak        392 nights: mean +0.006%, sd 0.78%, beyond 0.5% 28%
+  long_break False       926 nights: mean +0.176%, sd 0.52%, beyond 0.5% 24%
+  long_break True        299 nights: mean +0.104%, sd 0.85%, beyond 0.5% 34%
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train ranker --chain-csv C:\Users\anand\Downloads\optionselling_training_data\midcpnifty\premium\midcpnifty_fo_eod.csv
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 1898, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 1894, in main
+    args.fn(args)
+    ~~~~~~~^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\cli.py", line 864, in _cmd_train
+    train(name, bars, **({"chain_csv": args.chain_csv} if name in CHAIN_MODELS + CHAIN_CHECKED else {}))
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\training.py", line 921, in train
+    payload = TRAINERS[name](bars, say=say, **options)
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\training.py", line 646, in train_ranker
+    syn_picks, syn = walk_forward(rows, say=say)
+                     ~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\ranker.py", line 541, in walk_forward
+    models[y] = Ranker().fit([r for r in rows if r["day"] < cut])
+                ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\ranker.py", line 460, in fit
+    self.trees = StagedTrees(**TREE_PARAMS).fit(matrix(rows, self.features), y)
+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\premium_model.py", line 268, in fit
+    raise ValueError(f"need at least {4 * self.min_leaf} rows, have {len(y)}")
+ValueError: need at least 1200 rows, have 0
+== ranker
+Replaying every session at the close: 61 strategies on a chain priced from the close and the VIX, managed to expiry (sales) or the next close (buys), 8 processes ...
+replaying 946 sessions x 61 strategies
+  1/64 chunks, 915 rows
+  2/64 chunks, 1830 rows
+  3/64 chunks, 2745 rows
+  4/64 chunks, 3660 rows
+  5/64 chunks, 4575 rows
+  6/64 chunks, 5490 rows
+  7/64 chunks, 6405 rows
+  8/64 chunks, 7320 rows
+  9/64 chunks, 8235 rows
+  10/64 chunks, 9150 rows
+  11/64 chunks, 10065 rows
+  12/64 chunks, 10980 rows
+  13/64 chunks, 11895 rows
+  14/64 chunks, 12810 rows
+  15/64 chunks, 13725 rows
+  16/64 chunks, 14640 rows
+  17/64 chunks, 15555 rows
+  18/64 chunks, 16470 rows
+  19/64 chunks, 17385 rows
+  20/64 chunks, 18300 rows
+  21/64 chunks, 19215 rows
+  22/64 chunks, 20130 rows
+  23/64 chunks, 21045 rows
+  24/64 chunks, 21960 rows
+  25/64 chunks, 22875 rows
+  26/64 chunks, 23790 rows
+  27/64 chunks, 24705 rows
+  28/64 chunks, 25620 rows
+  29/64 chunks, 26535 rows
+  30/64 chunks, 27450 rows
+  31/64 chunks, 28365 rows
+  32/64 chunks, 29280 rows
+  33/64 chunks, 30195 rows
+  34/64 chunks, 31110 rows
+  35/64 chunks, 32025 rows
+  36/64 chunks, 32940 rows
+  37/64 chunks, 33855 rows
+  38/64 chunks, 34770 rows
+  39/64 chunks, 35685 rows
+  40/64 chunks, 36600 rows
+  41/64 chunks, 37515 rows
+  42/64 chunks, 38430 rows
+  43/64 chunks, 39345 rows
+  44/64 chunks, 40260 rows
+  45/64 chunks, 41175 rows
+  46/64 chunks, 42090 rows
+  47/64 chunks, 43005 rows
+  48/64 chunks, 43920 rows
+  49/64 chunks, 44835 rows
+  50/64 chunks, 45689 rows
+  51/64 chunks, 46604 rows
+  52/64 chunks, 47458 rows
+  53/64 chunks, 48312 rows
+  54/64 chunks, 49166 rows
+  55/64 chunks, 50020 rows
+  56/64 chunks, 50874 rows
+  57/64 chunks, 51728 rows
+  58/64 chunks, 52582 rows
+  59/64 chunks, 53436 rows
+  60/64 chunks, 54290 rows
+  61/64 chunks, 55144 rows
+  62/64 chunks, 55998 rows
+  63/64 chunks, 56852 rows
+  64/64 chunks, 57706 rows
+  57706 rows, 946 sessions (2023-01-25 to 2026-11-20); label = result after costs as a share of the capital tied up
+Walk-forward by year from 2023 (fit on the years before, score the year) over the 6 core credit trades, against the rule-based pick of all 61 and always the short straddle ...
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train premium --chain-csv C:\Users\anand\Downloads\optionselling_training_data\midcpnifty\premium\midcpnifty_fo_eod.csv
+== premium
+Reading daily Nifty chains from C:\Users\anand\Downloads\optionselling_training_data\midcpnifty\premium\midcpnifty_fo_eod.csv ...
+  995 sessions (2022-01-24 to 2026-12-18), 153399 traded option closes on the nearest 4 expiries
+Pricing every chain (Black-76 IV per option, smile per expiry) ...
+  924 sessions priced
+  55380 training rows over 866 sessions: each an out-of-the-money option on the 2 nearest expiries; aim = its IV change to the next close (sd 2.72 vol points)
+Walk-forward: first 250 sessions to train, then every 20-session block predicted by a model fitted only on rows known before it ...
+  squared error 6.933 vs 'IV unchanged' 6.904 pts^2 (-0.4%); mean abs 1.560 vs 1.556 pts
+  ahead in 62% of 32 blocks, t 0.32, without the best blocks -2.7%
+  premium error once the spot move is known: 8.10 vs 8.05 with IV unchanged (-0.7%)
+  by regime: calm +1.9% (24522), stressed -2.6% (12599), trending +0.7% (10423)
+  by days to expiry: 2-5 days -6.7% (1898), 5-10 days +2.0% (8860), 10+ days +0.5% (36786)
+  beats 'IV unchanged' consistently: no (error -0.4% against no change; ahead in 62% of blocks (need 65%); t-statistic over blocks 0.32 (need 2); not ahead once the best blocks are left out)
+  used by the desk: no, see above
+Fitted on all 55380 rows: 28 trees; top features: curve_asymmetry 18%, days_to_expiry 12%, curve_gap 10%, moneyness_sd 9%, atm_gap 8%, move_5d 8%
+Saved trained\midcpnifty\premium.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train move --chain-csv C:\Users\anand\Downloads\optionselling_training_data\midcpnifty\premium\midcpnifty_fo_eod.csv
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+== move
+Reading daily Nifty chains from C:\Users\anand\Downloads\optionselling_training_data\midcpnifty\premium\midcpnifty_fo_eod.csv ...
+  with the US (S&P 500) move known at each close and 259 scheduled events (event in the next 3 days, event before the next close)
+  903 decision samples (2022-09-09 to 2026-12-17), one per session at the close; 28 features (trend, range, chain walls and OI build-up, ATM IV, VIX, regime, days to expiry); label = the move to the next close (sd 1.15%)
+Walk-forward in 4 expanding folds with backend lightgbm (probability of a move up / down beyond the threshold, calibrated; quantiles of the move) against the rule 'follow yesterday's direction' ...
+  fold 1: Brier 0.2618 vs 0.2588; calls 79 hit 0.54 after costs -5.5 pts vs rule hit 0.49 -3.8 pts -> does not beat
+  fold 2: Brier 0.2430 vs 0.2408; calls 0 hit nan after costs +nan pts vs rule hit 0.53 +7.2 pts -> does not beat
+  fold 3: Brier 0.2382 vs 0.2350; calls 2 hit 0.50 after costs +157.6 pts vs rule hit 0.51 +1.5 pts -> does not beat
+  fold 4: Brier 0.2268 vs 0.2277; calls 0 hit nan after costs +nan pts vs rule hit 0.55 +7.3 pts -> does not beat
+  regime calm         model hit 0.54 (46 calls), rule hit 0.54
+  regime trending     model hit 0.57 (23 calls), rule hit 0.50
+  regime stressed     model hit 0.50 (12 calls), rule hit 0.49
+  day type weekday      model hit 0.53 (64 calls), rule hit 0.50
+  day type pre-weekend  model hit 0.59 (17 calls), rule hit 0.58
+Verdict: no consistent edge over the rule after costs: the buyer side stays rule-based
+Saved trained\midcpnifty\move.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\fit_option_estimator.py C:\Users\anand\Downloads\optionselling_training_data\midcpnifty\premium\midcpnifty_fo_eod.csv
+NIFTY MID SELECT: 1,068,829 option rows, 1209 days 2022-01-24 .. 2026-12-18
+held-out model only: {'since': '2026-01-01', 'all': {'rows': 15328, 'median_abs_pct': 30.09, 'bias_pct': 21.44, 'median_abs_rs': 12.01, 'flat_vix_median_abs_pct': 45.81}, 'by_dte': {'<=1': {'rows': 457, 'median_abs_pct': 36.39, 'bias_pct': 3.69, 'median_abs_rs': 1.3, 'flat_vix_median_abs_pct': 96.28}, '1-3': {'rows': 1080, 'median_abs_pct': 35.27, 'bias_pct': -17.02, 'median_abs_rs': 2.32, 'flat_vix_median_abs_pct': 88.22}, '3-5': {'rows': 1677, 'median_abs_pct': 36.54, 'bias_pct': 9.06, 'median_abs_rs': 4.21, 'flat_vix_median_abs_pct': 73.82}, '5-10': {'rows': 3857, 'median_abs_pct': 23.59, 'bias_pct': 13.19, 'median_abs_rs': 7.78, 'flat_vix_median_abs_pct': 51.32}, '10-45': {'rows': 8257, 'median_abs_pct': 30.63, 'bias_pct': 29.66, 'median_abs_rs': 22.47, 'flat_vix_median_abs_pct': 35.16}}, 'by_premium': {'<10': {'rows': 3831, 'median_abs_pct': 51.84, 'bias_pct': 30.06, 'median_abs_rs': 1.74, 'flat_vix_median_abs_pct': 98.45}, '10-30': {'rows': 2603, 'median_abs_pct': 47.47, 'bias_pct': 41.09, 'median_abs_rs': 8.59, 'flat_vix_median_abs_pct': 68.25}, '30-75': {'rows': 2991, 'median_abs_pct': 33.12, 'bias_pct': 27.24, 'median_abs_rs': 16.22, 'flat_vix_median_abs_pct': 43.72}, '75-150': {'rows': 3040, 'median_abs_pct': 23.63, 'bias_pct': 20.57, 'median_abs_rs': 24.87, 'flat_vix_median_abs_pct': 28.56}, '150+': {'rows': 2863, 'median_abs_pct': 15.78, 'bias_pct': 14.23, 'median_abs_rs': 33.56, 'flat_vix_median_abs_pct': 22.04}}}
+held-out anchored: {'since': '2026-01-01', 'all': {'rows': 20181, 'anchored_median_abs_pct': 8.01, 'anchored_bias_pct': -0.64, 'model_median_abs_pct': 21.17}, 'change': {'rows': 20166, 'corr': 0.988, 'median_abs_miss_pct_of_price': 6.84, 'median_abs_actual_change_pct': 26.74}, 'by_dte': {'<=1': {'rows': 668, 'anchored_median_abs_pct': 13.81, 'anchored_bias_pct': -4.81, 'model_median_abs_pct': 21.37}, '1-3': {'rows': 1469, 'anchored_median_abs_pct': 13.39, 'anchored_bias_pct': -0.72, 'model_median_abs_pct': 25.07}, '3-5': {'rows': 2223, 'anchored_median_abs_pct': 11.86, 'anchored_bias_pct': -4.13, 'model_median_abs_pct': 24.85}, '5-10': {'rows': 4967, 'anchored_median_abs_pct': 9.2, 'anchored_bias_pct': -0.21, 'model_median_abs_pct': 16.94}, '10-45': {'rows': 10854, 'anchored_median_abs_pct': 6.51, 'anchored_bias_pct': -0.23, 'model_median_abs_pct': 22.06}}, 'by_premium': {'<10': {'rows': 3831, 'anchored_median_abs_pct': 19.36, 'anchored_bias_pct': -4.91, 'model_median_abs_pct': 51.84}, '10-30': {'rows': 2602, 'anchored_median_abs_pct': 15.0, 'anchored_bias_pct': -0.27, 'model_median_abs_pct': 47.47}, '30-75': {'rows': 3005, 'anchored_median_abs_pct': 10.08, 'anchored_bias_pct': -0.29, 'model_median_abs_pct': 32.85}, '75-150': {'rows': 3344, 'anchored_median_abs_pct': 7.07, 'anchored_bias_pct': -0.16, 'model_median_abs_pct': 21.55}, '150+': {'rows': 7399, 'anchored_median_abs_pct': 4.59, 'anchored_bias_pct': -0.39, 'model_median_abs_pct': 10.34}}}
+saved C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\midcpnifty\option_estimator.json and C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\option_surfaces_midcpnifty.parquet (1327 surfaces)
+
+== NIFTY MID SELECT: review
+  FAILED: no ranker picks at C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\lab\midcpnifty\ranker_picks.json: train the ranker first
+
+== NIFTY MID SELECT: labs
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -c from optionselling.strategy_lab import load_lab; from optionselling.features import model_inputs; from optionselling.underlyings import ACTIVE as U; U.model_dir.mkdir(parents=True, exist_ok=True); model_inputs(load_lab().mkt.f).to_parquet(U.model_dir / 'inputs_full.parquet')
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_lab.py rules
+lab loaded 7s, 452,556 minutes, recorded prices: True
+rsi_reversal_5m          trades 763 net -178480 pf 0.71 avg_r -0.194 years+ 0/4 46s
+ema_cross_5m             trades 1240 net -220154 pf 0.76 avg_r -0.133 years+ 1/4 105s
+vwap_pullback            trades 1219 net -209352 pf 0.76 avg_r -0.145 years+ 0/4 168s
+supertrend_15m           trades 381 net -23058 pf 0.95 avg_r -0.018 years+ 1/4 186s
+orb_15m                  trades 918 net -132913 pf 0.82 avg_r -0.121 years+ 0/4 233s
+bb_squeeze_15m           trades 632 net -13584 pf 0.98 avg_r -0.034 years+ 2/4 267s
+rsi_reversal_d           trades 0 net None pf None avg_r None years+ None/None 268s
+ema_cross_d              trades 0 net None pf None avg_r None years+ None/None 274s
+supertrend_d             trades 0 net None pf None avg_r None years+ None/None 276s
+bb_squeeze_d             trades 0 net None pf None avg_r None years+ None/None 279s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_trade_lab.py simulate
+lab loaded 9s
+candidates 8,912: {'btst': 93, 'intraday': 7537, 'neutral': 1189, 'swing': 93}
+  simulated 2,000 of 8,912 candidates
+  simulated 4,000 of 8,912 candidates
+  simulated 6,000 of 8,912 candidates
+  simulated 8,000 of 8,912 candidates
+outcomes 194,804 188s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_trade_lab.py fit
+lab loaded 6s
+  fit until 2025-01-01: 77,432 train, 38,828 early-stop, 64,784 to predict
+  LightGBM 131 rounds, network 4 epochs
+valid: fitted 26s
+  fit until 2026-08-10: 140,940 train, 40,104 early-stop, 13,760 to predict
+  LightGBM 137 rounds, network 5 epochs
+test: fitted 40s
+done 41s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_trade_lab.py years
+lab loaded 7s
+  fit until 2021-01-01: 0 train, 0 early-stop, 0 to predict
+  skipped: fewer than 1,000 rows to learn from before 2021-01-01
+2021: fitted 8s
+  fit until 2022-01-01: 0 train, 0 early-stop, 38,648 to predict
+  skipped: fewer than 1,000 rows to learn from before 2022-01-01
+2022: fitted 8s
+  fit until 2023-01-01: 0 train, 38,648 early-stop, 38,680 to predict
+  skipped: fewer than 1,000 rows to learn from before 2023-01-01
+2023: fitted 8s
+  fit until 2024-01-01: 38,648 train, 38,680 early-stop, 38,932 to predict
+  LightGBM 131 rounds, network 7 epochs
+2024: fitted 22s
+done 23s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py simulate
+lab loaded 8s
+candidates 2,378 on 1,189 sessions
+  simulated 2,000 of 2,378 candidates
+outcomes 57,024 57s
+{'buy': -0.139, 'credit_spread': -1.004, 'debit_spread': -0.9, 'sell': 0.054}
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py fit
+lab loaded 9s
+  fit until 2022-01-01: 0 train, 0 early-stop, 10,560 to predict
+  skipped: fewer than 1,000 rows to learn from before 2022-01-01
+  fit until 2023-01-01: 0 train, 10,560 early-stop, 11,736 to predict
+  skipped: fewer than 1,000 rows to learn from before 2023-01-01
+  fit until 2024-01-01: 10,560 train, 11,736 early-stop, 11,736 to predict
+  LightGBM 129 rounds, network 8 epochs
+  fine-tuned network: 70,848 pretraining rows, 11 epochs on this index
+  fit until 2025-01-01: 22,344 train, 11,688 early-stop, 11,856 to predict
+  LightGBM 88 rounds, network 8 epochs
+  fine-tuned network: 82,608 pretraining rows, 4 epochs on this index
+  fit until 2026-01-01: 34,032 train, 11,856 early-stop, 11,136 to predict
+  LightGBM 230 rounds, network 7 epochs
+  fine-tuned network: 94,464 pretraining rows, 17 epochs on this index
+fit done 35s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py report
+lab loaded 9s
+  main: {'n': 64, 'net': 88332, 'won': 57.8, 'avg_r': 0.309, 'dd': -19776} | 2026 {'n': 3, 'net': 2713, 'won': 66.7, 'avg_r': 0.186, 'dd': -4805}
+  forced: {'n': 172, 'net': 52974, 'won': 50.0, 'avg_r': 0.067, 'dd': -66034} | 2026 {'n': 44, 'net': -15111, 'won': 52.3, 'avg_r': -0.086, 'dd': -43632}
+  buy: {'n': 2, 'net': 4381, 'won': 100.0, 'avg_r': 0.47, 'dd': 0} | 2026 {'n': 0, 'net': 0.0, 'won': 0.0, 'avg_r': 0.0, 'dd': 0.0}
+  buy_forced: {'n': 173, 'net': -99001, 'won': 39.9, 'avg_r': -0.125, 'dd': -136659} | 2026 {'n': 43, 'net': -31146, 'won': 34.9, 'avg_r': -0.157, 'dd': -59302}
+  sell: {'n': 64, 'net': 88332, 'won': 57.8, 'avg_r': 0.309, 'dd': -19776} | 2026 {'n': 3, 'net': 2713, 'won': 66.7, 'avg_r': 0.186, 'dd': -4805}
+  spreads: {'n': 1, 'net': 6004, 'won': 100.0, 'avg_r': 1.259, 'dd': 0} | 2026 {'n': 0, 'net': 0.0, 'won': 0.0, 'avg_r': 0.0, 'dd': 0.0}
+  cost2: {'n': 64, 'net': 82806, 'won': 57.8, 'avg_r': 0.29, 'dd': -20131} | 2026 {'n': 3, 'net': 2380, 'won': 66.7, 'avg_r': 0.162, 'dd': -4917}
+  random: {'n': 324, 'net': -1007949, 'won': 33.3, 'avg_r': -0.777, 'dd': -1017384} | 2026 {'n': 128, 'net': -713113, 'won': 21.9, 'avg_r': -1.697, 'dd': -721515}
+  follow: {'n': 168, 'net': 19258, 'won': 41.1, 'avg_r': 0.034, 'dd': -119683} | 2026 {'n': 43, 'net': -61482, 'won': 32.6, 'avg_r': -0.304, 'dd': -74501}
+  call: {'n': 173, 'net': -135334, 'won': 38.7, 'avg_r': -0.172, 'dd': -174968} | 2026 {'n': 45, 'net': -68156, 'won': 28.9, 'avg_r': -0.349, 'dd': -76557}
+  put: {'n': 172, 'net': -30901, 'won': 37.2, 'avg_r': -0.032, 'dd': -91643} | 2026 {'n': 42, 'net': -23413, 'won': 35.7, 'avg_r': -0.104, 'dd': -56560}
+  sellput: {'n': 172, 'net': 50258, 'won': 50.0, 'avg_r': 0.061, 'dd': -76323} | 2026 {'n': 42, 'net': -27891, 'won': 45.2, 'avg_r': -0.168, 'dd': -58878}
+report written 15s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_multiday_lab.py simulate
+chains: 793,263 rows, 1209 sessions 2s
+frames 1209 11s
+minutes 452,556 18s
+  2023-03-24: 2 cases
+  2023-08-22: 6,960 cases
+  2024-01-16: 24,889 cases
+  2024-06-12: 43,548 cases
+  2024-11-05: 63,791 cases
+  2025-04-01: 80,690 cases
+  2025-08-26: 101,147 cases
+  2026-01-21: 121,618 cases
+  2026-06-19: 141,848 cases
+  2026-11-12: 161,981 cases
+cases: 163,204 over 836 sessions 329s
+                   r  r_pess  r_exp
+slot  family                       
+0920  buying  -0.070  -0.186 -0.197
+      selling  0.053   0.005  0.237
+1100  buying  -0.029  -0.173 -0.175
+      selling  0.055   0.036  0.158
+1300  buying  -0.030  -0.182 -0.199
+      selling  0.043   0.001  0.231
+close buying  -0.059  -0.187 -0.255
+      selling  0.028  -0.004  0.253
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_multiday_lab.py fit
+  fit until 2023-01-01: 0 train, 0 early-stop, 22,859 to predict
+  skipped: fewer than 1,000 rows to learn from before 2023-01-01
+  fit until 2024-01-01: 18 train, 21,839 early-stop, 48,421 to predict
+  skipped: fewer than 1,000 rows to learn from before 2024-01-01
+  fit until 2025-01-01: 37,238 train, 33,640 early-stop, 47,394 to predict
+  LightGBM 71 rounds, network 3 epochs
+  fit until 2026-01-01: 83,612 train, 34,636 early-stop, 44,530 to predict
+  LightGBM 164 rounds, network 12 epochs
+fit done 19s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py
+  profile 1 2021-01-01..2021-12-31: 0 trades, 0
+  profile 1 2022-01-01..2022-12-31: 0 trades, 0
+  profile 1 2023-01-01..2023-12-31: 0 trades, 0
+  profile 1 2024-01-01..2024-12-31: 57 trades, 271
+  profile 1 2025-01-01..2025-12-31: 61 trades, 10,595
+  profile 1 2026-01-01..2026-08-07: 17 trades, -3,735
+  profile 1 2026-08-10..2026-12-11: 9 trades, -6,616
+profile 1 test {'n': 9, 'net': -6616, 'won': 33.3, 'dd': -6616, 'worst_r': -1.37, 'buying_share': 0.0, 'by_piece': {'intraday': {'n': 9, 'net': -6616, 'won': 33.3}}}
+  intraday intraday all bar 0.0: 130 trades
+  intraday intraday all bar 0.1: 44 trades
+  intraday intraday all bar 0.2: 12 trades
+  intraday intraday all bar 0.3: 5 trades
+  intraday intraday hedged bar 0.0: 23 trades
+  intraday intraday hedged bar 0.1: 2 trades
+  intraday intraday hedged bar 0.2: 0 trades
+  intraday intraday hedged bar 0.3: 0 trades
+  intraday intraday buying bar 0.0: 23 trades
+  intraday intraday buying bar 0.1: 2 trades
+  intraday intraday buying bar 0.2: 0 trades
+  intraday intraday buying bar 0.3: 0 trades
+  intraday all all bar 0.0: 152 trades
+  intraday all all bar 0.1: 54 trades
+  intraday all all bar 0.2: 19 trades
+  intraday all all bar 0.3: 10 trades
+  intraday all hedged bar 0.0: 40 trades
+  intraday all hedged bar 0.1: 9 trades
+  intraday all hedged bar 0.2: 3 trades
+  intraday all hedged bar 0.3: 0 trades
+  intraday all buying bar 0.0: 29 trades
+  intraday all buying bar 0.1: 6 trades
+  intraday all buying bar 0.2: 2 trades
+  intraday all buying bar 0.3: 0 trades
+  btst all bar 0.0: 199 trades
+  btst all bar 0.1: 169 trades
+  btst all bar 0.2: 122 trades
+  btst all bar 0.3: 67 trades
+  btst hedged bar 0.0: 35 trades
+  btst hedged bar 0.1: 9 trades
+  btst hedged bar 0.2: 2 trades
+  btst hedged bar 0.3: 2 trades
+  btst buying bar 0.0: 35 trades
+  btst buying bar 0.1: 9 trades
+  btst buying bar 0.2: 2 trades
+  btst buying bar 0.3: 2 trades
+  multi-day all bar 0.0: 269 candidates
+  multi-day all bar 0.25: 187 candidates
+  multi-day all bar 0.5: 134 candidates
+  multi-day hedged bar 0.0: 132 candidates
+  multi-day hedged bar 0.25: 103 candidates
+  multi-day hedged bar 0.5: 75 candidates
+  multi-day buying bar 0.0: 108 candidates
+  multi-day buying bar 0.25: 80 candidates
+  multi-day buying bar 0.5: 59 candidates
+chosen {'intraday': ('all', 0.3, 'intraday'), 'btst': ('all', 0.1), 'multiday': ('all', 0.0), 'per_day': 1, 'md_open': 1, 'n': 91, 'net': 164028, 'won': 53.8, 'dd': -19275, 'worst_r': -2.09, 'buying': 1.1, 'intraday_n': 3}
+selection {'n': 91, 'net': 164028, 'won': 53.8, 'dd': -19275, 'worst_r': -2.09, 'buying_share': 0.01098901098901099, 'by_piece': {'intraday': {'n': 3, 'net': -23, 'won': 33.3}, 'multiday': {'n': 33, 'net': 104304, 'won': 54.5}, 'btst': {'n': 55, 'net': 59747, 'won': 54.5}}} 
+test {'n': 9, 'net': -13806, 'won': 22.2, 'dd': -23399, 'worst_r': -1.17, 'buying_share': 0.1111111111111111, 'by_piece': {'multiday': {'n': 9, 'net': -13806, 'won': 22.2}}}
+chosen {'intraday': ('hedged', 0.0, 'intraday'), 'btst': ('hedged', 0.1), 'multiday': ('buying', 0.25), 'per_day': 1, 'md_open': 1, 'n': 24, 'net': 32591, 'won': 50.0, 'dd': -17735, 'worst_r': -1.62, 'buying': 100.0, 'intraday_n': 11}
+selection {'n': 24, 'net': 32591, 'won': 50.0, 'dd': -17735, 'worst_r': -1.62, 'buying_share': 1.0, 'by_piece': {'intraday': {'n': 11, 'net': -5883, 'won': 36.4}, 'btst': {'n': 3, 'net': 3581, 'won': 33.3}, 'multiday': {'n': 10, 'net': 34894, 'won': 70.0}}} 
+test {'n': 2, 'net': 5988, 'won': 100.0, 'dd': 0, 'worst_r': 0.3, 'buying_share': 1.0, 'by_piece': {'multiday': {'n': 2, 'net': 5988, 'won': 100.0}}}
+base {'n': 177, 'net': 145809, 'dd': -69570}
+chosen {'intraday': ('all', 0.0, 'intraday'), 'btst': ('all', 0.1), 'multiday': ('all', 0.0), 'per_day': 2, 'md_open': 1, 'n': 277, 'net': 136409, 'won': 48.7, 'dd': -72808, 'worst_r': -4.42, 'buying': 0.7, 'intraday_n': 100}
+selection {'n': 277, 'net': 136409, 'won': 48.7, 'dd': -72808, 'worst_r': -4.42, 'buying_share': 0.007220216606498195, 'by_piece': {'btst': {'n': 143, 'net': 45876, 'won': 50.3}, 'intraday': {'n': 100, 'net': -9208, 'won': 45.0}, 'multiday': {'n': 34, 'net': 99740, 'won': 52.9}}} 
+test {'n': 13, 'net': -16165, 'won': 30.8, 'dd': -27304, 'worst_r': -1.37, 'buying_share': 0.07692307692307693, 'by_piece': {'multiday': {'n': 9, 'net': -13806, 'won': 22.2}, 'intraday': {'n': 4, 'net': -2359, 'won': 50.0}}}
+written
+  FAILED: object of type 'int' has no len()
+Traceback (most recent call last):
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\build_new_indices.py", line 508, in main
+    results[key][job] = run_fn[job](u, a)
+                        ~~~~~~~~~~~^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\build_new_indices.py", line 407, in job_labs
+    result = profile_result(u, f"profile {n}", book, opens)
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\build_new_indices.py", line 359, in profile_result
+    "trades": rows, "evidence": {"settings_tuned": len(book.get("combos") or []) or 1},
+                                                   ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: object of type 'int' has no len()
+
+== NIFTY NEXT 50: daily
+  kept C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\niftynxt50\niftynxt50_vix_daily.csv: 4698 days 2008-01-01 .. 2026-12-18
+
+== NIFTY NEXT 50: minutes
+  $ git -C C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run fetch -q origin data/new-index-minutes
+  minute/niftynxt50_1m.parquet from data/new-index-minutes -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\minute\niftynxt50_1m.parquet
+  niftynxt50_1m: 691,413 bars 2019-07-02 .. 2026-12-18
+
+== NIFTY NEXT 50: chains
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\fetch_nse_fo_bhavcopy.py --start 2024-04-24 --end 2026-12-21 --raw-dir C:\Users\anand\Downloads\nse_fo_bhavcopy --out C:\Users\anand\Downloads\optionselling_training_data\niftynxt50\premium\niftynxt50_fo_eod.csv --symbol NIFTYNXT50
+2024-07-05: 50 days, 49558 Nifty rows
+2024-09-17: 100 days, 101028 Nifty rows
+2024-11-29: 150 days, 151620 Nifty rows
+2025-02-10: 200 days, 205874 Nifty rows
+2025-04-29: 250 days, 259756 Nifty rows
+2025-07-09: 300 days, 309514 Nifty rows
+2025-09-19: 350 days, 350418 Nifty rows
+2025-12-03: 400 days, 391558 Nifty rows
+2026-02-16: 450 days, 432558 Nifty rows
+2026-05-05: 500 days, 491428 Nifty rows
+2026-07-16: 550 days, 555132 Nifty rows
+2026-09-25: 600 days, 607594 Nifty rows
+2026-12-10: 650 days, 665040 Nifty rows
+done: 656 trading days, 38 weekdays without a file (holidays), 672102 Nifty rows -> C:\Users\anand\Downloads\optionselling_training_data\niftynxt50\premium\niftynxt50_fo_eod.csv
+  656 sessions 2024-04-24 .. 2026-12-18, 34 expiries -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\niftynxt50\expiries.csv
+
+== NIFTY NEXT 50: train
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train volatility
+== volatility
+Fitting HAR-RV and GJR-GARCH on 4698 days (2008-01-01 to 2026-12-18) ...
+  GJR-GARCH: omega 3.22e-06, alpha 0.0890 (any shock), lean 0.0955 (extra for falls), beta 0.8623 (memory)
+    persistence 0.9990: a shock halves in 693 sessions; long-run volatility 90.1% a year
+  HAR-RV next-day variance = 4.26e-05 x constant + 0.155 x last day + 0.311 x last week + 0.408 x last month
+Walk-forward validation of har_rv: train on the first 1000 days, then refit every 60 days and forecast each next day (3697 forecasts) ...
+  QLIKE -8.1071 vs baseline (20-day realised) -8.0134: +1.17% (beats the baseline)
+    2012-01-17 to 2017-01-05: +0.76%
+    2017-01-06 to 2021-12-29: +0.78%
+    2021-12-30 to 2026-12-18: +1.97%
+Walk-forward validation of gjr_garch: train on the first 1000 days, then refit every 60 days and forecast each next day (3697 forecasts) ...
+  QLIKE -8.1030 vs baseline (20-day realised) -8.0134: +1.12% (beats the baseline)
+    2012-01-17 to 2017-01-05: +0.68%
+    2017-01-06 to 2021-12-29: +1.00%
+    2021-12-30 to 2026-12-18: +1.68%
+Forecast after 2026-12-18: GJR-GARCH next day 11.34%, 5 sessions 12.02%, 20 sessions 14.28%; HAR-RV next day 15.15% (VIX 13.39)
+Saved trained\niftynxt50\volatility.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train regime
+== regime
+Fitting the 3-state hidden Markov model on 4683 days (2008-01-22 to 2026-12-18); observations: abs_trend, log_volatility, vix ...
+  calm (quiet)   trend 0.84 sd, volatility 12.3%, VIX 13.9; stays 0.985 a day (about 67 sessions)
+  calm (normal)  trend 0.82 sd, volatility 15.3%, VIX 20.3; stays 0.966 a day (about 29 sessions)
+  stressed       trend 1.08 sd, volatility 29.8%, VIX 34.0; stays 0.958 a day (about 24 sessions)
+  The two quieter states differ in volatility, not trend: trending is taken from the day's own 5-day move (at least 1.0 sd), stressed from the model.
+Walk-forward: fit on the first 750 days, refit every 500, call each day from data up to its close ...
+  refit on 751 days (to 2011-02-07)
+  refit on 1251 days (to 2013-02-06)
+  refit on 1751 days (to 2015-02-18)
+  refit on 2251 days (to 2017-02-23)
+  refit on 2751 days (to 2019-03-01)
+  refit on 3251 days (to 2021-03-09)
+  refit on 3751 days (to 2023-03-15)
+  refit on 4251 days (to 2025-03-20)
+  model: calm 63% of days -> next 5 sessions 15.0%, trending 33% of days -> next 5 sessions 15.7%, stressed 4% of days -> next 5 sessions 26.2%
+    explains 6.7% of the next-5-session volatility; flagged stressed before 14% of the wildest tenth of weeks
+  rules: calm 58% of days -> next 5 sessions 14.9%, trending 36% of days -> next 5 sessions 16.1%, stressed 6% of days -> next 5 sessions 21.5%
+    explains 3.1% of the next-5-session volatility; flagged stressed before 13% of the wildest tenth of weeks
+Stressed spells (filtered with the final model, at least 10 sessions): 2008-01-22 to 2008-04-22 (61); 2008-05-29 to 2008-08-20 (59); 2008-09-08 to 2009-02-06 (101); 2009-03-02 to 2009-09-22 (138); 2009-10-27 to 2009-11-24 (20); 2010-01-27 to 2010-02-26 (23); 2010-05-19 to 2010-06-11 (18); 2011-08-08 to 2011-10-14 (46); 2011-11-18 to 2011-12-01 (10); 2011-12-08 to 2011-12-29 (16); 2012-02-27 to 2012-03-12 (11); 2013-08-21 to 2013-09-26 (26); 2014-04-15 to 2014-05-30 (31); 2015-08-24 to 2015-09-15 (17); 2018-09-24 to 2018-10-17 (17); 2020-03-02 to 2020-07-02 (82); 2022-02-24 to 2022-03-16 (14); 2022-05-11 to 2022-05-27 (13); 2026-03-25 to 2026-04-20 (15)
+Regime after 2026-12-18: calm 100%, trending 0%, stressed 0%
+Saved trained\niftynxt50\regime.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train fall
+== fall
+Fall study on 4698 days with regimes from the trained regime model (the regime at the previous close) ...
+  1253 sessions fell 0.5% or more out of 4676
+  after a fall of ...   count   VIX next session (median, 10%..90%)   volatility next session / 5 sessions vs the 20 before
+  0.5-1%                  467   -0.11 (-1.02..+1.09)                 x0.91 / x0.95
+  1-2%                    466   -0.16 (-1.32..+0.96)                 x1.06 / x1.04
+  2-3%                    132   -0.22 (-1.98..+1.22)                 x1.22 / x1.11
+  3%+                      61   -0.93 (-2.54..+1.96)                 x1.26 / x1.25
+  no fall                3269   -0.02 (-0.92..+0.99)                 x0.79 / x0.88
+  falls of 1-2% starting calm     :  280, VIX next session -0.09, volatility x1.05
+  falls of 1-2% starting trending :  124, VIX next session -0.25, volatility x1.17
+  falls of 1-2% starting stressed :   62, VIX next session -0.37, volatility x0.83
+  out of sample (2019-01-01 on, 473 falls) vix_change: 77% inside the 10%..90% range (aim 80%); quantile loss +3.3% vs 'what follows any day'
+  out of sample (2019-01-01 on, 473 falls) vol_multiple_1: 77% inside the 10%..90% range (aim 80%); quantile loss +20.1% vs 'what follows any day'
+  out of sample (2019-01-01 on, 472 falls) vol_multiple_5: 76% inside the 10%..90% range (aim 80%); quantile loss +10.2% vs 'what follows any day'
+  stable across 3 periods: no (vix_change: no clear fall effect (-0.037 per % of fall, se 0.085); vol_multiple_1: the fall effect differs by more than 50% between periods; vol_multiple_5: the fall effect differs by more than 50% between periods)
+Saved trained\niftynxt50\fall.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train gap
+== gap
+Overnight gaps from 2011-01-03 (index opens before 2011 are mostly the previous close, so they are left out); 3956 nights
+  259 scheduled events (FOMC, RBI, Budget, elections): 130 nights before an open they can move (FOMC after the close, election counting before the open; RBI and Budget come inside the session); US close cue on 3955 nights
+  gap (open vs previous close): sd 0.55%, 10%..90% -0.27%..+0.59%, beyond 0.5% on 20% of nights, beyond 1% on 5%
+  regime calm       2359 nights: mean +0.128%, sd 0.46%, beyond 0.5% 17%
+  regime stressed    388 nights: mean +0.202%, sd 1.08%, beyond 0.5% 40%
+  regime trending   1209 nights: mean +0.156%, sd 0.45%, beyond 0.5% 20%
+  strength mid         931 nights: mean +0.166%, sd 0.48%, beyond 0.5% 19%
+  strength strong     1639 nights: mean +0.201%, sd 0.54%, beyond 0.5% 21%
+  strength weak       1386 nights: mean +0.062%, sd 0.60%, beyond 0.5% 21%
+  long_break False      3000 nights: mean +0.149%, sd 0.50%, beyond 0.5% 18%
+  long_break True        956 nights: mean +0.127%, sd 0.70%, beyond 0.5% 26%
+  out of sample (2021-01-01 on, 1479 nights) all_past_gaps          : quantile loss 13.80 bp (+0.0% vs all past gaps), 70% inside 10%..90%, predicts a gap beyond 0.5% on 16% of nights
+  out of sample (2021-01-01 on, 1479 nights) conditioned            : quantile loss 13.56 bp (+1.7% vs all past gaps), 67% inside 10%..90%, predicts a gap beyond 0.5% on 15% of nights
+  out of sample (2021-01-01 on, 1479 nights) conditioned_vix_scaled : quantile loss 13.45 bp (+2.5% vs all past gaps), 64% inside 10%..90%, predicts a gap beyond 0.5% on 13% of nights
+  out of sample (2021-01-01 on, 1479 nights) recent_conditioned_vix_scaled: quantile loss 12.98 bp (+6.0% vs all past gaps), 73% inside 10%..90%, predicts a gap beyond 0.5% on 21% of nights
+  actual gaps beyond 0.5% from 2021-01-01: 27% of nights
+  conditions none          : choose 2016-2020 loss 12.81 bp; test 2021 on loss 12.97 bp, 73% inside 10%..90%, gap beyond 0.5% expected on 22% of nights
+  conditions event         : choose 2016-2020 loss 12.82 bp; test 2021 on loss 13.00 bp, 73% inside 10%..90%, gap beyond 0.5% expected on 22% of nights
+  conditions cue           : choose 2016-2020 loss 12.95 bp; test 2021 on loss 13.06 bp, 73% inside 10%..90%, gap beyond 0.5% expected on 22% of nights
+  conditions event and cue : choose 2016-2020 loss 12.99 bp; test 2021 on loss 13.08 bp, 72% inside 10%..90%, gap beyond 0.5% expected on 22% of nights
+  chosen on 2016-2020: none (a condition must lower the loss by 0.5% or more; the best one gained +0.00%)
+Saved trained\niftynxt50\gap.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train ranker --chain-csv C:\Users\anand\Downloads\optionselling_training_data\niftynxt50\premium\niftynxt50_fo_eod.csv
+== ranker
+Replaying every session at the close: 61 strategies on a chain priced from the close and the VIX, managed to expiry (sales) or the next close (buys), 8 processes ...
+replaying 4363 sessions x 61 strategies
+  1/64 chunks, 1225 rows
+  2/64 chunks, 2452 rows
+  3/64 chunks, 3678 rows
+  4/64 chunks, 4901 rows
+  5/64 chunks, 6131 rows
+  6/64 chunks, 7361 rows
+  7/64 chunks, 8597 rows
+  8/64 chunks, 9832 rows
+  9/64 chunks, 11067 rows
+  10/64 chunks, 12300 rows
+  11/64 chunks, 13472 rows
+  12/64 chunks, 14704 rows
+  13/64 chunks, 15875 rows
+  14/64 chunks, 17048 rows
+  15/64 chunks, 18219 rows
+  16/64 chunks, 19387 rows
+  17/64 chunks, 20554 rows
+  18/64 chunks, 21725 rows
+  19/64 chunks, 22895 rows
+  20/64 chunks, 24067 rows
+  21/64 chunks, 25237 rows
+  22/64 chunks, 26406 rows
+  23/64 chunks, 27575 rows
+  24/64 chunks, 28745 rows
+  25/64 chunks, 29917 rows
+  26/64 chunks, 31085 rows
+  27/64 chunks, 32255 rows
+  28/64 chunks, 33427 rows
+  29/64 chunks, 34600 rows
+  30/64 chunks, 35774 rows
+  31/64 chunks, 36950 rows
+  32/64 chunks, 38126 rows
+  33/64 chunks, 39301 rows
+  34/64 chunks, 40477 rows
+  35/64 chunks, 41655 rows
+  36/64 chunks, 42831 rows
+  37/64 chunks, 44037 rows
+  38/64 chunks, 45243 rows
+  39/64 chunks, 46447 rows
+  40/64 chunks, 47652 rows
+  41/64 chunks, 48859 rows
+  42/64 chunks, 50070 rows
+  43/64 chunks, 51278 rows
+  44/64 chunks, 52488 rows
+  45/64 chunks, 53700 rows
+  46/64 chunks, 54909 rows
+  47/64 chunks, 56118 rows
+  48/64 chunks, 57330 rows
+  49/64 chunks, 58542 rows
+  50/64 chunks, 59752 rows
+  51/64 chunks, 60963 rows
+  52/64 chunks, 62175 rows
+  53/64 chunks, 63387 rows
+  54/64 chunks, 64600 rows
+  55/64 chunks, 65812 rows
+  56/64 chunks, 67023 rows
+  57/64 chunks, 68232 rows
+  58/64 chunks, 69457 rows
+  59/64 chunks, 70678 rows
+  60/64 chunks, 71889 rows
+  61/64 chunks, 73099 rows
+  62/64 chunks, 74327 rows
+  63/64 chunks, 75554 rows
+  64/64 chunks, 76779 rows
+  76779 rows, 1831 sessions (2019-07-04 to 2026-11-20); label = result after costs as a share of the capital tied up
+Walk-forward by year from 2025 (fit on the years before, score the year) over the 6 core credit trades, against the rule-based pick of all 61 and always the short straddle ...
+  2025: fitted on 4438 rows, 15 trees
+  2026: fitted on 5739 rows, 59 trees
+Real prices: every session in C:\Users\anand\Downloads\optionselling_training_data\niftynxt50\premium\niftynxt50_fo_eod.csv, built on that day's NSE chain and valued at NSE closes ...
+real chains: 607 sessions replayed, 48 skipped
+  synthetic: model -2.52% (sd 9.2%, -0.275 per sd, worst 5% -21.8%); model_gate +0.00% (sd 0.0%, 0.000 per sd, worst 5% +0.0%); short_straddle -1.69% (sd 11.5%, -0.148 per sd, worst 5% -25.4%); rules -0.96% (sd 24.5%, -0.039 per sd, worst 5% -58.6%); rules_core -0.60% (sd 3.0%, -0.204 per sd, worst 5% -8.5%); average +0.08% (sd 4.4%, 0.019 per sd, worst 5% -9.2%)
+    stand-aside model ahead of the rules in 1 of 2 years, of always the straddle in 1
+  real: model -1.52% (sd 19.5%, -0.078 per sd, worst 5% -55.1%); model_gate +0.00% (sd 0.0%, 0.000 per sd, worst 5% +0.0%); short_straddle -4.85% (sd 22.5%, -0.216 per sd, worst 5% -64.4%); rules -0.39% (sd 17.9%, -0.022 per sd, worst 5% -45.9%); rules_core -2.28% (sd 13.4%, -0.170 per sd, worst 5% -41.3%); average -0.94% (sd 4.2%, -0.223 per sd, worst 5% -9.9%)
+    stand-aside model ahead of the rules in 2 of 3 years, of always the straddle in 3
+  day picks -> C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\lab\niftynxt50\ranker_picks.json
+Fitting the final model on every session ...
+Verdict: not used: the rule-based suggestions stay
+Saved trained\niftynxt50\ranker.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train premium --chain-csv C:\Users\anand\Downloads\optionselling_training_data\niftynxt50\premium\niftynxt50_fo_eod.csv
+== premium
+Reading daily Nifty chains from C:\Users\anand\Downloads\optionselling_training_data\niftynxt50\premium\niftynxt50_fo_eod.csv ...
+  655 sessions (2024-04-24 to 2026-12-18), 18116 traded option closes on the nearest 4 expiries
+Pricing every chain (Black-76 IV per option, smile per expiry) ...
+  645 sessions priced
+  5318 training rows over 566 sessions: each an out-of-the-money option on the 2 nearest expiries; aim = its IV change to the next close (sd 4.34 vol points)
+Walk-forward: first 250 sessions to train, then every 20-session block predicted by a model fitted only on rows known before it ...
+  squared error 13.048 vs 'IV unchanged' 15.752 pts^2 (+17.2%); mean abs 2.291 vs 2.412 pts
+  ahead in 88% of 16 blocks, t 4.15, without the best blocks +13.3%
+  premium error once the spot move is known: 63.72 vs 64.59 with IV unchanged (+1.4%)
+  by regime: calm +10.9% (1530), stressed +13.7% (127), trending +32.1% (568)
+  by days to expiry: 2-5 days +29.9% (175), 5-10 days -0.9% (657), 10+ days +15.2% (1393)
+  beats 'IV unchanged' consistently: yes
+  used by the desk: yes
+Fitted on all 5318 rows: 287 trees; top features: days_to_expiry 16%, iv 12%, moneyness_sd 12%, value_gap_pct 8%, curve_gap 8%, gap 6%
+Saved trained\niftynxt50\premium.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -m optionselling.cli train move --chain-csv C:\Users\anand\Downloads\optionselling_training_data\niftynxt50\premium\niftynxt50_fo_eod.csv
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\sklearn\linear_model\_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+  warnings.warn(depr_msg, FutureWarning)
+== move
+Reading daily Nifty chains from C:\Users\anand\Downloads\optionselling_training_data\niftynxt50\premium\niftynxt50_fo_eod.csv ...
+  with the US (S&P 500) move known at each close and 259 scheduled events (event in the next 3 days, event before the next close)
+  624 decision samples (2024-05-24 to 2026-12-17), one per session at the close; 28 features (trend, range, chain walls and OI build-up, ATM IV, VIX, regime, days to expiry); label = the move to the next close (sd 1.19%)
+Walk-forward in 4 expanding folds with backend lightgbm (probability of a move up / down beyond the threshold, calibrated; quantiles of the move) against the rule 'follow yesterday's direction' ...
+  fold 1: Brier 0.2289 vs 0.2183; calls 0 hit nan after costs +nan pts vs rule hit 0.59 +84.2 pts -> does not beat
+  fold 2: Brier 0.2239 vs 0.2194; calls 9 hit 0.56 after costs +1.9 pts vs rule hit 0.48 +1.1 pts -> does not beat
+  fold 3: Brier 0.2491 vs 0.2495; calls 7 hit 0.57 after costs -255.9 pts vs rule hit 0.51 +4.6 pts -> does not beat
+  fold 4: Brier 0.2266 vs 0.2201; calls 0 hit nan after costs +nan pts vs rule hit 0.53 +66.4 pts -> does not beat
+  regime calm         model hit 0.50 (8 calls), rule hit 0.52
+  regime trending     model hit 0.75 (4 calls), rule hit 0.51
+  regime stressed     model hit 0.50 (4 calls), rule hit 0.73
+  day type pre-weekend  model hit 0.40 (5 calls), rule hit 0.47
+  day type weekday      model hit 0.64 (11 calls), rule hit 0.54
+Verdict: no consistent edge over the rule after costs: the buyer side stays rule-based
+Saved trained\niftynxt50\move.json
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\fit_option_estimator.py C:\Users\anand\Downloads\optionselling_training_data\niftynxt50\premium\niftynxt50_fo_eod.csv
+NIFTY NEXT 50: 473,108 option rows, 656 days 2024-04-24 .. 2026-12-18
+held-out model only: {'since': '2026-01-01', 'all': {'rows': 240, 'median_abs_pct': 20.0, 'bias_pct': -5.76, 'median_abs_rs': 34.62, 'flat_vix_median_abs_pct': 26.64}, 'by_dte': {'<=1': {'rows': 38, 'median_abs_pct': 58.59, 'bias_pct': -53.92, 'median_abs_rs': 22.03, 'flat_vix_median_abs_pct': 60.02}, '1-3': {'rows': 57, 'median_abs_pct': 32.14, 'bias_pct': -19.94, 'median_abs_rs': 21.26, 'flat_vix_median_abs_pct': 26.65}, '3-5': {'rows': 38, 'median_abs_pct': 20.66, 'bias_pct': -18.93, 'median_abs_rs': 37.64, 'flat_vix_median_abs_pct': 25.5}, '5-10': {'rows': 59, 'median_abs_pct': 13.31, 'bias_pct': 10.97, 'median_abs_rs': 47.77, 'flat_vix_median_abs_pct': 17.82}, '10-45': {'rows': 48, 'median_abs_pct': 13.38, 'bias_pct': 6.85, 'median_abs_rs': 70.64, 'flat_vix_median_abs_pct': 24.62}}, 'by_premium': {'<10': {'rows': 14, 'median_abs_pct': 99.96, 'bias_pct': -99.96, 'median_abs_rs': 4.65, 'flat_vix_median_abs_pct': 99.97}, '10-30': {'rows': 25, 'median_abs_pct': 91.17, 'bias_pct': -90.43, 'median_abs_rs': 14.35, 'flat_vix_median_abs_pct': 91.6}, '30-75': {'rows': 26, 'median_abs_pct': 49.11, 'bias_pct': -48.66, 'median_abs_rs': 27.11, 'flat_vix_median_abs_pct': 63.96}, '75-150': {'rows': 28, 'median_abs_pct': 26.45, 'bias_pct': -18.13, 'median_abs_rs': 30.31, 'flat_vix_median_abs_pct': 27.13}, '150+': {'rows': 147, 'median_abs_pct': 13.1, 'bias_pct': 2.77, 'median_abs_rs': 53.17, 'flat_vix_median_abs_pct': 16.88}}}
+held-out anchored: {'since': '2026-01-01', 'all': {'rows': 333, 'anchored_median_abs_pct': 13.25, 'anchored_bias_pct': 1.74, 'model_median_abs_pct': 13.61}, 'change': {'rows': 333, 'corr': 0.992, 'median_abs_miss_pct_of_price': 8.34, 'median_abs_actual_change_pct': 38.6}, 'by_dte': {'<=1': {'rows': 57, 'anchored_median_abs_pct': 27.0, 'anchored_bias_pct': -9.39, 'model_median_abs_pct': 34.43}, '1-3': {'rows': 77, 'anchored_median_abs_pct': 19.4, 'anchored_bias_pct': 8.77, 'model_median_abs_pct': 17.02}, '3-5': {'rows': 55, 'anchored_median_abs_pct': 14.02, 'anchored_bias_pct': -8.51, 'model_median_abs_pct': 14.69}, '5-10': {'rows': 86, 'anchored_median_abs_pct': 8.08, 'anchored_bias_pct': 3.12, 'model_median_abs_pct': 10.22}, '10-45': {'rows': 58, 'anchored_median_abs_pct': 7.53, 'anchored_bias_pct': 2.76, 'model_median_abs_pct': 9.93}}, 'by_premium': {'<10': {'rows': 14, 'anchored_median_abs_pct': 71.98, 'anchored_bias_pct': -55.55, 'model_median_abs_pct': 99.96}, '10-30': {'rows': 25, 'anchored_median_abs_pct': 34.78, 'anchored_bias_pct': -27.9, 'model_median_abs_pct': 91.17}, '30-75': {'rows': 23, 'anchored_median_abs_pct': 25.81, 'anchored_bias_pct': -12.52, 'model_median_abs_pct': 49.62}, '75-150': {'rows': 27, 'anchored_median_abs_pct': 27.66, 'anchored_bias_pct': -6.14, 'model_median_abs_pct': 27.05}, '150+': {'rows': 244, 'anchored_median_abs_pct': 9.6, 'anchored_bias_pct': 3.44, 'model_median_abs_pct': 10.66}}}
+saved C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\trained\niftynxt50\option_estimator.json and C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\option_surfaces_niftynxt50.parquet (417 surfaces)
+
+== NIFTY NEXT 50: review
+  FAILED: the ranker stood aside on every day: nothing to review
+
+== NIFTY NEXT 50: labs
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe -c from optionselling.strategy_lab import load_lab; from optionselling.features import model_inputs; from optionselling.underlyings import ACTIVE as U; U.model_dir.mkdir(parents=True, exist_ok=True); model_inputs(load_lab().mkt.f).to_parquet(U.model_dir / 'inputs_full.parquet')
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_lab.py rules
+lab loaded 11s, 689,213 minutes, recorded prices: True
+rsi_reversal_5m          trades 1326 net -1452407 pf 0.21 avg_r -1.732 years+ 0/7 71s
+ema_cross_5m             trades 2228 net -2028625 pf 0.26 avg_r -1.653 years+ 0/7 156s
+vwap_pullback            trades 2056 net -1981288 pf 0.23 avg_r -1.596 years+ 0/7 234s
+supertrend_15m           trades 685 net -641677 pf 0.43 avg_r -0.758 years+ 0/7 259s
+orb_15m                  trades 1612 net -1613594 pf 0.28 avg_r -1.204 years+ 0/7 331s
+bb_squeeze_15m           trades 1073 net -961976 pf 0.4 avg_r -0.764 years+ 0/7 377s
+rsi_reversal_d           trades 0 net None pf None avg_r None years+ None/None 381s
+ema_cross_d              trades 31 net 174753 pf 2.62 avg_r 0.458 years+ 4/4 390s
+supertrend_d             trades 0 net None pf None avg_r None years+ None/None 394s
+bb_squeeze_d             trades 9 net -60548 pf 0.17 avg_r -0.577 years+ 1/2 401s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_trade_lab.py simulate
+lab loaded 13s
+candidates 13,540: {'btst': 161, 'intraday': 11399, 'neutral': 1819, 'swing': 161}
+  simulated 2,000 of 13,540 candidates
+  simulated 4,000 of 13,540 candidates
+  simulated 6,000 of 13,540 candidates
+  simulated 8,000 of 13,540 candidates
+  simulated 10,000 of 13,540 candidates
+  simulated 12,000 of 13,540 candidates
+outcomes 295,750 1178s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_trade_lab.py fit
+lab loaded 9s
+  fit until 2025-01-01: 180,104 train, 38,294 early-stop, 63,424 to predict
+  LightGBM 361 rounds, network 10 epochs
+valid: fitted 44s
+  fit until 2026-08-10: 242,870 train, 38,952 early-stop, 13,928 to predict
+  LightGBM 197 rounds, network 11 epochs
+test: fitted 63s
+done 63s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_trade_lab.py years
+lab loaded 9s
+  fit until 2021-01-01: 19,392 train, 41,736 early-stop, 39,600 to predict
+C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\models.py:98: RuntimeWarning: Mean of empty slice
+  mean = np.nanmean(X, axis=0)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\numpy\lib\_nanfunctions_impl.py:2053: RuntimeWarning: Degrees of freedom <= 0 for slice.
+  var = nanvar(a, axis=axis, dtype=dtype, out=out, ddof=ddof,
+  LightGBM 94 rounds, network 3 epochs
+2021: fitted 26s
+  fit until 2022-01-01: 61,128 train, 39,600 early-stop, 39,896 to predict
+  LightGBM 140 rounds, network 25 epochs
+2022: fitted 37s
+  fit until 2023-01-01: 100,728 train, 39,896 early-stop, 39,280 to predict
+  LightGBM 184 rounds, network 15 epochs
+2023: fitted 53s
+  fit until 2024-01-01: 140,624 train, 39,280 early-stop, 38,494 to predict
+  LightGBM 324 rounds, network 9 epochs
+2024: fitted 68s
+done 69s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py simulate
+lab loaded 10s
+candidates 3,638 on 1,819 sessions
+  simulated 2,000 of 3,638 candidates
+outcomes 87,264 87s
+{'buy': -0.281, 'credit_spread': -30.844, 'debit_spread': -30.08, 'sell': -0.273}
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py fit
+lab loaded 10s
+  fit until 2020-01-01: 0 train, 5,136 early-stop, 12,000 to predict
+  skipped: fewer than 1,000 rows to learn from before 2020-01-01
+  fit until 2021-01-01: 5,184 train, 11,952 early-stop, 11,808 to predict
+C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\optionselling\models.py:98: RuntimeWarning: Mean of empty slice
+  mean = np.nanmean(X, axis=0)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\numpy\lib\_nanfunctions_impl.py:2053: RuntimeWarning: Degrees of freedom <= 0 for slice.
+  var = nanvar(a, axis=axis, dtype=dtype, out=out, ddof=ddof,
+  LightGBM 467 rounds, network 7 epochs
+  fine-tuned network: 35,424 pretraining rows, 28 epochs on this index
+  fit until 2022-01-01: 17,136 train, 11,808 early-stop, 11,856 to predict
+  LightGBM 196 rounds, network 36 epochs
+  fine-tuned network: 47,232 pretraining rows, 30 epochs on this index
+  fit until 2023-01-01: 28,944 train, 11,856 early-stop, 11,760 to predict
+  LightGBM 210 rounds, network 17 epochs
+  fine-tuned network: 59,088 pretraining rows, 16 epochs on this index
+  fit until 2024-01-01: 40,800 train, 11,760 early-stop, 11,736 to predict
+  LightGBM 304 rounds, network 26 epochs
+  fine-tuned network: 70,848 pretraining rows, 30 epochs on this index
+  fit until 2025-01-01: 52,608 train, 11,688 early-stop, 11,832 to predict
+  LightGBM 343 rounds, network 5 epochs
+  fine-tuned network: 82,608 pretraining rows, 4 epochs on this index
+  fit until 2026-01-01: 64,296 train, 11,832 early-stop, 11,136 to predict
+  LightGBM 170 rounds, network 29 epochs
+  fine-tuned network: 94,464 pretraining rows, 3 epochs on this index
+fit done 77s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py report
+lab loaded 9s
+  main: {'n': 260, 'net': 60894, 'won': 52.7, 'avg_r': 0.048, 'dd': -74315} | 2026 {'n': 18, 'net': 50493, 'won': 83.3, 'avg_r': 0.653, 'dd': -7152}
+  forced: {'n': 869, 'net': -226127, 'won': 47.5, 'avg_r': -0.073, 'dd': -376328} | 2026 {'n': 56, 'net': 14629, 'won': 55.4, 'avg_r': 0.032, 'dd': -36878}
+  buy: {'n': 161, 'net': 17476, 'won': 49.7, 'avg_r': 0.066, 'dd': -57772} | 2026 {'n': 10, 'net': 20510, 'won': 50.0, 'avg_r': 0.467, 'dd': -4821}
+  buy_forced: {'n': 849, 'net': -479615, 'won': 42.4, 'avg_r': -0.142, 'dd': -563556} | 2026 {'n': 56, 'net': 14957, 'won': 42.9, 'avg_r': 0.022, 'dd': -57498}
+  sell: {'n': 190, 'net': -7369, 'won': 51.6, 'avg_r': -0.05, 'dd': -86692} | 2026 {'n': 18, 'net': 51264, 'won': 83.3, 'avg_r': 0.662, 'dd': -7152}
+  spreads: {'n': 7, 'net': 9587, 'won': 85.7, 'avg_r': 0.377, 'dd': -21778} | 2026 {'n': 1, 'net': -4737, 'won': 0.0, 'avg_r': -1.173, 'dd': -4737}
+  cost2: {'n': 260, 'net': -4910, 'won': 50.8, 'avg_r': -0.019, 'dd': -117152} | 2026 {'n': 18, 'net': 48809, 'won': 83.3, 'avg_r': 0.631, 'dd': -7258}
+  random: {'n': 1060, 'net': -30599875, 'won': 21.3, 'avg_r': -12.018, 'dd': -30609317} | 2026 {'n': 147, 'net': -626983, 'won': 25.9, 'avg_r': -1.089, 'dd': -638109}
+  follow: {'n': 870, 'net': -780779, 'won': 40.9, 'avg_r': -0.223, 'dd': -798614} | 2026 {'n': 56, 'net': 13033, 'won': 46.4, 'avg_r': 0.06, 'dd': -47937}
+  call: {'n': 843, 'net': -494678, 'won': 42.6, 'avg_r': -0.156, 'dd': -591229} | 2026 {'n': 56, 'net': -73663, 'won': 33.9, 'avg_r': -0.333, 'dd': -85480}
+  put: {'n': 886, 'net': -1768724, 'won': 30.1, 'avg_r': -0.507, 'dd': -1768724} | 2026 {'n': 56, 'net': 14703, 'won': 42.9, 'avg_r': 0.082, 'dd': -50310}
+  sellput: {'n': 886, 'net': -397490, 'won': 49.9, 'avg_r': -0.137, 'dd': -565453} | 2026 {'n': 56, 'net': -17618, 'won': 50.0, 'avg_r': -0.087, 'dd': -39894}
+report written 22s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_multiday_lab.py simulate
+chains: 299,080 rows, 656 sessions 1s
+frames 656 4s
+minutes 689,213 17s
+  2024-07-24: 10,158 cases
+  2024-12-17: 25,605 cases
+  2025-05-15: 36,378 cases
+  2025-10-07: 47,004 cases
+  2026-03-02: 60,283 cases
+  2026-07-30: 71,173 cases
+cases: 76,222 over 605 sessions 132s
+                   r  r_pess  r_exp
+slot  family                       
+0920  buying   0.215   0.575  0.153
+      selling  0.163   0.378  0.115
+1100  buying   0.159   0.560  0.098
+      selling  0.158   0.490  0.083
+1300  buying   0.203   0.571  0.123
+      selling  0.215   0.528  0.106
+close buying   0.121   0.377 -0.224
+      selling  0.188   0.456  0.109
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_multiday_lab.py fit
+  fit until 2024-01-01: 0 train, 0 early-stop, 26,749 to predict
+  skipped: fewer than 1,000 rows to learn from before 2024-01-01
+  fit until 2025-01-01: 0 train, 26,526 early-stop, 28,549 to predict
+  skipped: fewer than 1,000 rows to learn from before 2025-01-01
+  fit until 2026-01-01: 34,798 train, 20,466 early-stop, 20,924 to predict
+  LightGBM 50 rounds, network 4 epochs
+fit done 12s
+  $ C:\Users\anand\AppData\Local\Programs\Python\Python313\python.exe C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py
+  profile 1 2021-01-01..2021-12-31: 0 trades, 0
+  profile 1 2022-01-01..2022-12-31: 3 trades, -15,420
+  profile 1 2023-01-01..2023-12-31: 12 trades, 22,234
+  profile 1 2024-01-01..2024-12-31: 13 trades, 1,909
+  profile 1 2025-01-01..2025-12-31: 113 trades, 37,765
+  profile 1 2026-01-01..2026-08-07: 58 trades, 416
+  profile 1 2026-08-10..2026-12-11: 24 trades, -7,265
+profile 1 test {'n': 24, 'net': -7265, 'won': 37.5, 'dd': -13035, 'worst_r': -1.78, 'buying_share': 0.25, 'by_piece': {'intraday': {'n': 24, 'net': -7265, 'won': 37.5}}}
+  intraday intraday all bar 0.0: 236 trades
+  intraday intraday all bar 0.1: 149 trades
+  intraday intraday all bar 0.2: 96 trades
+  intraday intraday all bar 0.3: 54 trades
+  intraday intraday hedged bar 0.0: 170 trades
+  intraday intraday hedged bar 0.1: 103 trades
+  intraday intraday hedged bar 0.2: 63 trades
+  intraday intraday hedged bar 0.3: 35 trades
+  intraday intraday buying bar 0.0: 170 trades
+  intraday intraday buying bar 0.1: 103 trades
+  intraday intraday buying bar 0.2: 63 trades
+  intraday intraday buying bar 0.3: 35 trades
+  intraday all all bar 0.0: 260 trades
+  intraday all all bar 0.1: 168 trades
+  intraday all all bar 0.2: 106 trades
+  intraday all all bar 0.3: 61 trades
+  intraday all hedged bar 0.0: 187 trades
+  intraday all hedged bar 0.1: 115 trades
+  intraday all hedged bar 0.2: 72 trades
+  intraday all hedged bar 0.3: 43 trades
+  intraday all buying bar 0.0: 186 trades
+  intraday all buying bar 0.1: 115 trades
+  intraday all buying bar 0.2: 72 trades
+  intraday all buying bar 0.3: 43 trades
+  btst all bar 0.0: 392 trades
+  btst all bar 0.1: 278 trades
+  btst all bar 0.2: 193 trades
+  btst all bar 0.3: 125 trades
+  btst hedged bar 0.0: 258 trades
+  btst hedged bar 0.1: 171 trades
+  btst hedged bar 0.2: 116 trades
+  btst hedged bar 0.3: 64 trades
+  btst buying bar 0.0: 258 trades
+  btst buying bar 0.1: 171 trades
+  btst buying bar 0.2: 116 trades
+  btst buying bar 0.3: 64 trades
+  multi-day all bar 0.0: 407 candidates
+  multi-day all bar 0.25: 407 candidates
+  multi-day all bar 0.5: 395 candidates
+  multi-day hedged bar 0.0: 406 candidates
+  multi-day hedged bar 0.25: 404 candidates
+  multi-day hedged bar 0.5: 387 candidates
+  multi-day buying bar 0.0: 253 candidates
+  multi-day buying bar 0.25: 249 candidates
+  multi-day buying bar 0.5: 230 candidates
+chosen {'intraday': ('all', 0.1, 'intraday'), 'btst': ('all', 0.1), 'multiday': ('all', 0.0), 'per_day': 1, 'md_open': 1, 'n': 169, 'net': 344490, 'won': 60.4, 'dd': -23639, 'worst_r': -11.06, 'buying': 26.0, 'intraday_n': 66}
+selection {'n': 169, 'net': 344490, 'won': 60.4, 'dd': -23639, 'worst_r': -11.06, 'buying_share': 0.2603550295857988, 'by_piece': {'intraday': {'n': 66, 'net': 52316, 'won': 57.6}, 'btst': {'n': 72, 'net': 42002, 'won': 56.9}, 'multiday': {'n': 31, 'net': 250172, 'won': 74.2}}} 
+test {'n': 19, 'net': -8093, 'won': 42.1, 'dd': -37031, 'worst_r': -7.0, 'buying_share': 0.3157894736842105, 'by_piece': {'intraday': {'n': 7, 'net': -4566, 'won': 28.6}, 'multiday': {'n': 12, 'net': -3527, 'won': 50.0}}}
+chosen {'intraday': ('hedged', 0.0, 'intraday'), 'btst': None, 'multiday': ('hedged', 0.25), 'per_day': 1, 'md_open': 1, 'n': 121, 'net': 412009, 'won': 57.9, 'dd': -26793, 'worst_r': -11.06, 'buying': 81.8, 'intraday_n': 84}
+selection {'n': 121, 'net': 412009, 'won': 57.9, 'dd': -26793, 'worst_r': -11.06, 'buying_share': 0.8181818181818182, 'by_piece': {'intraday': {'n': 84, 'net': 34285, 'won': 52.4}, 'multiday': {'n': 37, 'net': 377724, 'won': 70.3}}} 
+test {'n': 27, 'net': -5100, 'won': 40.7, 'dd': -39707, 'worst_r': -7.0, 'buying_share': 0.7407407407407407, 'by_piece': {'intraday': {'n': 15, 'net': 409, 'won': 33.3}, 'multiday': {'n': 12, 'net': -5509, 'won': 50.0}}}
+base {'n': 296, 'net': 318244, 'dd': -74315}
+chosen {'intraday': ('all', 0.1, 'intraday'), 'btst': ('all', 0.1), 'multiday': ('all', 0.0), 'per_day': 2, 'md_open': 2, 'n': 393, 'net': 573559, 'won': 57.8, 'dd': -74315, 'worst_r': -11.06, 'buying': 36.1, 'intraday_n': 84}
+selection {'n': 393, 'net': 573559, 'won': 57.8, 'dd': -74315, 'worst_r': -11.06, 'buying_share': 0.361323155216285, 'by_piece': {'btst': {'n': 261, 'net': 74258, 'won': 53.6}, 'intraday': {'n': 84, 'net': 78984, 'won': 60.7}, 'multiday': {'n': 48, 'net': 420317, 'won': 75.0}}} 
+test {'n': 28, 'net': 5014, 'won': 46.4, 'dd': -44411, 'worst_r': -7.0, 'buying_share': 0.39285714285714285, 'by_piece': {'intraday': {'n': 8, 'net': -8562, 'won': 25.0}, 'btst': {'n': 4, 'net': 3822, 'won': 75.0}, 'multiday': {'n': 16, 'net': 9755, 'won': 50.0}}}
+written
+  FAILED: object of type 'int' has no len()
+Traceback (most recent call last):
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\build_new_indices.py", line 508, in main
+    for key in keys:
+    
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\build_new_indices.py", line 407, in job_labs
+    verdicts = {}
+    
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\build_new_indices.py", line 359, in profile_result
+    rows += [r for rs in cards.values() for r in rs]
+    
+TypeError: object of type 'int' has no len()
+
+Summary: C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\reports\new_indices\summary.md
+# New indices: history, models and the reviewer
+
+Run 2026-12-21 02:11
+
+## SENSEX (sensex)
+- Daily history: 2008-01-01 to 2026-12-18, 4698 days, from shipped history (Kite daily candles)
+- Option chains: Sensex options trade on BSE, whose daily F&O file this project cannot download yet
+- Models in trained/sensex/: volatility, regime, fall, gap, ranker (not used: the reviewer failed it)
+- Minute bars: 2019-01-01 to 2026-12-18, 734,124 bars
+- Reviewer: fail on 386 ranker trades (synthetic prices), failed checks: Chosen period against the later one, Concentration, Bootstrap
+- Strategy labs: no option estimator for this index (it needs the option chains): labs not run
+
+## NIFTY FIN SERVICE (finnifty)
+- Daily history: 2012-02-27 to 2026-12-18, 3670 days, from shipped history (Kite daily candles)
+- Option chains: 2021-01-11 to 2026-12-18, 1465 sessions, 230 expiries
+- Models in trained/finnifty/: volatility, regime, fall, gap, ranker (not used: the reviewer failed it), premium, move, option_estimator
+- Minute bars: 2019-01-01 to 2026-12-18, 737,534 bars
+- Reviewer: fail on 621 ranker trades (real prices), failed checks: Chosen period against the later one, Concentration, Bootstrap
+- Strategy labs run: inputs, starter rules, trade lab simulate, trade lab fit, trade lab years, btst simulate, btst fit, btst report, multiday simulate, multiday fit
+  - profiles failed: exit 1: python.exe run_profiles.py
+  - reviewer on profile 1: fail (134 trades)
+
+## NIFTY MID SELECT (midcpnifty)
+- Daily history: 2022-01-10 to 2026-12-18, 1226 days, from shipped history (Kite daily candles)
+- Option chains: 2022-01-24 to 2026-12-18, 1209 sessions, 176 expiries
+- Models in trained/midcpnifty/: regime, premium, move, option_estimator
+  - volatility failed: exit 1: python.exe -m optionselling.cli train
+  - fall failed: exit 1: python.exe -m optionselling.cli train
+  - gap failed: exit 1: python.exe -m optionselling.cli train
+  - ranker failed: exit 1: python.exe -m optionselling.cli train
+- Minute bars: 2022-01-21 to 2026-12-18, 454,201 bars
+- Reviewer: no ranker picks at C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\lab\midcpnifty\ranker_picks.json: train the ranker first
+- Strategy labs: object of type 'int' has no len()
+
+## NIFTY NEXT 50 (niftynxt50)
+- Daily history: 2008-01-01 to 2026-12-18, 4698 days, from shipped history (Kite daily candles)
+- Option chains: 2024-04-24 to 2026-12-18, 656 sessions, 34 expiries
+- Models in trained/niftynxt50/: volatility, regime, fall, gap, ranker (not used: lost to the rules), premium, move, option_estimator
+- Minute bars: 2019-07-02 to 2026-12-18, 691,413 bars
+- Reviewer: the ranker stood aside on every day: nothing to review
+- Strategy labs: object of type 'int' has no len()
+
+--- [newindices] exit 0 after 10804s
+
+==> Results
+# Laptop run 20261220-231114
+
+- branch: laptop/run-all at 1a5ce7288723afe5ebb7a06837d483e5828364fd
+- machine: MINGW64_NT-10.0-26300 3.6.3-7674c51e.x86_64, python 3.13.5
+- jobs asked: newindices (dry run: 0, quick: 0)
+
+- newindices: done (reports/new_indices/summary.md); reviewer: sensex: fail; finnifty: fail; midcpnifty: no verdict; niftynxt50: no verdict
