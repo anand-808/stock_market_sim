@@ -317,10 +317,14 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         let telegram: Vec<String> = if args.on("no-telegram") {
             vec!["--no-telegram".into()]
         } else {
-            match args.get("telegram-file") {
-                Some(f) if !f.is_empty() => vec!["--telegram-file".into(), f.to_string()],
-                _ => vec![],
+            let mut t = vec![];
+            for flag in ["telegram-file", "bot-url"] {
+                if let Some(v) = args.get(flag).filter(|v| !v.is_empty()) {
+                    t.push(format!("--{flag}"));
+                    t.push(v.to_string());
+                }
             }
+            t
         };
         match app::indices::Engines::start(extra, &db, config, &telegram) {
             Ok(e) => {
