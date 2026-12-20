@@ -479,6 +479,44 @@
         <div class="table-wrap chain-wrap" id="chain-wrap"><table id="chain" class="num"></table></div>
         <div class="note" id="chain-note"></div>
       </section>
+      <section class="card" id="sc-card" data-page="market">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Stock option chain</div>
+            <div class="note" id="sc-note">The option chain of any F&amp;O stock. Buy or sell from it to open a practice trade in the simulator; nothing is sent to the broker.</div>
+          </div>
+          <div class="seg small" id="sc-mode" role="tablist" aria-label="Prices">
+            <button type="button" role="tab" data-mode="live" aria-selected="true">Live</button>
+            <button type="button" role="tab" data-mode="sim" aria-selected="false">Simulated</button>
+          </div>
+        </div>
+        <div class="sc-controls">
+          <label class="inp sc-stock">
+            <span>Stock</span>
+            <input id="sc-symbol" list="sc-stocks" type="search" autocomplete="off" placeholder="RELIANCE, TCS, HDFCBANK…" aria-label="F&amp;O stock">
+            <datalist id="sc-stocks"></datalist>
+          </label>
+          <label class="inp">
+            <span>Expiry</span>
+            <select id="sc-expiry"><option value="">Nearest</option></select>
+          </label>
+          <label class="inp">
+            <span>Strikes each side</span>
+            <select id="sc-strikes"><option>10</option><option selected>15</option><option>25</option><option>50</option></select>
+          </label>
+          <label class="inp sc-sim">
+            <span>Stock price</span>
+            <input id="sc-spot" type="number" step="any" min="0" placeholder="live price if blank">
+          </label>
+          <label class="inp sc-sim">
+            <span>IV %</span>
+            <input id="sc-iv" type="number" step="any" min="5" max="300" value="30">
+          </label>
+          <button type="button" id="sc-go">Show chain</button>
+        </div>
+        <div class="note" id="sc-status"></div>
+        <div class="table-wrap chain-wrap" id="sc-wrap" hidden><table id="sc-table" class="num sc-table"></table></div>
+      </section>
       <section class="card" data-fold="mkt-oi" data-page="market">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">Open interest by strike</div>
@@ -1433,6 +1471,7 @@
 <script src="/lightweight-charts.js"></script>
 <script src="/charts.js"></script>
 <script src="/trade.js"></script>
+<script src="/stocks.js"></script>
 <script src="/journal.js"></script>
 <script src="/algo.js"></script>
 <script src="/risk.js"></script>

@@ -136,6 +136,16 @@ pub trait Desk: Send + Sync + 'static {
     fn instrument_chart(&self, _query: &Query) -> DeskResult {
         Err(DeskError::bad("charts of other instruments are not available on this desk"))
     }
+    /// GET /data/fno_stocks: every stock with running options (from the live broker's instrument list), for the
+    /// stock option chain's picker. A desk without a broker answers an empty list with a hint.
+    fn fno_stocks(&self) -> DeskResult {
+        Err(DeskError::bad("stock option chains are not available on this desk"))
+    }
+    /// GET /data/stock_chain?symbol=RELIANCE&expiry=2026-12-29&mode=live|sim&spot=&iv=&strikes=: one F&O stock's
+    /// option chain, live from the broker or simulated (Black-Scholes) around a spot price.
+    fn stock_chain(&self, _query: &Query) -> DeskResult {
+        Err(DeskError::bad("stock option chains are not available on this desk"))
+    }
     /// GET /data/journal?days=30: closed trades with the gateway's advice, and what they add up to.
     fn journal(&self, _days: i64) -> DeskResult {
         Err(DeskError::bad("the trade journal is not available on this desk"))
@@ -417,6 +427,8 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
                 return Ok((200, state.chart_data(days, if rule.is_empty() { None } else { Some(&rule) })?));
             }
             "/data/instrument_chart" => return Ok((200, state.instrument_chart(&query)?)),
+            "/data/fno_stocks" => return Ok((200, state.fno_stocks()?)),
+            "/data/stock_chain" => return Ok((200, state.stock_chain(&query)?)),
             "/data/algo" => return Ok((200, state.algo_view()?)),
             "/data/portfolio_risk" => return Ok((200, state.portfolio_risk()?)),
             "/data/journal" => {

@@ -771,7 +771,7 @@
       const tr = el("tr");
       const name = el("td");
       name.append(el("b", "", (p.instrument && (p.instrument.name || p.instrument.symbol)) || p.title),
-        el("div", "muted", p.status === "open" ? `${p.kind} · price ${p.price_source === "live" ? "live" : "typed in"}` : `closed at ${num(p.exit_price, 2)} (${p.exit_reason})`));
+        el("div", "muted", p.status === "open" ? `${p.kind} · price ${p.price_source === "live" ? "live" : p.price_source === "sim" ? "simulated" : "typed in"}` : `closed at ${num(p.exit_price, 2)} (${p.exit_reason})`));
       const last = el("td", "", num(p.last, 2));
       const acts = el("td");
       if (p.status === "open") {

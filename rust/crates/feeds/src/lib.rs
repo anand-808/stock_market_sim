@@ -6,4 +6,5 @@ pub mod groww;
 pub mod desk_merge;
 pub mod http;
 pub mod session_store;
+pub mod stock_chain;
 pub mod ws;

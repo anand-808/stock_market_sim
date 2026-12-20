@@ -711,6 +711,13 @@ impl DeskState {
     }
 
     pub fn lookup_quote_impl(&self, instrument: &Value) -> Result<Value, DeskError> {
+        // a simulated stock option from the stock chain: priced by its own code
+        if let Some(s) = instrument.as_str().filter(|s| crate::stock_chains::is_sim_stock_code(s)) {
+            return self.sim_stock_quote(s);
+        }
+        if let Some(code) = instrument.get("ws_code").map(py_str).filter(|s| crate::stock_chains::is_sim_stock_code(s)) {
+            return self.sim_stock_quote(&code);
+        }
         if let Some(s) = instrument.as_str().filter(|s| s.starts_with("SIM:")) {
             return self.synthetic_quote(s);
         }

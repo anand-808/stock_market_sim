@@ -429,7 +429,7 @@ impl DeskState {
                 let inst = body.get("instrument").filter(|v| v.is_object()).ok_or_else(|| DeskError::bad("instrument is required"))?;
                 // the live price wins over a typed one; with no feed the typed price is the entry
                 let (px, source) = match self.outright_quote(inst) {
-                    Some(x) => (x, "live"),
+                    Some(x) => (x, outright_source(inst)),
                     None => (price.unwrap_or(0.0), "manual"),
                 };
                 let advice = body.get("advice").map(clean_advice);
@@ -452,14 +452,14 @@ impl DeskState {
             "outright_refresh" => {
                 let insts = self.inner.lock().simlab.open_outright_instruments();
                 // quotes are read without the desk's lock held
-                let quotes: Vec<(Vec<String>, f64)> = insts
+                let quotes: Vec<(Vec<String>, f64, &str)> = insts
                     .iter()
-                    .filter_map(|i| self.outright_quote(i).map(|px| (sim::simlab::outright_codes(i), px)))
+                    .filter_map(|i| self.outright_quote(i).map(|px| (sim::simlab::outright_codes(i), px, outright_source(i))))
                     .collect();
                 let mut g = self.inner.lock();
-                for (codes, px) in quotes {
+                for (codes, px, source) in quotes {
                     if let Some(c) = codes.first() {
-                        g.simlab.mark_outright(c, px, "live");
+                        g.simlab.mark_outright(c, px, source);
                     }
                 }
             }
@@ -486,6 +486,17 @@ impl DeskState {
         }
         self.mark_dirty();
         Ok(json!({"outrights": self.inner.lock().simlab.outrights_view()}))
+    }
+}
+
+/// Where an outright trade's quote comes from: "sim" for a simulated stock option (priced by Black-Scholes from
+/// its code), "live" for anything the broker quotes.
+fn outright_source(inst: &Value) -> &'static str {
+    let code = inst.get("ws_code").and_then(Value::as_str).unwrap_or("");
+    if crate::stock_chains::is_sim_stock_code(code) {
+        "sim"
+    } else {
+        "live"
     }
 }
 
