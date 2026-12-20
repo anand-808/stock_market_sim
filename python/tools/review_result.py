@@ -4,6 +4,11 @@
       any result in the reviewer's format (see reviewer.review)
   python tools/review_result.py btst-v2 [--report reports/btst_v2/data.json] [--fills desk.db] [--out STEM]
       the BTST v2 book from its report: every trade 2021-2026, the 59 test trades with their legs and costs
+  python tools/review_result.py btst-v2-fixed [--report ...]
+      the same book with the two stop exits booked at 15:29 re-estimated under the lab's 15:27 rule
+      (tools/btst_v2_rework.py late_exits; estimates until the laptop re-runs the simulation)
+  python tools/review_result.py btst-v2-rework [--rule NAME] [--report ...]
+      that book with the rework chosen on 2021-2025 (tools/btst_v2_rework.py; another rule with --rule)
   python tools/review_result.py multiday-v2 [--trades data/lab/multiday/review_trades.json] [--fills desk.db] [--out STEM]
       the multi-day v2 books: the evidence recorded when it was chosen (ALGO_PROGRESS.md, 15 Dec 2026), plus the trades
       when exported on the laptop (python tools/run_multiday_tune.py export)
@@ -23,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
 
 from optionselling import reviewer  # noqa: E402
 
@@ -135,6 +141,65 @@ def btst_v2(report: Path) -> dict:
     }
 
 
+def btst_v2_fixed(report: Path) -> dict:
+    """The BTST v2 book with the late stop exits re-estimated under the 15:27 rule."""
+    import btst_v2_rework as rw
+    result = btst_v2(report)
+    late = {c["day"]: c for c in rw.late_exits(report)}
+    for i, t in enumerate(result["trades"]):
+        if t["day"] in late:
+            result["trades"][i] = card_trade({"card": late[t["day"]]})
+    test = [t for t in result["trades"] if t.get("legs")]
+    result["evidence"]["later"][0]["later"]["net"] = sum(t["net"] for t in test)
+    y2026 = [t for t in result["trades"] if t["day"] >= "2026-01-01"]
+    result["name"] = "BTST v2 with the 15:27 rule (late stop exits re-estimated)"
+    result["notes"][-1] = f"2026 so far: {len(y2026)} trades, {reviewer.rs(sum(t['net'] for t in y2026))}."
+    result["notes"] += [f"{len(late)} stop exits booked after 15:27 re-estimated: " + "; ".join(
+        f"{d} {reviewer.rs(c['was']['net'])} -> about {reviewer.rs(c['net'])} ({c['estimated']})" for d, c in late.items())]
+    return result
+
+
+def btst_v2_rework(report: Path, rule: str | None = None) -> dict:
+    """The fixed book, keeping only the trades the rework's rule allows (chosen on 2021-2025 unless --rule)."""
+    import btst_v2_rework as rw
+    result = btst_v2_fixed(report)
+    d = rw.daily()
+    t = rw.with_inputs(rw.trades(report), d)
+    rule = rule or rw.choose(t.assign(net=[x["net"] for x in result["trades"]]))
+    kept = set(t.loc[rw.keep(t, rw.RULES[rule]), "day"].dt.strftime("%Y-%m-%d"))
+    trades = [x for x in result["trades"] if x["day"] in kept]
+    run = rw.run()
+    sel = [x for x in trades if x["day"] <= rw.CHOOSE_END]
+    test = [x for x in trades if x.get("legs")]
+    wf = run["walk_forward"]
+    wf_net, booked = sum(w["net"] for w in wf), sum(w["as_booked"] for w in wf)
+    result.update({
+        "name": f"BTST v2 reworked: {rw.LABELS[rule]} (rule '{rule}', chosen on 2021-2025)",
+        "trades": trades,
+    })
+    ev = result["evidence"]
+    ev["settings_tuned"] = ev["tries"] = 15 + len(rw.RULES) - 1     # the model's 15 plus the rework's rules
+    ev["later"] = [{"chosen": {"name": "2021-2025", "net": sum(x["net"] for x in sel), "n": len(sel)},
+                    "later": {"name": "10 Aug-11 Dec 2026 test", "net": sum(x["net"] for x in test), "n": len(test)}}]
+    base = run["rules"][rule]["net_choose"] if rule == run["chosen"] else None
+    if base is not None:
+        ev["nearby"] = {"base": base, "results": [v["net_choose"] for v in run["nearby"].values()]}
+        ev["shifted"] = {"base": base, "shifted": run["shifted_choose_net"]}
+    ev["lead"] = {"kept": wf_net > booked, "note": (
+        f"Walk-forward over 2022-2026 (each year the rule with the best total on the years before it): "
+        f"{reviewer.rs(wf_net)} against {reviewer.rs(booked)} taking every trade, so picking a rule this way "
+        + ("added to the result." if wf_net > booked else "did not beat taking every trade."))}
+    y2026 = [x for x in trades if x["day"] >= "2026-01-01"]
+    result["notes"] = [
+        f"{len(trades)} of the book's trades kept by the rule; legs, costs and times only for the test trades "
+        f"(10 Aug-11 Dec 2026), {len(test)} of them kept.",
+        "The rule was one of " + str(len(rw.RULES)) + " fixed before scoring and chosen on 2021-2025; 2026 only "
+        "scores it. Trades it skips are left flat (the model's next-best trade that day is not known here).",
+        f"2026 so far: {len(y2026)} trades, {reviewer.rs(sum(x['net'] for x in y2026))}.",
+    ] + result["notes"][4:]
+    return result
+
+
 # ---- multi-day v2 --------------------------------------------------------------------------------------------------
 
 def multiday_v2(trades_file: Path | None) -> dict:
@@ -192,9 +257,16 @@ def main(argv: list[str]) -> int:
         return 2
     opt = lambda k: argv[argv.index(k) + 1] if k in argv else None  # noqa: E731
     what = argv[0]
+    report = Path(opt("--report") or ROOT / "reports" / "btst_v2" / "data.json")
     if what == "btst-v2":
-        result = btst_v2(Path(opt("--report") or ROOT / "reports" / "btst_v2" / "data.json"))
+        result = btst_v2(report)
         stem = REVIEWS / "btst_v2"
+    elif what == "btst-v2-fixed":
+        result = btst_v2_fixed(report)
+        stem = REVIEWS / "btst_v2_fixed"
+    elif what == "btst-v2-rework":
+        result = btst_v2_rework(report, opt("--rule"))
+        stem = REVIEWS / ("btst_v2_rework" + (f"_{opt('--rule')}" if opt("--rule") else ""))
     elif what == "multiday-v2":
         tf = opt("--trades")
         result = multiday_v2(Path(tf) if tf else None)

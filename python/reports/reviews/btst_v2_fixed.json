@@ -1,0 +1,201 @@
+{
+ "name": "BTST v2 with the 15:27 rule (late stop exits re-estimated)",
+ "reviewed": "2026-12-17 11:44",
+ "verdict": "fail",
+ "counts": {
+  "pass": 7,
+  "warn": 2,
+  "fail": 2,
+  "missing": 5
+ },
+ "trades": 1262,
+ "fill_trades": 59,
+ "capital": 250000,
+ "acceptable_fall": 25000.0,
+ "acceptable_fall_note": "stand-in: the desk's pause at a fall of 10% of the Rs 2.5 lakh capital, until the acceptable day and month losses are set",
+ "periods": {
+  "choose": [
+   "2021-01-01",
+   "2025-12-31"
+  ],
+  "test": [
+   "2026-01-01",
+   "2026-12-11"
+  ]
+ },
+ "notes": [
+  "1262 trades 2021 to 11 Dec 2026 from the report; legs, costs and times only for the 59 test trades (10 Aug-11 Dec 2026), so the fill checks cover those.",
+  "The model and bar were chosen on 2020-2025; 2026 is the later period here. The report's own selection period (to 7 Aug 2026) was used for the profile settings.",
+  "Built before the 15 Dec change that lets one lot risk up to 3%; the live book now takes more trades.",
+  "2026 so far: 141 trades, -Rs 12,372.",
+  "2 stop exits booked after 15:27 re-estimated: 2026-09-10 -Rs 1,661 -> about Rs 3,750 (re-estimated under the 15:27 rule from the 2026-09-11 open (Nifty 23,270.30, stop 23,473.9)); 2026-10-21 -Rs 1,818 -> about -Rs 1,224 (re-estimated under the 15:27 rule from the 2026-10-22 open (Nifty 22,687.75, stop 22,809.5))"
+ ],
+ "checks": [
+  {
+   "id": "choices_vs_trades",
+   "group": "overfitting",
+   "name": "Choices against trades",
+   "status": "pass",
+   "detail": "141 test trades (at least 100 needed); 84 trades per tuned setting (1262 trades, 15 settings; at least 20).",
+   "numbers": {
+    "test_trades": 141,
+    "settings": 15,
+    "per_setting": 84.13333333333334
+   }
+  },
+  {
+   "id": "nearby_settings",
+   "group": "overfitting",
+   "name": "Nearby settings",
+   "status": "missing",
+   "detail": "Not checked: needs the results of the settings next to the chosen one (evidence.nearby).",
+   "numbers": {}
+  },
+  {
+   "id": "chosen_vs_later",
+   "group": "overfitting",
+   "name": "Chosen period against the later one",
+   "status": "fail",
+   "detail": "2021-01-01 to 2025-12-31 Rs 488 a trade, 2026-01-01 to 2026-12-11 -Rs 88 (it loses); 2021-2025 Rs 488 a trade, 10 Aug-11 Dec 2026 test Rs 266 (55% kept).",
+   "numbers": {}
+  },
+  {
+   "id": "tries_vs_luck",
+   "group": "overfitting",
+   "name": "Many tries against luck",
+   "status": "pass",
+   "detail": "15 tries. Chosen from 3 models x 5 bars on 2020-2025. On the unseen 2026 it still beat the first BTST model (-Rs 18,372 against -Rs 25,450; test +Rs 9,719 against +Rs 3,929), and random choice lost Rs 92,356 in 2026; no shuffled-label rerun was made.",
+   "numbers": {
+    "tries": 15
+   }
+  },
+  {
+   "id": "seeds",
+   "group": "overfitting",
+   "name": "Seeds",
+   "status": "missing",
+   "detail": "Not checked: needs the result of each of 5-10 seeds (evidence.seeds).",
+   "numbers": {}
+  },
+  {
+   "id": "concentration",
+   "group": "overfitting",
+   "name": "Concentration",
+   "status": "pass",
+   "detail": "total Rs 5,35,080; without the best 5 trades: Rs 4,77,511, best month (2023-03): Rs 4,90,807, best year (2021): Rs 3,39,868.",
+   "numbers": {
+    "total": 535080.0,
+    "best_5_trades": 477511.0,
+    "best_month": 490807.0,
+    "best_year": 339868.0
+   }
+  },
+  {
+   "id": "bootstrap",
+   "group": "overfitting",
+   "name": "Bootstrap",
+   "status": "fail",
+   "detail": "10,000 resampled years of 214 trades: deepest fall -Rs 83,513 at the 5% end (median -Rs 41,708); the year's total -Rs 7,655 to Rs 1,84,386, below zero 6% of the time; acceptable fall Rs 25,000.",
+   "numbers": {
+    "fall_5": -83513.1,
+    "fall_median": -41707.5,
+    "total_5": -7654.749999999999,
+    "total_95": 184385.94999999995,
+    "lose_share": 0.065,
+    "acceptable": 25000.0
+   }
+  },
+  {
+   "id": "lookahead",
+   "group": "overfitting",
+   "name": "Look-ahead",
+   "status": "missing",
+   "detail": "Not checked: needs the result rerun with the inputs shifted one bar later (evidence.shifted).",
+   "numbers": {}
+  },
+  {
+   "id": "measured_slippage",
+   "group": "fills",
+   "name": "Estimated against measured prices",
+   "status": "missing",
+   "detail": "Not checked: needs fill records with bid and ask (the desk's fills table, --fills desk.db).",
+   "numbers": {}
+  },
+  {
+   "id": "double_slippage",
+   "group": "fills",
+   "name": "Slippage on every leg",
+   "status": "pass",
+   "detail": "59 trades: Rs 15,723 with the model's slippage (Rs 4,376 of it), Rs 11,347 at double.",
+   "numbers": {
+    "net": 15723.0,
+    "slippage": 4375.58745,
+    "net_double": 11347.412550000001,
+    "trades": 59
+   }
+  },
+  {
+   "id": "thin_candles",
+   "group": "fills",
+   "name": "Thin or stale candles",
+   "status": "missing",
+   "detail": "Not checked: needs a flag on each trade for prices taken from thin or stale candles (stale / thin).",
+   "numbers": {}
+  },
+  {
+   "id": "gaps_through_stops",
+   "group": "fills",
+   "name": "Gaps through stops",
+   "status": "pass",
+   "detail": "9 overnight stops checked; 3 opened through the stop, and every one was booked at or beyond the open.",
+   "numbers": {
+    "checked": 9,
+    "gapped": 3,
+    "booked_better": 0
+   }
+  },
+  {
+   "id": "costs",
+   "group": "fills",
+   "name": "Costs",
+   "status": "pass",
+   "detail": "59 trades: Rs 15,723 after Rs 4,064 of costs; Rs 13,691 at 1.5x costs, Rs 11,659 at 2x.",
+   "numbers": {
+    "net": 15723.0,
+    "costs": 4064.0,
+    "net_15x": 13691.0,
+    "net_2x": 11659.0
+   }
+  },
+  {
+   "id": "fill_timing",
+   "group": "fills",
+   "name": "Fill timing",
+   "status": "warn",
+   "detail": "59 trades: 0 fills after 15:27; signal times not given, so a fill at the signal bar's own price is not checked.",
+   "numbers": {
+    "late": 0,
+    "same_bar": 0
+   }
+  },
+  {
+   "id": "size_vs_liquidity",
+   "group": "fills",
+   "name": "Size against liquidity",
+   "status": "warn",
+   "detail": "0 of 59 trades need more margin than the Rs 2,50,000 capital (largest Rs 1,34,008); minute volumes not given, so order size against volume is not checked.",
+   "numbers": {}
+  },
+  {
+   "id": "impossible_marks",
+   "group": "fills",
+   "name": "Impossible marks",
+   "status": "pass",
+   "detail": "3 trades with a maximum loss; 0 marked or closed beyond it (56 without a maximum loss, such as sold options, not checked).",
+   "numbers": {
+    "checked": 3,
+    "beyond": 0
+   }
+  }
+ ]
+}
