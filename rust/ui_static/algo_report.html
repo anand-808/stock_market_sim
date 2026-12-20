@@ -2,141 +2,151 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Profile book · live paper report</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f6f8">
+<title>Book report · Option Desk</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#04140d);--ink:light-dark(#111111,#eef5f1);--mut:light-dark(#5b605d,#9fb3a9);
---line:light-dark(#e3e6e4,#18332a);--em:#00a86b;--emd:light-dark(#007a4e,#3fd69a);--pink:light-dark(#ffd6e0,#3a1a24);
---win:#00a86b;--loss:#e03b3b;--none:light-dark(#d5d9d7,#2a3b34);--off:light-dark(#f4f5f4,#0a2018);--card:light-dark(#ffffff,#0a2018);--open:#d99a00}
+:root{color-scheme:light;--page:#f5f6f8;--card:#fff;--ink:#121212;--ink2:#44475b;--mut:#7c7e8c;--line:#e6e8ee;--wash:rgba(18,18,18,.045);
+--good:#00a078;--goodbg:rgba(0,179,134,.10);--bad:#eb5b3c;--badbg:rgba(235,91,60,.10);--open:#d99a00;--none:#e4e6eb;--off:#f1f2f4}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0f0f10;--card:#1b1b1e;--ink:#f2f2f4;--ink2:#c4c6d0;--mut:#8b8d99;--line:#2c2c32;
+--wash:rgba(255,255,255,.06);--good:#00d09c;--goodbg:rgba(0,208,156,.13);--bad:#ff6a4d;--badbg:rgba(255,106,77,.12);--none:#2a2a2f;--off:#18181b}}
 *{box-sizing:border-box;min-width:0}
-html{scroll-padding-top:72px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
-.band{padding-block:clamp(22px,4vw,48px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
-.in{max-width:1240px;margin:0 auto}
-h1{font-size:clamp(28px,4.2vw,46px);line-height:1.05;font-weight:800;margin:0 0 12px;max-width:24ch}
-h2{font-size:clamp(22px,3vw,32px);line-height:1.1;font-weight:800;margin:0 0 8px}
-h3{font-size:18px;margin:0 0 6px}
-p{margin:0 0 10px;max-width:75ch}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 a{color:inherit}
-.mut{color:var(--mut)}
-.hero{background:var(--pink)}
-.top-nav{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:14px;font-size:15px}
-.books{display:flex;flex-wrap:wrap;gap:6px}
-.books a{font-size:13px;padding:4px 10px;border:1px solid var(--ink);text-decoration:none;white-space:nowrap}
-.books a[aria-current=page]{background:var(--ink);color:var(--bg)}
-.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;margin-top:22px;border-top:2px solid var(--ink)}
-.fig{padding:12px 14px 12px 0}
-.fig b{display:block;font-size:clamp(22px,3vw,32px);font-weight:800;line-height:1.1}
-.fig span{font-size:14px;color:var(--mut)}
-.pos{color:var(--emd)}.neg{color:var(--loss)}
-.seg{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
-.seg button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-button:focus-visible,.day:focus-visible{outline:3px solid var(--em);outline-offset:2px}
-.trackline{font-size:15px;color:var(--mut)}
-.months{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px;margin-top:18px}
-.month h3{font-size:16px}
-.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
-.wd{font-size:13px;color:var(--mut);text-align:center}
-.day{aspect-ratio:1/1;border:0;padding:3px;font:inherit;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;cursor:pointer;color:#fff;background:var(--none);text-align:left}
-.day .n{font-size:13px;font-weight:600}
-.day .v{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;max-width:100%}
-.day.win{background:var(--win)}.day.loss{background:var(--loss)}.day.open{background:var(--open)}
-.day.none{background:var(--none);color:var(--ink)}
-.day.off,.day.blank{background:var(--off);color:var(--mut);cursor:default}
-.day.blank{visibility:hidden}
-.day.ev{box-shadow:inset 0 -4px 0 #ffcf33}
+.top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--page) 88%,transparent);backdrop-filter:blur(10px);
+  padding:max(10px,env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
+.back{text-decoration:none;font-weight:600;font-size:14px;color:var(--ink2);padding:6px 4px;white-space:nowrap}
+.top select{margin-left:auto;font:inherit;font-size:14px;font-weight:600;padding:7px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);max-width:60vw}
+main{max-width:980px;margin:0 auto;padding:14px 14px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.label{font-size:13px;font-weight:600;color:var(--mut)}
+.big{font-size:38px;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.sub{font-size:13px;color:var(--ink2)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat{background:var(--wash);border-radius:12px;padding:10px 12px}
+.stat .k{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat .v{font-size:18px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pos{color:var(--good)}.neg{color:var(--bad)}.mut{color:var(--mut)}
+h2{font-size:16px;font-weight:650;margin:0;display:flex;justify-content:space-between;align-items:center;gap:8px}
+h2 small{font-size:13px;font-weight:500;color:var(--mut)}
+.chartbox{position:relative;touch-action:pan-y}
+.chartbox svg{display:block;width:100%;height:auto}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--page);font-size:12px;padding:6px 8px;border-radius:8px;white-space:nowrap;display:none}
+/* calendar */
+.months{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px 16px}
+.month h3{font-size:13px;font-weight:600;color:var(--ink2);margin:0 0 6px}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+.wd{font-size:11px;color:var(--mut);text-align:center}
+.day{aspect-ratio:1/1;border:0;border-radius:6px;padding:0;font:600 11px/1 inherit;cursor:pointer;color:var(--ink2);background:var(--none);display:grid;place-items:center}
+.day.win{background:var(--good);color:#fff}.day.loss{background:var(--bad);color:#fff}.day.open{background:var(--open);color:#111}
+.day.off{background:var(--off);color:var(--mut);cursor:default}.day.blank{visibility:hidden}
+.day.ev{box-shadow:inset 0 -3px 0 #ffcf33}.day.today{outline:2px solid var(--ink);outline-offset:-2px}
 .day.sel{outline:3px solid var(--ink);outline-offset:1px}
-.day.today{box-shadow:inset 0 0 0 2px var(--ink)}
-.key{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;color:var(--mut);margin-top:14px}
-.key i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:5px}
-.panelhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-.trade{border:1px solid var(--line);background:var(--card);padding:14px;margin:12px 0}
-.trade.isopen{border-left:5px solid var(--open)}
-.trade .top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
-.trade .top b{font-size:18px}
-.tag{font-size:13px;padding:2px 8px;border:1px solid var(--line);white-space:nowrap}
-.tag.buy{background:light-dark(#e0f6ec,#0f3324)}.tag.sell{background:var(--pink)}.tag.op{background:var(--open);color:#111;border-color:var(--open)}
-.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 16px;margin:12px 0}
-.kv div span{display:block;font-size:13px;color:var(--mut)}
-.kv div b{font-weight:600}
-.why{margin:6px 0 0;font-size:15px}
-.run{margin:14px 0 4px}
-.run .track{position:relative;height:30px;background:var(--line);margin:30px 0 30px}
-.run .rng{position:absolute;top:8px;bottom:8px;background:linear-gradient(90deg,var(--loss),var(--loss) var(--z),var(--win) var(--z),var(--win))}
-.run .mk{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
-.run .mk span{position:absolute;left:50%;transform:translateX(-50%);font-size:13px;white-space:nowrap;color:var(--mut)}
-.run .mk.le span{left:0;transform:none}.run .mk.re span{left:auto;right:0;transform:none}
-.run .mk.up span{bottom:100%;margin-bottom:2px}.run .mk.dn span{top:100%;margin-top:2px}
-.run .mk.ex{width:4px;background:var(--em);top:-6px;bottom:-6px}
-.run .mk.ex.l{background:var(--loss)}
-.scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;font-size:15px}
-th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
-th{font-size:13px;color:var(--mut);font-weight:600}
-th:first-child,td:first-child,td.l,th.l{text-align:left}
-.legs{margin:10px 0 0}.legs td,.legs th{padding:4px 8px}
-.chartbox{position:relative;margin-top:14px}
-.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 8px;white-space:nowrap;display:none}
-.pcard{border:1px solid var(--line);padding:14px 16px}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:12px}
-.declist{list-style:none;padding:0;margin:10px 0 0}
-.declist li{padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
-.declist li b{display:inline-block;min-width:3.4em}
-.declist .pc{font-size:12px;color:var(--mut);margin-right:6px;text-transform:uppercase;letter-spacing:.03em}
-.empty{padding:18px;border:1px dashed var(--line);color:var(--mut)}
-@media(max-width:600px){table{font-size:13px}}
-@media(prefers-reduced-motion:no-preference){.day{transition:transform .1s}.day:not(.off):not(.blank):hover{transform:scale(1.06)}}
+.key{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--mut)}
+.key i{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+.linkbtn{font:inherit;font-size:13px;font-weight:600;color:var(--good);background:none;border:0;padding:6px 0;cursor:pointer;align-self:flex-start}
+/* trades */
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -2px;padding:2px}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:0 0 auto;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink2);cursor:pointer;min-height:36px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--page);border-color:var(--ink)}
+.trows{display:flex;flex-direction:column}
+.trow{border-top:1px solid var(--line)}
+.trow:first-child{border-top:0}
+.trow>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;min-height:52px}
+.trow>summary::-webkit-details-marker{display:none}
+.tmain{min-width:0}
+.tmain b{font-weight:600}
+.tmain .s{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tnet{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tnet b{font-size:15px}.tnet .s{font-size:12px;color:var(--mut)}
+.tag{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--wash);color:var(--ink2);margin-left:4px;vertical-align:1px}
+.tag.op{background:var(--open);color:#111}
+.tdet{padding:2px 0 14px;display:flex;flex-direction:column;gap:10px}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px}
+.kv span{display:block;font-size:12px;color:var(--mut)}
+.kv b{font-weight:600;font-size:14px;font-variant-numeric:tabular-nums}
+.why{margin:0;font-size:14px;color:var(--ink2)}
+.legs{border-collapse:collapse;width:100%;font-size:13px}
+.legs td,.legs th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}
+.legs th{font-size:12px;color:var(--mut);font-weight:600}
+.legs td:first-child,.legs th:first-child{text-align:left}
+.run .track{position:relative;height:8px;border-radius:999px;background:linear-gradient(90deg,var(--badbg),var(--badbg) var(--z),var(--goodbg) var(--z),var(--goodbg));margin:6px 0 4px}
+.run .mk{position:absolute;top:-4px;width:4px;height:16px;margin-left:-2px;border-radius:2px;background:var(--good)}
+.run .mk.l{background:var(--bad)}
+.run .zero{position:absolute;top:-2px;width:2px;height:12px;margin-left:-1px;background:var(--mut)}
+.run .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+/* tables and folds */
+table.m{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+table.m td,table.m th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right}
+table.m th{font-size:12px;color:var(--mut);font-weight:600}
+table.m td:first-child,table.m th:first-child{text-align:left}
+details.fold>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:650}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);margin-right:6px;transition:transform .15s}
+details.fold[open]>summary::after{transform:rotate(-135deg)}
+details.fold[open]>summary{margin-bottom:10px}
+.declist{list-style:none;padding:0;margin:0}
+.declist li{padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.declist li b{display:inline-block;min-width:3.2em;font-variant-numeric:tabular-nums}
+.declist .pc{font-size:11px;color:var(--mut);margin-right:6px;text-transform:uppercase;letter-spacing:.03em}
+.pcard{border-top:1px solid var(--line);padding-top:10px}
+.pcard h3{font-size:14px;margin:0 0 4px}.pcard p{margin:0 0 4px;font-size:14px;color:var(--ink2)}
+.empty{padding:14px;border:1px dashed var(--line);border-radius:12px;color:var(--mut);font-size:14px}
+button:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid var(--good);outline-offset:2px}
+@media(max-width:600px){.big{font-size:34px}.stat .v{font-size:16px}.card{padding:14px}}
 </style>
 </head>
 <body>
-<header class="band hero"><div class="in">
-  <div class="top-nav"><a href="/">← Back to the desk's Algo tab</a><div class="books" id="books"></div></div>
-  <p class="trackline" id="trackline">Nifty options algo · live paper</p>
-  <h1 id="headline">Loading…</h1>
-  <p id="sub" class="mut"></p>
-  <div class="figs" id="figs"></div>
-</div></header>
+<header class="top">
+  <a class="back" href="/">← Desk</a>
+  <select id="books" aria-label="Pick a book"></select>
+</header>
+<main>
+  <section class="card" aria-labelledby="headline">
+    <div class="label" id="trackline">Algo book · paper</div>
+    <div class="big" id="headline">Loading…</div>
+    <div class="sub" id="sub"></div>
+    <div class="stats" id="figs"></div>
+  </section>
 
-<section class="band"><div class="in">
-  <h2>What this book does</h2>
-  <div id="setup" class="grid2"></div>
-</div></section>
+  <section class="card">
+    <h2>Money over time <small id="eqnote">closed trades, after costs</small></h2>
+    <div class="chartbox"><svg id="eqsvg" viewBox="0 0 1000 320" role="img" aria-label="Running total of closed trades"></svg><div class="tip" id="tip"></div></div>
+  </section>
 
-<section class="band" style="border-top:1px solid var(--line)"><div class="in">
-  <h2>Every trading day since it started</h2>
-  <p class="mut">Each day is coloured by the result of the trades entered that day (closed trades at their net, open ones at their P and L now; a BTST or multi-day trade closes on a later day). Grey: no trade. Amber: a trade still open. Yellow line: a high-importance event. Pick a day to see its trades and every decision of that day.</p>
-  <div class="months" id="months"></div>
-  <div class="key"><span><i style="background:var(--win)"></i>Profit</span><span><i style="background:var(--loss)"></i>Loss</span><span><i style="background:var(--open)"></i>Open</span><span><i style="background:var(--none)"></i>No trade</span><span><i style="background:var(--off)"></i>Market closed</span></div>
-</div></section>
+  <section class="card">
+    <h2>Days <small>tap a day to see its trades</small></h2>
+    <div class="months" id="months"></div>
+    <button type="button" class="linkbtn" id="allmonths" hidden>Show every month</button>
+    <div class="key"><span><i style="background:var(--good)"></i>Profit</span><span><i style="background:var(--bad)"></i>Loss</span><span><i style="background:var(--open)"></i>Open</span><span><i style="background:var(--none)"></i>No trade</span></div>
+  </section>
 
-<section class="band" style="border-top:1px solid var(--line)"><div class="in">
-  <div class="panelhead"><h2 id="tradeshead">Trades</h2></div>
-  <div class="seg" id="filt" role="group" aria-label="Show trades">
-    <button data-f="all" aria-pressed="true">All</button><button data-f="open" aria-pressed="false">Open</button><button data-f="btst" aria-pressed="false">BTST</button><button data-f="multiday" aria-pressed="false">Multi-day</button><button data-f="intraday" aria-pressed="false">Intraday model</button><button data-f="buying" aria-pressed="false">Option buying</button><button data-f="win" aria-pressed="false">Winners</button><button data-f="loss" aria-pressed="false">Losers</button>
-  </div>
-  <div id="trades"></div>
-</div></section>
+  <section class="card">
+    <h2 id="tradeshead">Trades</h2>
+    <div class="chips" id="filt" role="group" aria-label="Show trades">
+      <button data-f="all" aria-pressed="true">All</button><button data-f="open" aria-pressed="false">Open</button><button data-f="win" aria-pressed="false">Winners</button><button data-f="loss" aria-pressed="false">Losers</button><button data-f="intraday" aria-pressed="false">Intraday</button><button data-f="btst" aria-pressed="false">BTST</button><button data-f="multiday" aria-pressed="false">Multi-day</button><button data-f="buying" aria-pressed="false">Option buying</button>
+    </div>
+    <div class="trows" id="trades"></div>
+    <button type="button" class="linkbtn" id="more" hidden>Show more</button>
+  </section>
 
-<section class="band" style="border-top:1px solid var(--line)"><div class="in">
-  <h2 id="dechead">Decisions</h2>
-  <p class="mut">Every candidate the models brought to this book and what it did with it: opened, under the bar, or not taken and why. No trade is a normal outcome.</p>
-  <ul class="declist" id="decisions"></ul>
-</div></section>
+  <section class="card">
+    <details class="fold"><summary>Month by month</summary><table class="m" id="months_t"></table></details>
+  </section>
 
-<section class="band" style="border-top:1px solid var(--line)"><div class="in">
-  <h2>Money over time</h2>
-  <p class="mut">Running total of closed trades, by the time each closed.</p>
-  <div class="chartbox"><svg id="eqsvg" viewBox="0 0 1000 300" role="img" aria-label="Running total of closed trades" style="width:100%;height:auto;display:block"></svg><div class="tip" id="tip"></div></div>
-</div></section>
+  <section class="card">
+    <details class="fold" id="decfold"><summary id="dechead">Decisions</summary>
+      <p class="sub" style="margin:0 0 8px">Every candidate the models brought and what the book did with it. No trade is a normal outcome.</p>
+      <ul class="declist" id="decisions"></ul></details>
+  </section>
 
-<section class="band" style="border-top:1px solid var(--line)"><div class="in">
-  <h2>Month by month</h2>
-  <p class="mut">By the month each trade closed.</p>
-  <div class="scroll"><table id="months_t"></table></div>
-</div></section>
+  <section class="card">
+    <details class="fold"><summary>How this book works</summary><div id="setup"></div></details>
+  </section>
+</main>
 
 <script src="/desk.js"></script>
 <script>
@@ -147,15 +157,18 @@ const rs = (v) => v == null ? "—" : "₹" + Math.round(Math.abs(v)).toLocaleSt
 const srs = (v) => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + rs(v);
 const num = (v, d = 1) => v == null ? "—" : Number(v).toLocaleString("en-IN", {minimumFractionDigits: d, maximumFractionDigits: d});
 const cls = (v) => v > 0 ? "pos" : v < 0 ? "neg" : "";
-const kk = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + (Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toFixed(1) + "k" : Math.round(Math.abs(v)));
-const PN = {btst: "BTST model", multiday: "Multi-day model", intraday: "Intraday model"};
-const STYLE = {intraday: "Intraday", btst: "Next-day hold", swing: "Multi-day hold", neutral: "Condor / butterfly to expiry", multiday: "Multi-day"};
+const kk = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + (Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toFixed(Math.abs(v) >= 10000 ? 0 : 1) + "k" : Math.round(Math.abs(v)));
+const IX = () => window.IXL || "Nifty";
+const PN = {btst: "BTST", multiday: "Multi-day", intraday: "Intraday"};
+const STYLE = {intraday: "Intraday", btst: "Next-day hold", swing: "Multi-day hold", neutral: "Condor / butterfly", multiday: "Multi-day"};
 const EXIT = {stop: "Stop hit", target: "Target hit", trail: "Trailing stop", time: "Time exit", breakeven: "Stop at cost",
-  expiry: "Time exit (expiry day)", premium_stop: "Premium stop", one_rupee: "Out at ₹1"};
+  expiry: "Expiry day", premium_stop: "Premium stop", one_rupee: "Out at ₹1"};
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const fd = (d) => { if (!d) return "—"; const [y, m, dd] = d.slice(0, 10).split("-"); return `${+dd} ${MON[+m - 1]}${d.length > 10 ? " " + d.slice(11, 16) : ""}`; };
+const fd = (d) => { if (!d) return "—"; const [, m, dd] = d.slice(0, 10).split("-"); return `${+dd} ${MON[+m - 1]}${d.length > 10 ? " " + d.slice(11, 16) : ""}`; };
 const SIM = new URLSearchParams(location.search).get("sim") || "p1";
-let D = null, filt = "all", pick = null;
+const PAGE = 15;
+let D = null, filt = "all", pick = null, shown = PAGE, allMonths = false;
+const openRows = new Set();
 
 async function load() {
   const r = await fetch("/data/algo/report?sim=" + encodeURIComponent(SIM), {cache: "no-store"});
@@ -165,41 +178,38 @@ async function load() {
   D = d; draw();
 }
 
-function closed() { return D.trades.filter((t) => t.status === "closed"); }
+const closed = () => D.trades.filter((t) => t.status === "closed");
+const tkey = (t) => `${t.entry}|${t.name}|${t.piece}`;
 
 function header() {
-  document.title = `${D.name} · live paper report`;
-  $("books").innerHTML = D.books.map((b) => `<a href="?sim=${esc(b.id)}"${b.id === D.id ? ' aria-current="page"' : ""}>${esc(b.name)}</a>`).join("");
+  document.title = `${D.name} · Option Desk`;
+  $("books").innerHTML = D.books.map((b) => `<option value="${esc(b.id)}"${b.id === D.id ? " selected" : ""}>${esc(b.name)}</option>`).join("");
   const C = closed(), O = D.trades.filter((t) => t.status === "open");
   const net = C.reduce((a, t) => a + t.net, 0), open = O.reduce((a, t) => a + (t.mark || 0), 0);
   const won = C.length ? C.filter((t) => t.net > 0).length / C.length * 100 : null;
   let run = 0, peak = 0, dd = 0;
   for (const t of C.slice().sort((a, b) => a.exit < b.exit ? -1 : 1)) { run += t.net; peak = Math.max(peak, run); dd = Math.min(dd, run - peak); }
   const start = D.sessions.length ? D.sessions[0] : D.today;
-  $("trackline").textContent = `${IXL} options algo · ${D.name} · live paper since ${fd(start)} ${start.slice(0, 4)} · capital ₹${(window.DESK && DESK.algo_capital ? DESK.algo_capital : 250000).toLocaleString("en-IN")} · nothing is sent to a broker`;
-  $("headline").textContent = C.length ? `${D.name} has made ${srs(net)} on ${C.length} closed trade${C.length === 1 ? "" : "s"} since ${fd(start)}`
-    : `${D.name}: no closed trade yet since ${fd(start)}`;
-  $("sub").textContent = D.summary;
-  const byPiece = ["intraday", "btst", "multiday"].filter((x) => D.pieces.includes(x)).map((x) => {
-    const ts = C.filter((t) => t.piece === x); const n = ts.reduce((a, t) => a + t.net, 0);
-    return [srs(n), `${PN[x]}, ${ts.length} closed`, cls(n)]; });
-  const best = C.length ? C.reduce((a, b) => b.net > a.net ? b : a) : null, worst = C.length ? C.reduce((a, b) => b.net < a.net ? b : a) : null;
-  const figs = [[srs(net), "Net after costs (closed)", cls(net)], [O.length ? srs(open) : "—", `Open P&L, ${O.length} open`, cls(open)],
-    [C.length, "Trades closed"], [won == null ? "—" : won.toFixed(0) + "%", "Won"], [srs(dd), "Deepest fall", dd < 0 ? "neg" : ""],
-    ...(byPiece.length > 1 ? byPiece : []), [D.trades.filter((t) => t.buying).length, "Option buying trades"],
-    ...(best ? [[srs(best.net), `Best trade, ${fd(best.day)}`, cls(best.net)], [srs(worst.net), `Worst trade, ${fd(worst.day)}`, cls(worst.net)]] : [])];
-  $("figs").innerHTML = figs.map(([v, l, c]) => `<div class="fig"><b class="${c || ""}">${v}</b><span>${esc(l)}</span></div>`).join("");
+  const cap = window.DESK && DESK.algo_capital ? DESK.algo_capital : 250000;
+  $("trackline").textContent = `${D.name} · paper since ${fd(start)} ${start.slice(0, 4)} · ₹${cap.toLocaleString("en-IN")} capital`;
+  $("headline").textContent = srs(net);
+  $("headline").className = "big " + cls(net);
+  $("sub").textContent = C.length ? `made on ${C.length} closed trade${C.length === 1 ? "" : "s"}, after costs` : "No closed trade yet.";
+  const figs = [[won == null ? "—" : won.toFixed(0) + "%", "Won"], [srs(dd), "Deepest fall", dd < 0 ? "neg" : ""]];
+  figs.push(O.length ? [srs(open), `Open now (${O.length})`, cls(open)] : [String(C.length), "Trades closed"]);
+  $("figs").innerHTML = figs.map(([v, l, c]) => `<div class="stat"><div class="k">${esc(l)}</div><div class="v ${c || ""}">${v}</div></div>`).join("");
 }
 
 function setup() {
-  const exits = {intraday: `Directional trades: stop and target on ${IXL}'s 1-minute highs and lows, trailing stop where chosen, premium stop on single options (half the entry mid for a bought one, twice for a sold one), time exit at 15:15 (next session's for a next-day hold). Condor / butterfly: P and L stop and target at the live mid, held to expiry at most.`,
-    btst: `Stop and target on ${IXL}'s 1-minute highs and lows, trailing stop where chosen, premium stop on single options, time exit 15:15 next session.`,
-    multiday: "Stop on the position's P and L at the live mid every minute; target checked at the close; stop moved to cost after a close at +1.5R; closed on the expiry day."};
-  const what = {intraday: "Six intraday rules' signals 09:30–14:30, and at 15:20 the four daily rules (next-day and multi-day holds) and an iron condor / butterfly; each priced in every instrument and exit and scored by the LightGBM trade model.",
+  const exits = {intraday: `Directional trades: stop and target on ${IX()}'s 1-minute highs and lows, trailing stop where chosen, premium stop on single options, time exit at 15:15. Condor / butterfly: P&L stop and target, held to expiry at most.`,
+    btst: `Stop and target on ${IX()}'s 1-minute highs and lows, trailing stop where chosen, premium stop on single options, time exit 15:15 next session.`,
+    multiday: "Stop on the position's P&L every minute; target checked at the close; stop moved to cost after +1.5R; closed on expiry day."};
+  const what = {intraday: "Six intraday rules' signals 09:30–14:30, and at 15:20 the daily rules and an iron condor / butterfly, scored by the trade model.",
     btst: "At 15:20 both directions in every instrument and exit, scored by the BTST network.",
-    multiday: "At 09:20, 11:00, 13:00 and 15:28 the 61 registered strategies built on the live chain for the weekly expiry, scored by the multi-day network."};
-  const cards = D.pieces.map((x) => `<div class="pcard"><h3>${PN[x]}</h3><p style="margin:0 0 6px">${esc(what[x])}</p><p class="mut" style="margin:0">Exits: ${esc(exits[x])}</p></div>`).join("");
-  $("setup").innerHTML = cards + `<div class="pcard"><h3>Rules of this book</h3><p style="margin:0 0 6px">${esc(D.rules)}</p><p class="mut" style="margin:0">Entries fill at the live chain's mid with the backtests' slippage and charges. Paper only: no orders are sent.</p></div>`;
+    multiday: "At 09:20, 11:00, 13:00 and 15:28 the registered strategies on the weekly expiry, scored by the multi-day network."};
+  $("setup").innerHTML = D.pieces.map((x) => `<div class="pcard"><h3>${PN[x]} model</h3><p>${esc(what[x])}</p><p class="mut">Exits: ${esc(exits[x])}</p></div>`).join("")
+    + `<div class="pcard"><h3>Rules of this book</h3><p>${esc(D.rules)}</p><p class="mut">Fills at the live chain's mid with the backtests' slippage and charges. Paper only: no orders are sent.</p></div>`
+    + (D.summary ? `<div class="pcard"><p class="mut">${esc(D.summary)}</p></div>` : "");
 }
 
 function byDay() { const m = {}; for (const t of D.trades) (m[t.day] ||= []).push(t); return m; }
@@ -208,55 +218,61 @@ function calendar() {
   const S = new Set(D.sessions), bd = byDay(), months = {};
   const first = D.sessions.length ? D.sessions[0] : D.today;
   for (let d = new Date(first + "T00:00:00Z"); d.toISOString().slice(0, 10) <= D.today; d.setUTCDate(d.getUTCDate() + 1)) months[d.toISOString().slice(0, 7)] = true;
-  $("months").innerHTML = Object.keys(months).map((ym) => {
+  let keys = Object.keys(months);
+  $("allmonths").hidden = allMonths || keys.length <= 3;
+  if (!allMonths) keys = keys.slice(-3);
+  $("months").innerHTML = keys.map((ym) => {
     const [y, m] = ym.split("-").map(Number);
     const cells = []; let lead = -1;
     for (let d = 1; d <= 31; d++) {
       const dt = new Date(Date.UTC(y, m - 1, d)); if (dt.getUTCMonth() !== m - 1) break;
       const wd = dt.getUTCDay(); if (wd === 0 || wd === 6) continue;
       const iso = dt.toISOString().slice(0, 10);
-      if (iso < first || iso > D.today) continue;
       if (lead < 0) { lead = wd - 1; for (let i = 0; i < lead; i++) cells.push(`<div class="day blank"></div>`); }
-      if (!S.has(iso) && !(D.decisions[iso] || []).length) { cells.push(`<div class="day off" title="No session run"><span class="n">${d}</span></div>`); continue; }
+      if (iso < first || iso > D.today || (!S.has(iso) && !(D.decisions[iso] || []).length)) { cells.push(`<div class="day off">${d}</div>`); continue; }
       const ts = bd[iso] || [], net = ts.reduce((a, t) => a + (t.net || 0), 0), anyOpen = ts.some((t) => t.status === "open");
       const c = !ts.length ? "none" : anyOpen ? "open" : net >= 0 ? "win" : "loss";
       const ev = D.events[iso] ? " ev" : "", td = iso === D.today ? " today" : "";
-      cells.push(`<button class="day ${c}${ev}${td}${pick === iso ? " sel" : ""}" data-d="${iso}" aria-label="${fd(iso)}: ${ts.length ? ts.length + " trades, " + srs(net) : "no trade"}" title="${esc((D.events[iso] || []).join("; "))}"><span class="n">${d}</span><span class="v">${ts.length ? kk(net) : ""}</span></button>`);
+      cells.push(`<button class="day ${c}${ev}${td}${pick === iso ? " sel" : ""}" data-d="${iso}" aria-label="${fd(iso)}: ${ts.length ? ts.length + " trades, " + srs(net) : "no trade"}" title="${esc([ts.length ? srs(net) : "", ...(D.events[iso] || [])].filter(Boolean).join(" · "))}">${d}</button>`);
     }
     return `<div class="month"><h3>${MON[m - 1]} ${y}</h3><div class="grid">${["M","T","W","T","F"].map((w) => `<div class="wd">${w}</div>`).join("")}${cells.join("")}</div></div>`;
   }).join("");
-  for (const b of document.querySelectorAll("#months button.day")) b.onclick = () => { pick = pick === b.dataset.d ? null : b.dataset.d; calendar(); trades(); decisions(); if (pick) $("tradeshead").scrollIntoView({behavior: "smooth"}); };
+  for (const b of document.querySelectorAll("#months button.day")) b.onclick = () => {
+    pick = pick === b.dataset.d ? null : b.dataset.d; shown = PAGE;
+    calendar(); trades(); decisions();
+    if (pick) $("tradeshead").scrollIntoView({behavior: "smooth", block: "start"});
+  };
 }
 
-function bar(lo, hi, exit, label) {
+function runBar(lo, hi, exit, open) {
   lo = Math.min(lo || 0, 0, exit); hi = Math.max(hi || 0, 0, exit);
   const span = hi - lo || 1, x = (v) => ((v - lo) / span * 100).toFixed(1) + "%";
-  const z = x(0);
-  return `<div class="run"><div class="track"><div class="rng" style="left:0;right:0;--z:${z}"></div>
-    <div class="mk up le" style="left:0"><span>Worst while open ${srs(lo)}</span></div>
-    <div class="mk dn" style="left:${z}"><span>Entry</span></div>
-    <div class="mk ex${exit < 0 ? " l" : ""}" style="left:${x(exit)}"></div>
-    <div class="mk up re" style="left:calc(100% - 2px)"><span>Best while open ${srs(hi)}</span></div></div>
-    <p class="mut" style="font-size:14px;margin:0">Thick mark: ${esc(label)}, ${srs(exit)}. Best and worst are the position's P and L at the live mid, checked each minute.</p></div>`;
+  return `<div class="run"><div class="track" style="--z:${x(0)}"><span class="zero" style="left:${x(0)}"></span><span class="mk${exit < 0 ? " l" : ""}" style="left:${x(exit)}"></span></div>
+    <div class="ends"><span>Worst ${srs(lo)}</span><span>${open ? "Now" : "Exit"} ${srs(exit)}</span><span>Best ${srs(hi)}</span></div></div>`;
 }
 
-function card(t) {
+function row(t) {
   const open = t.status === "open";
-  const sellish = t.legs.some((l) => l.side < 0);
-  const legs = t.legs.map((l) => `<tr><td class="l">${l.side > 0 ? "Buy" : "Sell"} ${l.qty} × ${num(l.strike, 0)} ${esc(l.kind)} ${fd(l.expiry)}</td><td>${num(l.in, 2)}</td><td>${open ? (l.now == null ? "—" : num(l.now, 2)) : (l.out == null ? "—" : num(l.out, 2))}</td></tr>`).join("");
-  const dir = t.side ? `${IXL} ${t.side > 0 ? "up" : "down"}` : "";
-  const exitTxt = t.kind === "directional" ? ` · ${t.target_r}R target${t.trail ? ", trailing" : ""}` : t.kind === "neutral" ? ` · ${Math.round((t.tshare || 0) * 100)}% of the credit, ${t.target_r}R` : "";
+  const dir = t.side ? (t.side > 0 ? "▲" : "▼") : "";
+  const sub = [fd(t.entry), PN[t.piece], open ? `out by ${fd(t.out_by)}` : EXIT[t.reason] || t.reason].filter(Boolean).map(esc).join(" · ");
+  const net = open ? t.mark : t.net;
+  const legs = t.legs.map((l) => `<tr><td>${l.side > 0 ? "Buy" : "Sell"} ${l.qty} × ${num(l.strike, 0)} ${esc(l.kind)} ${fd(l.expiry)}</td><td>${num(l.in, 2)}</td><td>${open ? (l.now == null ? "—" : num(l.now, 2)) : (l.out == null ? "—" : num(l.out, 2))}</td></tr>`).join("");
   const levels = t.kind === "directional"
-    ? `<div><span>Stop / target on ${IXL}</span><b>${num(t.stop)} / ${num(t.target)}${t.moved ? " (trailed)" : ""}</b></div>`
-    : `<div><span>Stop / target on P&amp;L</span><b>${srs(t.pnl_stop)} / ${srs(t.pnl_target)}${t.armed ? " (stop at cost)" : ""}</b></div>`;
-  const qty = t.legs.length ? t.legs[0].qty : 0;
-  return `<article class="trade${open ? " isopen" : ""}"><div class="top"><b class="${cls(t.net)}">${srs(t.net)}</b>${open ? '<span class="tag op">Open</span>' : ""}<span class="tag">${esc(PN[t.piece])}</span>${t.piece === "intraday" ? `<span class="tag">${esc(STYLE[t.style] || t.style)}</span>` : ""}<span class="tag ${t.buying ? "buy" : sellish ? "sell" : ""}">${esc(t.name)}</span><span>${esc(dir)}${esc(exitTxt)}</span>${open ? "" : `<span class="${cls(t.r)}">${t.r >= 0 ? "+" : ""}${num(t.r, 2)}R</span><span class="mut">${esc(EXIT[t.reason] || t.reason || "")}</span>`}</div>
-    <div class="kv"><div><span>Entry</span><b>${fd(t.entry)}</b></div><div><span>${open ? "Out by" : "Exit"}</span><b>${fd(open ? t.out_by : t.exit)}</b></div><div><span>${IXL} in → ${open ? "entry" : "out"}</span><b>${num(t.spot_in)}${open ? "" : " → " + num(t.spot_out)}</b></div>${levels}
-    <div><span>Lots (qty)</span><b>${t.lots} (${qty})</b></div><div><span>Risk</span><b>${rs(t.risk)}</b></div><div><span>Margin</span><b>${rs(t.margin)}</b></div><div><span>Costs</span><b>${open ? "at exit" : rs(t.costs)}</b></div><div><span>Gross</span><b class="${cls(open ? t.mark : t.gross)}">${srs(open ? t.mark : t.gross)}</b></div>
-    <div><span>Model's expected R</span><b>${num(t.pred, 2)}</b></div><div><span>Choices compared</span><b>${t.choices ?? "—"}</b></div><div><span>Expiry</span><b>${fd(t.expiry)}</b></div><div><span>VIX at entry</span><b>${num(t.vix)}</b></div><div><span>Signal</span><b>${esc(t.signal)}</b></div></div>
-    <p class="why"><b>Why it was taken.</b> ${esc(t.why_in)}</p>${open ? "" : `<p class="why mut"><b>Why it closed.</b> ${esc(t.why_out)}</p>`}
-    <table class="legs"><thead><tr><th class="l">Leg</th><th>Entry ₹</th><th>${open ? "Now ₹ (mid)" : "Exit ₹"}</th></tr></thead><tbody>${legs}</tbody></table>
-    ${bar(t.mae, t.mfe, open ? (t.mark || 0) : (t.gross || 0), open ? "where it stands now (before exit costs)" : "where it closed (gross)")}</article>`;
+    ? `<div><span>Stop / target on ${IX()}</span><b>${num(t.stop, 0)} / ${num(t.target, 0)}${t.moved ? " (trailed)" : ""}</b></div>`
+    : `<div><span>Stop / target on P&amp;L</span><b>${srs(t.pnl_stop)} / ${srs(t.pnl_target)}</b></div>`;
+  const k = tkey(t);
+  return `<details class="trow" data-k="${esc(k)}"${openRows.has(k) ? " open" : ""}><summary>
+      <div class="tmain"><b>${esc(dir)} ${esc(t.name)}</b>${open ? '<span class="tag op">Open</span>' : ""}<div class="s">${sub}</div></div>
+      <div class="tnet"><b class="${cls(net)}">${srs(net)}</b><div class="s">${open ? "open P&amp;L" : (t.r >= 0 ? "+" : "") + num(t.r, 2) + "R"}</div></div></summary>
+    <div class="tdet">
+      ${runBar(t.mae, t.mfe, open ? (t.mark || 0) : (t.gross || 0), open)}
+      <div class="kv"><div><span>Entry</span><b>${fd(t.entry)}</b></div><div><span>${open ? "Out by" : "Exit"}</span><b>${fd(open ? t.out_by : t.exit)}</b></div>${levels}
+        <div><span>Lots</span><b>${t.lots}</b></div><div><span>Risk</span><b>${rs(t.risk)}</b></div><div><span>Costs</span><b>${open ? "at exit" : rs(t.costs)}</b></div>
+        <div><span>${IX()} in → out</span><b>${num(t.spot_in, 0)}${open ? "" : " → " + num(t.spot_out, 0)}</b></div><div><span>Expected</span><b>${num(t.pred, 2)}R</b></div></div>
+      <p class="why"><b>Why it was taken.</b> ${esc(t.why_in)}</p>${open ? "" : `<p class="why"><b>Why it closed.</b> ${esc(t.why_out)}</p>`}
+      <table class="legs"><thead><tr><th>Leg</th><th>Entry ₹</th><th>${open ? "Now ₹" : "Exit ₹"}</th></tr></thead><tbody>${legs}</tbody></table>
+      <div class="kv mut"><div><span>Style</span><b>${esc(STYLE[t.style] || t.style || "—")}</b></div><div><span>Margin</span><b>${rs(t.margin)}</b></div><div><span>Gross</span><b>${srs(open ? t.mark : t.gross)}</b></div><div><span>VIX</span><b>${num(t.vix)}</b></div><div><span>Choices compared</span><b>${t.choices ?? "—"}</b></div><div><span>Signal</span><b>${esc(t.signal || "—")}</b></div></div>
+    </div></details>`;
 }
 
 function trades() {
@@ -268,61 +284,85 @@ function trades() {
   if (filt === "win") ts = ts.filter((t) => t.status === "closed" && t.net > 0);
   if (filt === "loss") ts = ts.filter((t) => t.status === "closed" && t.net <= 0);
   const net = ts.reduce((a, t) => a + (t.net || 0), 0);
-  $("tradeshead").innerHTML = `${pick ? "Trades entered " + fd(pick) : "Trades"}: ${ts.length}, <span class="${cls(net)}">${srs(net)}</span>${pick ? ` <button id="clr" style="font:inherit;font-size:15px;min-height:44px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;margin-left:8px">Show all days</button>` : ""}`;
+  $("tradeshead").innerHTML = `<span>${pick ? "Trades on " + fd(pick) : "Trades"}</span><small><span class="${cls(net)}">${srs(net)}</span> · ${ts.length}${pick ? ` · <button type="button" class="linkbtn" id="clr">All days</button>` : ""}</small>`;
   if ($("clr")) $("clr").onclick = () => { pick = null; calendar(); trades(); decisions(); };
-  $("trades").innerHTML = ts.length ? ts.map(card).join("") : `<p class="empty">No trades${pick ? " entered that day" : " yet"}. No trade is a normal outcome: see the decisions below for what the models brought and why it was or was not taken.</p>`;
+  $("trades").innerHTML = ts.length ? ts.slice(0, shown).map(row).join("")
+    : `<p class="empty">No trades${pick ? " that day" : " here yet"}. No trade is a normal outcome: the decisions below say what the models brought.</p>`;
+  $("more").hidden = ts.length <= shown;
+  for (const d of document.querySelectorAll("#trades details")) d.ontoggle = () => { d.open ? openRows.add(d.dataset.k) : openRows.delete(d.dataset.k); };
 }
 
 function decisions() {
   const day = pick || (D.decisions[D.today] ? D.today : Object.keys(D.decisions).sort().pop());
   const list = day ? (D.decisions[day] || []) : [];
-  $("dechead").textContent = day ? `Decisions on ${fd(day)}: ${list.length}` : "Decisions";
+  $("dechead").textContent = day ? `Decisions on ${fd(day)} (${list.length})` : "Decisions";
   $("decisions").innerHTML = list.length ? list.slice().reverse().map((d) => `<li><b>${esc(d.time)}</b> <span class="pc">${esc(PN[d.piece] || d.piece)}</span>${esc(d.text)}</li>`).join("")
-    : `<li class="mut">No decision yet${day ? " that day" : ""}. The models bring candidates during the session: intraday signals 09:30–14:30, multi-day at 09:20 / 11:00 / 13:00 / 15:28, BTST and the daily rules at 15:20.</li>`;
+    : `<li class="mut">No decision yet${day ? " that day" : ""}.</li>`;
 }
 
 function equity() {
   const C = closed().slice().sort((a, b) => a.exit < b.exit ? -1 : 1);
   const svg = $("eqsvg");
-  if (!C.length) { svg.innerHTML = `<text x="500" y="150" text-anchor="middle" font-size="16" fill="var(--mut)">No closed trade yet</text>`; return; }
+  const W = svg.clientWidth && svg.clientWidth < 640 ? 440 : 1000, R = W - 20;
+  svg.setAttribute("viewBox", `0 0 ${W} 320`);
+  if (!C.length) { svg.innerHTML = `<text x="${W / 2}" y="165" text-anchor="middle" font-size="18" fill="var(--mut)">No closed trade yet</text>`; return; }
   const P = (s) => Date.parse(s.replace(" ", "T") + ":00+05:30");
   const t0 = P((D.sessions[0] || C[0].entry.slice(0, 10)) + " 09:15"), t1 = Math.max(P(D.today + " 15:30"), P(C[C.length - 1].exit) + 1);
   let c = 0; const pts = [{t: t0, v: 0}];
   for (const t of C) { c += t.net; pts.push({t: P(t.exit), v: c, tr: t}); }
   const lo = Math.min(0, ...pts.map((p) => p.v)), hi = Math.max(0, ...pts.map((p) => p.v));
-  const X = (t) => 60 + (t - t0) / (t1 - t0 || 1) * 920, Y = (v) => 270 - (v - lo) / (hi - lo || 1) * 250;
-  let d = `M${X(pts[0].t)},${Y(0)}`;
+  const pad = (hi - lo) * 0.08 || 500;
+  const X = (t) => 64 + (t - t0) / (t1 - t0 || 1) * (R - 64), Y = (v) => 296 - (v - (lo - pad)) / ((hi + pad) - (lo - pad)) * 276;
+  let d = `M${X(pts[0].t).toFixed(1)},${Y(0).toFixed(1)}`;
   for (let i = 1; i < pts.length; i++) d += `H${X(pts[i].t).toFixed(1)}V${Y(pts[i].v).toFixed(1)}`;
-  const step = Math.max(1000, Math.pow(10, Math.floor(Math.log10((hi - lo) || 1000))) / 2);
+  const last = pts[pts.length - 1];
+  const area = d + `H${X(t1).toFixed(1)}V${Y(0).toFixed(1)}Z`;
+  const raw = (hi - lo) / 4 || 1000, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
   const ticks = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(`<line x1="60" x2="980" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="54" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${kk(v)}</text>`);
-  svg.innerHTML = `${ticks.join("")}<line x1="60" x2="980" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mut)" stroke-dasharray="4 4"/><path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2"/><circle id="dot" r="4" fill="var(--em)" style="display:none"/>`;
+  for (let v = Math.ceil((lo - pad) / step) * step; v <= hi + pad; v += step) ticks.push(`<line x1="64" x2="${R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="56" y="${Y(v) + 4}" text-anchor="end" font-size="${W < 1000 ? 15 : 13}" fill="var(--mut)">${kk(v)}</text>`);
+  const col = last.v >= 0 ? "var(--good)" : "var(--bad)";
+  svg.innerHTML = `<defs><clipPath id="up"><rect x="0" y="0" width="${W}" height="${Y(0)}"/></clipPath><clipPath id="dn"><rect x="0" y="${Y(0)}" width="${W}" height="${320 - Y(0)}"/></clipPath></defs>
+    ${ticks.join("")}<path d="${area}" fill="var(--goodbg)" clip-path="url(#up)"/><path d="${area}" fill="var(--badbg)" clip-path="url(#dn)"/>
+    <line x1="64" x2="${R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mut)" stroke-dasharray="4 4"/>
+    <path d="${d}H${X(t1).toFixed(1)}" fill="none" stroke="${col}" stroke-width="2.5"/>
+    <circle cx="${X(last.t)}" cy="${Y(last.v)}" r="4.5" fill="${col}"/><circle id="dot" r="5" fill="var(--ink)" style="display:none"/>`;
   const tip = $("tip"), dot = $("dot");
-  svg.onmousemove = (e) => {
-    const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 1000;
+  const show = (clientX) => {
+    const r = svg.getBoundingClientRect(), x = (clientX - r.left) / r.width * W;
     let best = pts[0]; for (const p of pts) if (Math.abs(X(p.t) - x) < Math.abs(X(best.t) - x)) best = p;
     dot.setAttribute("cx", X(best.t)); dot.setAttribute("cy", Y(best.v)); dot.style.display = "";
-    tip.style.display = "block"; tip.style.left = Math.min(e.clientX - r.left + 12, r.width - 260) + "px"; tip.style.top = (Y(best.v) / 300 * r.height - 40) + "px";
-    tip.innerHTML = best.tr ? `${fd(best.tr.exit)} · ${esc(PN[best.tr.piece])} ${esc(best.tr.name)} ${srs(best.tr.net)}<br>Total ${srs(best.v)}` : "Start";
+    tip.style.display = "block"; tip.style.left = Math.max(0, Math.min(X(best.t) / W * r.width - 60, r.width - 220)) + "px"; tip.style.top = Math.max(0, Y(best.v) / 320 * r.height - 44) + "px";
+    tip.innerHTML = best.tr ? `${fd(best.tr.exit)} · ${esc(best.tr.name)} <b>${srs(best.tr.net)}</b><br>Total ${srs(best.v)}` : "Start";
   };
-  svg.onmouseleave = () => { tip.style.display = "none"; dot.style.display = "none"; };
+  const hide = () => { tip.style.display = "none"; dot.style.display = "none"; };
+  svg.onpointermove = (e) => show(e.clientX);
+  svg.onpointerdown = (e) => show(e.clientX);
+  svg.onpointerleave = hide;
 }
 
 function monthsTable() {
-  const m = {}, cols = ["intraday", "btst", "multiday"].filter((x) => D.pieces.includes(x));
-  for (const t of closed()) { const k2 = t.exit.slice(0, 7), a = (m[k2] ||= {n: 0, won: 0, btst: 0, multiday: 0, intraday: 0, net: 0}); a.n++; a.won += t.net > 0; a[t.piece] += t.net; a.net += t.net; }
-  const keys = Object.keys(m).sort();
-  if (!keys.length) { $("months_t").innerHTML = `<tr><td class="l mut">No closed trade yet.</td></tr>`; return; }
-  let run = 0;
-  $("months_t").innerHTML = `<thead><tr><th class="l">Month</th><th>Trades</th><th>Won</th>${cols.length > 1 ? cols.map((x) => `<th>${PN[x]}</th>`).join("") : ""}<th>Net</th><th>Running total</th></tr></thead><tbody>` +
-    keys.map((k2) => { const a = m[k2]; run += a.net; return `<tr><td class="l">${MON[+k2.slice(5) - 1]} ${k2.slice(0, 4)}</td><td>${a.n}</td><td>${(a.won / a.n * 100).toFixed(0)}%</td>${cols.length > 1 ? cols.map((x) => `<td class="${cls(a[x])}">${srs(a[x])}</td>`).join("") : ""}<td class="${cls(a.net)}"><b>${srs(a.net)}</b></td><td class="${cls(run)}">${srs(run)}</td></tr>`; }).join("") + "</tbody>";
+  const m = {};
+  for (const t of closed()) { const k2 = t.exit.slice(0, 7), a = (m[k2] ||= {n: 0, won: 0, net: 0}); a.n++; a.won += t.net > 0; a.net += t.net; }
+  const keys = Object.keys(m).sort().reverse();
+  if (!keys.length) { $("months_t").innerHTML = `<tr><td class="mut">No closed trade yet.</td></tr>`; return; }
+  $("months_t").innerHTML = `<thead><tr><th>Month</th><th>Trades</th><th>Won</th><th>Net</th></tr></thead><tbody>` +
+    keys.map((k2) => { const a = m[k2]; return `<tr><td>${MON[+k2.slice(5) - 1]} ${k2.slice(0, 4)}</td><td>${a.n}</td><td>${(a.won / a.n * 100).toFixed(0)}%</td><td class="${cls(a.net)}"><b>${srs(a.net)}</b></td></tr>`; }).join("") + "</tbody>";
 }
 
-function draw() { header(); setup(); calendar(); trades(); decisions(); equity(); monthsTable(); }
+function draw() { header(); equity(); calendar(); trades(); decisions(); monthsTable(); setup(); }
+window.reportDraw = (d) => { D = d; draw(); };   // for page checks with saved data
 
-for (const b of document.querySelectorAll("#filt button")) b.onclick = () => { filt = b.dataset.f; for (const x of document.querySelectorAll("#filt button")) x.setAttribute("aria-pressed", x === b); if (D) trades(); };
-load().catch((e) => { $("headline").textContent = "Could not load the report"; $("sub").textContent = String(e.message || e); });
-setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 60000);
+$("books").onchange = () => { location.search = "?sim=" + encodeURIComponent($("books").value); };
+let rsz = null;
+window.addEventListener("resize", () => { clearTimeout(rsz); rsz = setTimeout(() => { if (D) equity(); }, 150); });
+$("allmonths").onclick = () => { allMonths = true; calendar(); };
+$("more").onclick = () => { shown += PAGE; trades(); };
+for (const b of document.querySelectorAll("#filt button")) b.onclick = () => { filt = b.dataset.f; shown = PAGE; for (const x of document.querySelectorAll("#filt button")) x.setAttribute("aria-pressed", x === b); if (D) trades(); };
+if (!window.REPORT_NO_LOAD) {
+  load().catch((e) => { $("headline").textContent = "Could not load"; $("sub").textContent = String(e.message || e); });
+  setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 60000);
+}
 </script>
 </body>
 </html>

@@ -11,7 +11,7 @@
   const inr = (v) => (isNum(v) ? (v < 0 ? "−₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN") : "—");
   const num = (v, d = 0) => (isNum(v) ? v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
   const tone = (v) => (isNum(v) ? (v > 0 ? "gd-pos" : v < 0 ? "gd-neg" : "") : "");
-  const tile = (k, v, cls) => `<div class="algo-tile"><div class="k">${esc(k)}</div><div class="v ${cls || ""}">${v}</div></div>`;
+  const tile = (k, v, cls) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v ${cls || ""}">${v}</div></div>`;
   let busy = false, timer = null, data = null, editing = false;
 
   async function call(method, path, body) {
@@ -29,10 +29,8 @@
     byId("risk-tiles").innerHTML = [
       tile("Open positions", num(t.positions)),
       tile("Margin", inr(t.margin)),
-      tile("Delta (₹)", inr(t.delta_rupees), tone(t.delta_rupees)),
-      tile("Delta in Nifty terms (₹)", inr(t.delta_nifty_rupees), tone(t.delta_nifty_rupees)),
-      tile("Vega (₹ per IV point)", inr(t.vega), tone(t.vega)),
-      tile("Gamma · theta (₹ a day)", `${num(t.gamma, 2)} · ${inr(t.theta)}`),
+      tile("Delta, Nifty terms", inr(t.delta_nifty_rupees), tone(t.delta_nifty_rupees)),
+      tile("Theta a day", inr(t.theta), tone(t.theta)),
     ].join("");
     const desks = (r.desks || []).map((d) => `${esc(d.desk)}: ${d.stale ? "stale, last seen " : "updated "}${esc(Math.round(d.age_secs / 60))} min ago, ${esc(d.books)} book${d.books === 1 ? "" : "s"}`);
     byId("risk-desks").textContent = desks.length ? desks.join(" · ") : "No desk has written its books yet.";

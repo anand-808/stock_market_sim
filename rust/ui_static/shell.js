@@ -144,7 +144,7 @@
   // ---------------------------------------------------------------- settings
 
   onShow.settings = () => {
-    byId("inputs-details").open = true;   // app.js folds it on small screens; here it is the page
+    // the inputs stay folded until you open them: most visits to Settings are for the broker
     loadHealth();
   };
 
@@ -936,4 +936,77 @@
 
   const fromMode = { simlab: "simulation", groww: "orders" }[currentMode()];
   showPage(store(PAGE_KEY) || fromMode || "today", { keepScroll: true });
+})();
+
+// ---------------------------------------------------------------- clean desk: less on screen at once
+// Long explanations under a card's title move behind a small "i" button, and cards marked data-fold open and
+// close from their title (the choice is kept per card). Nothing is removed: every control stays one tap away.
+(function () {
+  const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+
+  function aboutButton(note, heading) {
+    if (!heading || note.dataset.aboutDone) return;
+    note.dataset.aboutDone = "1";
+    note.classList.add("about-text");
+    note.hidden = true;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "about-btn";
+    b.textContent = "i";
+    b.setAttribute("aria-label", "About this card");
+    b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      note.hidden = !note.hidden;
+      b.setAttribute("aria-expanded", String(!note.hidden));
+    });
+    heading.append(b);
+  }
+
+  function aboutNotes() {
+    document.querySelectorAll(".card").forEach((card) => {
+      const heading = card.querySelector(":scope > .card-head .h2, :scope > .h2, :scope > .card-head > .h2");
+      if (!heading) return;
+      // a static explanation under the title (status lines have an id and stay in view)
+      card.querySelectorAll(":scope > .card-head .note, :scope > .note").forEach((n) => {
+        const fixed = !n.id || n.dataset.about;
+        const long = (n.textContent || "").trim().length > (n.parentElement === card ? 110 : 50);
+        if (fixed && (long || n.dataset.about)) aboutButton(n, heading);
+      });
+    });
+  }
+
+  function folds() {
+    document.querySelectorAll(".card[data-fold]").forEach((card) => {
+      if (card.classList.contains("foldable")) return;
+      const key = "desk-fold-" + card.dataset.fold;
+      const head = card.querySelector(":scope > .card-head") || card.firstElementChild;
+      if (!head) return;
+      head.classList.add("fold-head");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "fold-btn";
+      const set = (open) => {
+        card.classList.toggle("open", open);
+        btn.setAttribute("aria-expanded", String(open));
+        btn.setAttribute("aria-label", open ? "Fold this card" : "Open this card");
+      };
+      card.classList.add("foldable");
+      set(get(key) === "1");
+      head.append(btn);
+      head.addEventListener("click", (e) => {
+        const hit = e.target.closest("a, input, select, label, textarea, button");
+        if (hit && hit !== btn) return;
+        const open = !card.classList.contains("open");
+        set(open);
+        put(key, open ? "1" : "0");
+        if (open && window.deskRedraw) requestAnimationFrame(() => window.deskRedraw());
+      });
+    });
+  }
+
+  aboutNotes();
+  folds();
+  window.deskCleanDesk = () => { aboutNotes(); folds(); };
 })();

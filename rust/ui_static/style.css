@@ -1442,15 +1442,6 @@ body:not(.paper-old-open) .paper-old { display: none !important; }
 .aclosed-net { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .aclosed-net .pos { color: var(--good-text); }
 .aclosed-net .neg { color: var(--critical); }
-/* on a phone the books table keeps only the columns that matter; the tabs pick the book */
-@media (max-width: 700px) {
-  #algo-live-summary th:nth-child(2), #algo-live-summary td:nth-child(2),
-  #algo-live-summary th:nth-child(3), #algo-live-summary td:nth-child(3),
-  #algo-live-summary th:nth-child(8), #algo-live-summary td:nth-child(8),
-  #algo-live-summary th:nth-child(9), #algo-live-summary td:nth-child(9) { display: none; }
-  .algo-panel-hero .v { font-size: 22px; }
-  .algo-hero-side { text-align: left; }
-}
 
 /* ---- Option Desk logo */
 img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; flex: none; background: none; padding: 0; }
@@ -1474,3 +1465,85 @@ img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; fl
 #ox-side { margin-top: 10px; }
 .ox-pos { color: var(--good-text); }
 .ox-neg { color: var(--critical); }
+
+/* ================================================================ clean desk (Dec 2026)
+   One calm look on every tab: a few large numbers, short rows, explanations behind "i", secondary cards folded. */
+.pos { color: var(--good-text); }
+.neg { color: var(--critical); }
+.card { gap: 12px; }
+.card-head .h2 { display: inline-flex; align-items: center; gap: 8px; }
+.note { line-height: 1.45; }
+.about-btn { width: 20px; height: 20px; min-width: 20px; padding: 0; border-radius: 999px; font: 600 12px/18px Georgia, serif;
+  font-style: italic; color: var(--text-muted); background: transparent; border: 1px solid var(--border); text-align: center; }
+.about-btn[aria-expanded="true"] { color: var(--accent-text); border-color: var(--accent-text); background: var(--accent-wash); }
+.about-text { max-width: 70ch; background: var(--wash); border-radius: 10px; padding: 8px 10px; margin-top: 6px; }
+/* folded cards: the title row stays, the rest opens with a tap */
+.card.foldable > .fold-head { cursor: pointer; user-select: none; }
+.card.foldable:not(.open) > :not(.fold-head) { display: none !important; }
+.card.foldable:not(.open) { padding-top: 14px; padding-bottom: 14px; }
+.fold-head { position: relative; padding-right: 34px; }
+.fold-btn { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; padding: 0;
+  border: 0; background: transparent; color: var(--text-muted); border-radius: 8px; }
+.fold-btn::before { content: ""; display: block; width: 8px; height: 8px; margin: 0 auto; border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); transition: transform 0.15s ease; }
+.card.open > .fold-head .fold-btn::before { transform: rotate(-135deg) translate(-2px, -2px); }
+/* inline folds inside a card */
+.fold-line { border-top: 1px solid var(--border); padding-top: 4px; }
+.fold-line > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center;
+  min-height: 40px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.fold-line > summary::-webkit-details-marker { display: none; }
+.fold-line > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted); transform: rotate(45deg); margin-right: 8px; transition: transform 0.15s ease; }
+.fold-line[open] > summary::after { transform: rotate(-135deg); }
+.fold-line[open] { padding-bottom: 6px; }
+.fold-line[hidden] { display: none; }
+/* a row of three or four numbers */
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.stat { background: var(--wash); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.stat .k { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat .v { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sec-title { font-size: 13px; font-weight: 650; color: var(--text-secondary); margin-top: 2px; }
+.empty-line { color: var(--text-muted); font-size: 13px; padding: 4px 0; }
+.btn-link { font-size: 13px; font-weight: 600; color: var(--accent-text); text-decoration: none; padding: 7px 14px;
+  border-radius: 999px; background: var(--accent-wash); white-space: nowrap; }
+.btn-link:hover { filter: brightness(0.97); }
+label.inp-check { flex-direction: row; align-items: center; gap: 8px; }
+
+/* ---- Algo: the book you pick, at a glance */
+.ah-card { gap: 14px; }
+.ah-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.ah-label { font-size: 13px; color: var(--text-muted); font-weight: 600; }
+.ah-paper { font-size: 11px; font-weight: 600; background: var(--wash); color: var(--text-secondary); border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
+.ah-big { font-size: 36px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.ah-sub { font-size: 13px; color: var(--text-secondary); }
+.book-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 2px; }
+.book-chips::-webkit-scrollbar { display: none; }
+.book-chips button { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 12px;
+  border-radius: 12px; border: 1px solid var(--border); background: var(--surface-1); min-width: 112px; text-align: left; }
+.book-chips button span { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.book-chips button b { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.book-chips button i { font-style: normal; font-size: 11px; color: var(--text-muted); font-weight: 500; }
+.book-chips button[aria-selected="true"] { border-color: var(--accent-text); background: var(--accent-wash); }
+.apos { gap: 8px; }
+.apos-pnl { font-size: 22px; }
+.apos-dist { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.apos-dist b { color: var(--text-primary); font-weight: 650; }
+.apos-when { font-size: 12px; color: var(--text-muted); }
+.apos-more > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--accent-text); list-style: none; padding: 4px 0; }
+.apos-more > summary::-webkit-details-marker { display: none; }
+.apos-more[open] { display: flex; flex-direction: column; gap: 8px; }
+.apos-more[open] > summary { margin-bottom: 2px; }
+#algo-live-summary tr[data-sim] { cursor: pointer; }
+#algo-live-summary tr.sel td { background: var(--accent-wash); }
+#algo-live-summary td .note { font-weight: 400; }
+#algo-board td .note, #algo-credit-board td .note { font-weight: 400; }
+
+/* ---- phone: one column, large touch targets */
+@media (max-width: 700px) {
+  .ah-big { font-size: 32px; }
+  .stat .v { font-size: 16px; }
+  .card { padding: 14px; border-radius: 14px; }
+  .fold-line > summary { min-height: 44px; }
+  .about-btn { width: 24px; height: 24px; min-width: 24px; line-height: 22px; }
+}
+@media (max-width: 700px) { .stat-row:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
