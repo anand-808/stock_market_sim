@@ -23,7 +23,10 @@ pub type ContractMap = HashMap<(NaiveDate, i64, Kind), Arc<Instrument>>;
 /// One stock with running options on NSE.
 #[derive(Clone, Debug)]
 pub struct FnoStock {
+    /// the stock's NSE symbol (BAJAJ-AUTO)
     pub symbol: String,
+    /// the master's underlying key of its contracts (the symbol up to its first '-' or digit: BAJAJ)
+    pub key: String,
     /// the stock's own NSE equity row (its quote is the chain's spot)
     pub equity: Arc<Instrument>,
     pub expiries: BTreeSet<NaiveDate>,
@@ -99,9 +102,16 @@ pub fn stock_universe(pool: &[Arc<Instrument>], today: NaiveDate) -> BTreeMap<St
     let mut out = BTreeMap::new();
     for (und, (expiries, lot)) in opts {
         let Some(e) = eq.get(und) else { continue };
-        out.insert(und.to_string(), FnoStock { symbol: und.to_string(), equity: (*e).clone(), expiries, lot_size: lot.map(|x| x.1) });
+        let eq_sym = e.symbol();
+        let symbol = eq_sym.strip_suffix("-EQ").unwrap_or(&eq_sym).to_string();
+        out.insert(symbol.clone(), FnoStock { symbol, key: und.to_string(), equity: (*e).clone(), expiries, lot_size: lot.map(|x| x.1) });
     }
     out
+}
+
+/// The stock a typed symbol names: its NSE symbol, or the master's key of its contracts.
+pub fn find_stock<'a>(universe: &'a BTreeMap<String, FnoStock>, symbol: &str) -> Option<&'a FnoStock> {
+    universe.get(symbol).or_else(|| universe.values().find(|s| s.key == symbol))
 }
 
 /// The stock's option contracts of one expiry.

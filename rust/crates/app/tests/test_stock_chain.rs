@@ -46,7 +46,7 @@ impl DeskFeed for StockFeed {
             .clone(),
         );
         let expiries = [NaiveDate::from_ymd_opt(2026, 12, 29).unwrap(), NaiveDate::from_ymd_opt(2027, 1, 26).unwrap()].into_iter().collect();
-        Some(Ok(vec![feeds::stock_chain::FnoStock { symbol: "RELIANCE".into(), equity: Arc::new(eq), expiries, lot_size: Some(500.0) }]))
+        Some(Ok(vec![feeds::stock_chain::FnoStock { symbol: "RELIANCE".into(), key: "RELIANCE".into(), equity: Arc::new(eq), expiries, lot_size: Some(500.0) }]))
     }
     fn stock_chain(&self, symbol: &str, expiry: Option<NaiveDate>, each_side: i64) -> Option<FeedResult<Value>> {
         let inst = json!({"id": "80006", "symbol": "RELIANCE-2026-12-29-2960-CE", "name": "RELIANCE 2960 CE", "segment": "FNO",

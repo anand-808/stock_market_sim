@@ -102,7 +102,7 @@ impl DeskState {
         // simulated: the broker's stock list and quote when there is one, else what the page typed
         let now = self.now();
         let today = dcore::clock::localize(now, &self.cfg).date_naive();
-        let stock = feed.as_ref().and_then(|f| f.fno_stocks()).and_then(|r| r.ok()).and_then(|l| l.into_iter().find(|s| s.symbol == symbol));
+        let stock = feed.as_ref().and_then(|f| f.fno_stocks()).and_then(|r| r.ok()).and_then(|l| l.into_iter().find(|s| s.symbol == symbol || s.key == symbol));
         let mut spot = number("spot")?;
         let mut spot_from = "typed";
         if spot.is_none() {

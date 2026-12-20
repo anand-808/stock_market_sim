@@ -2714,14 +2714,14 @@ impl IndstocksFeed {
     /// nearest expiry unless `expiry` is one of its running ones, `each_side` strikes each side of the money
     /// (INDstocks sends 50 at most). Live ticks of contracts the stream already watches are laid over it.
     pub fn stock_chain(&self, symbol: &str, expiry: Option<NaiveDate>, each_side: i64) -> FeedResult<Value> {
-        use crate::stock_chain::{chain_view, stock_contracts, stock_universe, ChainHeader};
+        use crate::stock_chain::{chain_view, find_stock, stock_contracts, stock_universe, ChainHeader};
         let now = localize(self.now(), &self.sh.cfg);
         self.require_token(Some(&now))?;
         self.ensure_instruments(Some(&now))?;
         let sym = py_strip(symbol).to_uppercase();
         let pool = self.sh.st.lock().instruments.clone();
         let universe = stock_universe(&pool, now.date_naive());
-        let Some(stock) = universe.get(&sym) else {
+        let Some(stock) = find_stock(&universe, &sym) else {
             return Err(BrokerError::Broker(format!("{sym} has no running stock options in the INDstocks instrument list.")));
         };
         let expiries: Vec<NaiveDate> = stock.expiries.iter().copied().filter(|e| tau_years(&now, *e, &self.sh.cfg) > 0.0).collect();
@@ -2729,7 +2729,8 @@ impl IndstocksFeed {
             Some(e) if expiries.contains(&e) => e,
             _ => *expiries.first().ok_or_else(|| BrokerError::Broker(format!("{sym} has no option expiry still running.")))?,
         };
-        let contracts = Arc::new(stock_contracts(&pool, &sym, chosen));
+        let contracts = Arc::new(stock_contracts(&pool, &stock.key, chosen));
+        let sym = stock.symbol.clone();
         let params = json_params(&[
             ("exchange", json!("NSE")),
             ("segment", json!("EQUITY")),

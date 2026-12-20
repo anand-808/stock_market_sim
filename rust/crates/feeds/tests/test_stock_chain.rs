@@ -21,7 +21,7 @@ fn stock_http(seen: Seen) -> Arc<dyn IndstocksHttp> {
     let index_csv = "EXCH,SEGMENT,SECURITY_ID\nNSE,NIFTY 50,40000001\nNSE,India VIX,40000107\n".to_string();
     let equity_csv = "EXCH,SEGMENT,SECURITY_ID,TRADING_SYMBOL,SYMBOL_NAME\nNSE,E,2885,RELIANCE,RELIANCE INDUSTRIES LTD\n\
                       NSE,E,99885,RELIANCE-BE,RELIANCE INDUSTRIES LTD BE\nNSE,E,11536,TCS,TATA CONSULTANCY SERVICES LTD\n\
-                      NSE,E,777,NOFNO,NO OPTIONS LTD\n"
+                      NSE,E,777,NOFNO,NO OPTIONS LTD\nNSE,E,16669,BAJAJ-AUTO,BAJAJ AUTO LIMITED\n"
         .to_string();
     let mut fno = vec!["EXCH,SEGMENT,SECURITY_ID,INSTRUMENT_NAME,EXPIRY_CODE,TRADING_SYMBOL,STRIKE_PRICE,OPTION_TYPE,LOT_SIZE".to_string()];
     let mut strikes = Map::new();
@@ -43,6 +43,7 @@ fn stock_http(seen: Seen) -> Arc<dyn IndstocksHttp> {
         }
     }
     fno.push("NSE,D,90001,OPTSTK,2026-12-29,TCS-2026-12-29-3400-CE,3400,CE,175".to_string());
+    fno.push("NSE,D,90004,OPTSTK,2026-12-29,BAJAJ-AUTO-2026-12-29-9000-CE,9000,CE,75".to_string());
     fno.push("NSE,D,90002,OPTIDX,2026-12-29,NIFTY-2026-12-29-24000-CE,24000,CE,75".to_string());
     fno.push("NSE,D,90003,OPTSTK,2026-11-24,TCS-2026-11-24-3400-CE,3400,CE,175".to_string()); // expired
     let fno_csv = fno.join("\n") + "\n";
@@ -88,14 +89,15 @@ fn fno_stocks_come_from_the_master_without_indices() {
     let feed = feed_at(&dir, at(d(2026, 12, 21), 10, 0, 0), Arc::default());
     let stocks = feed.fno_stocks().unwrap();
     let names: Vec<&str> = stocks.iter().map(|s| s.symbol.as_str()).collect();
-    assert_eq!(names, ["RELIANCE", "TCS"]);
-    let rel = &stocks[0];
+    assert_eq!(names, ["BAJAJ-AUTO", "RELIANCE", "TCS"]);
+    assert_eq!(stocks[0].key, "BAJAJ", "the master keys BAJAJ-AUTO's contracts as BAJAJ");
+    let rel = &stocks[1];
     assert_eq!(rel.equity.ws_code(), "NSE:2885", "the plain equity row, not the BE one");
     assert_eq!(rel.lot_size, Some(500.0));
     assert_eq!(rel.expiries.len(), 2);
     let tcs = rel.to_json();
     assert_eq!(tcs["name"], "RELIANCE INDUSTRIES LTD");
-    assert_eq!(stocks[1].expiries.len(), 1, "the expired TCS contract is left out");
+    assert_eq!(stocks[2].expiries.len(), 1, "the expired TCS contract is left out");
 }
 
 #[test]
