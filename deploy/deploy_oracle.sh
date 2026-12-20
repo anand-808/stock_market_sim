@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Deploy the banknifty branch's Rust desk to the Oracle server: Nifty and Bank Nifty, one URL, a switch in the page.
+# Deploy the Rust desk to the Oracle server as one desk: Nifty, with Bank Nifty and the index selector's other
+# indices (Sensex, Fin Nifty, Midcap Select, Next 50) running inside it; one URL, one login, a switch in the page.
 #
 # Run it from a clone of the repo on the banknifty branch, on any machine that can ssh to the server:
 #
@@ -9,8 +10,8 @@
 #   $1 or DEPLOY_HOST     ssh target, e.g. ubuntu@1.2.3.4 (an ssh config alias works too)        REQUIRED
 #   $2 or DESK_SERVICE    the Nifty desk's systemd service            default optionselling-desk
 #         EXITS_SERVICE   the Nifty exit guard's systemd service      default optionselling-exits
-#         BN_PORT         port for the Bank Nifty desk                default 8767
 #         BN_CAPITAL      Bank Nifty algo capital in rupees           default 250000
+#         INDICES         the other indices inside the desk           default sensex,finnifty,midcpnifty,niftynxt50
 #         SSH_OPTS        extra ssh options, e.g. "-i ~/.ssh/oracle.key"
 #         DESK_URL        public URL for the final check             default https://option-desk.duckdns.org
 #
@@ -19,21 +20,24 @@
 #   2. backs up the database folder and the old binary, installs the new binary
 #   3. Nifty desk: keeps its unit and flags exactly as they are (its Groww live switch stays as it was) and only
 #      adds MALLOC_ARENA_MAX=2 (memory fix found in the load test) as a drop-in
-#   4. Bank Nifty desk: new units optionselling-desk-banknifty and optionselling-exits-banknifty, built from the
-#      Nifty unit's own command line with --underlying banknifty, its own port, its own database and capital,
-#      and WITHOUT --allow-live-orders: it is simulator only until you add that flag yourself
-#   5. Caddy: one extra route, cookie desk_index=banknifty -> the Bank Nifty port (validated, rolled back on error)
-#   6. restarts and checks both desks answer /data/underlying (locally on the server) and the public URL answers
+#   4. one desk: a drop-in on the Nifty unit lists the indices that run inside it (Bank Nifty always), each simulator
+#      only with its own database next to the Nifty desk's (Bank Nifty keeps <stem>_banknifty.db, so its history
+#      and positions carry on). The separate Bank Nifty desk unit is stopped and removed (saved in the backup
+#      folder); the Bank Nifty exit guard optionselling-exits-banknifty stays on the same database
+#   5. Caddy: the old cookie route to the Bank Nifty desk is removed (validated, rolled back on error)
+#      The new indices' model folders (python/optionselling/trained/<index>) go into the desk's trained folder.
+#   6. restarts and checks the desk answers, Bank Nifty runs inside it, and the public URL answers; prints how to roll back
 set -euo pipefail
 
 HOST="${1:-${DEPLOY_HOST:-}}"
 SERVICE="${2:-${DESK_SERVICE:-optionselling-desk}}"
 EXITS="${EXITS_SERVICE:-optionselling-exits}"
-BN_PORT="${BN_PORT:-8767}"
+INDICES="${INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
 BN_CAPITAL="${BN_CAPITAL:-250000}"
 DESK_URL="${DESK_URL:-https://option-desk.duckdns.org}"
 [ -n "$HOST" ] || { echo "usage: bash deploy/deploy_oracle.sh user@server [desk-service]" >&2; exit 2; }
-case "$BN_PORT$BN_CAPITAL" in *[!0-9]*) echo "BN_PORT and BN_CAPITAL must be numbers" >&2; exit 2 ;; esac
+case "$BN_CAPITAL" in *[!0-9]*) echo "BN_CAPITAL must be a number" >&2; exit 2 ;; esac
+case "$INDICES" in *[!a-z0-9,]*) echo "INDICES: index keys separated by commas" >&2; exit 2 ;; esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC2086
@@ -61,9 +65,13 @@ echo "$ARCH -> $(basename "$BIN")"
 say "copy binary"
 "${SCP[@]}" "$BIN" "$HOST:/tmp/optionselling-rs.new.gz"
 "${SCP[@]}" "$HERE/server_side.sh" "$HOST:/tmp/optionselling-deploy-server.sh"
+TRAINED_TGZ="$(mktemp "${TMPDIR:-/tmp}/optionselling-trained.XXXXXX")"
+trap 'rm -f "$TRAINED_TGZ"' EXIT
+tar czf "$TRAINED_TGZ" -C "$HERE/../python/optionselling" trained
+"${SCP[@]}" "$TRAINED_TGZ" "$HOST:/tmp/optionselling-trained.tgz"
 
 say "install on the server"
-"${SSH[@]}" "sudo SERVICE='$SERVICE' EXITS='$EXITS' BN_PORT='$BN_PORT' BN_CAPITAL='$BN_CAPITAL' bash /tmp/optionselling-deploy-server.sh"
+"${SSH[@]}" "sudo SERVICE='$SERVICE' EXITS='$EXITS' BN_CAPITAL='$BN_CAPITAL' INDICES='$INDICES' bash /tmp/optionselling-deploy-server.sh"
 
 say "public check"
 code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$DESK_URL/login" || true)"

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# The server half of deploy/deploy_oracle.sh (run there as root with SERVICE, EXITS, BN_PORT, BN_CAPITAL set).
+# The server half of deploy/deploy_oracle.sh (run there as root with SERVICE, EXITS, BN_CAPITAL, INDICES set).
+# One desk: the Nifty desk runs Bank Nifty and the listed indices inside it; the separate Bank Nifty desk is retired.
 # Expects the new binary at /tmp/optionselling-rs.new.gz.
 set -euo pipefail
 SERVICE="${SERVICE:-optionselling-desk}"
 EXITS="${EXITS:-optionselling-exits}"
-BN_PORT="${BN_PORT:-8767}"
+INDICES="${INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
+case "$INDICES" in *[!a-z0-9,]*) printf 'STOPPED: INDICES: index keys separated by commas\n' >&2; exit 1 ;; esac
 BN_CAPITAL="${BN_CAPITAL:-250000}"
 BN_SERVICE="${SERVICE}-banknifty"
 BN_EXITS="${EXITS}-banknifty"
@@ -39,13 +41,14 @@ done
 DATA_DIR="$(dirname "$DB")"
 STEM="$(basename "$DB")"; STEM="${STEM%.*}"
 BN_DB="$DATA_DIR/${STEM}_banknifty.db"
-say "Nifty desk: $BIN_PATH, db $DB; Bank Nifty db $BN_DB, port $BN_PORT"
+say "Nifty desk: $BIN_PATH, db $DB; Bank Nifty (inside it) db $BN_DB; other indices: $INDICES"
 
 # ---- the new binary
 NEW="$BIN_PATH.new"
 gunzip -c /tmp/optionselling-rs.new.gz >"$NEW"
 chmod 755 "$NEW"
 "$NEW" --underlying banknifty --algo-capital "$BN_CAPITAL" --help >/dev/null || die "the new binary does not run on this server"
+mkdir -p "$DATA_DIR/backup-$STAMP"
 
 # ---- backups
 say "backup: $BIN_PATH.bak-$STAMP and $DATA_DIR/backup-$STAMP/"
@@ -59,38 +62,63 @@ cp -p "$DATA_DIR"/*.json "$DATA_DIR/backup-$STAMP/" 2>/dev/null || true
 chown -R --reference="$DATA_DIR" "$DATA_DIR/backup-$STAMP"
 mv -f "$NEW" "$BIN_PATH"
 
-# ---- Nifty: unchanged flags, only the memory setting
+# ---- models for the new indices (nothing of theirs is built into the binary): their folders go into the desk's
+# trained folder, the old ones backed up; Nifty's and Bank Nifty's files there are left as they are
+WD="$(systemctl show "$SERVICE" -p WorkingDirectory --value)"
+TDIR=""
+for kv in $(systemctl show "$SERVICE" -p Environment --value); do case "$kv" in OPTIONSELLING_TRAINED_DIR=*) TDIR="${kv#*=}" ;; esac; done
+if [ -z "$TDIR" ]; then
+  for c in "$WD/optionselling/trained" "$WD/python/optionselling/trained" "$(dirname "$BIN_PATH")/trained"; do
+    [ -n "$WD" ] || [ "$c" = "$(dirname "$BIN_PATH")/trained" ] || continue
+    [ -d "$c" ] && { TDIR="$c"; break; }
+  done
+fi
+if [ -s /tmp/optionselling-trained.tgz ]; then
+  rm -rf /tmp/optionselling-trained && mkdir -p /tmp/optionselling-trained
+  tar xzf /tmp/optionselling-trained.tgz -C /tmp/optionselling-trained
+  if [ -z "$TDIR" ]; then
+    # no trained folder on the server yet: the whole folder next to the binary (the same files as built in)
+    TDIR="$(dirname "$BIN_PATH")/trained"
+    cp -a /tmp/optionselling-trained/trained "$TDIR"
+    say "models: $TDIR (new)"
+  else
+    for k in ${INDICES//,/ }; do
+      [ -d "/tmp/optionselling-trained/trained/$k" ] || continue
+      [ -d "$TDIR/$k" ] && cp -a "$TDIR/$k" "$DATA_DIR/backup-$STAMP/trained-$k"
+      rm -rf "$TDIR/$k.new" && cp -a "/tmp/optionselling-trained/trained/$k" "$TDIR/$k.new"
+      rm -rf "$TDIR/$k" && mv "$TDIR/$k.new" "$TDIR/$k"
+    done
+    chown -R --reference="$TDIR" "$TDIR"
+    say "models: $INDICES folders in $TDIR"
+  fi
+else
+  say "WARNING: no models archive came with this deploy; $INDICES run without their models"
+fi
+
+# ---- Nifty: unchanged flags, the memory setting, and one desk (Bank Nifty and the listed indices inside it)
 for u in "$SERVICE" "$EXITS"; do
   systemctl cat "$u" >/dev/null 2>&1 || continue
   mkdir -p "/etc/systemd/system/$u.service.d"
   printf '[Service]\nEnvironment=MALLOC_ARENA_MAX=2\n' >"/etc/systemd/system/$u.service.d/50-malloc.conf"
 done
+printf '[Service]\nEnvironment=OPTIONSELLING_INDICES=%s\nEnvironment=OPTIONSELLING_ALGO_CAPITAL_BANKNIFTY=%s\n' "$INDICES" "$BN_CAPITAL" \
+  >"/etc/systemd/system/$SERVICE.service.d/60-one-desk.conf"
 
-# ---- Bank Nifty: a copy of each Nifty unit with its own command line
-bn_desk_argv() {
-  local out=("$BIN_PATH" --underlying banknifty --algo-capital "$BN_CAPITAL") skip=0 a
-  for ((i = 1; i < ${#DESK_ARGV[@]}; i++)); do
-    a="${DESK_ARGV[$i]}"
-    if [ "$skip" = 1 ]; then skip=0; continue; fi
-    case "$a" in
-      --allow-live-orders | --no-telegram) ;;                  # Bank Nifty: simulator only, no second Telegram bot
-      --port) out+=(--port "$BN_PORT"); skip=1 ;;
-      --port=*) out+=("--port=$BN_PORT") ;;
-      --db) out+=(--db "$BN_DB"); skip=1 ;;
-      --db=*) out+=("--db=$BN_DB") ;;
-      --footprint-dir | --telegram-file | --bot-url | --underlying | --algo-capital) skip=1 ;;
-      --footprint-dir=* | --telegram-file=* | --bot-url=* | --underlying=* | --algo-capital=*) ;;
-      *) out+=("$a") ;;
-    esac
-  done
-  out+=(--no-telegram)
-  printf '%s ' "${out[@]}"
-}
-make_bn_unit() {  # nifty-unit bn-unit execstart description
-  local src="$1" dst="$2" exec="$3" desc="$4" frag
+# ---- the separate Bank Nifty desk is retired: the Nifty desk's Bank Nifty engine uses the same database
+# (<stem>_banknifty.db), footprint folder and broker files, so positions and history carry on
+BN_WAS_ON=0
+if [ -f "/etc/systemd/system/$BN_SERVICE.service" ]; then
+  BN_WAS_ON=1
+  cp -p "/etc/systemd/system/$BN_SERVICE.service" "$DATA_DIR/backup-$STAMP/"
+  [ -d "/etc/systemd/system/$BN_SERVICE.service.d" ] && cp -rp "/etc/systemd/system/$BN_SERVICE.service.d" "$DATA_DIR/backup-$STAMP/"
+fi
+
+# ---- Bank Nifty exit guard: kept (or made) on the same database
+make_exits_unit() {  # nifty-exits-unit bn-exits-unit
+  local src="$1" dst="$2" frag
   frag="$(fragment_of "$src")"
   [ -f "$frag" ] || die "no unit file for $src"
-  sed -e "s|^Description=.*|Description=$desc|" "$frag" >"/etc/systemd/system/$dst.service"
+  sed -e "s|^Description=.*|Description=Option Desk exit guard (Bank Nifty)|" "$frag" >"/etc/systemd/system/$dst.service"
   mkdir -p "/etc/systemd/system/$dst.service.d"
   if [ -d "/etc/systemd/system/$src.service.d" ]; then
     for c in "/etc/systemd/system/$src.service.d"/*.conf; do
@@ -103,73 +131,72 @@ Environment=MALLOC_ARENA_MAX=2
 Environment=OPTIONSELLING_BROKER_STEM=$STEM
 Environment=OPTIONSELLING_UNDERLYING=banknifty
 ExecStart=
-ExecStart=$exec
+ExecStart=$BIN_PATH --underlying banknifty exit-guard --db $BN_DB
 UNIT
 }
-BN_EXEC="$(bn_desk_argv)"
-say "Bank Nifty desk: $BN_EXEC"
-make_bn_unit "$SERVICE" "$BN_SERVICE" "$BN_EXEC" "Option Desk (Bank Nifty, simulator only)"
-if systemctl cat "$EXITS" >/dev/null 2>&1; then
-  make_bn_unit "$EXITS" "$BN_EXITS" "$BIN_PATH --underlying banknifty exit-guard --db $BN_DB" "Option Desk exit guard (Bank Nifty)"
-fi
+systemctl cat "$EXITS" >/dev/null 2>&1 && make_exits_unit "$EXITS" "$BN_EXITS"
 
-# ---- Caddy: cookie desk_index=banknifty goes to the Bank Nifty desk
-if [ -f "$CADDYFILE" ] && command -v caddy >/dev/null; then
-  if grep -q 'desk_index=banknifty' "$CADDYFILE"; then
-    say "Caddy already routes Bank Nifty"
-  else
-    cp -p "$CADDYFILE" "$CADDYFILE.bak-$STAMP"
-    # the matcher at site level, its proxy first in the route block (or before the first reverse_proxy)
-    MATCH="	@banknifty header_regexp bn Cookie \`(?:^|;\\\\s*)desk_index=banknifty(?:;|\$)\`"
-    PROXY="		reverse_proxy @banknifty 127.0.0.1:$BN_PORT"
-    if grep -qE '^[[:space:]]*route[[:space:]]*\{' "$CADDYFILE"; then
-      awk -v m="$MATCH" -v r="$PROXY" 'done != 1 && /^[[:space:]]*route[[:space:]]*\{/ { print m; print; print r; done = 1; next } { print }' "$CADDYFILE.bak-$STAMP" >"$CADDYFILE"
-    else
-      awk -v m="$MATCH" -v r="$PROXY" 'done != 1 && /^[[:space:]]*reverse_proxy[[:space:]]/ { print m; print r; done = 1 } { print }' "$CADDYFILE.bak-$STAMP" >"$CADDYFILE"
-    fi
-    if ! caddy validate --config "$CADDYFILE" --adapter caddyfile >/tmp/caddy-validate.log 2>&1; then
-      cp -p "$CADDYFILE.bak-$STAMP" "$CADDYFILE"
-      cat /tmp/caddy-validate.log >&2
-      die "the Caddy change did not validate; Caddyfile restored, nothing restarted yet (the new binary is installed, old one at $BIN_PATH.bak-$STAMP)"
-    fi
-    say "Caddy: Bank Nifty route added (backup $CADDYFILE.bak-$STAMP)"
+# ---- Caddy: the old cookie route to the Bank Nifty desk goes (the Nifty desk answers for Bank Nifty now)
+CADDY_CHANGED=0
+if [ -f "$CADDYFILE" ] && command -v caddy >/dev/null && grep -q '@banknifty' "$CADDYFILE"; then
+  cp -p "$CADDYFILE" "$CADDYFILE.bak-$STAMP"
+  grep -v -E '^[[:space:]]*(@banknifty[[:space:]]|reverse_proxy[[:space:]]+@banknifty[[:space:]])' "$CADDYFILE.bak-$STAMP" >"$CADDYFILE"
+  if ! caddy validate --config "$CADDYFILE" --adapter caddyfile >/tmp/caddy-validate.log 2>&1; then
+    cp -p "$CADDYFILE.bak-$STAMP" "$CADDYFILE"
+    cat /tmp/caddy-validate.log >&2
+    rm -f "/etc/systemd/system/$SERVICE.service.d/60-one-desk.conf"
+    die "the Caddy change did not validate; Caddyfile restored and the one-desk setting taken back, nothing restarted (the new binary is installed, old one at $BIN_PATH.bak-$STAMP)"
   fi
-else
-  say "WARNING: no Caddy found; the Bank Nifty desk runs on 127.0.0.1:$BN_PORT but the switch will not reach it"
+  CADDY_CHANGED=1
+  say "Caddy: Bank Nifty route removed (backup $CADDYFILE.bak-$STAMP)"
 fi
 
-# ---- restart and check
+# ---- restart: the old Bank Nifty desk stops first, so its database never has two desks on it
 systemctl daemon-reload
+if systemctl cat "$BN_SERVICE" >/dev/null 2>&1; then
+  systemctl disable --now --quiet "$BN_SERVICE" || true
+  rm -f "/etc/systemd/system/$BN_SERVICE.service"; rm -rf "/etc/systemd/system/$BN_SERVICE.service.d"
+  systemctl daemon-reload
+  say "separate Bank Nifty desk $BN_SERVICE stopped and removed (unit saved in $DATA_DIR/backup-$STAMP/)"
+fi
 systemctl restart "$SERVICE"
 systemctl cat "$EXITS" >/dev/null 2>&1 && systemctl restart "$EXITS"
-systemctl enable --quiet "$BN_SERVICE"
-systemctl restart "$BN_SERVICE"
 if systemctl cat "$BN_EXITS" >/dev/null 2>&1; then systemctl enable --quiet "$BN_EXITS"; systemctl restart "$BN_EXITS"; fi
-systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null || true
+[ "$CADDY_CHANGED" = 1 ] && { systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null || true; }
 
 port_of() { local p=""; for ((i = 1; i < ${#DESK_ARGV[@]}; i++)); do case "${DESK_ARGV[$i]}" in --port) p="${DESK_ARGV[$((i + 1))]}" ;; --port=*) p="${DESK_ARGV[$i]#--port=}" ;; esac; done; echo "${p:-8765}"; }
 NIFTY_PORT="$(port_of)"
 ok=1
-for pair in "Nifty:$NIFTY_PORT:$SERVICE" "BankNifty:$BN_PORT:$BN_SERVICE"; do
-  IFS=: read -r name port unit <<<"$pair"
-  code=000
-  for _ in $(seq 1 30); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$port/login" || true)"
-    [ "$code" = 200 ] && break
-    sleep 2
-  done
-  if [ "$code" = 200 ] && systemctl is-active --quiet "$unit"; then
-    say "$name desk OK on 127.0.0.1:$port ($(systemctl show "$unit" -p MainPID --value | xargs -I{} ps -o rss= -p {} | awk '{printf "%.0f MB", $1/1024}'))"
-  else
-    ok=0
-    say "$name desk NOT answering on 127.0.0.1:$port (HTTP $code)"
-    journalctl -u "$unit" -n 30 --no-pager >&2 || true
-  fi
+code=000
+for _ in $(seq 1 30); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$NIFTY_PORT/login" || true)"
+  [ "$code" = 200 ] && break
+  sleep 2
 done
-if pgrep -af "$BN_SERVICE|--underlying banknifty" | grep -q -- '--allow-live-orders'; then
-  ok=0; say "Bank Nifty desk has --allow-live-orders: not expected"
+if [ "$code" = 200 ] && systemctl is-active --quiet "$SERVICE"; then
+  say "desk OK on 127.0.0.1:$NIFTY_PORT ($(systemctl show "$SERVICE" -p MainPID --value | xargs -I{} ps -o rss= -p {} | awk '{printf "%.0f MB", $1/1024}'))"
+else
+  ok=0; say "desk NOT answering on 127.0.0.1:$NIFTY_PORT (HTTP $code)"
+  journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
 fi
-[ "$ok" = 1 ] || die "a desk did not come up. To roll back: sudo install -m 755 $BIN_PATH.bak-$STAMP $BIN_PATH && sudo systemctl restart $SERVICE"
+for _ in $(seq 1 15); do pgrep -f -- "--underlying banknifty .*ui .*$(basename "$BN_DB")" >/dev/null && break; sleep 2; done
+if pgrep -f -- "--underlying banknifty .*ui .*$(basename "$BN_DB")" >/dev/null; then
+  say "Bank Nifty runs inside the desk (database $BN_DB)"
+else
+  ok=0; say "Bank Nifty did not start inside the desk"
+  journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
+fi
+if pgrep -af -- "--underlying [a-z0-9]* " | grep -v exit-guard | grep -q -- '--allow-live-orders'; then
+  ok=0; say "an index inside the desk has --allow-live-orders: not expected"
+fi
+ROLLBACK="sudo install -m 755 $BIN_PATH.bak-$STAMP $BIN_PATH && sudo rm -f /etc/systemd/system/$SERVICE.service.d/60-one-desk.conf"
+[ "$BN_WAS_ON" = 1 ] && ROLLBACK="$ROLLBACK && sudo cp -rp $DATA_DIR/backup-$STAMP/$BN_SERVICE.service* /etc/systemd/system/"
+[ "$CADDY_CHANGED" = 1 ] && ROLLBACK="$ROLLBACK && sudo cp -p $CADDYFILE.bak-$STAMP $CADDYFILE"
+ROLLBACK="$ROLLBACK && sudo systemctl daemon-reload && sudo systemctl restart $SERVICE"
+[ "$BN_WAS_ON" = 1 ] && ROLLBACK="$ROLLBACK && sudo systemctl enable --now $BN_SERVICE"
+[ "$CADDY_CHANGED" = 1 ] && ROLLBACK="$ROLLBACK && sudo systemctl reload caddy"
+[ "$ok" = 1 ] || die "the desk did not come up fully. To roll back: $ROLLBACK"
 say "Nifty live-order flag unchanged: $(printf '%s\n' "${DESK_ARGV[@]}" | grep -qx -- --allow-live-orders && echo 'ON (as before)' || echo 'off (as before)')"
-say "Bank Nifty: simulator only (no --allow-live-orders), algo capital Rs $BN_CAPITAL"
+say "one desk: Nifty, Bank Nifty (simulator only, algo capital Rs $BN_CAPITAL) and $INDICES (simulator only)"
+say "to roll back later: $ROLLBACK"
 say "SERVER DONE"

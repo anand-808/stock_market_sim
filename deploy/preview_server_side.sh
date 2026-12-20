@@ -7,7 +7,6 @@ set -euo pipefail
 ACTION="${ACTION:-deploy}"
 LIVE_SERVICE="${LIVE_SERVICE:-optionselling-desk}"
 PREVIEW_PORT="${PREVIEW_PORT:-8771}"
-PREVIEW_BN_PORT="${PREVIEW_BN_PORT:-8772}"
 PREVIEW_INDICES="${PREVIEW_INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
 PREVIEW_DATA="${PREVIEW_DATA:-copy}"
 PREVIEW_HOST="${PREVIEW_HOST:?PREVIEW_HOST}"
@@ -16,7 +15,8 @@ CADDYFILE="${CADDYFILE:-/etc/caddy/Caddyfile}"
 
 ROOT=/opt/optionselling-preview
 P=optionselling-preview                 # unit names: all start with this, none is a live unit
-UNITS=("$P" "$P-exits" "$P-banknifty" "$P-banknifty-exits")
+UNITS=("$P" "$P-exits" "$P-banknifty-exits")
+OLD_UNITS=("$P-banknifty")             # the separate Bank Nifty desk of the two-desk preview: removed
 BEGIN_MARK="# BEGIN option-desk-preview (deploy/deploy_preview.sh)"
 END_MARK="# END option-desk-preview"
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -51,7 +51,7 @@ have_caddy() { [ -f "$CADDYFILE" ] && command -v caddy >/dev/null; }
 
 # ---------------------------------------------------------------- remove
 if [ "$ACTION" = remove ]; then
-  for u in "${UNITS[@]}"; do
+  for u in "${UNITS[@]}" "${OLD_UNITS[@]}"; do
     systemctl disable --now --quiet "$u" 2>/dev/null || true
     rm -f "/etc/systemd/system/$u.service"
     rm -rf "/etc/systemd/system/$u.service.d"
@@ -126,9 +126,7 @@ LIVE_SECRETS="${LIVE_SECRETS/#\~/$LIVE_HOME}"
 say "live desk (read only): $LIVE_BIN as $LIVE_USER, port $LIVE_PORT${LIVE_BN_PORT:+, Bank Nifty port $LIVE_BN_PORT}, db $LIVE_DB"
 
 # ---- checks before anything is changed
-for port in "$PREVIEW_PORT" "$PREVIEW_BN_PORT"; do
-  [ "$port" != "$LIVE_PORT" ] && [ "$port" != "$LIVE_BN_PORT" ] || die "port $port is a live desk's port"
-done
+[ "$PREVIEW_PORT" != "$LIVE_PORT" ] && [ "$PREVIEW_PORT" != "$LIVE_BN_PORT" ] || die "port $PREVIEW_PORT is a live desk's port"
 case "$ROOT/" in "$LIVE_DATA_DIR/"*) die "the live data folder is inside $ROOT" ;; esac
 case "$LIVE_DATA_DIR/" in "$ROOT/"*) die "the live data folder is inside $ROOT" ;; esac
 [ -s /tmp/optionselling-preview.new.gz ] || die "missing /tmp/optionselling-preview.new.gz"
@@ -136,10 +134,12 @@ case "$LIVE_DATA_DIR/" in "$ROOT/"*) die "the live data folder is inside $ROOT" 
 
 # ---- stop the old preview (if any), then the ports must be free
 for u in "${UNITS[@]}"; do systemctl stop "$u" 2>/dev/null || true; done
-port_busy() { ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
-for port in "$PREVIEW_PORT" "$PREVIEW_BN_PORT"; do
-  port_busy "$port" && die "port $port is in use by another program (set PREVIEW_PORT / PREVIEW_BN_PORT)"
+for u in "${OLD_UNITS[@]}"; do
+  systemctl disable --now --quiet "$u" 2>/dev/null || true
+  rm -f "/etc/systemd/system/$u.service"; rm -rf "/etc/systemd/system/$u.service.d"
 done
+port_busy() { ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
+port_busy "$PREVIEW_PORT" && die "port $PREVIEW_PORT is in use by another program (set PREVIEW_PORT)"
 
 # ---- folders, binary, models
 mkdir -p "$ROOT/bin" "$ROOT/data" "$ROOT/home/.config/optionselling/brokers"
@@ -192,6 +192,8 @@ fi
     echo "OPTIONSELLING_DESK_PASSWORD_HASH=$LIVE_LOGIN_ENV_HASH"
   fi
   for kv in "${LIVE_CAPITAL_ENV[@]}"; do echo "$kv"; done
+  # Bank Nifty is an engine of the one desk now: its capital, as the live Bank Nifty desk has it
+  echo "OPTIONSELLING_ALGO_CAPITAL_BANKNIFTY=${LIVE_BN_CAPITAL:-250000}"
 } >"$ROOT/preview.env"
 chmod 600 "$ROOT/preview.env"
 
@@ -266,8 +268,7 @@ build_argv() {  # underlying(""=nifty) port db capital indices
   printf '%s ' "${out[@]}"
 }
 DESK_EXEC="$(build_argv "" "$PREVIEW_PORT" "$ROOT/data/preview.db" "" "$PREVIEW_INDICES")"
-BN_EXEC="$(build_argv banknifty "$PREVIEW_BN_PORT" "$ROOT/data/preview_banknifty.db" "${LIVE_BN_CAPITAL:-250000}" "")"
-case "$DESK_EXEC$BN_EXEC" in *--allow-live-orders*) die "a preview command line has --allow-live-orders" ;; esac
+case "$DESK_EXEC" in *--allow-live-orders*) die "a preview command line has --allow-live-orders" ;; esac
 
 write_unit() {  # name description exec underlying
   cat >"/etc/systemd/system/$1.service" <<UNIT
@@ -299,18 +300,16 @@ UNIT
   rm -rf "/etc/systemd/system/$1.service.d"
 }
 rm -f "$PSECRETS/telegram.json"
-write_unit "$P" "Option Desk PREVIEW (Nifty and the index selector, simulator only)" "$DESK_EXEC" nifty
+write_unit "$P" "Option Desk PREVIEW (one desk: Nifty, Bank Nifty and the index selector, simulator only)" "$DESK_EXEC" nifty
 write_unit "$P-exits" "Option Desk PREVIEW exit guard (Nifty)" "$BIN exit-guard --db $ROOT/data/preview.db" nifty
-write_unit "$P-banknifty" "Option Desk PREVIEW (Bank Nifty, simulator only)" "$BN_EXEC" banknifty
 write_unit "$P-banknifty-exits" "Option Desk PREVIEW exit guard (Bank Nifty)" "$BIN --underlying banknifty exit-guard --db $ROOT/data/preview_banknifty.db" banknifty
 say "preview desk: $DESK_EXEC"
-say "preview Bank Nifty desk: $BN_EXEC"
 
 systemctl daemon-reload
 for u in "${UNITS[@]}"; do systemctl enable --quiet "$u"; systemctl restart "$u"; done
 
 ok=1
-for pair in "Nifty:$PREVIEW_PORT:$P" "BankNifty:$PREVIEW_BN_PORT:$P-banknifty"; do
+for pair in "one:$PREVIEW_PORT:$P"; do
   IFS=: read -r name port unit <<<"$pair"
   code=000
   for _ in $(seq 1 30); do
@@ -320,12 +319,18 @@ for pair in "Nifty:$PREVIEW_PORT:$P" "BankNifty:$PREVIEW_BN_PORT:$P-banknifty"; 
   done
   if [ "$code" = 200 ] && systemctl is-active --quiet "$unit"; then
     say "preview $name desk OK on 127.0.0.1:$port"
+    for _ in $(seq 1 15); do pgrep -f -- "--underlying banknifty .*ui .*preview_banknifty.db" >/dev/null && break; sleep 2; done
+    pgrep -f -- "--underlying banknifty .*ui .*preview_banknifty.db" >/dev/null && say "Bank Nifty runs inside the preview desk" \
+      || { ok=0; say "Bank Nifty did not start inside the preview desk"; }
   else
     ok=0; say "preview $name desk NOT answering on 127.0.0.1:$port (HTTP $code)"
     journalctl -u "$unit" -n 30 --no-pager >&2 || true
   fi
 done
-[ "$ok" = 1 ] || die "a preview desk did not come up (the live desk was not touched). Logs: journalctl -u $P -u $P-banknifty"
+if pgrep -af "/opt/optionselling-preview/bin" 2>/dev/null | grep -q -- --allow-live-orders; then
+  ok=0; say "a preview process has --allow-live-orders: not expected"
+fi
+[ "$ok" = 1 ] || die "the preview desk did not come up fully (the live desk was not touched). Logs: journalctl -u $P"
 
 # ---- Caddy: the preview's own site; only if its name points at this server like the live desk's
 ip_of() { getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'; }
@@ -342,11 +347,7 @@ else
 
 $BEGIN_MARK
 $PREVIEW_HOST {
-	@banknifty header_regexp bn Cookie \`(?:^|;\\s*)desk_index=banknifty(?:;|\$)\`
-	route {
-		reverse_proxy @banknifty 127.0.0.1:$PREVIEW_BN_PORT
-		reverse_proxy 127.0.0.1:$PREVIEW_PORT
-	}
+	reverse_proxy 127.0.0.1:$PREVIEW_PORT
 }
 $END_MARK
 CADDY

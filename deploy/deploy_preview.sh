@@ -9,9 +9,8 @@
 #
 # The preview is a separate desk, simulator only:
 #   * its own binary file      /opt/optionselling-preview/bin/optionselling-rs   (the live binary is not replaced)
-#   * its own systemd units    optionselling-preview, optionselling-preview-exits,
-#                              optionselling-preview-banknifty, optionselling-preview-banknifty-exits
-#   * its own ports            8771 (Nifty, with the index selector's other indices behind it) and 8772 (Bank Nifty)
+#   * its own systemd units    optionselling-preview, optionselling-preview-exits, optionselling-preview-banknifty-exits
+#   * one desk on port 8771    Nifty, with Bank Nifty and the index selector's other indices running behind it
 #   * its own data folder      /opt/optionselling-preview/data   (preview.db, preview_banknifty.db, ...)
 #                              On the first deploy it starts from a read-only copy of the live databases, so the
 #                              pages have your history to show; later deploys keep the preview's own data.
@@ -28,8 +27,8 @@
 #   DESK_SERVICE           the LIVE Nifty desk's unit, read only (to find its user, login, broker files, flags)
 #                                                                    default optionselling-desk
 #   PREVIEW_PORT           default 8771
-#   PREVIEW_BN_PORT        default 8772
-#   PREVIEW_INDICES        the index selector's extra indices        default sensex,finnifty,midcpnifty,niftynxt50
+#   PREVIEW_INDICES        the selector's indices besides Nifty and Bank Nifty (always in)
+#                                                                    default sensex,finnifty,midcpnifty,niftynxt50
 #   PREVIEW_DATA           copy (default: copy live data on the first deploy, keep the preview's after that),
 #                          recopy (put the preview's data aside and copy the live data again), fresh (start empty)
 #   DESK_URL               the live desk's public URL                default https://option-desk.duckdns.org
@@ -41,7 +40,6 @@ HOST="${1:-${DEPLOY_HOST:-}}"
 ACTION="${2:-deploy}"
 LIVE_SERVICE="${DESK_SERVICE:-optionselling-desk}"
 PREVIEW_PORT="${PREVIEW_PORT:-8771}"
-PREVIEW_BN_PORT="${PREVIEW_BN_PORT:-8772}"
 PREVIEW_INDICES="${PREVIEW_INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
 PREVIEW_DATA="${PREVIEW_DATA:-copy}"
 DESK_URL="${DESK_URL:-https://option-desk.duckdns.org}"
@@ -50,8 +48,7 @@ PREVIEW_HOST="${PREVIEW_HOST:-preview.$LIVE_HOST}"
 
 [ -n "$HOST" ] || { echo "usage: bash deploy/deploy_preview.sh user@server [remove]" >&2; exit 2; }
 case "$ACTION" in deploy | remove) ;; *) echo "second argument: 'remove' or nothing" >&2; exit 2 ;; esac
-case "$PREVIEW_PORT$PREVIEW_BN_PORT" in *[!0-9]*) echo "PREVIEW_PORT and PREVIEW_BN_PORT must be numbers" >&2; exit 2 ;; esac
-[ "$PREVIEW_PORT" != "$PREVIEW_BN_PORT" ] || { echo "PREVIEW_PORT and PREVIEW_BN_PORT must differ" >&2; exit 2; }
+case "$PREVIEW_PORT" in *[!0-9]*) echo "PREVIEW_PORT must be a number" >&2; exit 2 ;; esac
 case "$PREVIEW_DATA" in copy | recopy | fresh) ;; *) echo "PREVIEW_DATA: copy, recopy or fresh" >&2; exit 2 ;; esac
 case "$PREVIEW_INDICES" in *[!a-z0-9,]*) echo "PREVIEW_INDICES: index keys separated by commas" >&2; exit 2 ;; esac
 case "$PREVIEW_HOST$LIVE_SERVICE" in *[!A-Za-z0-9.@_-]*) echo "PREVIEW_HOST / DESK_SERVICE: unexpected characters" >&2; exit 2 ;; esac
@@ -65,7 +62,7 @@ SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 ${SSH_OPTS:-} "$HOST")
 SCP=(scp -q -o BatchMode=yes -o ConnectTimeout=15 ${SSH_OPTS:-})
 say() { printf '\n== %s\n' "$*"; }
 
-ENVS="ACTION='$ACTION' LIVE_SERVICE='$LIVE_SERVICE' PREVIEW_PORT='$PREVIEW_PORT' PREVIEW_BN_PORT='$PREVIEW_BN_PORT'"
+ENVS="ACTION='$ACTION' LIVE_SERVICE='$LIVE_SERVICE' PREVIEW_PORT='$PREVIEW_PORT'"
 ENVS="$ENVS PREVIEW_INDICES='$PREVIEW_INDICES' PREVIEW_DATA='$PREVIEW_DATA' PREVIEW_HOST='$PREVIEW_HOST' LIVE_HOST='$LIVE_HOST'"
 
 if [ "$ACTION" = remove ]; then
