@@ -14,6 +14,11 @@
 #   multiday  tools/run_multiday_tune.py live (only if needed) + export, then the strategy reviewer on its trades
 #   btst      tools/run_btst_v2_lab.py simulate/fit/report with the 15:27 exit fix, the BTST v2 report page,
 #             the reviewer, then tools/btst_v2_rework.py on the new report
+#   newindices  tools/build_new_indices.py for Sensex, Fin Nifty, Midcap Select and Next 50: the shipped Kite daily
+#             history, the Kite minute bars (branch data/new-index-minutes) into the minute store, NSE option chains,
+#             their models in optionselling/trained/<key>/, the reviewer on each ranker, then the intraday, BTST and
+#             multi-day labs and the four profiles with the reviewer on each (hours per index; not Sensex's labs:
+#             its chains are on BSE). Summary: reports/new_indices/summary.md; model files copied to laptop_results
 #   rust      cargo test --workspace (only when cargo is installed)
 #   deploy    only when the tests above passed in this run: branch release/monday-dec21 to your Oracle server with
 #             deploy/deploy_oracle.sh, using this laptop's own ssh keys. The server (user@address or an ssh alias)
@@ -23,19 +28,21 @@
 #             laptop-results/<date-time> and push it; if the push fails, one .tar.gz in your home folder to upload
 #
 # A failed job is written down and the next job still runs; a setup problem stops the run with a plain message.
-# Options:  --jobs pytests,chart,multiday,btst,rust,deploy   (default: all)
+# Options:  --jobs pytests,chart,multiday,btst,newindices,rust,deploy   (default: all)
 #           --no-deploy      everything but the deploy
 #           --no-push        keep the results local (the .tar.gz is still made)
 #           --dry-run        do the setup, print each job's commands, run none of them
 #           --quick          tiny chart model run (1 seed, 1 epoch) to check the pipeline end to end
 # Environment: CHART_DIR (default ~/Downloads/optionselling_training_data/chart), CHART_WHAT (default all),
 #              MULTIDAY_SEEDS=1 (refit the ten networks on export), OPTIONDESK_BRANCH (default laptop/run-all),
-#              DEPLOY_BRANCH (default release/monday-dec21), DEPLOY_HOST, SSH_OPTS (passed to the deploy script).
+#              DEPLOY_BRANCH (default release/monday-dec21), DEPLOY_HOST, SSH_OPTS (passed to the deploy script),
+#              OPTIONDESK_DATA (the data folder to link in, default <your clone>/python/data).
+# Windows (Git Bash) works too: the data folder is linked with a directory junction (no admin rights needed).
 
 set -uo pipefail
 
 BRANCH="${OPTIONDESK_BRANCH:-laptop/run-all}"
-JOBS="pytests,chart,multiday,btst,rust,deploy"
+JOBS="pytests,chart,multiday,btst,newindices,rust,deploy"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-release/monday-dec21}"
 HOST_FILE="$HOME/.config/optionselling/deploy/oracle_host"
 PUSH=1
@@ -53,7 +60,7 @@ while [ $# -gt 0 ]; do
         --no-deploy) JOBS="$(sed -E 's/(^|,)deploy(,|$)/\1\2/; s/,,/,/; s/^,|,$//g' <<< "$JOBS")"; shift ;;
         --dry-run) DRY=1; shift ;;
         --quick) QUICK=1; shift ;;
-        -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}" 2>/dev/null || true; exit 0 ;;
+        -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}" 2>/dev/null || true; exit 0 ;;
         *) echo "Unknown option: $1 (try --help)"; exit 2 ;;
     esac
 done
@@ -64,6 +71,16 @@ exec > >(tee -a "$LOG") 2>&1
 say()  { printf '\n==> %s\n' "$*"; }
 die()  { printf '\nSTOPPED: %s\nFull log: %s\n' "$*" "$LOG"; exit 2; }
 want() { case ",$JOBS," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
+
+WIN=0; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; esac
+# link_dir SRC DST: a symlink; on Windows a directory junction (Git Bash's ln -s copies the folder instead)
+link_dir() {
+    if [ "$WIN" = 1 ]; then MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$2")" "$(cygpath -w "$1")" >/dev/null
+    else ln -s "$1" "$2"; fi
+}
+TAR=(tar); [ "$WIN" = 1 ] && TAR=(tar --force-local)   # else tar reads C:/... as a remote host
+# venv_py DIR: the python inside a virtual environment (bin/ on Linux and macOS, Scripts/ on Windows)
+venv_py() { local p; for p in "$1/bin/python" "$1/Scripts/python.exe"; do [ -x "$p" ] && { echo "$p"; return 0; }; done; return 1; }
 
 declare -a SUMMARY=()
 FAILED=0
@@ -123,8 +140,10 @@ git -C "$MAIN" worktree prune
 git -C "$MAIN" worktree add --force --detach "$WT" "$TARGET" >/dev/null || die "Could not make the run folder $WT."
 echo "run folder: $WT"
 
-mkdir -p "$MAIN/python/data"
-ln -s "$MAIN/python/data" "$WT/python/data" || die "Could not link $MAIN/python/data into the run folder."
+DATA_SRC="${OPTIONDESK_DATA:-$MAIN/python/data}"
+mkdir -p "$DATA_SRC"
+link_dir "$DATA_SRC" "$WT/python/data" || die "Could not link $DATA_SRC into the run folder."
+echo "data folder: $DATA_SRC"
 RES="$WT/laptop_results"
 
 # ---------------------------------------------------------------- setup: deploy target (asked now, used last)
@@ -158,27 +177,31 @@ say "Setup: Python"
 NEED_MODS="numpy pandas pyarrow scipy pytest"
 want chart && NEED_MODS="$NEED_MODS lightgbm torch"
 { want multiday || want btst; } && NEED_MODS="$NEED_MODS lightgbm torch sklearn"
+want newindices && NEED_MODS="$NEED_MODS lightgbm torch sklearn"
 missing() { local py="$1" m out=""; for m in $NEED_MODS; do "$py" -c "import $m" 2>/dev/null || out="$out $m"; done; echo "$out"; }
 
 PY=""
-if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then PY="$VIRTUAL_ENV/bin/python"
-elif [ -x "$MAIN/python/.venv/bin/python" ]; then PY="$MAIN/python/.venv/bin/python"
-elif [ -x "$MAIN/.venv/bin/python" ]; then PY="$MAIN/.venv/bin/python"
+if [ -n "${VIRTUAL_ENV:-}" ] && venv_py "$VIRTUAL_ENV" >/dev/null; then PY="$(venv_py "$VIRTUAL_ENV")"
+elif venv_py "$MAIN/python/.venv" >/dev/null; then PY="$(venv_py "$MAIN/python/.venv")"
+elif venv_py "$MAIN/.venv" >/dev/null; then PY="$(venv_py "$MAIN/.venv")"
 fi
+# the system Python: python3, or python where python3 is missing or only the Windows Store stub
+SYSPY=""
+for c in python3 python; do command -v "$c" >/dev/null && "$c" --version >/dev/null 2>&1 && { SYSPY="$(command -v "$c")"; break; }; done
 if [ -z "$PY" ]; then
-    command -v python3 >/dev/null || die "python3 is not installed."
-    if [ -z "$(missing python3)" ]; then
-        PY="$(command -v python3)"
+    [ -n "$SYSPY" ] || die "python3 is not installed."
+    if [ -z "$(missing "$SYSPY")" ]; then
+        PY="$SYSPY"
     else
-        echo "making $MAIN/python/.venv (it can still use the packages python3 already has)"
-        python3 -m venv --system-site-packages "$MAIN/python/.venv" || die "Could not make a Python environment (on Ubuntu: sudo apt install python3-venv)."
-        PY="$MAIN/python/.venv/bin/python"
+        echo "making $MAIN/python/.venv (it can still use the packages $SYSPY already has)"
+        "$SYSPY" -m venv --system-site-packages "$MAIN/python/.venv" || die "Could not make a Python environment (on Ubuntu: sudo apt install python3-venv)."
+        PY="$(venv_py "$MAIN/python/.venv")"
     fi
 fi
 echo "python: $PY ($("$PY" --version 2>&1))"
 MISS="$(missing "$PY")"
 if [ -n "$MISS" ]; then
-    if [ "$PY" = "$(command -v python3)" ] && [ -z "${VIRTUAL_ENV:-}" ]; then
+    if [ "$PY" = "$SYSPY" ] && [ -z "${VIRTUAL_ENV:-}" ]; then
         die "Your python3 lacks:$MISS. Make python/.venv or activate your own environment, then run again."
     fi
     echo "installing into this environment:$MISS"
@@ -228,7 +251,7 @@ if want chart; then
         fi
         if [ "$DRY" = 0 ] && [ -d "$CHART_DIR" ]; then
             # the data the cloud retrains on; the raw downloads stay on the laptop
-            tar -C "$(dirname "$CHART_DIR")" --exclude="$(basename "$CHART_DIR")/raw" -czf "$RES/chart_data.tar.gz" "$(basename "$CHART_DIR")" \
+            "${TAR[@]}" -C "$(dirname "$CHART_DIR")" --exclude="$(basename "$CHART_DIR")/raw" -czf "$RES/chart_data.tar.gz" "$(basename "$CHART_DIR")" \
                 && echo "chart data packed: $(du -h "$RES/chart_data.tar.gz" | cut -f1)"
             if [ -f "$RES/chart_data.tar.gz" ] && [ "$(stat -c %s "$RES/chart_data.tar.gz")" -gt 94000000 ]; then
                 split -b 90m -d "$RES/chart_data.tar.gz" "$RES/chart_data.tar.gz.part" && rm -f "$RES/chart_data.tar.gz"
@@ -282,6 +305,27 @@ if want btst; then
             FAILED=1
         fi
         [ -f data/lab/btst_v2/report.json ] && cp data/lab/btst_v2/report.json "$RES/btst_v2_lab_report.json"
+    fi
+fi
+
+if want newindices; then
+    say "Job: history, models and the reviewer for Sensex, Fin Nifty, Midcap Select and Next 50"
+    NI_ARGS=(--chart-dir "$CHART_DIR")
+    [ "$QUICK" = 1 ] && NI_ARGS+=(--keys finnifty --jobs daily,minutes,chains,train,review)
+    if run newindices "$PY" tools/build_new_indices.py "${NI_ARGS[@]}"; then
+        mkdir -p "$RES/new_indices"
+        for k in sensex finnifty midcpnifty niftynxt50; do
+            [ -d "optionselling/trained/$k" ] && cp -r "optionselling/trained/$k" "$RES/new_indices/"
+        done
+        if [ -f reports/new_indices/summary.json ]; then
+            # one line per index: its reviewer verdict, or why it has none
+            v="$("$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); print("; ".join(k+": "+(r.get("review",{}).get("verdict") or "no verdict") for k,r in d.items()))' reports/new_indices/summary.json 2>/dev/null)"
+            note "newindices: done (reports/new_indices/summary.md); reviewer: ${v:-see the summary}"
+        else
+            note "newindices: done, but no summary was written (see log)"
+        fi
+    else
+        note "newindices: FAILED (see log)"; FAILED=1
     fi
 fi
 
@@ -363,7 +407,7 @@ ID=()   # your own git name and email when set, else a plain stand-in
 git config user.name >/dev/null || ID+=(-c "user.name=Option Desk laptop run")
 git config user.email >/dev/null || ID+=(-c "user.email=laptop-run@localhost")
 git "${ID[@]}" commit -q -m "Laptop run $STAMP: results" || echo "(nothing new to commit)"
-ln -s "$MAIN/python/data" python/data 2>/dev/null || true
+link_dir "$DATA_SRC" python/data 2>/dev/null || true
 
 OUTBR="laptop-results/$STAMP"
 PUSHED=0
@@ -375,7 +419,7 @@ if [ "$PUSHED" = 1 ]; then
     echo "RESULTS PUSHED to branch $OUTBR"
 else
     TGZ="$HOME/optiondesk_results_$STAMP.tar.gz"
-    tar -C "$WT" -czf "$TGZ" laptop_results python/reports && echo && echo "RESULTS FILE: $TGZ ($(du -h "$TGZ" | cut -f1))"
+    "${TAR[@]}" -C "$WT" -czf "$TGZ" laptop_results python/reports && echo && echo "RESULTS FILE: $TGZ ($(du -h "$TGZ" | cut -f1))"
     [ "$PUSH" = 1 ] && [ "$DRY" = 0 ] && echo "The push failed: upload that file in the chat instead."
 fi
 
