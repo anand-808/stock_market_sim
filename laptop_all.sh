@@ -30,7 +30,9 @@
 #           --quick          tiny chart model run (1 seed, 1 epoch) to check the pipeline end to end
 # Environment: CHART_DIR (default ~/Downloads/optionselling_training_data/chart), CHART_WHAT (default all),
 #              MULTIDAY_SEEDS=1 (refit the ten networks on export), OPTIONDESK_BRANCH (default laptop/run-all),
-#              DEPLOY_BRANCH (default release/monday-dec21), DEPLOY_HOST, SSH_OPTS (passed to the deploy script).
+#              DEPLOY_BRANCH (default release/monday-dec21), DEPLOY_HOST, SSH_OPTS (passed to the deploy script),
+#              OPTIONDESK_DATA (the data folder to link in, default <your clone>/python/data).
+# Windows (Git Bash) works too: the data folder is linked with a directory junction (no admin rights needed).
 
 set -uo pipefail
 
@@ -64,6 +66,16 @@ exec > >(tee -a "$LOG") 2>&1
 say()  { printf '\n==> %s\n' "$*"; }
 die()  { printf '\nSTOPPED: %s\nFull log: %s\n' "$*" "$LOG"; exit 2; }
 want() { case ",$JOBS," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
+
+WIN=0; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; esac
+# link_dir SRC DST: a symlink; on Windows a directory junction (Git Bash's ln -s copies the folder instead)
+link_dir() {
+    if [ "$WIN" = 1 ]; then MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$2")" "$(cygpath -w "$1")" >/dev/null
+    else ln -s "$1" "$2"; fi
+}
+TAR=(tar); [ "$WIN" = 1 ] && TAR=(tar --force-local)   # else tar reads C:/... as a remote host
+# venv_py DIR: the python inside a virtual environment (bin/ on Linux and macOS, Scripts/ on Windows)
+venv_py() { local p; for p in "$1/bin/python" "$1/Scripts/python.exe"; do [ -x "$p" ] && { echo "$p"; return 0; }; done; return 1; }
 
 declare -a SUMMARY=()
 FAILED=0
@@ -123,8 +135,10 @@ git -C "$MAIN" worktree prune
 git -C "$MAIN" worktree add --force --detach "$WT" "$TARGET" >/dev/null || die "Could not make the run folder $WT."
 echo "run folder: $WT"
 
-mkdir -p "$MAIN/python/data"
-ln -s "$MAIN/python/data" "$WT/python/data" || die "Could not link $MAIN/python/data into the run folder."
+DATA_SRC="${OPTIONDESK_DATA:-$MAIN/python/data}"
+mkdir -p "$DATA_SRC"
+link_dir "$DATA_SRC" "$WT/python/data" || die "Could not link $DATA_SRC into the run folder."
+echo "data folder: $DATA_SRC"
 RES="$WT/laptop_results"
 
 # ---------------------------------------------------------------- setup: deploy target (asked now, used last)
@@ -161,24 +175,27 @@ want chart && NEED_MODS="$NEED_MODS lightgbm torch"
 missing() { local py="$1" m out=""; for m in $NEED_MODS; do "$py" -c "import $m" 2>/dev/null || out="$out $m"; done; echo "$out"; }
 
 PY=""
-if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then PY="$VIRTUAL_ENV/bin/python"
-elif [ -x "$MAIN/python/.venv/bin/python" ]; then PY="$MAIN/python/.venv/bin/python"
-elif [ -x "$MAIN/.venv/bin/python" ]; then PY="$MAIN/.venv/bin/python"
+if [ -n "${VIRTUAL_ENV:-}" ] && venv_py "$VIRTUAL_ENV" >/dev/null; then PY="$(venv_py "$VIRTUAL_ENV")"
+elif venv_py "$MAIN/python/.venv" >/dev/null; then PY="$(venv_py "$MAIN/python/.venv")"
+elif venv_py "$MAIN/.venv" >/dev/null; then PY="$(venv_py "$MAIN/.venv")"
 fi
+# the system Python: python3, or python where python3 is missing or only the Windows Store stub
+SYSPY=""
+for c in python3 python; do command -v "$c" >/dev/null && "$c" --version >/dev/null 2>&1 && { SYSPY="$(command -v "$c")"; break; }; done
 if [ -z "$PY" ]; then
-    command -v python3 >/dev/null || die "python3 is not installed."
-    if [ -z "$(missing python3)" ]; then
-        PY="$(command -v python3)"
+    [ -n "$SYSPY" ] || die "python3 is not installed."
+    if [ -z "$(missing "$SYSPY")" ]; then
+        PY="$SYSPY"
     else
-        echo "making $MAIN/python/.venv (it can still use the packages python3 already has)"
-        python3 -m venv --system-site-packages "$MAIN/python/.venv" || die "Could not make a Python environment (on Ubuntu: sudo apt install python3-venv)."
-        PY="$MAIN/python/.venv/bin/python"
+        echo "making $MAIN/python/.venv (it can still use the packages $SYSPY already has)"
+        "$SYSPY" -m venv --system-site-packages "$MAIN/python/.venv" || die "Could not make a Python environment (on Ubuntu: sudo apt install python3-venv)."
+        PY="$(venv_py "$MAIN/python/.venv")"
     fi
 fi
 echo "python: $PY ($("$PY" --version 2>&1))"
 MISS="$(missing "$PY")"
 if [ -n "$MISS" ]; then
-    if [ "$PY" = "$(command -v python3)" ] && [ -z "${VIRTUAL_ENV:-}" ]; then
+    if [ "$PY" = "$SYSPY" ] && [ -z "${VIRTUAL_ENV:-}" ]; then
         die "Your python3 lacks:$MISS. Make python/.venv or activate your own environment, then run again."
     fi
     echo "installing into this environment:$MISS"
@@ -228,7 +245,7 @@ if want chart; then
         fi
         if [ "$DRY" = 0 ] && [ -d "$CHART_DIR" ]; then
             # the data the cloud retrains on; the raw downloads stay on the laptop
-            tar -C "$(dirname "$CHART_DIR")" --exclude="$(basename "$CHART_DIR")/raw" -czf "$RES/chart_data.tar.gz" "$(basename "$CHART_DIR")" \
+            "${TAR[@]}" -C "$(dirname "$CHART_DIR")" --exclude="$(basename "$CHART_DIR")/raw" -czf "$RES/chart_data.tar.gz" "$(basename "$CHART_DIR")" \
                 && echo "chart data packed: $(du -h "$RES/chart_data.tar.gz" | cut -f1)"
             if [ -f "$RES/chart_data.tar.gz" ] && [ "$(stat -c %s "$RES/chart_data.tar.gz")" -gt 94000000 ]; then
                 split -b 90m -d "$RES/chart_data.tar.gz" "$RES/chart_data.tar.gz.part" && rm -f "$RES/chart_data.tar.gz"
@@ -363,7 +380,7 @@ ID=()   # your own git name and email when set, else a plain stand-in
 git config user.name >/dev/null || ID+=(-c "user.name=Option Desk laptop run")
 git config user.email >/dev/null || ID+=(-c "user.email=laptop-run@localhost")
 git "${ID[@]}" commit -q -m "Laptop run $STAMP: results" || echo "(nothing new to commit)"
-ln -s "$MAIN/python/data" python/data 2>/dev/null || true
+link_dir "$DATA_SRC" python/data 2>/dev/null || true
 
 OUTBR="laptop-results/$STAMP"
 PUSHED=0
@@ -375,7 +392,7 @@ if [ "$PUSHED" = 1 ]; then
     echo "RESULTS PUSHED to branch $OUTBR"
 else
     TGZ="$HOME/optiondesk_results_$STAMP.tar.gz"
-    tar -C "$WT" -czf "$TGZ" laptop_results python/reports && echo && echo "RESULTS FILE: $TGZ ($(du -h "$TGZ" | cut -f1))"
+    "${TAR[@]}" -C "$WT" -czf "$TGZ" laptop_results python/reports && echo && echo "RESULTS FILE: $TGZ ($(du -h "$TGZ" | cut -f1))"
     [ "$PUSH" = 1 ] && [ "$DRY" = 0 ] && echo "The push failed: upload that file in the chat instead."
 fi
 
