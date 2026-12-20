@@ -1,0 +1,469 @@
+
+==> Option Desk laptop run 20261220-193749 (log: /tmp/optiondesk_laptop_run_20261220-193749.log)
+jobs: pytests,chart,multiday,btst,rust   branch: laptop/run-all   push: 0   dry run: 0   quick: 0
+
+==> Setup: repository
+your clone: C:/Users/anand/OneDrive/Documents/Claude_code_projects/stock_market/-stock_market_sim
+From https://github.com/anand-808/-stock_market_sim
+ * branch            laptop/run-all -> FETCH_HEAD
+branch laptop/run-all is at 32fd5561285798968bd48a10958425cd7989d40c
+error: failed to delete '.git/worktrees/baseline': Permission denied
+error: failed to delete '.git/worktrees/headcheck': Permission denied
+Preparing worktree (detached HEAD 32fd556)
+run folder: C:/Users/anand/OneDrive/Documents/Claude_code_projects/stock_market/stock_market_sim_laptop_run
+data folder: C:/Users/anand/OneDrive/Documents/Claude_code_projects/stock_market/-stock_market_sim/data
+
+==> Setup: Python
+python: /c/Users/anand/AppData/Local/Programs/Python/Python313/python (Python 3.13.5)
+
+==> Job: Python tests
+
+--- [pytests] /c/Users/anand/AppData/Local/Programs/Python/Python313/python -m pytest -q tests
+.........................................                                [100%]
+41 passed in 18.05s
+--- [pytests] exit 0 after 22s
+
+==> Job: chart data pull and chart model
+
+--- [chart-data] /c/Users/anand/AppData/Local/Programs/Python/Python313/python tools/fetch_chart_data.py all --out /c/Users/anand/Downloads/optionselling_training_data/chart
+nifty        4648 days 2008-03-03 to 2026-12-10 ohlc 100% (repo:kite_daily)
+india_vix    4393 days 2009-03-02 to 2026-12-10 ohlc 0% (repo:kite_daily)
+banknifty    4680 days 2008-01-01 to 2026-12-11 ohlc 100% (repo:kite_daily)
+spx          4763 days 2008-01-02 to 2026-12-09 ohlc 0% (repo:yahoo_close)
+ndx          4764 days 2008-01-02 to 2026-12-09 ohlc 0% (repo:yahoo_close)
+nikkei       4626 days 2008-01-04 to 2026-12-09 ohlc 0% (repo:yahoo_close)
+us_vix       4749 days 2008-01-02 to 2026-12-09 ohlc 0% (repo:yahoo_close)
+nifty      ^NSEI      daily   4724 (2007-09-17 to 2026-12-18, ohlc 100%), hourly 5085
+banknifty  ^NSEBANK   daily   4739 (2007-09-17 to 2026-12-18, ohlc 100%), hourly 5085
+sensex     ^BSESN     daily   7259 (1997-07-01 to 2026-12-18, ohlc 100%), hourly 5088
+india_vix  ^INDIAVIX  daily   4605 (2008-03-03 to 2026-12-18, ohlc 99%), hourly 5085
+spx        ^GSPC      daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5089
+ndx        ^NDX       daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5062
+dji        ^DJI       daily   8804 (1992-01-02 to 2026-12-18, ohlc 100%), hourly 5062
+rut        ^RUT       daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5060
+tsx        ^GSPTSE    daily   9294 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5073
+bovespa    ^BVSP      daily   8335 (1993-04-27 to 2026-12-18, ohlc 100%), hourly 5070
+us_vix     ^VIX       daily   9313 (1990-01-02 to 2026-12-18, ohlc 94%), hourly 9937
+vxn        ^VXN       daily   6516 (2001-01-23 to 2026-12-18, ohlc 100%), hourly 4738
+dax        ^GDAXI     daily   9355 (1990-01-02 to 2026-12-18, ohlc 89%), hourly 6536
+ftse       ^FTSE      daily   9339 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 6517
+cac        ^FCHI      daily   9349 (1990-03-01 to 2026-12-18, ohlc 100%), hourly 6523
+stoxx50    ^STOXX50E  daily   4946 (2007-03-30 to 2026-12-18, ohlc 100%), hourly 6569
+nikkei     ^N225      daily   9069 (1990-01-04 to 2026-12-18, ohlc 100%), hourly 5097
+hsi        ^HSI       daily   9124 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5073
+kospi      ^KS11      daily   7390 (1996-12-11 to 2026-12-18, ohlc 100%), hourly 4372
+taiwan     ^TWII      daily   7221 (1997-07-02 to 2026-12-18, ohlc 100%), hourly 3629
+asx        ^AXJO      daily   8616 (1992-11-23 to 2026-12-18, ohlc 78%), hourly 5094
+shanghai   000001.SS  daily   7139 (1997-07-02 to 2026-12-18, ohlc 100%), hourly 4372
+gold       GC=F       daily   6602 (2000-08-30 to 2026-12-18, ohlc 89%), hourly 13777
+silver     SI=F       daily   6603 (2000-08-30 to 2026-12-18, ohlc 74%), hourly 13773
+crude      CL=F       daily   6609 (2000-08-23 to 2026-12-18, ohlc 100%), hourly 13576
+copper     HG=F       daily   6606 (2000-08-30 to 2026-12-18, ohlc 98%), hourly 13768
+eurusd     EURUSD=X   daily   5982 (2003-12-01 to 2026-12-19, ohlc 100%), hourly 17296
+usdjpy     JPY=X      daily   7815 (1996-10-30 to 2026-12-18, ohlc 100%), hourly 17182
+gbpusd     GBPUSD=X   daily   5994 (2003-12-01 to 2026-12-19, ohlc 100%), hourly 17298
+usdinr     INR=X      daily   5978 (2003-12-01 to 2026-12-18, ohlc 100%), hourly 14032
+audusd     AUDUSD=X   daily   5357 (2006-05-16 to 2026-12-18, ohlc 100%), hourly 17366
+aapl       AAPL       daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5089
+msft       MSFT       daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5089
+amzn       AMZN       daily   7446 (1997-05-15 to 2026-12-18, ohlc 100%), hourly 5089
+googl      GOOGL      daily   5620 (2004-08-19 to 2026-12-18, ohlc 100%), hourly 5089
+nvda       NVDA       daily   7021 (1999-01-22 to 2026-12-18, ohlc 100%), hourly 5089
+meta       META       daily   3668 (2012-05-18 to 2026-12-18, ohlc 100%), hourly 5089
+jpm        JPM        daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5089
+xom        XOM        daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5089
+jnj        JNJ        daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5089
+wmt        WMT        daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5089
+tsla       TSLA       daily   4145 (2010-06-29 to 2026-12-18, ohlc 100%), hourly 5089
+bac        BAC        daily   9310 (1990-01-02 to 2026-12-18, ohlc 100%), hourly 5089
+asml       ASML       daily   7995 (1995-03-15 to 2026-12-18, ohlc 100%), hourly 5089
+sap        SAP        daily   7866 (1995-09-18 to 2026-12-18, ohlc 98%), hourly 5089
+tsm        TSM        daily   7344 (1997-10-09 to 2026-12-18, ohlc 100%), hourly 5089
+toyota     7203.T     daily   6898 (1999-05-06 to 2026-12-18, ohlc 98%), hourly 5091
+tencent    0700.HK    daily   5560 (2004-06-16 to 2026-12-18, ohlc 100%), hourly 5070
+samsung    005930.KS  daily   6739 (2000-01-04 to 2026-12-18, ohlc 98%), hourly 4368
+220 F&O stocks
+[1/220] NIFTYFPI     daily      0 hourly 0
+[2/220] SYMBOL       daily      0 hourly 0
+[3/220] 360ONE       daily   1793 hourly 5058
+[4/220] AMBER        daily   2194 hourly 5066
+[5/220] ANANDRATHI   daily   1240 hourly 5080
+[6/220] APLAPOLLO    daily   3704 hourly 5057
+[7/220] APOLLOHOSP   daily   6073 hourly 5063
+[8/220] ASHOKLEY     daily   6075 hourly 5072
+[9/220] ASTRAL       daily   4872 hourly 5065
+[10/220] ADANIPORTS   daily   4699 hourly 5067
+[11/220] AUBANK       daily   2333 hourly 5062
+[12/220] ADANIPOWER   daily   4276 hourly 5073
+[13/220] ALKEM        daily   2713 hourly 5052
+[14/220] BANDHANBNK   daily   2156 hourly 5071
+[15/220] BANKINDIA    daily   6073 hourly 5068
+[16/220] BHEL         daily   7768 hourly 5072
+[17/220] BIOCON       daily   5612 hourly 5065
+[18/220] ACUTAAS      daily   1302 hourly 2679
+[19/220] BLUESTARCO   daily   6073 hourly 5062
+[20/220] BOSCHLTD     daily   6075 hourly 5060
+[21/220] BAJFINANCE   daily   6073 hourly 5074
+[22/220] BSE          daily   2439 hourly 5071
+[23/220] CDSL         daily   2340 hourly 5071
+[24/220] CHOLAFIN     daily   6073 hourly 5058
+[25/220] BDL          daily   2158 hourly 5067
+[26/220] BHARATFORG   daily   7767 hourly 5066
+[27/220] CIPLA        daily   7770 hourly 5066
+[28/220] APARINDS     daily   5545 hourly 5081
+[29/220] ABCAPITAL    daily   2297 hourly 5067
+[30/220] CROMPTON     daily   2620 hourly 5069
+[31/220] COCHINSHIP   daily   2310 hourly 5066
+[32/220] CUB          daily   6076 hourly 5080
+[33/220] COLPAL       daily   6076 hourly 5058
+[34/220] DELHIVERY    daily   1131 hourly 5066
+[35/220] DIVISLAB     daily   5894 hourly 5060
+[36/220] DIXON        daily   2286 hourly 5060
+[37/220] ADANIGREEN   daily   2100 hourly 5071
+[38/220] DLF          daily   4799 hourly 5068
+[39/220] DRREDDY      daily   7768 hourly 5070
+[40/220] ETERNAL      daily   1337 hourly 2910
+[41/220] EICHERMOT    daily   7768 hourly 5066
+[42/220] FORTIS       daily   4840 hourly 5069
+[43/220] ABB          daily   6076 hourly 5063
+[44/220] GLENMARK     daily   6076 hourly 5062
+[45/220] GMRAIRPORT   daily   5015 hourly 3471
+[46/220] BAJAJFINSV   daily   6042 hourly 5066
+[47/220] GVT&D        daily   6046 hourly 3632
+[48/220] HAVELLS      daily   6074 hourly 5072
+[49/220] HDFCAMC      daily   2065 hourly 5068
+[50/220] HEROMOTOCO   daily   6073 hourly 5067
+[51/220] GRASIM       daily   6073 hourly 5068
+[52/220] ADANIENT     daily   6075 hourly 5065
+[53/220] HAL          daily   2154 hourly 5066
+[54/220] HINDZINC     daily   6046 hourly 5074
+[55/220] ANGELONE     daily   1536 hourly 5076
+[56/220] IDFCFIRSTB   daily   2744 hourly 5074
+[57/220] BRITANNIA    daily   7770 hourly 5061
+[58/220] INDIGO       daily   2742 hourly 5063
+[59/220] INDUSINDBK   daily   6074 hourly 5069
+[60/220] ADANIENSOL   daily   2810 hourly 5068
+[61/220] HYUNDAI      daily    535 hourly 0
+[62/220] ICICIBANK    daily   6073 hourly 5066
+[63/220] ICICIGI      daily   2279 hourly 5059
+[64/220] JSWENERGY    daily   4187 hourly 5071
+[65/220] KALYANKJIL   daily   1416 hourly 5074
+[66/220] KAYNES       daily   1007 hourly 5067
+[67/220] LAURUSLABS   daily   2472 hourly 5070
+[68/220] INOXWIND     daily   2889 hourly 5071
+[69/220] LT           daily   6076 hourly 5069
+[70/220] LTF          daily   3783 hourly 4576
+[71/220] LUPIN        daily   6284 hourly 5069
+[72/220] DABUR        daily   6073 hourly 5073
+[73/220] IOC          daily   7693 hourly 5074
+[74/220] ASIANPAINT   daily   6073 hourly 5067
+[75/220] MARUTI       daily   5809 hourly 5069
+[76/220] MAXHEALTH    daily   1566 hourly 5067
+[77/220] JSWSTEEL     daily   5853 hourly 5066
+[78/220] JUBLFOOD     daily   4163 hourly 5063
+[79/220] KOTAKBANK    daily   6335 hourly 5074
+[80/220] NAVINFLUOR   daily   4822 hourly 5081
+[81/220] NTPC         daily   5462 hourly 5074
+[82/220] ATHERENERG   daily    404 hourly 2803
+[83/220] DMART        daily   2409 hourly 5057
+[84/220] LICHSGFIN    daily   6073 hourly 5067
+[85/220] PAGEIND      daily   4873 hourly 5055
+[86/220] PATANJALI    daily   6073 hourly 5067
+[87/220] M&M          daily   7769 hourly 5069
+[88/220] MANKIND      daily    894 hourly 5062
+[89/220] PAYTM        daily   1257 hourly 5065
+[90/220] PGEL         daily   3755 hourly 5067
+[91/220] AUROPHARMA   daily   7758 hourly 5061
+[92/220] AMBUJACEM    daily   6074 hourly 5069
+[93/220] MCX          daily   3645 hourly 5070
+[94/220] PIIND        daily   3825 hourly 5062
+[95/220] PNBHOUSING   daily   2501 hourly 5065
+[96/220] AXISBANK     daily   7009 hourly 5073
+[97/220] PREMIERENE   daily    569 hourly 0
+[98/220] GODREJCP     daily   6076 hourly 5070
+[99/220] NAUKRI       daily   4952 hourly 5069
+[100/220] RVNL         daily   1900 hourly 5070
+[101/220] SAIL         daily   7771 hourly 5075
+[102/220] SBILIFE      daily   2276 hourly 5063
+[103/220] SBIN         daily   7769 hourly 5076
+[104/220] BANKBARODA   daily   6073 hourly 5067
+[105/220] SHRIRAMFIN   daily   6076 hourly 5073
+[106/220] SONACOMS     daily   1357 hourly 5069
+[107/220] NYKAA        daily   1263 hourly 5073
+[108/220] SUPREMEIND   daily   6073 hourly 5054
+[109/220] SWIGGY       daily    519 hourly 0
+[110/220] TATAELXSI    daily   6073 hourly 5063
+[111/220] TATASTEEL    daily   7771 hourly 5068
+[112/220] TRENT        daily   6073 hourly 5064
+[113/220] PNB          daily   6075 hourly 5074
+[114/220] POLICYBZR    daily   1259 hourly 5066
+[115/220] HINDUNILVR   daily   7771 hourly 5071
+[116/220] TVSMOTOR     daily   6574 hourly 5071
+[117/220] PRESTIGE     daily   3982 hourly 5058
+[118/220] RECLTD       daily   4626 hourly 5069
+[119/220] UNOMINDA     daily   4903 hourly 5058
+[120/220] UPL          daily   6074 hourly 5068
+[121/220] SBICARD      daily   1674 hourly 5065
+[122/220] SHREECEM     daily   6333 hourly 5054
+[123/220] BAJAJ-AUTO   daily   6076 hourly 5061
+[124/220] SOLARINDS    daily   5109 hourly 5059
+[125/220] VEDL         daily   7771 hourly 5072
+[126/220] VOLTAS       daily   6076 hourly 5065
+[127/220] ICICILIFE    daily   2525 hourly 273
+[128/220] SUNPHARMA    daily   7771 hourly 5071
+[129/220] ZYDUSLIFE    daily   6643 hourly 5064
+[130/220] TCS          daily   6044 hourly 5068
+[131/220] ITC          daily   7768 hourly 5077
+[132/220] TITAN        daily   7771 hourly 5068
+[133/220] BEL          daily   6073 hourly 5075
+[134/220] TORNTPHARM   daily   6076 hourly 5061
+[135/220] BHARTIARTL   daily   6073 hourly 5069
+[136/220] KEI          daily   5117 hourly 5066
+[137/220] CAMS         daily   1536 hourly 5073
+[138/220] VMM          daily    496 hourly 0
+[139/220] CANBK        daily   5948 hourly 5067
+[140/220] WAAREEENER   daily    531 hourly 0
+[141/220] WIPRO        daily   7771 hourly 5077
+[142/220] CGPOWER      daily   6076 hourly 5068
+[143/220] COROMANDEL   daily   6046 hourly 5081
+[144/220] CUMMINSIND   daily   6073 hourly 5057
+[145/220] MARICO       daily   7684 hourly 5073
+[146/220] NATIONALUM   daily   6901 hourly 5073
+[147/220] NESTLEIND    daily   6046 hourly 5068
+[148/220] COFORGE      daily   5511 hourly 5072
+[149/220] FEDERALBNK   daily   7770 hourly 5063
+[150/220] CONCOR       daily   6073 hourly 5055
+[151/220] NMDC         daily   4632 hourly 5075
+[152/220] OFSS         daily   6075 hourly 5063
+[153/220] ONGC         daily   7768 hourly 5076
+[154/220] GODFRYPHLP   daily   6983 hourly 5062
+[155/220] HDFCLIFE     daily   2244 hourly 5072
+[156/220] RADICO       daily   5823 hourly 5060
+[157/220] HINDALCO     daily   7771 hourly 5074
+[158/220] TATACONSUM   daily   7768 hourly 5075
+[159/220] INDHOTEL     daily   6076 hourly 5069
+[160/220] TATAPOWER    daily   7768 hourly 5071
+[161/220] INDIANB      daily   4885 hourly 5062
+[162/220] INDUSTOWER   daily   3448 hourly 5064
+[163/220] IRFC         daily   1455 hourly 5074
+[164/220] JINDALSTEL   daily   6799 hourly 5066
+[165/220] UNITDSPR     daily   6073 hourly 4347
+[166/220] HCLTECH      daily   6047 hourly 5069
+[167/220] KPITTECH     daily   1895 hourly 5073
+[168/220] LICI         daily   1136 hourly 5076
+[169/220] LODHA        daily   1403 hourly 5059
+[170/220] MAHABANK     daily   5609 hourly 5075
+[171/220] ENRIN        daily    372 hourly 2588
+[172/220] MAZDOCK      daily   1531 hourly 5064
+[173/220] GODREJPROP   daily   4187 hourly 5066
+[174/220] MOTILALOFS   daily   4752 hourly 5058
+[175/220] MUTHOOTFIN   daily   3853 hourly 5069
+[176/220] JIOFIN       daily    822 hourly 5077
+[177/220] NBCC         daily   3623 hourly 5073
+[178/220] HDFCBANK     daily   7771 hourly 5078
+[179/220] NHPC         daily   4268 hourly 5068
+[180/220] MANAPPURAM   daily   4066 hourly 5069
+[181/220] OBEROIRLTY   daily   3987 hourly 5067
+[182/220] INFY         daily   7771 hourly 5072
+[183/220] PERSISTENT   daily   4126 hourly 5061
+[184/220] PFC          daily   4889 hourly 5072
+[185/220] MOTHERSON    daily   6074 hourly 5073
+[186/220] PHOENIXLTD   daily   4849 hourly 5056
+[187/220] NAM-INDIA    daily   2253 hourly 5061
+[188/220] PIDILITIND   daily   6073 hourly 5070
+[189/220] KARURVYSYA   daily   7768 hourly 5081
+[190/220] KFINTECH     daily    980 hourly 5070
+[191/220] OIL          daily   4249 hourly 5068
+[192/220] LTM          daily   2572 hourly 1359
+[193/220] POWERGRID    daily   4735 hourly 5073
+[194/220] RBLBANK      daily   2544 hourly 5067
+[195/220] RELIANCE     daily   7768 hourly 5077
+[196/220] MPHASIS      daily   6073 hourly 5062
+[197/220] SUZLON       daily   5221 hourly 5077
+[198/220] SAGILITY     daily    520 hourly 0
+[199/220] TIINDIA      daily   2255 hourly 5061
+[200/220] UJJIVANSFB   daily   1738 hourly 5080
+[201/220] POWERINDIA   daily   1664 hourly 5065
+[202/220] ULTRACEMCO   daily   6043 hourly 5055
+[203/220] UNIONBANK    daily   6014 hourly 5065
+[204/220] VBL          daily   2500 hourly 5075
+[205/220] SYRMA        daily   1065 hourly 5081
+[206/220] TECHM        daily   5010 hourly 5066
+[207/220] FORCEMOT     daily   1774 hourly 4871
+[208/220] GAIL         daily   7441 hourly 5075
+[209/220] HINDPETRO    daily   7767 hourly 5073
+[210/220] DATAPATTNS   daily   1232 hourly 5080
+[211/220] PETRONET     daily   5622 hourly 5070
+[212/220] SRF          daily   6073 hourly 5061
+[213/220] BPCL         daily   7767 hourly 5072
+[214/220] POLYCAB      daily   1897 hourly 5068
+[215/220] SIEMENS      daily   6985 hourly 5060
+[216/220] MFSL         daily   7768 hourly 5066
+[217/220] COALINDIA    daily   3976 hourly 5076
+[218/220] YESBANK      daily   5289 hourly 5079
+[219/220] TMPV         daily   9074 hourly 1981
+[220/220] IDEA         daily   4879 hourly 5067
+nifty: NSE gave nothing (try again after opening nseindia.com in a browser)
+banknifty: NSE gave nothing (try again after opening nseindia.com in a browser)
+--- [chart-data] exit 0 after 793s
+
+--- [chart-model] /c/Users/anand/AppData/Local/Programs/Python/Python313/python tools/run_chart_model.py --data /c/Users/anand/Downloads/optionselling_training_data/chart --export C:/Users/anand/OneDrive/Documents/Claude_code_projects/stock_market/stock_market_sim_laptop_run/laptop_results/chart_weights
+19:52:14 loading C:\Users\anand\Downloads\optionselling_training_data\chart
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+19:53:10 1341154 rows from 264 markets; fit 1023909, valid 122894, evaluation 1472
+19:53:10 LightGBM, each index alone
+19:53:19 LightGBM, every market
+20:01:50 network trained on each index alone, 3 seeds
+20:04:12 pretraining the chart encoder on 264 markets, 5 seeds
+20:38:23   seed 0: valid loss 0.8625 (climatology 1.0)
+21:05:08   seed 1: valid loss 0.8620 (climatology 1.0)
+21:31:50   seed 2: valid loss 0.8619 (climatology 1.0)
+21:59:23   seed 3: valid loss 0.8624 (climatology 1.0)
+22:32:25   seed 4: valid loss 0.8623 (climatology 1.0)
+22:32:25 evidence: 20 heads fitted to shuffled labels
+22:39:48 evidence: inputs one bar later (seed 0 retrained)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+23:02:21 book trend
+23:02:21 book short_vol
+23:02:27 done in 11407 s; reviewer: trend fail, short_vol fail
+--- [chart-model] exit 0 after 11418s
+chart data packed: 43M
+
+==> Job: multi-day v2 trades for the reviewer
+
+--- [multiday-export] /c/Users/anand/AppData/Local/Programs/Python/Python313/python tools/run_multiday_tune.py export
+wrote C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\data\lab\multiday\review_trades.json: Profiles 2 and 4 251 trades, Profile 5 471 trades, Profile 3 (hedged only) 63 trades
+--- [multiday-export] exit 0 after 7s
+
+--- [multiday-review] /c/Users/anand/AppData/Local/Programs/Python/Python313/python tools/review_result.py multiday-v2 --trades data/lab/multiday/review_trades.json
+review of Multi-day v2 (Profiles 2 and 4 at bar 0.31; Profiles 5 and 3 alongside): fail 3 pass, 2 warn, 6 fail, 5 missing
+  fail: Choices against trades: 29 test trades (at least 100 needed); 9 trades per tuned setting (251 trades, 27 settings; at least 20).
+  fail: Chosen period against the later one: 2021-01-01 to 2025-12-31 Rs 1,281 a trade, 2026-08-10 to 2026-12-11 Rs 126 (10% kept); Profiles 2 and 4, 2021-25 Rs 3,630 a month, test 10 Aug-11 Dec 2026 Rs 1,669 (46% kept); Profile 5, 2021-25 Rs 3,998 a month, test Rs 2,237 (56% kept); Profile 3 (hedged), 2021-25 -Rs 1,108 a trade, test Rs 4,031 (the chosen period lost).
+  fail: Many tries against luck: 27 tries. Chosen from 21 recipes and 6 blends on 2021-25. With ten fresh networks its 2021-25 lead over the first model at bar 0 (Rs 3,32,307 against Rs 1,96,127 in the search) was gone: the notes call the choice luck. Over every 2026 signal it earned Rs 216 less a signal at bar 0 (95% range -711 to 239).
+  warn: Seeds: 10 seeds from Rs 1,44,727 to Rs 3,03,306 (spread Rs 1,58,579), against a result of Rs 2,39,859 (the first model's recipe, ten networks, 2021-25 at bar 0, against Profile 5's v2 book; the second model's ten networks were not booked one by one).
+  fail: Bootstrap: 10,000 resampled years of 42 trades: deepest fall -Rs 55,883 at the 5% end (median -Rs 23,565); the year's total -Rs 23,243 to Rs 94,718, below zero 16% of the time; acceptable fall Rs 25,000.
+  fail: Fill timing: 251 trades: 172 fills after 15:27 (first: 2021-01-06 entry at 15:29); signal times not given, so a fill at the signal bar's own price is not checked.
+  warn: Size against liquidity: 0 of 251 trades need more margin than the Rs 2,50,000 capital (largest Rs 2,49,452); minute volumes not given, so order size against volume is not checked.
+  fail: Impossible marks: 22 trades with a maximum loss; 22 marked or closed beyond it (229 without a maximum loss, such as sold options, not checked).
+report: C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\reports\reviews\multiday_v2.md
+--- [multiday-review] exit 1 after 1s
+
+==> Job: BTST v2 lab rerun with the 15:27 exit fix
+
+--- [btst-simulate] /c/Users/anand/AppData/Local/Programs/Python/Python313/python tools/run_btst_v2_lab.py simulate
+lab loaded 19s
+candidates 13,196 on 2,200 sessions 23s
+  simulated 2,000 of 13,196 candidates
+  simulated 4,000 of 13,196 candidates
+  simulated 6,000 of 13,196 candidates
+  simulated 8,000 of 13,196 candidates
+  simulated 10,000 of 13,196 candidates
+  simulated 12,000 of 13,196 candidates
+outcomes 316,704 232s
+{'buy': -0.069, 'credit_spread': -0.336, 'debit_spread': -0.304, 'sell': -0.025}
+--- [btst-simulate] exit 0 after 234s
+
+--- [btst-fit] /c/Users/anand/AppData/Local/Programs/Python/Python313/python tools/run_btst_v2_lab.py fit
+lab loaded 13s
+C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_v2_lab.py:94: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  X[f"slot_{s:%H%M}"] = (ci["slot"].to_numpy() == s.strftime("%H:%M")).astype("float32")
+C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_v2_lab.py:94: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  X[f"slot_{s:%H%M}"] = (ci["slot"].to_numpy() == s.strftime("%H:%M")).astype("float32")
+  fit until 2020-01-01: 35,280 train, 35,040 early-stop, 36,000 to predict
+  LightGBM 53 rounds, network 1 epochs
+  fit until 2021-01-01: 70,464 train, 35,856 early-stop, 35,424 to predict
+  LightGBM 60 rounds, network 1 epochs
+  fit until 2022-01-01: 106,320 train, 35,424 early-stop, 35,568 to predict
+  LightGBM 85 rounds, network 1 epochs
+  fit until 2023-01-01: 141,744 train, 35,568 early-stop, 35,280 to predict
+  LightGBM 50 rounds, network 1 epochs
+  fit until 2024-01-01: 177,312 train, 35,280 early-stop, 35,280 to predict
+  LightGBM 103 rounds, network 1 epochs
+  fit until 2025-01-01: 212,736 train, 35,136 early-stop, 35,568 to predict
+  LightGBM 60 rounds, network 1 epochs
+  fit until 2026-01-01: 247,872 train, 35,568 early-stop, 33,264 to predict
+  LightGBM 50 rounds, network 1 epochs
+fit done 81s
+--- [btst-fit] exit 0 after 84s
+
+--- [btst-report] /c/Users/anand/AppData/Local/Programs/Python/Python313/python tools/run_btst_v2_lab.py report
+lab loaded 13s
+  main: {'n': 1281, 'net': 763181, 'won': 63.8, 'avg_r': 0.165, 'dd': -96890} | 2026 {'n': 133, 'net': -36892, 'won': 54.9, 'avg_r': -0.054, 'dd': -64259}
+  forced: {'n': 1367, 'net': 731814, 'won': 62.8, 'avg_r': 0.149, 'dd': -110934} | 2026 {'n': 144, 'net': -29076, 'won': 54.2, 'avg_r': -0.039, 'dd': -53323}
+  buy: {'n': 1000, 'net': 339147, 'won': 51.1, 'avg_r': 0.091, 'dd': -55426} | 2026 {'n': 80, 'net': 32360, 'won': 42.5, 'avg_r': 0.084, 'dd': -55825}
+  sell: {'n': 1278, 'net': 701943, 'won': 64.0, 'avg_r': 0.153, 'dd': -96890} | 2026 {'n': 133, 'net': -47035, 'won': 54.9, 'avg_r': -0.073, 'dd': -68591}
+  spreads: {'n': 594, 'net': -231938, 'won': 51.0, 'avg_r': -0.085, 'dd': -310531} | 2026 {'n': 66, 'net': -39901, 'won': 37.9, 'avg_r': -0.142, 'dd': -78483}
+  cost2: {'n': 1281, 'net': 664656, 'won': 62.7, 'avg_r': 0.144, 'dd': -98755} | 2026 {'n': 133, 'net': -46295, 'won': 54.1, 'avg_r': -0.072, 'dd': -71557}
+C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py:73: FutureWarning: DataFrameGroupBy.apply operated on the grouping columns. This behavior is deprecated, and in a future version of pandas the grouping columns will be excluded from the operation. Either pass `include_groups=False` to exclude the groupings or explicitly select the grouping columns after groupby to silence this warning.
+  chosen = d.groupby("day", group_keys=False).apply(pick)
+  rules: {'n': 800, 'net': -220772, 'won': 41.6, 'avg_r': -0.071, 'dd': -303565} | 2026 {'n': 88, 'net': 96134, 'won': 42.0, 'avg_r': 0.253, 'dd': -38668}
+C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_lab.py:73: FutureWarning: DataFrameGroupBy.apply operated on the grouping columns. This behavior is deprecated, and in a future version of pandas the grouping columns will be excluded from the operation. Either pass `include_groups=False` to exclude the groupings or explicitly select the grouping columns after groupby to silence this warning.
+  chosen = d.groupby("day", group_keys=False).apply(pick)
+  hour: {'n': 1369, 'net': -45291, 'won': 44.5, 'avg_r': -0.008, 'dd': -222439} | 2026 {'n': 150, 'net': 116881, 'won': 41.3, 'avg_r': 0.187, 'dd': -51120}
+  random: {'n': 1426, 'net': -1372048, 'won': 43.7, 'avg_r': -0.205, 'dd': -1408558} | 2026 {'n': 182, 'net': -83319, 'won': 45.1, 'avg_r': -0.111, 'dd': -173644}
+report written 25s
+--- [btst-report] exit 0 after 27s
+
+--- [btst-page] /c/Users/anand/AppData/Local/Programs/Python/Python313/python tools/btst_v2_report.py
+Traceback (most recent call last):
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\indexes\base.py", line 3812, in get_loc
+    return self._engine.get_loc(casted_key)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "pandas/_libs/index.pyx", line 167, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas/_libs/index.pyx", line 196, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas/_libs/hashtable_class_helper.pxi", line 7088, in pandas._libs.hashtable.PyObjectHashTable.get_item
+  File "pandas/_libs/hashtable_class_helper.pxi", line 7096, in pandas._libs.hashtable.PyObjectHashTable.get_item
+KeyError: 'p_mean'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\btst_v2_report.py", line 69, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\btst_v2_report.py", line 31, in main
+    trades = rp.btst_v2_pieces(lab, ["all"], bars=(bar,))[("all", bar)]
+             ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_profiles.py", line 158, in btst_v2_pieces
+    tr = b2.book(df, col, bar, inst=MODES[mode])
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_v2_lab.py", line 59, in book
+    return v1.book(first_slot(df, col, bar, forced, inst), col, bar, forced=forced, cost_mult=cost_mult)
+                   ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\anand\OneDrive\Documents\Claude_code_projects\stock_market\stock_market_sim_laptop_run\python\tools\run_btst_v2_lab.py", line 52, in first_slot
+    d = d[np.isfinite(d[col])]
+                      ~^^^^^
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\frame.py", line 4107, in __getitem__
+    indexer = self.columns.get_loc(key)
+  File "C:\Users\anand\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\indexes\base.py", line 3819, in get_loc
+    raise KeyError(key) from err
+KeyError: 'p_mean'
+--- [btst-page] exit 1 after 15s
+
+==> Job: Rust tests
+
+==> Results
+# Laptop run 20261220-193749
+
+- branch: laptop/run-all at 32fd5561285798968bd48a10958425cd7989d40c
+- machine: MINGW64_NT-10.0-26300 3.6.3-7674c51e.x86_64, python 3.13.5
+- jobs asked: pytests,chart,multiday,btst,rust (dry run: 0, quick: 0)
+
+- pytests: passed
+- chart: data pulled (267 markets), model run done (reports/chart_model, weights saved)
+- multiday: trades exported, reviewer verdict: fail-verdict
+- btst: report page FAILED (see log)
+- rust: skipped (cargo not installed)

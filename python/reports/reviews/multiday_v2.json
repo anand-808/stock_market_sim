@@ -1,15 +1,15 @@
 {
  "name": "Multi-day v2 (Profiles 2 and 4 at bar 0.31; Profiles 5 and 3 alongside)",
- "reviewed": "2026-12-16 12:29",
+ "reviewed": "2026-12-20 23:02",
  "verdict": "fail",
  "counts": {
-  "pass": 0,
-  "warn": 1,
-  "fail": 2,
-  "missing": 13
+  "pass": 3,
+  "warn": 2,
+  "fail": 6,
+  "missing": 5
  },
- "trades": 0,
- "fill_trades": 0,
+ "trades": 251,
+ "fill_trades": 251,
  "capital": 250000.0,
  "acceptable_fall": 25000.0,
  "acceptable_fall_note": "stand-in: the desk's pause at a fall of 10% of the Rs 2.5 lakh capital, until the acceptable day and month losses are set",
@@ -24,18 +24,20 @@
   ]
  },
  "notes": [
-  "The trade lists are on the laptop (data/lab/multiday): run `python tools/run_multiday_tune.py export` there, then this with --trades, for the concentration, bootstrap and fill checks.",
-  "Profiles 2 and 4, 1 Jan-7 Aug 2026: -Rs 3,847; Profile 5: +Rs 7,766. That stretch was read to make the choice."
+  "Profiles 2 and 4, 1 Jan-7 Aug 2026: -Rs 3,847; Profile 5: +Rs 7,766. That stretch was read to make the choice.",
+  "Trades from data\\lab\\multiday\\review_trades.json (exported 2026-12-20 23:02)."
  ],
  "checks": [
   {
    "id": "choices_vs_trades",
    "group": "overfitting",
    "name": "Choices against trades",
-   "status": "missing",
-   "detail": "the number of test trades is not known.",
+   "status": "fail",
+   "detail": "29 test trades (at least 100 needed); 9 trades per tuned setting (251 trades, 27 settings; at least 20).",
    "numbers": {
-    "settings": 27
+    "test_trades": 29,
+    "settings": 27,
+    "per_setting": 9.296296296296296
    }
   },
   {
@@ -51,7 +53,7 @@
    "group": "overfitting",
    "name": "Chosen period against the later one",
    "status": "fail",
-   "detail": "Profiles 2 and 4, 2021-25 Rs 3,630 a month, test 10 Aug-11 Dec 2026 Rs 1,669 (46% kept); Profile 5, 2021-25 Rs 3,998 a month, test Rs 2,237 (56% kept); Profile 3 (hedged), 2021-25 -Rs 1,108 a trade, test Rs 4,031.",
+   "detail": "2021-01-01 to 2025-12-31 Rs 1,281 a trade, 2026-08-10 to 2026-12-11 Rs 126 (10% kept); Profiles 2 and 4, 2021-25 Rs 3,630 a month, test 10 Aug-11 Dec 2026 Rs 1,669 (46% kept); Profile 5, 2021-25 Rs 3,998 a month, test Rs 2,237 (56% kept); Profile 3 (hedged), 2021-25 -Rs 1,108 a trade, test Rs 4,031 (the chosen period lost).",
    "numbers": {}
   },
   {
@@ -79,17 +81,29 @@
    "id": "concentration",
    "group": "overfitting",
    "name": "Concentration",
-   "status": "missing",
-   "detail": "Not checked: needs the trade list.",
-   "numbers": {}
+   "status": "pass",
+   "detail": "total Rs 2,17,582; without the best 5 trades: Rs 1,63,633, best month (2021-04): Rs 1,92,853, best year (2021): Rs 1,37,075.",
+   "numbers": {
+    "total": 217582.2416807099,
+    "best_5_trades": 163632.53186280746,
+    "best_month": 192852.77982282182,
+    "best_year": 137075.03957551584
+   }
   },
   {
    "id": "bootstrap",
    "group": "overfitting",
    "name": "Bootstrap",
-   "status": "missing",
-   "detail": "Not checked: needs the trade list.",
-   "numbers": {}
+   "status": "fail",
+   "detail": "10,000 resampled years of 42 trades: deepest fall -Rs 55,883 at the 5% end (median -Rs 23,565); the year's total -Rs 23,243 to Rs 94,718, below zero 16% of the time; acceptable fall Rs 25,000.",
+   "numbers": {
+    "fall_5": -55883.48252735602,
+    "fall_median": -23564.95940069761,
+    "total_5": -23242.52382831788,
+    "total_95": 94717.976508236,
+    "lose_share": 0.1589,
+    "acceptable": 25000.0
+   }
   },
   {
    "id": "lookahead",
@@ -111,9 +125,14 @@
    "id": "double_slippage",
    "group": "fills",
    "name": "Slippage on every leg",
-   "status": "missing",
-   "detail": "Not checked: needs each trade's legs with entry and exit prices, or its slippage in rupees.",
-   "numbers": {}
+   "status": "pass",
+   "detail": "251 trades: Rs 2,17,582 with the model's slippage (Rs 57,580 of it), Rs 1,60,002 at double.",
+   "numbers": {
+    "net": 217582.2416807099,
+    "slippage": 57580.4073,
+    "net_double": 160001.83438070992,
+    "trades": 251
+   }
   },
   {
    "id": "thin_candles",
@@ -135,33 +154,44 @@
    "id": "costs",
    "group": "fills",
    "name": "Costs",
-   "status": "missing",
-   "detail": "Not checked: needs each trade's costs.",
-   "numbers": {}
+   "status": "pass",
+   "detail": "251 trades: Rs 2,17,582 after Rs 43,468 of costs; Rs 1,95,848 at 1.5x costs, Rs 1,74,114 at 2x.",
+   "numbers": {
+    "net": 217582.2416807099,
+    "costs": 43467.75558944379,
+    "net_15x": 195848.36388598802,
+    "net_2x": 174114.48609126612
+   }
   },
   {
    "id": "fill_timing",
    "group": "fills",
    "name": "Fill timing",
-   "status": "missing",
-   "detail": "Not checked: needs entry and exit times.",
-   "numbers": {}
+   "status": "fail",
+   "detail": "251 trades: 172 fills after 15:27 (first: 2021-01-06 entry at 15:29); signal times not given, so a fill at the signal bar's own price is not checked.",
+   "numbers": {
+    "late": 172,
+    "same_bar": 0
+   }
   },
   {
    "id": "size_vs_liquidity",
    "group": "fills",
    "name": "Size against liquidity",
-   "status": "missing",
-   "detail": "Not checked: needs each order's minute volume and margin.",
+   "status": "warn",
+   "detail": "0 of 251 trades need more margin than the Rs 2,50,000 capital (largest Rs 2,49,452); minute volumes not given, so order size against volume is not checked.",
    "numbers": {}
   },
   {
    "id": "impossible_marks",
    "group": "fills",
    "name": "Impossible marks",
-   "status": "missing",
-   "detail": "Not checked: needs each trade's maximum loss (a defined-risk structure), with its worst mark.",
-   "numbers": {}
+   "status": "fail",
+   "detail": "22 trades with a maximum loss; 22 marked or closed beyond it (229 without a maximum loss, such as sold options, not checked).",
+   "numbers": {
+    "checked": 22,
+    "beyond": 22
+   }
   }
  ]
 }

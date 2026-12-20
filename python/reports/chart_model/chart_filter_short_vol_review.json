@@ -1,15 +1,15 @@
 {
  "name": "chart model filter on the short_vol book: the skipped trades",
- "reviewed": "2026-12-16 19:06",
+ "reviewed": "2026-12-20 23:02",
  "verdict": "fail",
  "counts": {
-  "pass": 7,
-  "warn": 0,
-  "fail": 1,
+  "pass": 5,
+  "warn": 1,
+  "fail": 2,
   "missing": 8
  },
- "trades": 908,
- "fill_trades": 908,
+ "trades": 505,
+ "fill_trades": 505,
  "capital": 250000.0,
  "acceptable_fall": 25000.0,
  "acceptable_fall_note": "stand-in from step 1 (the 10% pause of 2.5 lakh) until Anand sets it",
@@ -34,11 +34,11 @@
    "group": "overfitting",
    "name": "Choices against trades",
    "status": "pass",
-   "detail": "610 test trades (at least 100 needed); 908 trades per tuned setting (908 trades, 1 settings; at least 20).",
+   "detail": "355 test trades (at least 100 needed); 505 trades per tuned setting (505 trades, 1 settings; at least 20).",
    "numbers": {
-    "test_trades": 610,
+    "test_trades": 355,
     "settings": 1,
-    "per_setting": 908.0
+    "per_setting": 505.0
    }
   },
   {
@@ -46,18 +46,18 @@
    "group": "overfitting",
    "name": "Nearby settings",
    "status": "pass",
-   "detail": "chosen Rs 3,47,305; 1 neighbours from Rs 3,58,879 to Rs 3,58,879.",
+   "detail": "chosen Rs 3,59,697; 2 neighbours from Rs 3,10,291 to Rs 3,97,629.",
    "numbers": {
-    "base": 347304.7307567234,
-    "worst": 358879.3939363209
+    "base": 359697.4005743719,
+    "worst": 310291.4428675338
    }
   },
   {
    "id": "chosen_vs_later",
    "group": "overfitting",
    "name": "Chosen period against the later one",
-   "status": "pass",
-   "detail": "2024-01-01 to 2024-12-31 Rs 669 a trade, 2025-01-01 to 2026-12-31 Rs 569 (85% kept).",
+   "status": "warn",
+   "detail": "2024-01-01 to 2024-12-31 Rs 1,606 a trade, 2025-01-01 to 2026-12-31 Rs 1,013 (63% kept).",
    "numbers": {}
   },
   {
@@ -65,10 +65,10 @@
    "group": "overfitting",
    "name": "Many tries against luck",
    "status": "pass",
-   "detail": "chosen Rs 3,47,305 against the best of the same search on shuffled labels: 95th percentile Rs 2,86,552 over 20 runs.",
+   "detail": "chosen Rs 3,59,697 against the best of the same search on shuffled labels: 95th percentile Rs 1,66,774 over 20 runs.",
    "numbers": {
-    "base": 347304.7307567234,
-    "shuffled_p95": 286551.8554648521
+    "base": 359697.4005743719,
+    "shuffled_p95": 166774.2866109734
    }
   },
   {
@@ -76,11 +76,11 @@
    "group": "overfitting",
    "name": "Seeds",
    "status": "pass",
-   "detail": "5 seeds from Rs 3,22,455 to Rs 3,65,106 (spread Rs 42,652), median Rs 3,38,476, against a result of Rs 3,47,305 (each seed's own model; the chosen model averages all of them).",
+   "detail": "5 seeds from Rs 3,28,864 to Rs 4,31,683 (spread Rs 1,02,819), median Rs 3,67,611, against a result of Rs 3,59,697 (each seed's own model; the chosen model averages all of them).",
    "numbers": {
-    "spread": 42651.509529965,
-    "base": 347304.7307567234,
-    "median": 338476.3758350148
+    "spread": 102819.41288968048,
+    "base": 359697.4005743719,
+    "median": 367610.5086602238
    }
   },
   {
@@ -88,12 +88,12 @@
    "group": "overfitting",
    "name": "Concentration",
    "status": "pass",
-   "detail": "total Rs 5,46,607; without the best 5 trades: Rs 4,50,178, best month (2025-03): Rs 4,30,028, best year (2026): Rs 3,06,652.",
+   "detail": "total Rs 6,00,593; without the best 5 trades: Rs 5,07,333, best month (2026-03): Rs 5,10,523, best year (2024): Rs 3,59,697.",
    "numbers": {
-    "total": 546607.0837539171,
-    "best_5_trades": 450177.73413188534,
-    "best_month": 430028.1520723147,
-    "best_year": 306651.89384935435
+    "total": 600593.1282461444,
+    "best_5_trades": 507333.4176983404,
+    "best_month": 510522.892088996,
+    "best_year": 359697.4005743712
    }
   },
   {
@@ -101,13 +101,13 @@
    "group": "overfitting",
    "name": "Bootstrap",
    "status": "fail",
-   "detail": "10,000 resampled years of 313 trades: deepest fall -Rs 47,389 at the 5% end (median -Rs 27,324); the year's total Rs 83,950 to Rs 2,98,079, below zero 0% of the time; acceptable fall Rs 25,000.",
+   "detail": "10,000 resampled years of 178 trades: deepest fall -Rs 25,497 at the 5% end (median -Rs 14,793); the year's total Rs 1,25,435 to Rs 3,02,427, below zero 0% of the time; acceptable fall Rs 25,000.",
    "numbers": {
-    "fall_5": -47388.5526822131,
-    "fall_median": -27323.98452546216,
-    "total_5": 83949.87184683855,
-    "total_95": 298079.01875578973,
-    "lose_share": 0.0008,
+    "fall_5": -25497.42827999422,
+    "fall_median": -14792.78076748908,
+    "total_5": 125434.86931451736,
+    "total_95": 302426.96321627125,
+    "lose_share": 0.0,
     "acceptable": 25000.0
    }
   },
@@ -115,11 +115,11 @@
    "id": "lookahead",
    "group": "overfitting",
    "name": "Look-ahead",
-   "status": "pass",
-   "detail": "as built Rs 3,38,476, inputs one bar later Rs 2,87,001.",
+   "status": "fail",
+   "detail": "as built Rs 3,74,844, inputs one bar later Rs 3,96,957.",
    "numbers": {
-    "base": 338476.3758350148,
-    "shifted": 287000.70581762865
+    "base": 374844.24543146277,
+    "shifted": 396957.06309158576
    }
   },
   {
