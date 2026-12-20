@@ -7,9 +7,11 @@ Run on the laptop (Yahoo and NSE are reachable there; they are not from Claude's
     python tools/build_new_indices.py --offline            # rebuild from the raw files already downloaded
 
 Jobs, per index (each is logged; a failed one is written in the summary and the next one still runs):
-  daily    daily OHLC from Yahoo's chart endpoint (the first ticker that answers; the chart data folder's own copy
-           first when it has one), India VIX joined from trained/nifty_vix_daily.csv (Yahoo ^INDIAVIX after its last
-           day) -> optionselling/trained/<key>/<key>_vix_daily.csv
+  daily    keeps the shipped daily history (Kite candles with India VIX, committed in trained/<key>/); only when it is
+           missing (or with --refresh-daily): daily OHLC from Yahoo's chart endpoint (the chart data folder's own copy
+           first), India VIX joined from trained/nifty_vix_daily.csv -> trained/<key>/<key>_vix_daily.csv
+  minutes  1-minute index bars into the minute store (data/minute/<key>_1m.parquet) from the data-only branch
+           data/new-index-minutes (Kite candles 2019-2026) when the store has none
   chains   NSE indices: every F&O bhavcopy since the index's options started (tools/fetch_nse_fo_bhavcopy.py, the
            zips shared with Nifty's in --raw-dir) -> <data-root>/<key>/premium/<key>_fo_eod.csv, then
            trained/<key>/expiries.csv (tools/build_index_data.py). Sensex options trade on BSE: no fetcher yet, so
@@ -20,6 +22,11 @@ Jobs, per index (each is logged; a failed one is written in the summary and the 
            (tools/fit_option_estimator.py), into optionselling/trained/<key>/
   review   the strategy reviewer on the ranker's walk-forward picks (real NSE prices where the chains exist, else the
            synthetic chain priced from the close and the VIX) -> reports/reviews/<key>_ranker.{json,md}
+  labs     with the option estimator and the minute bars (so not Sensex until its chains exist): the model inputs, the
+           starter rules (run_lab.py rules), the intraday trade lab (run_trade_lab.py simulate/fit/years), the BTST
+           lab (run_btst_lab.py simulate/fit/report), the multi-day lab (run_multiday_lab.py simulate/fit) and the
+           four profiles (run_profiles.py), then the strategy reviewer on each profile's book
+           -> reports/reviews/<key>_profile<N>.{json,md}. Hours per index on a laptop.
 
 At the end: reports/new_indices/summary.md with each index's data range, the models trained and the verdicts.
 Nothing here deploys, pushes or touches the broker.
@@ -45,7 +52,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 from optionselling import underlyings  # noqa: E402
 
 KEYS = ("sensex", "finnifty", "midcpnifty", "niftynxt50")
-JOBS = ("daily", "chains", "train", "review")
+JOBS = ("daily", "minutes", "chains", "train", "review", "labs")
+MINUTES_BRANCH = "data/new-index-minutes"
 # Yahoo tickers to try, best first (the first that returns daily bars is used and named in the summary)
 YAHOO = {
     "sensex": ["^BSESN"],
@@ -130,7 +138,17 @@ def india_vix(raw: Path, offline: bool) -> dict[str, float]:
     return vix
 
 
+def history_range(path: Path) -> dict:
+    with open(path, newline="", encoding="utf-8") as fh:
+        days = [r["day"] for r in csv.DictReader(fh)]
+    return {"days": len(days), "first": days[0], "last": days[-1]}
+
+
 def job_daily(u, a) -> dict:
+    if u.history_csv.exists() and not a.refresh_daily:
+        info = {**history_range(u.history_csv), "source": "shipped history (Kite daily candles)"}
+        log(f"  kept {u.history_csv}: {info['days']} days {info['first']} .. {info['last']}")
+        return info
     bars = daily_from_chart_dir(u.key, a.chart_dir)
     source = f"chart data folder ({a.chart_dir / 'bars' / 'daily'})" if len(bars) >= 250 else ""
     if not source:
@@ -151,6 +169,29 @@ def job_daily(u, a) -> dict:
         f"-> {u.history_csv}")
     return {"days": len(bars), "first": bars[0]["day"], "last": bars[-1]["day"], "source": source,
             "with_vix": with_vix}
+
+
+# ---------------------------------------------------------------- minute bars
+
+def job_minutes(u, a) -> dict:
+    from optionselling.minute_store import MinuteStore
+    store = MinuteStore()
+    path = store.path(u.minute_series)
+    if not path.exists():
+        repo = ROOT.parent
+        name = f"minute/{u.minute_series}.parquet"
+        run(["git", "-C", str(repo), "fetch", "-q", "origin", MINUTES_BRANCH])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = subprocess.run(["git", "-C", str(repo), "show", f"FETCH_HEAD:{name}"], capture_output=True)
+        if data.returncode or not data.stdout:
+            raise RuntimeError(f"{name} is not on branch {MINUTES_BRANCH}")
+        path.write_bytes(data.stdout)
+        log(f"  {name} from {MINUTES_BRANCH} -> {path}")
+    cov = store.load(u.minute_series)
+    ts = cov.index if "ts" not in cov else cov["ts"]
+    info = {"bars": int(len(cov)), "first": str(min(ts))[:10], "last": str(max(ts))[:10]}
+    log(f"  {u.minute_series}: {info['bars']:,} bars {info['first']} .. {info['last']}")
+    return info
 
 
 # ---------------------------------------------------------------- option chains
@@ -266,8 +307,112 @@ def job_review(u, a) -> dict:
     stem.parent.mkdir(parents=True, exist_ok=True)
     reviewer.write(review, stem)
     fails = [c["name"] for c in review.get("checks", []) if c.get("status") == "fail"]
+    # the reviewer is the gate: a ranker it fails is not used by the desk, whatever its own walk-forward test said
+    model = u.trained_dir / "ranker.json"
+    if model.exists():
+        raw = json.loads(model.read_text(encoding="utf-8"))
+        raw["reviewer"] = {"verdict": review.get("verdict"), "prices": which, "trades": len(result["trades"]),
+                           "failed_checks": fails, "report": f"reports/reviews/{u.key}_ranker.md"}
+        if review.get("verdict") == "fail" and raw.get("used_by_desk"):
+            raw["used_by_desk"] = False
+            raw["use"] = "not used: the strategy reviewer failed it (" + ", ".join(fails) + ")"
+            log("  the ranker passed its own test but the reviewer failed it: set to not used by the desk")
+        model.write_text(json.dumps(raw, indent=1) + "\n", encoding="utf-8")
     log(f"  verdict {review.get('verdict')} on {len(result['trades'])} trades ({which} prices) -> {stem}.md")
     return {"verdict": review.get("verdict"), "prices": which, "trades": len(result["trades"]), "fails": fails}
+
+
+# ---------------------------------------------------------------- the strategy labs
+
+def profile_result(u, name: str, book: dict, opens: dict) -> dict | None:
+    """A profile's book (data/lab/profileN.json from tools/run_profiles.py) as a reviewer result: every trade since
+    2021 ("all"), with the test trades' full cards (times, costs, margin, worst point) in place of their short rows.
+    None when the book holds no trades."""
+    periods = book.get("periods") or {}
+    sel, test = periods.get("sel"), periods.get("test")
+    cards = {}
+    for t in book.get("trades") or []:
+        c = t.get("card") or {}
+        row = {"day": str(t.get("day"))[:10], "net": float(t["net"])}
+        for k_out, k_in in (("entry_ts", "entry_ts"), ("exit_ts", "exit_ts"), ("signal_ts", "signal_ts"),
+                            ("reason", "reason"), ("stop", "stop"), ("spot_out", "spot_out"), ("margin", "margin"),
+                            ("side", "side"), ("qty", "qty"), ("costs", "book_costs"), ("mae", "book_mae")):
+            v = c.get(k_in)
+            if v is not None and v == v:
+                row[k_out] = v
+        cards.setdefault(row["day"], []).append(row)
+    rows = []
+    for t in book.get("all") or []:
+        day = str(t.get("day"))[:10]
+        if test and test[0] <= day <= test[1] and cards.get(day):
+            continue                    # the test trades come from their cards below
+        row = {"day": day, "net": float(t["net"])}
+        if t.get("exit"):
+            row["exit_day"] = str(t["exit"])[:10]
+        rows.append(row)
+    rows += [r for rs in cards.values() for r in rs]
+    if not rows:
+        return None
+    return {"name": f"{u.key} {name}", "capital": CAPITAL, "acceptable_fall": PAUSE_SHARE * CAPITAL,
+            "acceptable_fall_note": "stand-in: the desk's pause at a fall of 10% of the Rs 2.5 lakh capital",
+            "periods": {"choose": sel or ["2025-01-01", "2026-08-07"], "test": test or ["2026-08-10", "2026-12-31"]},
+            "trades": rows, "evidence": {"settings_tuned": len(book.get("combos") or []) or 1},
+            "opens": opens,
+            "notes": [f"{name} on {u.name}: the same search rules and periods as Nifty's profiles (tools/run_profiles.py); "
+                      "estimated option prices (no recorded candles for this index)"]}
+
+
+def job_labs(u, a) -> dict:
+    if not (u.trained_dir / "option_estimator.json").exists():
+        raise RuntimeError("no option estimator for this index (it needs the option chains): labs not run")
+    from optionselling.minute_store import MinuteStore
+    if not MinuteStore().path(u.minute_series).exists():
+        raise RuntimeError(f"no {u.minute_series} in the minute store: run the minutes job first")
+    env = {**os.environ, "OPTIONSELLING_UNDERLYING": u.key, "OPTIONSELLING_CHAINS_DIR": str(chain_csv(u, a).parent)}
+    py = [sys.executable]
+    steps = [
+        ("inputs", py + ["-c", "from optionselling.strategy_lab import load_lab; from optionselling.features import "
+                               "model_inputs; from optionselling.underlyings import ACTIVE as U; "
+                               "U.model_dir.mkdir(parents=True, exist_ok=True); "
+                               "model_inputs(load_lab().mkt.f).to_parquet(U.model_dir / 'inputs_full.parquet')"]),
+        ("starter rules", py + [str(ROOT / "tools" / "run_lab.py"), "rules"]),
+        ("trade lab simulate", py + [str(ROOT / "tools" / "run_trade_lab.py"), "simulate"]),
+        ("trade lab fit", py + [str(ROOT / "tools" / "run_trade_lab.py"), "fit"]),
+        ("trade lab years", py + [str(ROOT / "tools" / "run_trade_lab.py"), "years"]),
+        ("btst simulate", py + [str(ROOT / "tools" / "run_btst_lab.py"), "simulate"]),
+        ("btst fit", py + [str(ROOT / "tools" / "run_btst_lab.py"), "fit"]),
+        ("btst report", py + [str(ROOT / "tools" / "run_btst_lab.py"), "report"]),
+        ("multiday simulate", py + [str(ROOT / "tools" / "run_multiday_lab.py"), "simulate"]),
+        ("multiday fit", py + [str(ROOT / "tools" / "run_multiday_lab.py"), "fit"]),
+        ("profiles", py + [str(ROOT / "tools" / "run_profiles.py")]),
+    ]
+    done, failed = [], {}
+    for name, cmd in steps:
+        if a.lab_steps and name.split()[0] not in a.lab_steps:
+            continue
+        try:
+            run(cmd, env)
+            done.append(name)
+        except RuntimeError as err:
+            failed[name] = str(err)
+    from optionselling import reviewer
+    with open(u.history_csv, newline="", encoding="utf-8") as fh:
+        opens = {r["day"]: float(r["open"]) for r in csv.DictReader(fh)}
+    verdicts = {}
+    for n in (1, 2, 3, 4):
+        path = u.lab_dir / ("profiles.json" if n == 2 else f"profile{n}.json")
+        if not path.exists():
+            continue
+        book = json.loads(path.read_text(encoding="utf-8"))
+        result = profile_result(u, f"profile {n}", book, opens)
+        if result is None:
+            verdicts[f"profile {n}"] = "no trades"
+            continue
+        rv = reviewer.review(result)
+        reviewer.write(rv, ROOT / "reports" / "reviews" / f"{u.key}_profile{n}")
+        verdicts[f"profile {n}"] = f"{rv.get('verdict')} ({len(result['trades'])} trades)"
+    log(f"  labs done: {', '.join(done) or 'none'}; reviewer: {verdicts or 'no profile books'}")
+    return {"done": done, "failed": failed, "verdicts": verdicts}
 
 
 # ---------------------------------------------------------------- summary
@@ -284,7 +429,9 @@ def model_line(u) -> str:
             continue
         extra = ""
         if name == "ranker":
-            extra = " (used by the desk)" if raw.get("used_by_desk") else " (not used: lost to the rules)"
+            rv = (raw.get("reviewer") or {}).get("verdict")
+            extra = (" (used by the desk)" if raw.get("used_by_desk") else
+                     " (not used: the reviewer failed it)" if rv == "fail" else " (not used: lost to the rules)")
         out.append(name + extra)
     return ", ".join(out) or "none"
 
@@ -308,10 +455,22 @@ def write_summary(results: dict) -> Path:
             lines.append(f"  - {name} failed: {err}")
         if t.get("error"):
             lines.append(f"  - training: {t['error']}")
+        m = res.get("minutes") or {}
+        lines.append(f"- Minute bars: {m['first']} to {m['last']}, {m['bars']:,} bars" if "bars" in m
+                     else f"- Minute bars: {m.get('error', 'not run')}")
         r = res.get("review") or {}
         lines.append(f"- Reviewer: {r['verdict']} on {r['trades']} ranker trades ({r['prices']} prices)"
                      + (f", failed checks: {', '.join(r['fails'])}" if r.get("fails") else "")
                      if "verdict" in r else f"- Reviewer: {r.get('error', 'not run')}")
+        lb = res.get("labs") or {}
+        if "done" in lb:
+            lines.append(f"- Strategy labs run: {', '.join(lb['done']) or 'none'}")
+            for name, err in (lb.get("failed") or {}).items():
+                lines.append(f"  - {name} failed: {err}")
+            for name, v in (lb.get("verdicts") or {}).items():
+                lines.append(f"  - reviewer on {name}: {v}")
+        else:
+            lines.append(f"- Strategy labs: {lb.get('error', 'not run')}")
         lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
@@ -328,6 +487,8 @@ def main() -> None:
     ap.add_argument("--chart-dir", type=Path, default=Path(os.environ.get("CHART_DIR", HOME_DATA / "chart")),
                     help="the chart data folder (its daily bars are used first when present)")
     ap.add_argument("--offline", action="store_true", help="only the files already downloaded")
+    ap.add_argument("--refresh-daily", action="store_true", help="download the daily history again (Yahoo)")
+    ap.add_argument("--lab-steps", default="", help="labs: only these steps (inputs,starter,trade,btst,multiday,profiles)")
     a = ap.parse_args()
     keys = [underlyings.get(k).key for k in a.keys.split(",") if k.strip()]
     jobs = [j for j in a.jobs.split(",") if j.strip()]
@@ -335,7 +496,9 @@ def main() -> None:
     if bad:
         ap.error(f"unknown: {', '.join(bad)} (keys {', '.join(KEYS)}; jobs {', '.join(JOBS)})")
     results: dict = {}
-    run_fn = {"daily": job_daily, "chains": job_chains, "train": job_train, "review": job_review}
+    a.lab_steps = [x for x in a.lab_steps.split(",") if x]
+    run_fn = {"daily": job_daily, "minutes": job_minutes, "chains": job_chains, "train": job_train,
+              "review": job_review, "labs": job_labs}
     for key in keys:
         u = underlyings.get(key)
         results[key] = {}

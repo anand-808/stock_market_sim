@@ -27,7 +27,8 @@ from .minute_store import MinuteStore, session_days
 from .option_estimator import ChainSurfaces, OptionEstimator, TradingClock, expiry_calendar
 from .option_store import OptionStore
 from .rules import Rule, starter_rules
-from .underlyings import ACTIVE as _U, banknifty_expiry_calendar
+from .underlyings import ACTIVE as _U
+from .underlyings import expiry_calendar as index_expiry_calendar
 from .walkforward import WalkForward, pass_gate, walk_forward
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,7 +52,7 @@ def load_lab(start: str | None = None, with_recorded: bool = True) -> Lab:
     mkt = Market(feature_frame(m, v))
     clock = TradingClock(keep)
     cal = (expiry_calendar(sorted(keep), date(2015, 1, 1), date(2027, 6, 30)) if _U.is_nifty
-           else banknifty_expiry_calendar(sorted(keep), date(2015, 1, 1), date(2027, 6, 30)))
+           else index_expiry_calendar(_U, sorted(keep), date(2015, 1, 1), date(2027, 6, 30)))   # Bank Nifty: as before
     est = OptionEstimator.load()
     surfaces = ChainSurfaces.load(est, SURFACES, clock)
     setup = Setup(est=est, clock=clock, calendar=cal, prices=PriceSource(est, surfaces, None))

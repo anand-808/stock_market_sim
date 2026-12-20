@@ -1,11 +1,13 @@
 """Merge broker minute-candle files (Kite's historical JSON) into the minute store (Parquet, one file per series).
 
     python tools/merge_minute_history.py FILE_OR_DIR [...] [--store data/minute]
+    python tools/merge_minute_history.py kite_pull/sensex --series sensex_1m [--since 2019-01-01]
 
 Each input is a JSON response {"data": [{"date", "open", "high", "low", "close", "volume"}, ...]}; a directory
 means every *.txt / *.json file in it. Which series a file holds is told by its price level (Nifty 50 is in the
 thousands, India VIX under 100) and its bar spacing (1 or 5 minutes), so the files can be given in any order and
-mixed. Rows already in the store are kept; a bar present in both is taken from the newer file. Files that are not
+mixed. Every index above 3,000 reads as Nifty, so other indices (Sensex, Fin Nifty, Midcap Select, Next 50, Bank
+Nifty) need --series to name the series. Rows already in the store are kept; a bar present in both is taken from the newer file. Files that are not
 candle responses are skipped.
 """
 from __future__ import annotations
@@ -53,6 +55,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("inputs", nargs="+")
     ap.add_argument("--store", default=str(DEFAULT_STORE))
+    ap.add_argument("--series", help="the series every input holds (e.g. finnifty_1m), instead of telling it by price")
+    ap.add_argument("--since", help="drop bars before this day (YYYY-MM-DD)")
     args = ap.parse_args()
     store = MinuteStore(Path(args.store))
     batches: dict[str, list[pd.DataFrame]] = {}
@@ -62,7 +66,12 @@ def main() -> None:
         if df is None or df.empty:
             skipped += 1
             continue
-        series = classify_series(df)
+        if args.since:
+            df = df[df["ts"] >= pd.Timestamp(args.since)]
+            if df.empty:
+                skipped += 1
+                continue
+        series = args.series or classify_series(df)
         if series is None:
             print(f"skip {path.name}: could not tell which series it is")
             skipped += 1

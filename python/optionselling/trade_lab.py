@@ -708,6 +708,9 @@ def _mlp_finetune(Xp, yp, X, y, Xv, yv, Xall, yall, seed=7):
     return predict, eps
 
 
+MIN_TRAIN_ROWS = 1000   # fewer rows before a walk-forward year than this: the year is left without a prediction
+
+
 def fit_predict(X: pd.DataFrame, y: np.ndarray, ts: pd.Series, train_end: date, valid_days: int, predict_mask: np.ndarray,
                 say=print, dl_seeds=(7,), pretrain: tuple | None = None) -> dict[str, np.ndarray]:
     """Fit LightGBM and the network on rows before train_end (early-stopped on the last `valid_days`, then refitted
@@ -719,6 +722,14 @@ def fit_predict(X: pd.DataFrame, y: np.ndarray, ts: pd.Series, train_end: date, 
     tr, va, al = t < cut, (t >= cut) & (t < train_end), t < train_end
     Xn = X.to_numpy(dtype=np.float32)
     say(f"  fit until {train_end}: {tr.sum():,} train, {va.sum():,} early-stop, {predict_mask.sum():,} to predict", flush=True)
+    if tr.sum() < MIN_TRAIN_ROWS or va.sum() == 0:
+        # an index with a short history (minute bars from 2019 or 2022): no prediction for a year it cannot learn yet
+        say(f"  skipped: fewer than {MIN_TRAIN_ROWS:,} rows to learn from before {train_end}", flush=True)
+        nan = np.full(int(predict_mask.sum()), np.nan)
+        out = {"lgbm": nan, "dl": nan.copy(), "importance": {}}
+        if pretrain is not None:
+            out["dl_ft"] = nan.copy()
+        return out
     m, rounds = _lgbm(X[tr], yc[tr], X[va], yc[va], X[al], yc[al])
     p_lgbm = m.predict(X[predict_mask])
     p_dl, eps = 0.0, 0
