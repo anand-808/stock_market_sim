@@ -40,3 +40,21 @@ in `/tmp/optiondesk_laptop_run_<date-time>.log`. Options: `--jobs pytests,chart,
 `--dry-run`, `--quick`.
 
 Fallback prompt for Claude Code on the laptop: `run: git fetch origin laptop/run-all && bash <(git show FETCH_HEAD:laptop_all.sh) ; then show only the last 15 lines`
+
+## Preview desk
+
+A second desk on the same server to click through a branch before it goes live, simulator only. From your
+`stock_market_sim` folder on the laptop (it leaves your own checkout alone):
+
+```bash
+git fetch origin preview/all-done && git worktree add --detach ../stock_market_sim_preview FETCH_HEAD \
+  && cd ../stock_market_sim_preview && bash deploy/deploy_preview.sh "${DEPLOY_HOST:-$(cat ~/.config/optionselling/deploy/oracle_host)}"
+```
+
+It opens at `https://preview.option-desk.duckdns.org` with your usual desk login. The live desk's units, binary,
+database, broker files and Caddy routes are only read: the preview has its own binary, units
+(`optionselling-preview*`), ports 8771 and 8772, data in `/opt/optionselling-preview`, a copy of your login and broker
+token taken at deploy time (enter a new token on the preview if it expires there), no Telegram and never
+`--allow-live-orders`. The first deploy starts from a read-only copy of the live databases; later deploys keep the
+preview's own data (`PREVIEW_DATA=recopy` or `fresh` to change that). Take it down with
+`bash deploy/deploy_preview.sh <host> remove`. Details at the top of `deploy/deploy_preview.sh`.
