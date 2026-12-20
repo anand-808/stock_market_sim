@@ -1453,7 +1453,12 @@ impl Default for ServeOptions {
     }
 }
 
+/// Windows (laptop preview only): no signal wait; Ctrl-C ends the process.
+#[cfg(not(unix))]
+fn stop_on_signals(_on_signal: impl FnOnce() + Send + 'static) {}
+
 /// Block SIGINT and SIGTERM in this and every later thread, and wait for them on a thread of their own.
+#[cfg(unix)]
 fn stop_on_signals(on_signal: impl FnOnce() + Send + 'static) {
     // SAFETY: plain libc signal-mask calls on a zeroed sigset_t.
     unsafe {

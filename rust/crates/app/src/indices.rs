@@ -117,14 +117,14 @@ impl Engines {
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
         for e in &self.engines {
-            signal(&e.pid, libc::SIGTERM);
+            signal(&e.pid, SIGTERM);
         }
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline && self.engines.iter().any(|e| e.pid.load(Ordering::SeqCst) != 0) {
             std::thread::sleep(Duration::from_millis(100));
         }
         for e in &self.engines {
-            signal(&e.pid, libc::SIGKILL);
+            signal(&e.pid, SIGKILL);
         }
         for t in self.threads.lock().drain(..) {
             let _ = t.join();
@@ -132,6 +132,23 @@ impl Engines {
     }
 }
 
+#[cfg(not(unix))]
+const SIGTERM: i32 = 15;
+#[cfg(not(unix))]
+const SIGKILL: i32 = 9;
+#[cfg(unix)]
+use libc::{SIGKILL, SIGTERM};
+
+/// Windows (laptop preview only): taskkill ends the engine.
+#[cfg(not(unix))]
+fn signal(pid: &AtomicI32, _sig: i32) {
+    let p = pid.load(Ordering::SeqCst);
+    if p > 0 {
+        let _ = Command::new("taskkill").args(["/PID", &p.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+}
+
+#[cfg(unix)]
 fn signal(pid: &AtomicI32, sig: i32) {
     let p = pid.load(Ordering::SeqCst);
     if p > 0 {

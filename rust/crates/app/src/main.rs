@@ -134,7 +134,12 @@ fn load_notifier(args: &Args, label: &str) -> Option<(Arc<Notifier>, TelegramCon
     }
 }
 
+/// Windows (laptop preview only): no signal wait; Ctrl-C ends the process.
+#[cfg(not(unix))]
+fn on_stop_signal(_on_signal: impl FnOnce() + Send + 'static) {}
+
 /// Run `on_signal` once on SIGINT or SIGTERM (blocked in every thread; waited for on a thread of its own).
+#[cfg(unix)]
 fn on_stop_signal(on_signal: impl FnOnce() + Send + 'static) {
     // SAFETY: plain libc signal-mask calls on a zeroed sigset_t.
     let set = unsafe {
@@ -161,7 +166,16 @@ fn read_line() -> String {
     line
 }
 
+/// Windows (laptop preview only): the line is read as typed.
+#[cfg(not(unix))]
+fn read_hidden(prompt: &str) -> String {
+    print!("{prompt}");
+    let _ = std::io::stdout().flush();
+    read_line().trim_end_matches(['\r', '\n']).to_string()
+}
+
 /// `getpass.getpass(prompt)`: no echo on a terminal.
+#[cfg(unix)]
 fn read_hidden(prompt: &str) -> String {
     print!("{prompt}");
     let _ = std::io::stdout().flush();

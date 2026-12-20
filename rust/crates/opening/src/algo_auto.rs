@@ -1303,6 +1303,13 @@ pub fn available_memory_mb() -> Option<f64> {
 }
 
 /// Free bytes on the disk holding `dir` (`shutil.disk_usage(dir).free`), None on an OS error.
+#[cfg(not(unix))]
+pub fn disk_free(_dir: &Path) -> Option<u64> {
+    None // Windows (laptop preview only): not measured
+}
+
+/// Free bytes on the disk holding `dir` (`shutil.disk_usage(dir).free`), None on an OS error.
+#[cfg(unix)]
 pub fn disk_free(dir: &Path) -> Option<u64> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;

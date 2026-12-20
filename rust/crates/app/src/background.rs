@@ -446,6 +446,7 @@ impl DeskState {
             .name("track-replay".into())
             .spawn(move || {
                 // SAFETY: setpriority on this thread only (Linux: the tid names one thread).
+                #[cfg(target_os = "linux")]
                 unsafe {
                     let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
                     libc::setpriority(libc::PRIO_PROCESS, tid, 10);
