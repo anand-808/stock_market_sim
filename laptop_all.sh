@@ -14,6 +14,9 @@
 #   multiday  tools/run_multiday_tune.py live (only if needed) + export, then the strategy reviewer on its trades
 #   btst      tools/run_btst_v2_lab.py simulate/fit/report with the 15:27 exit fix, the BTST v2 report page,
 #             the reviewer, then tools/btst_v2_rework.py on the new report
+#   newindices  tools/build_new_indices.py: daily history and NSE option chains for Sensex, Fin Nifty, Midcap
+#             Select and Next 50, their models trained into optionselling/trained/<key>/ and the strategy reviewer on
+#             each one's ranker (reports/new_indices/summary.md; the model files are copied to laptop_results)
 #   rust      cargo test --workspace (only when cargo is installed)
 #   deploy    only when the tests above passed in this run: branch release/monday-dec21 to your Oracle server with
 #             deploy/deploy_oracle.sh, using this laptop's own ssh keys. The server (user@address or an ssh alias)
@@ -23,7 +26,7 @@
 #             laptop-results/<date-time> and push it; if the push fails, one .tar.gz in your home folder to upload
 #
 # A failed job is written down and the next job still runs; a setup problem stops the run with a plain message.
-# Options:  --jobs pytests,chart,multiday,btst,rust,deploy   (default: all)
+# Options:  --jobs pytests,chart,multiday,btst,newindices,rust,deploy   (default: all)
 #           --no-deploy      everything but the deploy
 #           --no-push        keep the results local (the .tar.gz is still made)
 #           --dry-run        do the setup, print each job's commands, run none of them
@@ -37,7 +40,7 @@
 set -uo pipefail
 
 BRANCH="${OPTIONDESK_BRANCH:-laptop/run-all}"
-JOBS="pytests,chart,multiday,btst,rust,deploy"
+JOBS="pytests,chart,multiday,btst,newindices,rust,deploy"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-release/monday-dec21}"
 HOST_FILE="$HOME/.config/optionselling/deploy/oracle_host"
 PUSH=1
@@ -55,7 +58,7 @@ while [ $# -gt 0 ]; do
         --no-deploy) JOBS="$(sed -E 's/(^|,)deploy(,|$)/\1\2/; s/,,/,/; s/^,|,$//g' <<< "$JOBS")"; shift ;;
         --dry-run) DRY=1; shift ;;
         --quick) QUICK=1; shift ;;
-        -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}" 2>/dev/null || true; exit 0 ;;
+        -h|--help) sed -n '2,38p' "${BASH_SOURCE[0]}" 2>/dev/null || true; exit 0 ;;
         *) echo "Unknown option: $1 (try --help)"; exit 2 ;;
     esac
 done
@@ -172,6 +175,7 @@ say "Setup: Python"
 NEED_MODS="numpy pandas pyarrow scipy pytest"
 want chart && NEED_MODS="$NEED_MODS lightgbm torch"
 { want multiday || want btst; } && NEED_MODS="$NEED_MODS lightgbm torch sklearn"
+want newindices && NEED_MODS="$NEED_MODS lightgbm sklearn"
 missing() { local py="$1" m out=""; for m in $NEED_MODS; do "$py" -c "import $m" 2>/dev/null || out="$out $m"; done; echo "$out"; }
 
 PY=""
@@ -299,6 +303,27 @@ if want btst; then
             FAILED=1
         fi
         [ -f data/lab/btst_v2/report.json ] && cp data/lab/btst_v2/report.json "$RES/btst_v2_lab_report.json"
+    fi
+fi
+
+if want newindices; then
+    say "Job: history, models and the reviewer for Sensex, Fin Nifty, Midcap Select and Next 50"
+    NI_ARGS=(--chart-dir "$CHART_DIR")
+    [ "$QUICK" = 1 ] && NI_ARGS+=(--keys finnifty)
+    if run newindices "$PY" tools/build_new_indices.py "${NI_ARGS[@]}"; then
+        mkdir -p "$RES/new_indices"
+        for k in sensex finnifty midcpnifty niftynxt50; do
+            [ -d "optionselling/trained/$k" ] && cp -r "optionselling/trained/$k" "$RES/new_indices/"
+        done
+        if [ -f reports/new_indices/summary.json ]; then
+            # one line per index: its reviewer verdict, or why it has none
+            v="$("$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); print("; ".join(k+": "+(r.get("review",{}).get("verdict") or "no verdict") for k,r in d.items()))' reports/new_indices/summary.json 2>/dev/null)"
+            note "newindices: done (reports/new_indices/summary.md); reviewer: ${v:-see the summary}"
+        else
+            note "newindices: done, but no summary was written (see log)"
+        fi
+    else
+        note "newindices: FAILED (see log)"; FAILED=1
     fi
 fi
 
