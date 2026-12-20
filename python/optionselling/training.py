@@ -11,6 +11,7 @@ and writes one JSON file: what the model is, the history it saw, its fitted numb
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from datetime import datetime, timezone
 
@@ -642,8 +643,9 @@ def train_ranker(bars, say=print, chain_csv=None, workers: int | None = None) ->
         f"of the capital tied up")
     say(f"Walk-forward by year from {FIRST_TEST_YEAR} (fit on the years before, score the year) over the {len(CORE)} "
         f"core credit trades, against the rule-based pick of all {len(FULL_LIBRARY)} and always the short straddle ...")
-    _, syn = walk_forward(rows, say=say)
+    syn_picks, syn = walk_forward(rows, say=say)
     validation = {"synthetic": syn}
+    picks_out = {"synthetic": dict(syn_picks)}
     real_info = None
     if chain_csv:
         say(f"Real prices: every session in {chain_csv}, built on that day's NSE chain and valued at NSE closes ...")
@@ -657,7 +659,9 @@ def train_ranker(bars, say=print, chain_csv=None, workers: int | None = None) ->
                     last_cut[y] = Ranker().fit([r for r in rows if r["day"] < f"{y - 1}-12-24"])
                 return last_cut[y]
 
-            validation["real"] = compare(day_picks(real_rows, model_for))
+            real_picks = day_picks(real_rows, model_for)
+            validation["real"] = compare(real_picks)
+            picks_out["real"] = dict(real_picks)
             rd = sorted({r["day"] for r in real_rows})
             real_info = {"sessions": len(rd), "first_day": rd[0], "last_day": rd[-1], "source": "NSE F&O bhavcopy"}
     for name, rep in validation.items():
@@ -667,6 +671,7 @@ def train_ranker(bars, say=print, chain_csv=None, workers: int | None = None) ->
         say(f"    stand-aside model ahead of the rules in {rep['gate_beats_years']['rules']} of {rep['years']} years, "
             f"of always the straddle in {rep['gate_beats_years']['short_straddle']}")
     use = usable_for_desk(validation)
+    _save_ranker_picks(picks_out, say)
     say("Fitting the final model on every session ...")
     model = Ranker().fit(rows)
     say("Verdict: " + ("the model ranks the core credit trades in Best for now" if use else
@@ -682,6 +687,19 @@ def train_ranker(bars, say=print, chain_csv=None, workers: int | None = None) ->
                     "is expected to make money (ranker.trained_ranker)" if use else
                     "not used: it did not beat the rule-based pick walk-forward"),
             "model": model.to_dict()}
+
+
+def _save_ranker_picks(picks: dict, say=print) -> None:
+    """The walk-forward day picks (synthetic, and real when checked) in the index's lab folder, for the strategy
+    reviewer (tools/build_new_indices.py review). Best effort: a folder that cannot be written only skips it."""
+    from .underlyings import ACTIVE
+    try:
+        path = ACTIVE.lab_dir / "ranker_picks.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(_jsonable(picks)) + "\n", encoding="utf-8")
+        say(f"  day picks -> {path}")
+    except OSError as err:
+        say(f"  day picks not saved: {err}")
 
 
 def _jsonable(value):
