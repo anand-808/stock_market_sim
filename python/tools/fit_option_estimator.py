@@ -49,6 +49,7 @@ def main() -> None:
     path = ACTIVE.trained_dir / "option_estimator.json"
     est.save(path)
     surf = ChainSurfaces.build(est, eod, clock=clock)
+    ACTIVE.surfaces.parent.mkdir(parents=True, exist_ok=True)
     surf.save(ACTIVE.surfaces)
     print(f"saved {path} and {ACTIVE.surfaces} ({len(surf.surfaces)} surfaces)")
 
