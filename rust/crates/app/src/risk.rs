@@ -83,8 +83,7 @@ impl DeskState {
             json!({"book": book, "day": pnl.day.round(), "month": pnl.month.round(),
                    "state": if v.lots < 1 { "no new trades" } else { "open" }, "why": v.why})
         };
-        let lab = self.inner.lock().simlab.day_pnl();
-        out.push(row("SimLab", lab));
+        // the simulator follows no day rules, so it has no row here
         let ad = AlgoAdapter(self.arc());
         match self.algo_auto.live_book_pnls(&ad, today) {
             Ok(list) => {

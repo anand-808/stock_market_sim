@@ -147,14 +147,9 @@ impl DeskState {
         Ok(json!({"legs": legs, "mode": mode, "spot": fnum(frame.spot), "ts": dcore::clock::dt_iso_seconds(&frame.ts)}))
     }
 
-    /// The day rules SimLab's new trades follow (the shared settings), or None when the golden runs replay the
-    /// Python desk, which had none.
-    pub(crate) fn day_rules_now(&self) -> Option<misc::day_rules::DayRules> {
-        if opening::algo_live::PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed) {
-            return None;
-        }
-        Some(misc::day_rules::cached(&self.shared_dir()))
-    }
+    // The simulator (SimLab) follows no day rules (Anand, 21 Dec 2026): no daily or monthly loss limit, no profit
+    // stop, nothing that sizes down, blocks or closes a practice trade. `simlab.day_rules` stays None. The shared
+    // day rules (`misc::day_rules`) still apply to the algo books.
 
     /// The folder the desks share (day-rule settings, risk snapshots).
     pub(crate) fn shared_dir(&self) -> std::path::PathBuf {
@@ -166,8 +161,6 @@ impl DeskState {
     }
 
     pub fn simlab_state_impl(&self, prefer_mode: Option<&str>) -> Result<Value, DeskError> {
-        let rules = self.day_rules_now();
-        self.inner.lock().simlab.day_rules = rules;
         if self.inner.lock().simlab.live_mode {
             if let Ok(live) = self.ensure_live_frame_for_simlab() {
                 let mut g = self.inner.lock();
@@ -191,13 +184,6 @@ impl DeskState {
             return Err(DeskError::bad("request body must be a JSON object"));
         }
         let action = str_or(body, "action", "state").trim().to_lowercase();
-        {
-            let rules = self.day_rules_now();
-            let mut g = self.inner.lock();
-            g.simlab.day_rules = rules;
-            // a trade held to the next day counts its loss at the stop with the overnight gap allowance
-            g.simlab.day_rules_overnight = matches!(body.get("holding").and_then(Value::as_str), Some("btst" | "swing" | "expiry"));
-        }
         if action.starts_with("outright_") {
             return self.outright_action(&action, body);
         }
@@ -394,20 +380,19 @@ impl DeskState {
                 rewatch(st);
             }
             "clear" => {
+                // the current book only: the archive stays (Clear archive deletes that, on its own)
                 lab.clear();
                 lab.seed(frame, mode, Some(&cfg), true).map_err(lab_err)?;
+            }
+            "clear_archive" => {
+                let n = lab.clear_archive();
+                st.note(&now, "simlab", &format!("SimLab archive cleared ({n} baskets)."), vec![]);
             }
             "state" => lab.ensure_seeded(frame, mode, Some(&cfg)).map_err(lab_err)?,
             other => return Err(DeskError::bad(format!("unknown simlab action {}", misc::util::py_repr_str(other)))),
         }
         let _ = open_legs;
-        let mut out = st.simlab.state();
-        if action == "execute" {
-            if let (Some(note), Some(m)) = (st.simlab.day_rules_note.clone(), out.as_object_mut()) {
-                m.insert("day_rules_note".into(), json!(note));
-            }
-        }
-        Ok(out)
+        Ok(st.simlab.state())
     }
 }
 

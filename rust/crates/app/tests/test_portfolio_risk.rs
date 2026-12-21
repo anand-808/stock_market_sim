@@ -1,6 +1,6 @@
 //! The risk view across desks and the day rules' settings through the desk's routes: GET /data/portfolio_risk adds
 //! this desk's books to the other desk's snapshot in the shared folder (Bank Nifty with a bank stock counted as one
-//! bet), and POST /data/day_rules saves the rules both desks follow, which SimLab then applies.
+//! bet), and POST /data/day_rules saves the rules both desks' algo books follow. The simulator (SimLab) follows none.
 
 mod common;
 
@@ -56,13 +56,13 @@ fn the_risk_view_adds_up_both_desks() {
     // this desk's own snapshot is in the shared folder now, for the other desk
     let mine = misc::portfolio_risk::read_snapshots(&dir.join("shared"));
     assert_eq!(mine.len(), 2);
-    // the day rules part: off in tests, with SimLab's row
+    // the day rules part: off in tests, and the simulator has no row (it follows no day rules)
     assert_eq!(v["day_rules"]["enabled"], false);
-    assert!(v["day_rule_books"].as_array().unwrap().iter().any(|b| b["book"] == "SimLab"));
+    assert!(!v["day_rule_books"].as_array().unwrap().iter().any(|b| b["book"] == "SimLab"));
 }
 
 #[test]
-fn day_rules_are_saved_for_both_desks_and_simlab_follows_them() {
+fn day_rules_are_saved_for_both_desks_and_the_simulator_ignores_them() {
     let dir = TmpDir::new("day_rules_route");
     let d = desk(&dir, 7);
     let (code, msg) = refused(&d, "POST", "/data/day_rules", Some(&json!({"daily_loss": -5})));
@@ -76,21 +76,22 @@ fn day_rules_are_saved_for_both_desks_and_simlab_follows_them() {
     assert!(file.enabled && file.daily_loss == 2000.0 && file.monthly_loss == 10000.0);
     let v = get(&d, "/data/portfolio_risk");
     assert_eq!(v["day_rules"]["profit_stop"], 3000.0);
-    // SimLab: four lots losing Rs 4,000 at the stop are cut to two to fit the Rs 2,000 limit
+    // the simulator: four lots losing Rs 4,000 at the stop go through whole, past the Rs 2,000 limit
     let out = post(&d, "/data/simlab", &short_call(&d, -4000.0, 4));
-    assert!(out["day_rules_note"].as_str().unwrap().contains("sized down from 4 to 2"), "{out}");
-    let pos = out["positions"].as_array().unwrap().last().unwrap();
-    assert_eq!(pos["legs"][0]["units"], 2);
-    // held overnight a lot counts Rs 1,500: one fits; a trade with no real stop does not fit at all
+    assert!(out.get("day_rules_note").is_none(), "{out}");
+    assert_eq!(out["positions"].as_array().unwrap().last().unwrap()["legs"][0]["units"], 4);
+    // held overnight, and with no real stop at all: still whole, still allowed
     let mut body = short_call(&d, -4000.0, 4);
     body["holding"] = json!("btst");
     let out = post(&d, "/data/simlab", &body);
-    assert_eq!(out["positions"].as_array().unwrap().last().unwrap()["legs"][0]["units"], 1);
-    let (code, msg) = refused(&d, "POST", "/data/simlab", Some(&short_call(&d, -1e9, 1)));
-    assert_eq!(code, 400);
-    assert!(msg.contains("day rules"), "{msg}");
-    // switched off again: no change to the trade
-    post(&d, "/data/day_rules", &json!({"enabled": false}));
+    assert_eq!(out["positions"].as_array().unwrap().last().unwrap()["legs"][0]["units"], 4);
     let out = post(&d, "/data/simlab", &short_call(&d, -1e9, 1));
-    assert!(out.get("day_rules_note").is_none());
+    assert!(out.get("error").is_none(), "{out}");
+    // as many trades as you like: ten more in a row all open
+    for _ in 0..10 {
+        let out = post(&d, "/data/simlab", &short_call(&d, -4000.0, 1));
+        assert!(out.get("error").is_none(), "{out}");
+    }
+    let out = get(&d, "/data/simlab");
+    assert_eq!(out["archive"]["open_count"], 13);
 }

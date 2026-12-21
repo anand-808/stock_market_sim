@@ -171,33 +171,35 @@
     <div id="watchlist" class="watchlist" hidden></div>
   </section>
 
-  <section id="simlab-panel" class="simlab-panel" hidden aria-label="Interactive what-if simulation" data-page="simulation">
-    <section class="card">
+  <section id="simlab-panel" class="simlab-panel" hidden aria-label="Simulator" data-page="simulation">
+    <section class="card sl-top">
       <div class="card-head">
         <div>
-          <div class="h2" role="heading" aria-level="2">What-if &amp; live monitoring</div>
-          <div id="simlab-seed-note" class="note">Check Live market to monitor real-time prices &amp; trailing SL/Target, or uncheck to edit Nifty price manually.</div>
+          <div class="h2" role="heading" aria-level="2">Simulator</div>
+          <div id="simlab-seed-note" class="note">Practice trades in baskets. No day rules: no loss limit, no profit stop, no limit on the number of trades.</div>
         </div>
-        <div class="simlab-global-actions">
-          <label class="check"><input id="simlab-live-market" type="checkbox"> Live market</label>
-          <label class="check"><input id="simlab-auto-exit" type="checkbox" checked> Auto-exit on SL/Target</label>
-          <button id="simlab-exit-all" type="button" class="quiet">Exit all open</button>
-          <button id="simlab-undo" type="button">Undo last exit</button>
-          <button id="simlab-undo-all" type="button" class="quiet">Undo all exits</button>
-          <button id="simlab-clear" type="button" class="quiet">Clear all</button>
+        <div class="sl-switches">
+          <div class="seg small" id="simlab-price-mode" role="tablist" aria-label="Prices">
+            <button type="button" role="tab" data-price="live" aria-selected="false">Live market</button>
+            <button type="button" role="tab" data-price="whatif" aria-selected="true">What-if</button>
+          </div>
+          <label class="check"><input id="simlab-auto-exit" type="checkbox" checked> Auto-exit at SL / target</label>
         </div>
       </div>
 
-      <div class="simlab-controls">
+      <div id="simlab-pnl-hero" class="pnl-hero" hidden></div>
+      <div class="tiles" id="simlab-tiles"></div>
+
+      <div class="simlab-controls" id="simlab-whatif">
         <div class="simlab-spot-box">
           <label class="inp">
-            <span>Simulated Nifty spot</span>
+            <span id="simlab-spot-label">Simulated spot</span>
             <div class="simlab-spot-inputs">
               <input id="simlab-spot-num" type="number" step="5" min="100">
-              <button id="simlab-reset-market" type="button" class="quiet row-btn">Reset to entry</button>
+              <button id="simlab-reset-market" type="button" class="quiet row-btn">Back to entry prices</button>
             </div>
           </label>
-          <input id="simlab-spot-range" type="range" step="5">
+          <input id="simlab-spot-range" type="range" step="5" aria-label="Simulated spot">
           <div class="simlab-nudges">
             <button type="button" class="quiet row-btn" data-nudge="-200">−200</button>
             <button type="button" class="quiet row-btn" data-nudge="-100">−100</button>
@@ -207,12 +209,10 @@
             <button type="button" class="quiet row-btn" data-nudge="200">+200</button>
           </div>
         </div>
-
         <label class="inp">
           <span>Simulated VIX</span>
           <input id="simlab-vix-num" type="number" step="0.25" min="1" max="150">
         </label>
-
         <div class="simlab-days-box">
           <label class="inp">
             <span>Days forward (<span id="simlab-days-label">0.0</span> d)</span>
@@ -220,22 +220,24 @@
           </label>
         </div>
       </div>
-
-      <div id="simlab-pnl-hero" class="pnl-hero" hidden></div>
-      <div class="tiles" id="simlab-tiles"></div>
     </section>
 
-    <section class="card">
+    <section class="card sl-baskets">
       <div class="card-head">
-        <div>
-          <div class="h2" role="heading" aria-level="2">Simulated basket positions &amp; legs</div>
-          <div class="note" id="simlab-pos-note">Active trades and those closed today. Exit any leg or a whole trade at the simulated price, add a GTT exit, or undo exits.</div>
+        <div class="seg" id="simlab-book-tabs" role="tablist" aria-label="Baskets">
+          <button type="button" role="tab" data-book="open" aria-selected="true">Open <span class="badge-count" data-count="open">0</span></button>
+          <button type="button" role="tab" data-book="closed" aria-selected="false">Closed today <span class="badge-count" data-count="closed">0</span></button>
+          <button type="button" role="tab" data-book="archive" aria-selected="false">Archive <span class="badge-count" data-count="archive">0</span></button>
         </div>
-        <div class="seg small" id="simlab-book-tabs" role="tablist" aria-label="Positions">
-          <button type="button" role="tab" data-book="active" aria-selected="true">Active &amp; today</button>
-          <button type="button" role="tab" data-book="archive" aria-selected="false">Archive</button>
+        <div class="sl-toolbar" id="simlab-toolbar">
+          <button id="simlab-exit-all" type="button" class="quiet" data-for-book="open">Exit all open</button>
+          <button id="simlab-undo" type="button" class="quiet" data-for-book="open closed">Undo last exit</button>
+          <button id="simlab-undo-all" type="button" class="quiet" data-for-book="closed">Reopen all closed today</button>
+          <button id="simlab-clear" type="button" class="quiet danger" data-for-book="open closed">Clear current baskets</button>
+          <button id="simlab-clear-archive" type="button" class="quiet danger" data-for-book="archive">Delete archive</button>
         </div>
       </div>
+      <div id="simlab-book-note" class="note"></div>
       <div id="simlab-archive-panel" class="archive-panel" hidden></div>
       <div id="simlab-positions" class="simlab-positions"></div>
     </section>

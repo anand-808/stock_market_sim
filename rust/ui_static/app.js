@@ -3947,7 +3947,6 @@
       ui.basketTargetOverride = null;
       renderBasket();
       setMode("simlab");
-      if (done && done.day_rules_note) setNotice(done.day_rules_note + ".");
     } catch (err) {
       setNotice("Could not execute in simulation: " + err.message);
     } finally {
@@ -3955,103 +3954,132 @@
     }
   });
 
+  // The left menu's count: the baskets open now (closed and archived baskets are not counted).
   function updateSimlabBadge(s) {
     const badge = byId("simlab-tab-badge");
-    const n = s && s.positions ? s.positions.length : 0;
+    const n = s && s.archive && isNum(s.archive.open_count) ? s.archive.open_count
+      : s && s.positions ? s.positions.filter((p) => p.status === "open" || (p.legs || []).some((l) => l.status === "open")).length : 0;
     badge.textContent = String(n);
     badge.hidden = n === 0;
   }
 
   const SIMLAB_SCROLL_QUIET_MS = 1200;
-  // SL and target typed into a position but not applied yet, by trade: a redraw keeps them in the boxes.
+  // SL and target typed into a basket but not applied yet, by trade: a redraw keeps them in the boxes.
   const simLevelDraft = {};
   let simlabScrollAt = 0;
   let simlabScrollTimer = null;
+  let simlabPointerDown = false;
+  let simlabDeferred = null;
+  const posBoxEl = byId("simlab-positions");
   // scroll does not bubble: listen in the capture phase for any leg table scrolled sideways
-  byId("simlab-positions").addEventListener("scroll", (e) => {
+  posBoxEl.addEventListener("scroll", (e) => {
     if (e.target.classList && e.target.classList.contains("table-wrap")) simlabScrollAt = Date.now();
   }, { capture: true, passive: true });
+  // A live tick never rebuilds a basket under a pressed button: the press finishes first, then the tick draws.
+  posBoxEl.addEventListener("pointerdown", () => { simlabPointerDown = true; });
+  window.addEventListener("pointerup", () => {
+    if (!simlabPointerDown) return;
+    simlabPointerDown = false;
+    setTimeout(() => {
+      if (simlabDeferred && ui.mode === "simlab") { const s = simlabDeferred; simlabDeferred = null; renderSimlab(s, { tick: true }); }
+    }, 0);
+  });
+
+  const simIsOpen = (p) => p.legs.some((l) => l.status === "open");
+  const fmtInr = (val) => `${val >= 0 ? "+" : "−"}₹${num(Math.abs(val), 2)}`;
+
+  // Which tab a basket belongs to: open now, closed today, or the archive (closed on an earlier day).
+  function simBuckets(s) {
+    const open = [], closed = [], archive = [];
+    for (const p of s.positions || []) {
+      if (p.archived) archive.push(p);
+      else if (simIsOpen(p)) open.push(p);
+      else closed.push(p);
+    }
+    return { open, closed, archive };
+  }
 
   function renderSimlab(s, opts) {
     if (!s) return;
+    if (opts && opts.tick && simlabPointerDown) { simlabDeferred = s; return; }
     updateSimlabBadge(s);
     if (window.deskTrade && window.deskTrade.renderOutrights && !(opts && opts.tick)) window.deskTrade.renderOutrights(s.outrights);
     const isLive = !!s.live_mode;
-    byId("simlab-live-market").checked = isLive;
+    byId("simlab-price-mode").querySelectorAll("[data-price]").forEach((b) => {
+      b.setAttribute("aria-selected", String((b.dataset.price === "live") === isLive));
+    });
     byId("simlab-auto-exit").checked = s.auto_exit_on_levels !== false;
-    byId("simlab-auto-exit").disabled = false;
     if (ui.mode === "simlab") {
       byId("stamp").textContent = isLive
-        ? `Simulation lab · LIVE monitoring · Spot ${num(s.sim_spot, 2)}`
-        : `Simulation lab · manual what-if · Entry spot ${num(s.base_spot, 2)}`;
+        ? `Simulator · live market · ${IXL} ${num(s.sim_spot, 2)}`
+        : `Simulator · what-if · entry ${IXL} ${num(s.base_spot, 2)}`;
     }
     byId("simlab-source-badge").textContent = isLive
-      ? `Live monitoring · ${s.last_live_ts ? s.last_live_ts.slice(11, 19) : stamp(s.base_ts)}`
+      ? `Live · ${s.last_live_ts ? s.last_live_ts.slice(11, 19) : stamp(s.base_ts)}`
       : `What-if from ${s.source_mode} (${stamp(s.base_ts)})`;
-    byId("simlab-seed-note").textContent = isLive
-      ? `Live market ON: ${IXL} ${num(s.sim_spot, 2)} & option premiums update from real-time ticks, and SL trails automatically. Uncheck Live market to edit ${IXL} manually.`
-      : `Manual what-if ON: Entry spot ${num(s.base_spot, 2)} · Base VIX ${num(s.base_vix, 2)} · Lot size ${s.unit_multiple}. Check Live market to monitor real-time prices.`;
+    byId("simlab-seed-note").textContent = (isLive
+      ? `Live market: prices follow real-time ticks and SLs trail by themselves.`
+      : `What-if: move ${IXL}, VIX or days forward below to see the P and L. Entry ${IXL} ${num(s.base_spot, 2)}, VIX ${num(s.base_vix, 2)}, lot size ${s.unit_multiple}.`)
+      + " No day rules: no loss limit, no profit stop, no limit on trades.";
 
-    const spotMin = Math.max(100, Math.round(s.base_spot * 0.9 / 50) * 50);
-    const spotMax = Math.round(s.base_spot * 1.1 / 50) * 50;
-    const spotRange = byId("simlab-spot-range");
-    spotRange.min = String(Math.min(spotMin, Math.floor(s.sim_spot / 50) * 50));
-    spotRange.max = String(Math.max(spotMax, Math.ceil(s.sim_spot / 50) * 50));
-    spotRange.value = String(Math.round(s.sim_spot));
-    spotRange.disabled = isLive;
-    const spotNum = byId("simlab-spot-num");
-    spotNum.disabled = isLive;
-    if (document.activeElement !== spotNum) spotNum.value = String(Number(s.sim_spot.toFixed(2)));
-    const vixNum = byId("simlab-vix-num");
-    vixNum.disabled = isLive;
-    if (document.activeElement !== vixNum) vixNum.value = String(Number(s.sim_vix.toFixed(2)));
-    const daysRange = byId("simlab-days-range");
-    daysRange.max = String(s.max_days_forward || 10);
-    daysRange.value = String(s.days_forward || 0);
-    daysRange.disabled = isLive;
-    byId("simlab-days-label").textContent = num(s.days_forward, 2);
-    byId("simlab-reset-market").disabled = isLive;
-    document.querySelectorAll("[data-nudge]").forEach((b) => { b.disabled = isLive; });
+    // the what-if controls only show in what-if mode
+    byId("simlab-whatif").hidden = isLive;
+    byId("simlab-spot-label").textContent = `Simulated ${IXL} spot`;
+    if (!isLive) {
+      const spotMin = Math.max(100, Math.round(s.base_spot * 0.9 / 50) * 50);
+      const spotMax = Math.round(s.base_spot * 1.1 / 50) * 50;
+      const spotRange = byId("simlab-spot-range");
+      spotRange.min = String(Math.min(spotMin, Math.floor(s.sim_spot / 50) * 50));
+      spotRange.max = String(Math.max(spotMax, Math.ceil(s.sim_spot / 50) * 50));
+      if (document.activeElement !== spotRange) spotRange.value = String(Math.round(s.sim_spot));
+      const spotNum = byId("simlab-spot-num");
+      if (document.activeElement !== spotNum) spotNum.value = String(Number(s.sim_spot.toFixed(2)));
+      const vixNum = byId("simlab-vix-num");
+      if (document.activeElement !== vixNum) vixNum.value = String(Number(s.sim_vix.toFixed(2)));
+      const daysRange = byId("simlab-days-range");
+      daysRange.max = String(s.max_days_forward || 10);
+      if (document.activeElement !== daysRange) daysRange.value = String(s.days_forward || 0);
+      byId("simlab-days-label").textContent = num(s.days_forward, 2);
+      byId("simlab-reset-market").disabled = s.sim_spot === s.base_spot && s.sim_vix === s.base_vix && !s.days_forward;
+    }
 
-    // Positions closed on an earlier day sit in the archive with their own P&L; the main view is the
-    // open positions and the ones closed today.
+    // Tabs: open, closed today, archive. Counts are each tab's own; nothing archived is counted with the rest.
     const arc = s.archive || null;
-    const activePos = s.positions.filter((p) => !p.archived);
-    const archivedPos = s.positions.filter((p) => p.archived);
-    const book = ui.simlabBook === "archive" ? "archive" : "active";
+    const bk = simBuckets(s);
+    let book = ["open", "closed", "archive"].includes(ui.simlabBook) ? ui.simlabBook : null;
+    if (!book) book = bk.open.length || !bk.closed.length ? "open" : "closed";
+    const tabs = byId("simlab-book-tabs");
+    tabs.querySelectorAll("[data-book]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.book === book)));
+    tabs.querySelectorAll("[data-count]").forEach((c) => { c.textContent = String(bk[c.dataset.count].length); });
+    byId("simlab-toolbar").querySelectorAll("[data-for-book]").forEach((b) => {
+      b.hidden = !b.dataset.forBook.split(" ").includes(book);
+    });
+    byId("simlab-exit-all").disabled = !bk.open.length;
+    byId("simlab-undo").disabled = !s.can_undo;
+    byId("simlab-undo-all").disabled = !bk.closed.length || !s.has_exited;
+    byId("simlab-clear").disabled = !(bk.open.length + bk.closed.length) && !(s.gtts || []).some((g) => g.status === "pending");
+    byId("simlab-clear-archive").disabled = !bk.archive.length;
+    byId("simlab-book-note").textContent = book === "open"
+      ? "Baskets open now. Exit a whole basket or one leg, change its SL and target, or add a GTT exit."
+      : book === "closed" ? "Baskets closed today. Undo brings an exit back; tomorrow they move to the Archive."
+      : "Baskets closed on earlier days. Clear current baskets never touches these.";
+    renderArchivePanel(arc, bk.archive, book);
+
+    // The P and L is today's book: open baskets and those closed today. The archive keeps its own total.
     const act = arc ? { total: arc.active_total_pnl, open: arc.active_open_pnl, realized: arc.active_realized_pnl }
       : { total: s.total_pnl, open: s.open_pnl, realized: s.realized_pnl };
-    byId("simlab-book-tabs").querySelectorAll("[data-book]").forEach((b) => {
-      b.setAttribute("aria-selected", String(b.dataset.book === book));
-      if (b.dataset.book === "archive") b.textContent = archivedPos.length ? `Archive (${archivedPos.length})` : "Archive";
-    });
-    renderArchivePanel(arc, archivedPos, book);
-
-    byId("simlab-exit-all").disabled = !s.has_open;
-    byId("simlab-undo").disabled = !s.can_undo;
-    byId("simlab-undo-all").disabled = !s.has_exited;
-    byId("simlab-clear").disabled = !s.positions.length;
-
-    const pnlTile = (label, val, sub) => {
-      const t = tile(label, (val >= 0 ? "+" : "−") + "₹" + num(Math.abs(val)), sub);
-      t.classList.add(val >= 0 ? "tile-pos" : "tile-neg");
-      return t;
-    };
-    const fmtInr = (val) => `${val >= 0 ? "+" : "−"}₹${num(Math.abs(val), 2)}`;
+    const current = bk.open.concat(bk.closed);
     const hero = byId("simlab-pnl-hero");
-    if (!activePos.length) {
+    if (!current.length) {
       hero.hidden = true;
       hero.replaceChildren();
     } else {
       hero.hidden = false;
       hero.className = "pnl-hero " + (act.total >= 0 ? "profit" : "loss");
-      const entryNotional = activePos.reduce((acc, p) => acc + p.legs.reduce((a, l) => a + Math.abs(l.entry * l.qty), 0), 0);
+      const entryNotional = current.reduce((acc, p) => acc + p.legs.reduce((a, l) => a + Math.abs(l.entry * l.qty), 0), 0);
       const retPct = entryNotional > 0 ? (act.total / entryNotional) * 100 : 0;
       const mainDiv = div("pnl-hero-main");
-      mainDiv.append(
-        div("pnl-hero-label", isLive ? "Total P and L (Live simulation)" : "Total P and L (What-if simulation)"),
-        div("pnl-hero-val", `${fmtInr(act.total)} (${signed(retPct, 2)}%)`),
-      );
+      mainDiv.append(div("pnl-hero-label", "Today's P and L"), div("pnl-hero-val", `${fmtInr(act.total)} (${signed(retPct, 2)}%)`));
       const subDiv = div("pnl-hero-sub");
       const mkItem = (lbl, val, cls) => {
         const it = div("pnl-hero-item");
@@ -4063,165 +4091,271 @@
       };
       const roiTxt = s.margin_required > 0 ? ` (${signed((act.total / s.margin_required) * 100, 2)}%)` : "";
       subDiv.append(
+        mkItem("Open", fmtInr(act.open), act.open >= 0 ? "gd-pos" : "gd-neg"),
+        mkItem("Booked today", fmtInr(act.realized), act.realized >= 0 ? "gd-pos" : "gd-neg"),
         mkItem("Est. margin", `₹${num(s.margin_required)}${roiTxt}`),
-        mkItem("Open P and L", fmtInr(act.open), act.open >= 0 ? "gd-pos" : "gd-neg"),
-        mkItem(arc ? "Realized today" : "Realized P and L", fmtInr(act.realized), act.realized >= 0 ? "gd-pos" : "gd-neg"),
-        mkItem("Entry premium value", `₹${num(entryNotional)}`),
-        mkItem(isLive ? `Live ${IXL}` : `Simulated ${IXL}`, `${num(s.sim_spot, 2)} (${signed(s.spot_change_pct, 2)}%)`),
+        mkItem("Baskets", `${bk.open.length} open · ${bk.closed.length} closed today`),
       );
       hero.replaceChildren(mainDiv, subDiv);
     }
-
     const g = s.net_greeks || {};
     byId("simlab-tiles").replaceChildren(
       tile(isLive ? `Live ${IXL}` : `Simulated ${IXL}`, num(s.sim_spot, 2), `${signed(s.spot_change, 2)} pts (${signed(s.spot_change_pct, 2)}%) from entry`),
-      pnlTile("Total P and L", act.total, `Open ${signed(act.open)} · Realized ${signed(act.realized)}` + (arc && arc.count ? " · archive apart" : "")),
-      pnlTile("Open P and L", act.open, s.has_open ? (isLive ? "live broker mark" : "Black-76 what-if mark") : "no open legs"),
-      pnlTile(arc ? "Realized today" : "Realized P and L", act.realized, s.has_exited ? "locked in from exits" : "no exits yet"),
-      tile("Net Delta", signed(g.delta, 1), `Gamma ${num(g.gamma, 4)}`),
-      tile("Theta / day", signed(g.theta), `Vega ${signed(g.vega)}`),
+      tile("Net delta", signed(g.delta, 1), `Gamma ${num(g.gamma, 4)}`),
+      tile("Theta a day", signed(g.theta), `Vega ${signed(g.vega)}`),
     );
 
-    const posBox = byId("simlab-positions");
-    // Not redrawn while you change a position's SL or target: a redraw in between lost the press of Update.
+    const posBox = posBoxEl;
+    // Not redrawn while you type a basket's SL or target: a redraw in between lost the press of Save.
     const ae = document.activeElement;
-    const editingLevel = ae && posBox.contains(ae) && (ae.tagName === "INPUT" || !!ae.closest(".simlab-levels"));
-    // A live tick while a leg table is being scrolled sideways waits until the scrolling stops (a rebuilt table
-    // would jump back to the left); a click's own result always draws at once.
+    const editingLevel = ae && posBox.contains(ae) && ae.tagName === "INPUT";
+    // A live tick while a leg table is being scrolled sideways waits until the scrolling stops.
     const scrolling = opts && opts.tick && Date.now() - simlabScrollAt < SIMLAB_SCROLL_QUIET_MS;
     if (scrolling) {
       clearTimeout(simlabScrollTimer);
       simlabScrollTimer = setTimeout(() => { if (ui.mode === "simlab" && ui.simlab) renderSimlab(ui.simlab, { tick: true }); },
         SIMLAB_SCROLL_QUIET_MS);
     }
-    if (!editingLevel && !scrolling) {
-      const scrollKept = {};   // each position's leg table keeps its sideways scroll across the rebuild
-      posBox.querySelectorAll(".table-wrap[data-trade]").forEach((w) => { scrollKept[w.dataset.trade] = w.scrollLeft; });
-      posBox.replaceChildren();
-      const shown = book === "archive" ? archivedPos : activePos;
-      if (book === "archive" && !shown.length) {
-        posBox.append(div("note", "Nothing archived yet. Positions you exit move here once their day is over."));
-      } else if (!shown.length && s.positions.length) {
-        posBox.append(div("note", "No open positions and nothing closed today. Earlier days are in the Archive tab."));
-      } else if (!s.positions.length) {
-        posBox.append(div("note", "No positions in Simulation yet. Build a strategy or click any LTP on Live or Practice market, add it to the Order Basket, and click Execute in Simulation."));
-      } else {
-        for (const p of shown) {
-          const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss") + (p.archived ? " pos-archived" : ""));
-          card.id = "simlab-pos-" + p.trade_id;
-          const head = div("simlab-pos-head");
-          const title = div("simlab-pos-title");
-          title.append(
-            div("h2", `${p.trade_id} · ${p.title}`),
-            div("pnl-pill " + (p.total_pnl >= 0 ? "pos" : "neg"), fmtInr(p.total_pnl)),
-            div("muted", (p.archived && p.archived_on ? `Closed ${p.archived_on} · ` : "") + `Entry spot ${num(p.spot_at_entry, 2)} · Margin ₹${num(p.margin_required)} · Max profit ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"} · Max loss ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"} · Peak ${signed(p.peak_gd)}`),
-          );
-          const actions = div("simlab-pos-actions");
-          const anyOpen = p.legs.some((l) => l.status === "open");
-          const anyExited = p.legs.some((l) => l.status === "exited");
-          if (anyOpen) {
-            actions.append(button("Exit position", () => simlabCall({ action: "exit_position", trade_id: p.trade_id }), "quiet row-btn"));
-            actions.append(button("GTT exit", () => prefillExitGtt(p.trade_id), "quiet row-btn"));
-          }
-          if (anyExited && !p.archived) {
-            actions.append(button("Reopen exited", () => simlabCall({ action: "reopen_position", trade_id: p.trade_id }), "quiet row-btn"));
-          }
-          actions.append(button("Remove", () => {
-            const ask = anyOpen
-              ? `Remove ${p.trade_id} (${p.title})? It is still open: it is deleted without an exit, its P and L is not kept, and Undo cannot bring it back.`
-              : `Remove ${p.trade_id} (${p.title}) from the list? Undo cannot bring it back.`;
-            if (window.confirm(ask)) simlabCall({ action: "remove_position", trade_id: p.trade_id });
-          }, "quiet row-btn danger"));
-          head.append(title, actions);
-          card.append(head);
-
-          const levelsBar = div("simlab-levels");
-          const draft = simLevelDraft[p.trade_id] || {};
-          const slIn = numberInput({ step: 100 }, draft.sl !== undefined ? draft.sl : p.sl_gd,
-            (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).sl = v; });
-          const tgtIn = numberInput({ step: 100, min: 1 }, draft.tgt !== undefined ? draft.tgt : p.target_gd,
-            (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).tgt = v; });
-          const trailChk = document.createElement("input");
-          trailChk.type = "checkbox";
-          trailChk.checked = !!p.trailing_sl;
-          trailChk.addEventListener("change", () => (trailChk.blur(), simlabCall({
-            action: "set_levels",
-            trade_id: p.trade_id,
-            trailing_sl: trailChk.checked,
-          })));
-          const slLab = document.createElement("label");
-          slLab.append("SL (P and L, ₹) ", slIn);
-          const tgtLab = document.createElement("label");
-          tgtLab.append("Target ", tgtIn);
-          const trailLab = document.createElement("label");
-          trailLab.append(trailChk, "Auto-trail SL");
-          const applyBtn = button("Update SL/Target", async () => {
-            let sl = Number(slIn.value);
-            const tgt = Number(tgtIn.value);
-            if (slIn.value.trim() === "" || !Number.isFinite(sl)) { setNotice("Type the SL first: the P and L at which the trade closes, e.g. -1500."); return; }
-            // The SL here is the trade's P and L: a loss is negative. A positive SL above the P and L now would close
-            // the trade at once (the order gateway takes 1500 as a loss of 1500).
-            if (sl > 0 && sl > (p.total_pnl || 0)) {
-              const ok = window.confirm(`An SL of +${num(sl)} is above this trade's P and L now (${signed(p.total_pnl)}), so the trade would close at once.\n\nOK: use −${num(sl)} (close at a loss of ${num(sl)}).\nCancel: change nothing.`);
-              if (!ok) return;
-              sl = -sl;
-            }
-            if (document.activeElement) document.activeElement.blur();   // the positions update again once applied
-            try {
-              await simlabCall({ action: "set_levels", trade_id: p.trade_id, sl_gd: sl, target_gd: tgt, trailing_sl: trailChk.checked });
-              delete simLevelDraft[p.trade_id];
-              setNotice(`${p.trade_id}: SL ${signed(sl)}, target ${signed(tgt)}.` + (trailChk.checked ? " The SL trails up from here as the trade gains." : ""));
-            } catch (e) { /* simlabCall showed the error */ }
-          }, "quiet row-btn");
-          const tagCls = p.auto_exit_armed === false ? "simlab-level-tag"
-            : p.level_status === "sl_hit" ? "simlab-level-tag hit-sl"
-            : p.level_status === "target_hit" ? "simlab-level-tag hit-target"
-            : "simlab-level-tag";
-          const tagText = p.auto_exit_armed === false ? `Paused: ${p.sl_note || "update SL/Target to re-arm"}`
-            : p.level_status === "sl_hit" ? `SL HIT (${p.sl_note || ""})`
-            : p.level_status === "target_hit" ? `TARGET HIT (${p.sl_note || ""})`
-            : (p.sl_note ? `SL: ${p.sl_note}` : "");
-          levelsBar.append(slLab, tgtLab, trailLab, applyBtn, div(tagCls, tagText));
-          card.append(levelsBar);
-
-          const wrap = div("table-wrap");
-          const tbl = document.createElement("table");
-          tbl.className = "num";
-          const hr = tbl.createTHead().insertRow();
-          [["Action", "text"], ["Contract", "text"], ["Lots (Qty)"], ["Entry"], [isLive ? "Live Mark" : "Sim Mark"], ["IV %"], ["P and L"], ["Status", "text"], ["", "text"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
-          const tb = tbl.createTBody();
-          for (const l of p.legs) {
-            const tr = tb.insertRow();
-            if (l.status === "exited") tr.className = "leg-exited";
-            addTd(tr, l.action, l.action === "BUY" ? "text act-buy" : "text act-sell");
-            addTd(tr, `${l.expiry} · ${num(l.strike)} ${l.option_type}`, "text");
-            addTd(tr, `${l.units} (${l.qty})`);
-            addTd(tr, num(l.entry, 2));
-            addTd(tr, num(l.mark, 2));
-            addTd(tr, ivPct(l.iv));
-            addTd(tr, signed(l.pnl), l.pnl >= 0 ? "gd-pos" : "gd-neg");
-            addTd(tr, l.status === "open" ? "OPEN" : `EXITED @ ${num(l.exit_price, 2)} (spot ${num(l.exit_spot, 0)})`,
-              l.status === "open" ? "text status-open" : "text");
-            const btnTd = tr.insertCell();
-            if (l.status === "open") {
-              btnTd.append(button("Exit", () => simlabCall({ action: "exit_leg", trade_id: p.trade_id, leg_id: l.leg_id }), "quiet row-btn"));
-            } else {
-              btnTd.append(button("Undo exit", () => simlabCall({ action: "reopen_leg", trade_id: p.trade_id, leg_id: l.leg_id }), "quiet row-btn"));
-            }
-          }
-          wrap.append(tbl);
-          wrap.dataset.trade = p.trade_id;
-          card.append(wrap);
-          posBox.append(card);
-          if (scrollKept[p.trade_id]) wrap.scrollLeft = scrollKept[p.trade_id];
-        }
-      }
-    }
+    if (!scrolling) drawBaskets(s, book, bk, isLive, editingLevel);
     renderGttSection(s);
     renderExitGtts(s);
     drawCurvePick(s);
     drawSimlabChart(s);
   }
+
+  // What makes a basket card change shape. With the same shape a tick only updates the numbers in place, so the
+  // card's buttons stay the same buttons and a press always lands.
+  function basketShape(p, isLive) {
+    return [p.trade_id, p.archived, isLive, p.trailing_sl, p.auto_exit_armed, p.level_status, p.legs.map((l) => l.leg_id + l.status).join(",")].join("|");
+  }
+
+  function drawBaskets(s, book, bk, isLive, editingLevel) {
+    const posBox = posBoxEl;
+    const shown = bk[book];
+    const shapes = shown.map((p) => basketShape(p, isLive)).join("/");
+    const sameShape = posBox.dataset.book === book && posBox.dataset.shapes === shapes && shown.length;
+    if (sameShape || (editingLevel && shown.length)) {
+      for (const p of shown) {
+        const card = byId("simlab-pos-" + p.trade_id);
+        if (card) updateBasketCard(card, p);
+      }
+      return;
+    }
+    const scrollKept = {};   // each basket's leg table keeps its sideways scroll across the rebuild
+    posBox.querySelectorAll(".table-wrap[data-trade]").forEach((w) => { scrollKept[w.dataset.trade] = w.scrollLeft; });
+    posBox.replaceChildren();
+    posBox.dataset.book = book;
+    posBox.dataset.shapes = shapes;
+    if (!shown.length) {
+      const empty = book === "open"
+        ? (s.positions || []).length ? "No open baskets." : "No baskets yet. Build a strategy or click an option price, add it to the order basket and press Execute in Simulation."
+        : book === "closed" ? "Nothing closed today." : "Nothing archived yet. Baskets you close move here the next day.";
+      posBox.append(div("note sl-empty", empty));
+      return;
+    }
+    for (const p of shown) {
+      const card = basketCard(p, isLive);
+      posBox.append(card);
+      const wrap = card.querySelector(".table-wrap[data-trade]");
+      if (wrap && scrollKept[p.trade_id]) wrap.scrollLeft = scrollKept[p.trade_id];
+    }
+  }
+
+  function basketInfo(p) {
+    return (p.archived && p.archived_on ? `Closed ${p.archived_on} · ` : "")
+      + `Opened ${stamp(p.opened_at)} · Entry ${IXL} ${num(p.spot_at_entry, 2)} · Margin ₹${num(p.margin_required)} · `
+      + `Max profit ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"} · Max loss ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"}`;
+  }
+
+  function levelTag(p) {
+    if (p.auto_exit_armed === false) return ["simlab-level-tag", `Auto-exit paused: ${p.sl_note || "save the SL and target to turn it back on"}`];
+    if (p.level_status === "sl_hit") return ["simlab-level-tag hit-sl", `SL hit ${p.sl_note ? "(" + p.sl_note + ")" : ""}`];
+    if (p.level_status === "target_hit") return ["simlab-level-tag hit-target", `Target hit ${p.sl_note ? "(" + p.sl_note + ")" : ""}`];
+    return ["simlab-level-tag", p.sl_note ? `SL: ${p.sl_note}` : ""];
+  }
+
+  function basketCard(p, isLive) {
+    const open = simIsOpen(p);
+    const anyExited = p.legs.some((l) => l.status === "exited");
+    const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss") + (p.archived ? " pos-archived" : ""));
+    card.id = "simlab-pos-" + p.trade_id;
+    const head = div("simlab-pos-head");
+    const title = div("simlab-pos-title");
+    const name = div("sl-name");
+    name.append(Object.assign(document.createElement("span"), { className: "sl-id", textContent: p.trade_id }),
+      Object.assign(document.createElement("b"), { textContent: p.title }));
+    const pill = div("pnl-pill " + (p.total_pnl >= 0 ? "pos" : "neg"), fmtInr(p.total_pnl));
+    pill.dataset.f = "pnl";
+    const st = div("sl-status " + (open ? "is-open" : "is-closed"), open ? (anyExited ? "Part open" : "Open") : "Closed");
+    title.append(name, st, pill);
+    const actions = div("simlab-pos-actions");
+    const act = (text, a, cls, title) => {
+      const b = button(text, () => {}, cls || "quiet row-btn", title);
+      b.dataset.act = a;
+      b.dataset.trade = p.trade_id;
+      return b;
+    };
+    if (open) {
+      actions.append(act("Exit basket", "exit_position"), act("GTT exit", "gtt_exit"));
+    }
+    if (anyExited && !p.archived) actions.append(act(open ? "Reopen exited legs" : "Reopen basket", "reopen_position"));
+    actions.append(act("Remove", "remove_position", "quiet row-btn danger", `Remove ${p.trade_id}`));
+    head.append(title, actions);
+    const info = div("muted sl-info", basketInfo(p));
+    info.dataset.f = "info";
+    card.append(head, info);
+
+    if (open) {
+      const levelsBar = div("simlab-levels");
+      const draft = simLevelDraft[p.trade_id] || {};
+      const slIn = numberInput({ step: 100, aria: `${p.trade_id} SL` }, draft.sl !== undefined ? draft.sl : p.sl_gd,
+        (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).sl = v; });
+      slIn.dataset.f = "sl";
+      const tgtIn = numberInput({ step: 100, min: 1, aria: `${p.trade_id} target` }, draft.tgt !== undefined ? draft.tgt : p.target_gd,
+        (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).tgt = v; });
+      tgtIn.dataset.f = "tgt";
+      const trailChk = document.createElement("input");
+      trailChk.type = "checkbox";
+      trailChk.checked = !!p.trailing_sl;
+      trailChk.dataset.act = "trail";
+      trailChk.dataset.trade = p.trade_id;
+      const slLab = document.createElement("label");
+      slLab.append("SL (P and L ₹) ", slIn);
+      const tgtLab = document.createElement("label");
+      tgtLab.append("Target ₹ ", tgtIn);
+      const trailLab = document.createElement("label");
+      trailLab.append(trailChk, " Trail SL");
+      const [cls, text] = levelTag(p);
+      const tag = div(cls, text);
+      tag.dataset.f = "tag";
+      levelsBar.append(slLab, tgtLab, trailLab, act("Save SL / target", "save_levels"), tag);
+      card.append(levelsBar);
+    }
+
+    const wrap = div("table-wrap");
+    const tbl = document.createElement("table");
+    tbl.className = "num";
+    const hr = tbl.createTHead().insertRow();
+    [["Action", "text"], ["Contract", "text"], ["Lots (Qty)"], ["Entry"], [p.archived || !open ? "Exit" : isLive ? "Live" : "Sim price"], ["IV %"], ["P and L"], ["Status", "text"], ["", "text"]]
+      .forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+    const tb = tbl.createTBody();
+    for (const l of p.legs) {
+      const tr = tb.insertRow();
+      tr.dataset.leg = l.leg_id;
+      if (l.status === "exited") tr.className = "leg-exited";
+      addTd(tr, l.action, l.action === "BUY" ? "text act-buy" : "text act-sell");
+      addTd(tr, `${l.expiry} · ${num(l.strike)} ${l.option_type}`, "text");
+      addTd(tr, `${l.units} (${l.qty})`);
+      addTd(tr, num(l.entry, 2));
+      addTd(tr, num(l.status === "open" ? l.mark : l.exit_price, 2)).dataset.f = "mark";
+      addTd(tr, ivPct(l.iv)).dataset.f = "iv";
+      addTd(tr, signed(l.pnl), l.pnl >= 0 ? "gd-pos" : "gd-neg").dataset.f = "lpnl";
+      addTd(tr, l.status === "open" ? "Open" : `Exited (${IXL} ${num(l.exit_spot, 0)})`, l.status === "open" ? "text status-open" : "text");
+      const btnTd = tr.insertCell();
+      if (p.archived) continue;
+      if (l.status === "open") {
+        if (p.legs.length > 1) {
+          const b = act("Exit leg", "exit_leg");
+          b.dataset.leg = l.leg_id;
+          btnTd.append(b);
+        }
+      } else {
+        const b = act("Undo exit", "reopen_leg");
+        b.dataset.leg = l.leg_id;
+        btnTd.append(b);
+      }
+    }
+    wrap.append(tbl);
+    wrap.dataset.trade = p.trade_id;
+    card.append(wrap);
+    return card;
+  }
+
+  // A tick on a card of the same shape: the numbers change, the buttons stay.
+  function updateBasketCard(card, p) {
+    card.classList.toggle("pos-profit", p.total_pnl >= 0);
+    card.classList.toggle("pos-loss", p.total_pnl < 0);
+    const set = (f, text, cls) => {
+      const el = card.querySelector(`[data-f="${f}"]`);
+      if (!el) return;
+      el.textContent = text;
+      if (cls !== undefined) el.className = cls;
+    };
+    set("pnl", fmtInr(p.total_pnl), "pnl-pill " + (p.total_pnl >= 0 ? "pos" : "neg"));
+    set("info", basketInfo(p));
+    const [cls, text] = levelTag(p);
+    set("tag", text, cls);
+    const draft = simLevelDraft[p.trade_id] || {};
+    for (const [f, val, key] of [["sl", p.sl_gd, "sl"], ["tgt", p.target_gd, "tgt"]]) {
+      const inp = card.querySelector(`input[data-f="${f}"]`);
+      if (inp && document.activeElement !== inp && draft[key] === undefined && isNum(val)) inp.value = String(Math.round(val * 100) / 100);
+    }
+    for (const l of p.legs) {
+      const tr = card.querySelector(`tr[data-leg="${l.leg_id}"]`);
+      if (!tr) continue;
+      const cell = (f) => tr.querySelector(`[data-f="${f}"]`);
+      if (cell("mark")) cell("mark").textContent = num(l.status === "open" ? l.mark : l.exit_price, 2);
+      if (cell("iv")) cell("iv").textContent = ivPct(l.iv);
+      const lp = cell("lpnl");
+      if (lp) { lp.textContent = signed(l.pnl); lp.className = l.pnl >= 0 ? "gd-pos" : "gd-neg"; }
+    }
+  }
+
+  // Every button and box on a basket card answers here, by what it is for and whose it is, so a card redrawn by a
+  // tick never leaves a press without an answer.
+  async function basketAction(el) {
+    const tid = el.dataset.trade;
+    const p = ((ui.simlab && ui.simlab.positions) || []).find((x) => x.trade_id === tid);
+    const a = el.dataset.act;
+    try {
+      if (a === "exit_position") await simlabCall({ action: "exit_position", trade_id: tid });
+      else if (a === "exit_leg") await simlabCall({ action: "exit_leg", trade_id: tid, leg_id: el.dataset.leg });
+      else if (a === "reopen_leg") await simlabCall({ action: "reopen_leg", trade_id: tid, leg_id: el.dataset.leg });
+      else if (a === "reopen_position") await simlabCall({ action: "reopen_position", trade_id: tid });
+      else if (a === "gtt_exit") prefillExitGtt(tid);
+      else if (a === "trail") await simlabCall({ action: "set_levels", trade_id: tid, trailing_sl: el.checked });
+      else if (a === "remove_position") {
+        if (!p) return;
+        const ask = simIsOpen(p)
+          ? `Remove ${p.trade_id} (${p.title})? It is still open: it is deleted without an exit, its P and L is not kept, and Undo cannot bring it back.`
+          : `Remove ${p.trade_id} (${p.title}) from the list? Undo cannot bring it back.`;
+        if (window.confirm(ask)) await simlabCall({ action: "remove_position", trade_id: tid });
+      } else if (a === "save_levels") {
+        const card = el.closest(".simlab-pos");
+        const slIn = card.querySelector('input[data-f="sl"]');
+        const tgtIn = card.querySelector('input[data-f="tgt"]');
+        const trail = card.querySelector('input[data-act="trail"]');
+        let sl = Number(slIn.value);
+        const tgt = Number(tgtIn.value);
+        if (slIn.value.trim() === "" || !Number.isFinite(sl)) { setNotice("Type the SL first: the basket's P and L at which it closes, e.g. -1500."); return; }
+        if (tgtIn.value.trim() === "" || !Number.isFinite(tgt)) { setNotice("Type the target first: the basket's P and L at which it closes, e.g. 3000."); return; }
+        // The SL is the basket's P and L: a loss is negative. A positive SL above the P and L now would close it at once.
+        if (p && sl > 0 && sl > (p.total_pnl || 0)) {
+          const ok = window.confirm(`An SL of +${num(sl)} is above this basket's P and L now (${signed(p.total_pnl)}), so it would close at once.\n\nOK: use −${num(sl)} (close at a loss of ${num(sl)}).\nCancel: change nothing.`);
+          if (!ok) return;
+          sl = -sl;
+        }
+        if (document.activeElement) document.activeElement.blur();
+        await simlabCall({ action: "set_levels", trade_id: tid, sl_gd: sl, target_gd: tgt, trailing_sl: !!(trail && trail.checked) });
+        delete simLevelDraft[tid];
+        setNotice(`${tid}: SL ${signed(sl)}, target ${signed(tgt)}.` + (trail && trail.checked ? " The SL trails up as the basket gains." : ""));
+      }
+    } catch (e) { /* simlabCall showed the error */ }
+  }
+  posBoxEl.addEventListener("click", (e) => {
+    const el = e.target.closest("button[data-act]");
+    if (el && posBoxEl.contains(el) && !el.disabled) basketAction(el);
+  });
+  posBoxEl.addEventListener("change", (e) => {
+    const el = e.target.closest('input[data-act="trail"]');
+    if (el) { el.blur(); basketAction(el); }
+  });
+  posBoxEl.addEventListener("keydown", (e) => {
+    // Enter in an SL or target box saves both
+    if (e.key !== "Enter" || !e.target.matches('input[data-f="sl"], input[data-f="tgt"]')) return;
+    const save = e.target.closest(".simlab-pos").querySelector('button[data-act="save_levels"]');
+    if (save) basketAction(save);
+  });
 
   byId("simlab-book-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-book]");
@@ -4232,13 +4366,13 @@
 
   function renderArchivePanel(arc, archivedPos, book) {
     const box = byId("simlab-archive-panel");
-    box.hidden = book !== "archive";
+    box.hidden = book !== "archive" || !archivedPos.length;
     if (box.hidden) return;
     box.replaceChildren();
     const total = arc ? arc.realized_pnl : archivedPos.reduce((a, p) => a + (p.total_pnl || 0), 0);
     const head = div("archive-head");
-    const big = div("archive-total " + (total >= 0 ? "gd-pos" : "gd-neg"), `${total >= 0 ? "+" : "−"}₹${num(Math.abs(total), 2)}`);
-    head.append(div("muted", `Archived P&L · ${archivedPos.length} position${archivedPos.length === 1 ? "" : "s"} from earlier days`), big);
+    const big = div("archive-total " + (total >= 0 ? "gd-pos" : "gd-neg"), fmtInr(total));
+    head.append(div("muted", `Archive P and L · ${archivedPos.length} basket${archivedPos.length === 1 ? "" : "s"} from earlier days`), big);
     box.append(head);
     const days = (arc && arc.days) || [];
     if (days.length) {
@@ -4246,7 +4380,7 @@
       const t = document.createElement("table");
       t.className = "num";
       const hr = t.createTHead().insertRow();
-      [["Day", "text"], ["Positions"], ["P and L"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
+      [["Day", "text"], ["Baskets"], ["P and L"]].forEach((h) => addTh(hr, h[0], 0, h[1] || ""));
       const tb = t.createTBody();
       for (const d of days) {
         const tr = tb.insertRow();
@@ -4654,13 +4788,15 @@
     const next = Math.max(100, cur + Number(btn.dataset.nudge));
     simlabCall({ action: "set_market", spot: next });
   }));
-  byId("simlab-live-market").addEventListener("change", async () => {
-    const chk = byId("simlab-live-market");
+  byId("simlab-price-mode").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-price]");
+    if (!b) return;
+    const want = b.dataset.price === "live";
+    if (ui.simlab && !!ui.simlab.live_mode === want) return;
     try {
       setNotice("");
-      await simlabCall({ action: "set_live_mode", live_mode: chk.checked });
+      await simlabCall({ action: "set_live_mode", live_mode: want });
     } catch (err) {
-      chk.checked = !chk.checked;
       setNotice(err.message);
     }
   });
@@ -4669,10 +4805,25 @@
   });
   byId("simlab-reset-market").addEventListener("click", () => simlabCall({ action: "reset_market" }));
   byId("simlab-reseed").addEventListener("click", () => simlabCall({ action: "seed", source_mode: ui.simlabPrevMode }));
-  byId("simlab-exit-all").addEventListener("click", () => simlabCall({ action: "exit_all" }));
-  byId("simlab-undo").addEventListener("click", () => simlabCall({ action: "undo_exit" }));
-  byId("simlab-undo-all").addEventListener("click", () => simlabCall({ action: "undo_all_exits" }));
-  byId("simlab-clear").addEventListener("click", () => simlabCall({ action: "clear" }));
+  const quietCall = (payload) => simlabCall(payload).catch(() => { /* simlabCall showed the error */ });
+  byId("simlab-exit-all").addEventListener("click", () => {
+    const n = ui.simlab ? simBuckets(ui.simlab).open.length : 0;
+    if (n && window.confirm(`Exit all ${n} open basket${n === 1 ? "" : "s"} at the current prices?`)) quietCall({ action: "exit_all" });
+  });
+  byId("simlab-undo").addEventListener("click", () => quietCall({ action: "undo_exit" }));
+  byId("simlab-undo-all").addEventListener("click", () => quietCall({ action: "undo_all_exits" }));
+  byId("simlab-clear").addEventListener("click", () => {
+    const bk = ui.simlab ? simBuckets(ui.simlab) : { open: [], closed: [] };
+    const ask = `Clear the current baskets: ${bk.open.length} open and ${bk.closed.length} closed today, and every pending GTT?`
+      + (bk.open.length ? " Open baskets are deleted without an exit." : "") + " The archive stays as it is.";
+    if (window.confirm(ask)) quietCall({ action: "clear" });
+  });
+  byId("simlab-clear-archive").addEventListener("click", () => {
+    const n = ui.simlab ? simBuckets(ui.simlab).archive.length : 0;
+    if (n && window.confirm(`Delete the archive: ${n} basket${n === 1 ? "" : "s"} closed on earlier days? This cannot be undone. Today's baskets stay.`)) {
+      quietCall({ action: "clear_archive" });
+    }
+  });
 
   // ------------------------------------------------------------------ Groww Order Execution & Portfolio
 

@@ -683,10 +683,7 @@ impl DeskState {
                 return;
             }
         };
-        let rules = self.day_rules_now();
         let mut g = self.inner.lock();
-        g.simlab.day_rules = rules;
-        g.simlab.day_rules_overnight = false;
         g.simlab_last_error.clear();
         if let Some(f) = g.live_feed.clone() {
             watch_simlab_open_legs(&g, &*f);

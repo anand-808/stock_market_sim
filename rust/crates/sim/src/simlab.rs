@@ -1752,11 +1752,15 @@ impl SimulationSession {
     }
 
     fn undo_exit_inner(&mut self) -> usize {
+        let archived: Vec<bool> = self.positions.iter().map(|p| self.is_archived(p)).collect();
         while let Some(batch) = self.undo_stack.pop() {
             let mut restored = 0;
             let mut affected: Vec<usize> = vec![];
             for (leg_id, snap) in &batch {
                 let Some((pi, li)) = self.locate_leg(leg_id) else { continue };
+                if archived[pi] {
+                    continue;
+                }
                 let leg = &mut self.positions[pi].legs[li];
                 if leg.status == LegStatus::Exited {
                     leg.restore(snap);
@@ -1779,6 +1783,7 @@ impl SimulationSession {
             .positions
             .iter()
             .enumerate()
+            .filter(|(pi, _)| !archived[*pi])
             .flat_map(|(pi, p)| p.legs.iter().enumerate().filter(|(_, l)| l.status == LegStatus::Exited).map(move |(li, _)| (pi, li)))
             .collect();
         if exited.is_empty() {
@@ -1814,7 +1819,12 @@ impl SimulationSession {
     fn undo_all_exits_inner(&mut self) -> usize {
         let mut count = 0;
         let mut affected: Vec<usize> = vec![];
+        // the archive (baskets closed on an earlier day) is history: Undo never reopens it
+        let archived: Vec<bool> = self.positions.iter().map(|p| self.is_archived(p)).collect();
         for (pi, pos) in self.positions.iter_mut().enumerate() {
+            if archived[pi] {
+                continue;
+            }
             let mut pos_restored = 0;
             for leg in pos.legs.iter_mut() {
                 if leg.status == LegStatus::Exited {
@@ -1851,12 +1861,42 @@ impl SimulationSession {
         Ok(pos)
     }
 
+    /// Whether a position sits in the archive: every leg closed, the last one on a day before today.
+    pub fn is_archived(&self, pos: &SimPosition) -> bool {
+        let today = self.now().date_naive();
+        matches!(self.closed_on(pos), Some(d) if d < today)
+    }
+
+    /// Clear the current book: the open baskets and those closed today, every GTT entry and exit, the undo history
+    /// and today's trades on other instruments. The archive (baskets closed on an earlier day) stays.
     pub fn clear(&mut self) {
-        self.positions.clear();
+        let keep: Vec<bool> = self.positions.iter().map(|p| self.is_archived(p)).collect();
+        let mut it = keep.into_iter();
+        self.positions.retain(|_| it.next().unwrap_or(false));
         self.gtts.clear();
         self.exit_gtts.clear();
         self.undo_stack.clear();
-        self.outrights.clear();
+        let today = self.now().date_naive();
+        let cfg = self.cfg.clone();
+        self.outrights.retain(|o| o.status != "open" && matches!(o.closed_at, Some(t) if localize(t, &cfg).date_naive() < today));
+        self.guarded.retain(|id, _| self.positions.iter().any(|p| &p.trade_id == id));
+    }
+
+    /// Delete the archive: every basket closed on an earlier day. The current book is left as it is.
+    pub fn clear_archive(&mut self) -> usize {
+        let keep: Vec<bool> = self.positions.iter().map(|p| !self.is_archived(p)).collect();
+        let before = self.positions.len();
+        let mut it = keep.into_iter();
+        self.positions.retain(|_| it.next().unwrap_or(true));
+        let ids: Vec<String> = self.positions.iter().flat_map(|p| p.legs.iter().map(|l| l.leg_id.clone())).collect();
+        let stack = std::mem::take(&mut self.undo_stack);
+        self.undo_stack = stack
+            .into_iter()
+            .map(|batch| batch.into_iter().filter(|(id, _)| ids.contains(id)).collect::<Vec<_>>())
+            .filter(|b| !b.is_empty())
+            .collect();
+        self.guarded.retain(|id, _| self.positions.iter().any(|p| &p.trade_id == id));
+        before - self.positions.len()
     }
 
     /// The lab's view for the page.
@@ -2000,7 +2040,10 @@ impl SimulationSession {
             }
         }
 
-        let has_exited = self.positions.iter().any(|p| p.legs.iter().any(|l| l.status == LegStatus::Exited));
+        // Undo and the counts work on the current book: the archive is history
+        let has_exited = self.positions.iter().any(|p| !self.is_archived(p) && p.legs.iter().any(|l| l.status == LegStatus::Exited));
+        let open_count = self.positions.iter().filter(|p| p.is_open()).count();
+        let closed_today_count = self.positions.iter().filter(|p| !p.is_open() && !self.is_archived(p)).count();
         let mut max_days = 10.0;
         if !self.positions.is_empty() {
             if let Some(base) = &self.base_frame {
@@ -2073,7 +2116,7 @@ impl SimulationSession {
         );
         m.insert("positions".into(), Value::Array(pos_views));
         m.insert("gtts".into(), Value::Array(gtts));
-        m.insert("can_undo".into(), json!(!self.undo_stack.is_empty() || has_exited));
+        m.insert("can_undo".into(), json!(has_exited));
         m.insert("has_open".into(), json!(!open_legs.is_empty()));
         m.insert("has_exited".into(), json!(has_exited));
         m.insert(
@@ -2098,6 +2141,10 @@ impl SimulationSession {
             json!({
                 "today": dcore::clock::date_iso(today),
                 "count": archived_n,
+                // the current book's baskets (the archive's are `count`): open now, closed today, both
+                "open_count": open_count,
+                "closed_today_count": closed_today_count,
+                "active_count": open_count + closed_today_count,
                 "realized_pnl": fnum(py_round(archived_gd, 2)),
                 "active_open_pnl": fnum(active_open_gd),
                 "active_realized_pnl": fnum(active_real_gd),

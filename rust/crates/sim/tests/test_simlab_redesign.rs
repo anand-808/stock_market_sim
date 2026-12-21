@@ -275,3 +275,49 @@ fn a_stop_the_trader_moves_back_down_after_the_trail_stays_where_they_put_it() {
     }
     assert_eq!(sl_of(&lab), 500.0);
 }
+
+#[test]
+fn clear_undo_and_counts_leave_the_archive_alone() {
+    let _s = SERIAL.lock();
+    let mut lab = lab();
+    let old = open(&mut lab, "Short straddle", &straddle());
+    lab.exit_position(&old).unwrap();
+
+    // the next day: one basket open, one closed today, yesterday's in the archive
+    set_clock(at(12, 1, 10, 0));
+    let live = open(&mut lab, "Long call", &long_call());
+    let today = open(&mut lab, "Short straddle 2", &straddle());
+    lab.exit_position(&today).unwrap();
+    let st = lab.state();
+    assert_eq!(st["archive"]["open_count"], 1);
+    assert_eq!(st["archive"]["closed_today_count"], 1);
+    assert_eq!(st["archive"]["active_count"], 2, "the archive is not counted");
+    assert_eq!(st["archive"]["count"], 1);
+
+    // Undo all exits reopens today's exit, never the archived basket
+    assert_eq!(lab.undo_all_exits(), 2);
+    let st = lab.state();
+    assert_eq!(position(&st, &old)["archived"], true);
+    assert_eq!(position(&st, &today)["status"], "open");
+    assert_eq!(st["has_exited"], false);
+    assert_eq!(st["can_undo"], false, "only archived exits are left, and Undo does not touch them");
+    assert_eq!(lab.undo_exit(), 0);
+    assert_eq!(position(&lab.state(), &old)["archived"], true);
+
+    // Clear empties the current book and keeps the archive
+    lab.clear();
+    let st = lab.state();
+    let ids: Vec<&str> = st["positions"].as_array().unwrap().iter().map(|p| p["trade_id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec![old.as_str()]);
+    assert!(!ids.contains(&live.as_str()));
+    assert_eq!(st["archive"]["active_count"], 0);
+    assert_eq!(st["archive"]["count"], 1);
+
+    // Clear archive deletes the archive on its own
+    let keep = open(&mut lab, "Long call again", &long_call());
+    assert_eq!(lab.clear_archive(), 1);
+    let st = lab.state();
+    let ids: Vec<&str> = st["positions"].as_array().unwrap().iter().map(|p| p["trade_id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec![keep.as_str()]);
+    assert_eq!(st["archive"]["count"], 0);
+}
