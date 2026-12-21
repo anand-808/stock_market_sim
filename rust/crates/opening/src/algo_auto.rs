@@ -1919,13 +1919,13 @@ impl AlgoAuto {
                         _ => 0,
                     };
                     if sessions < HISTORY_SESSIONS - 2 {
-                        problems.push(format!("only {sessions} of the last {HISTORY_SESSIONS} sessions of Nifty minutes loaded"));
+                        problems.push(format!("only {sessions} of the last {HISTORY_SESSIONS} sessions of {} minutes loaded", dcore::underlyings::active().label));
                     }
                     if daily.as_ref().map(|d| d.c.len() < 250).unwrap_or(true) {
                         problems.push("fewer than 250 daily bars: the daily rules cannot run".into());
                     }
                 }
-                Err(err) => problems.push(format!("Nifty minutes not loaded ({err})")),
+                Err(err) => problems.push(format!("{} minutes not loaded ({err})", dcore::underlyings::active().label)),
             }
         }
         match self.ensure_engine(&**state) {
