@@ -255,6 +255,8 @@ pub struct DeskState {
     pub(crate) chart_bars: Mutex<Option<Arc<ChartBars>>>,
     /// Stands in for the logged-in INDstocks feed's candles (Python's `state._history_feed = ...`; tests).
     pub history_feed_override: Mutex<Option<Arc<dyn store::history_days::BrokerGet + Send + Sync>>>,
+    /// The stock picker's daily candles and last picks (`stock_picks`).
+    pub(crate) stock_picks_cache: Mutex<Option<crate::stock_picks::PicksCache>>,
     /// The broker files as this desk last read or wrote them, to pick up a token entered on the other desk.
     pub(crate) broker_stamps: Mutex<crate::live::BrokerStamps>,
     pub(crate) me: Weak<DeskState>,
@@ -396,6 +398,7 @@ impl DeskState {
             session_path: Mutex::new(None),
             chart_bars: Mutex::new(None),
             history_feed_override: Mutex::new(None),
+            stock_picks_cache: Mutex::new(None),
             broker_stamps: Mutex::new(crate::live::BrokerStamps::default()),
             me: me.clone(),
         });

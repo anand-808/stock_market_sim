@@ -90,6 +90,12 @@ impl Desk for DeskState {
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
     }
+    fn stock_picks(&self, refresh: bool) -> DeskResult {
+        self.stock_picks_impl(refresh)
+    }
+    fn stock_picks_action(&self, req: &Value) -> DeskResult {
+        self.stock_picks_action_impl(req)
+    }
     fn portfolio_risk(&self) -> DeskResult {
         self.portfolio_risk_impl()
     }
