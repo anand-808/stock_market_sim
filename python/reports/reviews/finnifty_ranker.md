@@ -1,25 +1,25 @@
-# Strategy review: finnifty ranker (synthetic prices)
+# Strategy review: finnifty ranker (real prices)
 
-Reviewed 2026-12-20 16:46. **Fail: at least one check failed, so the result is blocked.**
+Reviewed 2026-12-20 23:46. **Fail: at least one check failed, so the result is blocked.**
 
-Checks: 4 fail, 12 missing
+Checks: 1 pass, 3 fail, 12 missing
 
 Acceptable fall: Rs 25,000 (stand-in: the desk's pause at a fall of 10% of the Rs 2.5 lakh capital).
 
-* walk-forward picks of the strategy ranker on synthetic prices, one new trade each day the gated model picks one, held to expiry (sales) or the next close (buys); each trade's result is its share of the capital tied up times Rs 2.5 lakh
+* walk-forward picks of the strategy ranker on real prices, one new trade each day the gated model picks one, held to expiry (sales) or the next close (buys); each trade's result is its share of the capital tied up times Rs 2.5 lakh
 * no shuffled-label, nearby-setting or seed runs were made for the ranker: those checks show as missing
 
 ## Overfitting
 
 | check | result | detail |
 |---|---|---|
-| Choices against trades | fail | 78 test trades (at least 100 needed); 153 trades per tuned setting (153 trades, 1 settings; at least 20). |
+| Choices against trades | pass | 236 test trades (at least 100 needed); 621 trades per tuned setting (621 trades, 1 settings; at least 20). |
 | Nearby settings | missing | Not checked: needs the results of the settings next to the chosen one (evidence.nearby). |
-| Chosen period against the later one | fail | 2022-01-03 to 2023-12-31 -Rs 10,944 a trade, 2024-01-01 to 2026-11-20 -Rs 11,794 (the chosen period lost). |
+| Chosen period against the later one | fail | 2021-01-11 to 2023-12-31 -Rs 231 a trade, 2024-01-01 to 2026-11-20 Rs 56 (the chosen period lost). |
 | Many tries against luck | missing | Not checked: needs the search rerun on shuffled labels, or a fresh-seed rerun of the chosen one against the one it replaced (evidence.shuffled or evidence.lead). |
 | Seeds | missing | Not checked: needs the result of each of 5-10 seeds (evidence.seeds). |
-| Concentration | fail | total -Rs 17,40,723; without the best 5 trades: -Rs 20,83,596, best month (2022-08): -Rs 21,89,206, best year (2022): -Rs 9,19,894. |
-| Bootstrap | fail | 10,000 resampled years of 32 trades: deepest fall -Rs 8,10,452 at the 5% end (median -Rs 4,43,003); the year's total -Rs 7,65,517 to Rs 25,068, below zero 94% of the time; acceptable fall Rs 25,000. |
+| Concentration | fail | total -Rs 75,897; without the best 5 trades: -Rs 3,14,658, best month (2022-09): -Rs 2,80,697, best year (2021): -Rs 2,74,243. |
+| Bootstrap | fail | 10,000 resampled years of 156 trades: deepest fall -Rs 7,20,378 at the 5% end (median -Rs 3,42,949); the year's total -Rs 5,46,610 to Rs 5,00,121, below zero 51% of the time; acceptable fall Rs 25,000. |
 | Look-ahead | missing | Not checked: needs the result rerun with the inputs shifted one bar later (evidence.shifted). |
 
 ## Fills

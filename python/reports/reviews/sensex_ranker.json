@@ -1,6 +1,6 @@
 {
  "name": "sensex ranker (synthetic prices)",
- "reviewed": "2026-12-20 16:46",
+ "reviewed": "2026-12-20 23:19",
  "verdict": "fail",
  "counts": {
   "pass": 1,

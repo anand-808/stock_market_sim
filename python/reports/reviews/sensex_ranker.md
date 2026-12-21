@@ -1,6 +1,6 @@
 # Strategy review: sensex ranker (synthetic prices)
 
-Reviewed 2026-12-20 16:46. **Fail: at least one check failed, so the result is blocked.**
+Reviewed 2026-12-20 23:19. **Fail: at least one check failed, so the result is blocked.**
 
 Checks: 1 pass, 3 fail, 12 missing
 

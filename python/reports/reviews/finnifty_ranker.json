@@ -1,21 +1,21 @@
 {
- "name": "finnifty ranker (synthetic prices)",
- "reviewed": "2026-12-20 16:46",
+ "name": "finnifty ranker (real prices)",
+ "reviewed": "2026-12-20 23:46",
  "verdict": "fail",
  "counts": {
-  "pass": 0,
+  "pass": 1,
   "warn": 0,
-  "fail": 4,
+  "fail": 3,
   "missing": 12
  },
- "trades": 153,
- "fill_trades": 153,
+ "trades": 621,
+ "fill_trades": 621,
  "capital": 250000.0,
  "acceptable_fall": 25000.0,
  "acceptable_fall_note": "stand-in: the desk's pause at a fall of 10% of the Rs 2.5 lakh capital",
  "periods": {
   "choose": [
-   "2022-01-03",
+   "2021-01-11",
    "2023-12-31"
   ],
   "test": [
@@ -24,7 +24,7 @@
   ]
  },
  "notes": [
-  "walk-forward picks of the strategy ranker on synthetic prices, one new trade each day the gated model picks one, held to expiry (sales) or the next close (buys); each trade's result is its share of the capital tied up times Rs 2.5 lakh",
+  "walk-forward picks of the strategy ranker on real prices, one new trade each day the gated model picks one, held to expiry (sales) or the next close (buys); each trade's result is its share of the capital tied up times Rs 2.5 lakh",
   "no shuffled-label, nearby-setting or seed runs were made for the ranker: those checks show as missing"
  ],
  "checks": [
@@ -32,12 +32,12 @@
    "id": "choices_vs_trades",
    "group": "overfitting",
    "name": "Choices against trades",
-   "status": "fail",
-   "detail": "78 test trades (at least 100 needed); 153 trades per tuned setting (153 trades, 1 settings; at least 20).",
+   "status": "pass",
+   "detail": "236 test trades (at least 100 needed); 621 trades per tuned setting (621 trades, 1 settings; at least 20).",
    "numbers": {
-    "test_trades": 78,
+    "test_trades": 236,
     "settings": 1,
-    "per_setting": 153.0
+    "per_setting": 621.0
    }
   },
   {
@@ -53,7 +53,7 @@
    "group": "overfitting",
    "name": "Chosen period against the later one",
    "status": "fail",
-   "detail": "2022-01-03 to 2023-12-31 -Rs 10,944 a trade, 2024-01-01 to 2026-11-20 -Rs 11,794 (the chosen period lost).",
+   "detail": "2021-01-11 to 2023-12-31 -Rs 231 a trade, 2024-01-01 to 2026-11-20 Rs 56 (the chosen period lost).",
    "numbers": {}
   },
   {
@@ -77,12 +77,12 @@
    "group": "overfitting",
    "name": "Concentration",
    "status": "fail",
-   "detail": "total -Rs 17,40,723; without the best 5 trades: -Rs 20,83,596, best month (2022-08): -Rs 21,89,206, best year (2022): -Rs 9,19,894.",
+   "detail": "total -Rs 75,897; without the best 5 trades: -Rs 3,14,658, best month (2022-09): -Rs 2,80,697, best year (2021): -Rs 2,74,243.",
    "numbers": {
-    "total": -1740723.215,
-    "best_5_trades": -2083596.0100000002,
-    "best_month": -2189206.1975000002,
-    "best_year": -919894.0625
+    "total": -75896.59250000017,
+    "best_5_trades": -314657.73500000016,
+    "best_month": -280696.89250000013,
+    "best_year": -274242.60250000015
    }
   },
   {
@@ -90,13 +90,13 @@
    "group": "overfitting",
    "name": "Bootstrap",
    "status": "fail",
-   "detail": "10,000 resampled years of 32 trades: deepest fall -Rs 8,10,452 at the 5% end (median -Rs 4,43,003); the year's total -Rs 7,65,517 to Rs 25,068, below zero 94% of the time; acceptable fall Rs 25,000.",
+   "detail": "10,000 resampled years of 156 trades: deepest fall -Rs 7,20,378 at the 5% end (median -Rs 3,42,949); the year's total -Rs 5,46,610 to Rs 5,00,121, below zero 51% of the time; acceptable fall Rs 25,000.",
    "numbers": {
-    "fall_5": -810452.3888749998,
-    "fall_median": -443002.55000000005,
-    "total_5": -765517.3885,
-    "total_95": 25067.733749999898,
-    "lose_share": 0.9364,
+    "fall_5": -720378.4896249999,
+    "fall_median": -342948.68375,
+    "total_5": -546610.0105,
+    "total_95": 500120.8539999996,
+    "lose_share": 0.512,
     "acceptable": 25000.0
    }
   },

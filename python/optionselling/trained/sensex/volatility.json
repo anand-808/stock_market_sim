@@ -1,22 +1,22 @@
 {
  "kind": "volatility",
  "version": 1,
- "trained_at": "2026-12-20T16:08:28+00:00",
+ "trained_at": "2026-12-20T17:43:13+00:00",
  "history": {
   "first_day": "2008-01-01",
   "last_day": "2026-12-18",
   "days": 4698,
   "days_with_vix": 4399,
   "source": "optionselling/trained/nifty_vix_daily.csv",
-  "csv_sha256": "e6ad1ef78fc2df78"
+  "csv_sha256": "76795e1645652b49"
  },
  "har_rv": {
   "estimator": "total",
   "coef": [
-   2.0334277473324484e-05,
-   0.24878970523671756,
-   0.3810420778237882,
-   0.3659561134108574
+   2.0334277473324535e-05,
+   0.24878970523671728,
+   0.38104207782378796,
+   0.3659561134108576
   ],
   "coef_names": [
    "constant",
@@ -135,7 +135,7 @@
   "next_day": 0.13188905097707665,
   "five_sessions": 0.13369072714075714,
   "twenty_sessions": 0.13973218311823754,
-  "har_next_day": 0.14203906480600756,
+  "har_next_day": 0.1420390648060076,
   "vix_close": 13.39
  },
  "use": "the desk uses these parameters on the stored Nifty history, rolled forward to the last day (volatility.trained_forecaster); a fresh fit only for other histories"

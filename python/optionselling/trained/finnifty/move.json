@@ -1,0 +1,232 @@
+{
+ "kind": "move_model",
+ "version": 1,
+ "trained_at": "2026-12-20T18:15:23+00:00",
+ "history": {
+  "first_day": "2012-02-27",
+  "last_day": "2026-12-18",
+  "days": 3670,
+  "days_with_vix": 3661,
+  "source": "optionselling/trained/nifty_vix_daily.csv",
+  "csv_sha256": "6375ab7914cd6355"
+ },
+ "samples": {
+  "count": 1437,
+  "first_day": "2021-02-09",
+  "last_day": "2026-12-17",
+  "decision": "at the close, from the end-of-day chain",
+  "label": "log move to the next close"
+ },
+ "backend": "lightgbm",
+ "features": [
+  "ret_1d",
+  "ret_5d",
+  "ret_20d",
+  "ma_gap_5",
+  "ma_gap_20",
+  "atr_14",
+  "dist_high_20",
+  "dist_low_20",
+  "close_strength",
+  "intraday_ret",
+  "wall_dist",
+  "trough_dist",
+  "pcr_oi",
+  "pcr_change",
+  "net_buildup",
+  "oi_change_upper",
+  "oi_change_lower",
+  "iv",
+  "iv_change",
+  "vix",
+  "vix_change",
+  "regime",
+  "remote_gap",
+  "us_ret",
+  "day_of_week",
+  "days_to_expiry",
+  "event_next",
+  "event_in_window"
+ ],
+ "validation": {
+  "backend": "lightgbm",
+  "folds": [
+   {
+    "fold": 1,
+    "model": {
+     "samples": 239,
+     "brier": 0.2121723,
+     "calls": 2,
+     "hit_rate": 0.5,
+     "avg_move_after_costs": 86.575
+    },
+    "baseline": {
+     "samples": 239,
+     "brier": 0.21863352,
+     "calls": 239,
+     "hit_rate": 0.53974895,
+     "avg_move_after_costs": 9.10794979
+    },
+    "beats": true
+   },
+   {
+    "fold": 2,
+    "model": {
+     "samples": 239,
+     "brier": 0.22342124,
+     "calls": 0,
+     "hit_rate": null,
+     "avg_move_after_costs": null
+    },
+    "baseline": {
+     "samples": 239,
+     "brier": 0.22560084,
+     "calls": 239,
+     "hit_rate": 0.51046025,
+     "avg_move_after_costs": -5.25167364
+    },
+    "beats": true
+   },
+   {
+    "fold": 3,
+    "model": {
+     "samples": 239,
+     "brier": 0.22933494,
+     "calls": 0,
+     "hit_rate": null,
+     "avg_move_after_costs": null
+    },
+    "baseline": {
+     "samples": 239,
+     "brier": 0.22702344,
+     "calls": 239,
+     "hit_rate": 0.51882845,
+     "avg_move_after_costs": -3.75648536
+    },
+    "beats": false
+   },
+   {
+    "fold": 4,
+    "model": {
+     "samples": 241,
+     "brier": 0.2364631,
+     "calls": 0,
+     "hit_rate": null,
+     "avg_move_after_costs": null
+    },
+    "baseline": {
+     "samples": 241,
+     "brier": 0.2408718,
+     "calls": 241,
+     "hit_rate": 0.45643154,
+     "avg_move_after_costs": -16.60414938
+    },
+    "beats": true
+   }
+  ],
+  "overall": {
+   "model": {
+    "samples": 958,
+    "brier": 0.2253711,
+    "calls": 2,
+    "hit_rate": 0.5,
+    "avg_move_after_costs": 86.575
+   },
+   "baseline": {
+    "samples": 958,
+    "brier": 0.22805921,
+    "calls": 958,
+    "hit_rate": 0.50626305,
+    "avg_move_after_costs": -4.15213987
+   }
+  },
+  "by_regime": {
+   "calm": {
+    "model": {
+     "samples": 645,
+     "brier": 0.22561447,
+     "calls": 1,
+     "hit_rate": 1.0,
+     "avg_move_after_costs": 179.55
+    },
+    "baseline": {
+     "samples": 645,
+     "brier": 0.22691602,
+     "calls": 645,
+     "hit_rate": 0.51627907,
+     "avg_move_after_costs": -3.62868217
+    }
+   },
+   "trending": {
+    "model": {
+     "samples": 227,
+     "brier": 0.21534571,
+     "calls": 0,
+     "hit_rate": null,
+     "avg_move_after_costs": null
+    },
+    "baseline": {
+     "samples": 227,
+     "brier": 0.22340597,
+     "calls": 227,
+     "hit_rate": 0.47577093,
+     "avg_move_after_costs": -1.34735683
+    }
+   },
+   "stressed": {
+    "model": {
+     "samples": 86,
+     "brier": 0.25000822,
+     "calls": 1,
+     "hit_rate": 0.0,
+     "avg_move_after_costs": -6.4
+    },
+    "baseline": {
+     "samples": 86,
+     "brier": 0.24891551,
+     "calls": 86,
+     "hit_rate": 0.51162791,
+     "avg_move_after_costs": -15.48139535
+    }
+   }
+  },
+  "by_day_type": {
+   "weekday": {
+    "model": {
+     "samples": 768,
+     "brier": 0.22764263,
+     "calls": 1,
+     "hit_rate": 0.0,
+     "avg_move_after_costs": -6.4
+    },
+    "baseline": {
+     "samples": 768,
+     "brier": 0.22940404,
+     "calls": 768,
+     "hit_rate": 0.50130208,
+     "avg_move_after_costs": -8.08072917
+    }
+   },
+   "pre-weekend": {
+    "model": {
+     "samples": 190,
+     "brier": 0.21618935,
+     "calls": 1,
+     "hit_rate": 1.0,
+     "avg_move_after_costs": 179.55
+    },
+    "baseline": {
+     "samples": 190,
+     "brier": 0.22262324,
+     "calls": 190,
+     "hit_rate": 0.52631579,
+     "avg_move_after_costs": 11.72763158
+    }
+   }
+  },
+  "folds_won": 3,
+  "verdict": "model"
+ },
+ "verdict": "model",
+ "use": "the model's fitted trees are not stored (scikit-learn objects); refit with this command"
+}

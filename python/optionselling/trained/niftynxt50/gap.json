@@ -1,14 +1,14 @@
 {
  "kind": "gap_model",
  "version": 1,
- "trained_at": "2026-12-20T16:20:37+00:00",
+ "trained_at": "2026-12-20T19:47:56+00:00",
  "history": {
   "first_day": "2008-01-01",
   "last_day": "2026-12-18",
   "days": 4698,
   "days_with_vix": 4399,
   "source": "optionselling/trained/nifty_vix_daily.csv",
-  "csv_sha256": "67ab30507a79f5fe"
+  "csv_sha256": "960e105bfc833f31"
  },
  "records_first_day": "2011-01-04",
  "records_last_day": "2026-12-18",
