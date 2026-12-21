@@ -23,6 +23,11 @@
 //! Both machines read the secret from one file (`OPTIONSELLING_ENGINES_KEY_FILE`); the ports are fixed
 //! ([`remote_port`], or `OPTIONSELLING_ENGINE_PORT_<KEY>`). Unset the variable and restart the desk to run the
 //! engines here again.
+//!
+//! **An engine that fails** ([`EngineWatch`]): the desk asks each engine for its Algo page once a minute. One that
+//! has not answered for five checks in a row (a crash loop, a hang, server 2 or the private link down) gets a
+//! Telegram alert saying what to do; a reminder every hour while it stays down, and a message when it is back.
+//! Meanwhile its page shows "starting or restarting" and the other indices carry on.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -51,6 +56,94 @@ pub struct Engines {
     stop: Arc<AtomicBool>,
     threads: Mutex<Vec<JoinHandle<()>>>,
     pub hosted: Arc<HostedDesks>,
+    /// the engines run on server 2 (nothing started here)
+    remote: bool,
+}
+
+/// Checks in a row an engine may miss before the alert (a minute apart: an engine takes 1-4 minutes to answer after
+/// a restart on a busy server, so a restart alone does not alert).
+pub const DOWN_AFTER: u32 = 5;
+/// While an engine stays down, a reminder every this many checks (an hour).
+pub const REMIND_EVERY: u32 = 60;
+
+/// One engine's health as the desk sees it.
+#[derive(Clone, Debug, Default)]
+struct Health {
+    misses: u32,
+    alerted: bool,
+    since: Option<String>,
+}
+
+/// What the desk says about its engines: (Telegram key, message), from the result of each check.
+pub struct EngineWatch {
+    entries: Vec<HostedIndex>,
+    health: Vec<Health>,
+    remote: bool,
+}
+
+impl EngineWatch {
+    pub fn new(entries: &[HostedIndex], remote: bool) -> EngineWatch {
+        EngineWatch { entries: entries.to_vec(), health: vec![Health::default(); entries.len()], remote }
+    }
+
+    /// Takes one round of checks (`Err`: why that engine did not answer) at wall time `now` ("HH:MM") and returns
+    /// the messages to send.
+    pub fn round(&mut self, results: &[Result<(), String>], now: &str) -> Vec<(String, String)> {
+        let mut out = vec![];
+        for ((h, st), r) in self.entries.iter().zip(self.health.iter_mut()).zip(results) {
+            match r {
+                Ok(()) => {
+                    if st.alerted {
+                        out.push((
+                            format!("engine-{}", h.key),
+                            format!("✅ {} desk answers again ({}:{}), down since {}.", h.label, h.host, h.port, st.since.as_deref().unwrap_or("?")),
+                        ));
+                    }
+                    *st = Health::default();
+                }
+                Err(why) => {
+                    st.misses += 1;
+                    if st.misses == 1 {
+                        st.since = Some(now.to_string());
+                    }
+                    let first = st.misses == DOWN_AFTER;
+                    let remind = st.misses > DOWN_AFTER && (st.misses - DOWN_AFTER) % REMIND_EVERY == 0;
+                    if first || remind {
+                        st.alerted = true;
+                        let what = if self.remote {
+                            format!(
+                                "It runs on server 2 ({}:{}). On server 2: sudo systemctl restart optiondesk-engine-{}. If server 2 is down, run the engines on server 1 again: sudo /usr/local/sbin/engines-switch-back (on server 1).",
+                                h.host, h.port, h.key
+                            )
+                        } else {
+                            "It runs inside this desk, which restarts it by itself; if it keeps failing, restart the desk.".to_string()
+                        };
+                        out.push((
+                            format!("engine-{}", h.key),
+                            format!(
+                                "⚠️ {} desk not answering since {} ({} checks a minute apart): {}. Its page shows \"starting\"; the other indices carry on. {}",
+                                h.label,
+                                st.since.as_deref().unwrap_or(now),
+                                st.misses,
+                                why,
+                                what
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Asks one engine for its Algo page: Ok when it answers 200 in time.
+fn check(h: &HostedIndex, key: &str) -> Result<(), String> {
+    match server::hosted::fetch(&h.host, h.port, "GET", "/data/algo", &[], b"", key) {
+        Ok(up) if up.status == 200 => Ok(()),
+        Ok(up) => Err(format!("it answered {}", up.status)),
+        Err(e) => Err(format!("{e}")),
+    }
 }
 
 /// A new random secret (hex) from the system's random source.
@@ -158,6 +251,40 @@ impl Engines {
             stop: Arc::new(AtomicBool::new(false)),
             threads: Mutex::new(vec![]),
             hosted: Arc::new(HostedDesks { entries, internal_key: r.key.clone() }),
+            remote: true,
+        }
+    }
+
+    /// Watches the engines (see [`EngineWatch`]) until the desk stops; `send(key, text)` sends one message.
+    pub fn watch(&self, send: impl Fn(&str, &str) + Send + 'static) {
+        let hosted = self.hosted.clone();
+        let stop = self.stop.clone();
+        let mut w = EngineWatch::new(&hosted.entries, self.remote);
+        let t = std::thread::Builder::new().name("engine-watch".into()).spawn(move || {
+            loop {
+                let until = Instant::now() + Duration::from_secs(60);
+                while Instant::now() < until {
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                let results: Vec<Result<(), String>> = hosted.entries.iter().map(|h| check(h, &hosted.internal_key)).collect();
+                for (h, r) in hosted.entries.iter().zip(&results) {
+                    if let Err(e) = r {
+                        log::warn!("engine watch: the {} desk ({}:{}) did not answer: {e}", h.label, h.host, h.port);
+                    }
+                }
+                let now = chrono::Local::now().format("%H:%M").to_string();
+                for (key, text) in w.round(&results, &now) {
+                    log::warn!("engine watch: {text}");
+                    send(&key, &text);
+                }
+            }
+        });
+        match t {
+            Ok(t) => self.threads.lock().push(t),
+            Err(e) => log::error!("engine watch: could not start: {e}"),
         }
     }
 
@@ -191,7 +318,7 @@ impl Engines {
             threads.push(std::thread::Builder::new().name(format!("engine-{}", u.key)).spawn(move || keep_running(&e2, &spec, &s2))?);
             engines.push(e);
         }
-        Ok(Engines { engines, stop, threads: Mutex::new(threads), hosted: Arc::new(HostedDesks { entries, internal_key: secret }) })
+        Ok(Engines { engines, stop, threads: Mutex::new(threads), hosted: Arc::new(HostedDesks { entries, internal_key: secret }), remote: false })
     }
 
     /// Stops every engine (SIGTERM, so each saves its session; SIGKILL after 15 s) and waits for them.
@@ -359,6 +486,71 @@ mod tests {
         assert_eq!(e.hosted.internal_key, secret);
         e.stop(); // nothing was started here: returns at once
         assert_eq!(remote_port("nosuchindex"), 8779);
+    }
+
+    #[test]
+    fn a_failed_engine_alerts_once_reminds_hourly_and_says_when_it_is_back() {
+        let e = |k: &str, l: &str, p: u16| HostedIndex { key: k.into(), label: l.into(), host: "10.0.0.244".into(), port: p };
+        let mut w = EngineWatch::new(&[e("banknifty", "Bank Nifty", 8771), e("sensex", "Sensex", 8775)], true);
+        let ok = || Ok(());
+        let down = || Err("connection refused".to_string());
+        // a restart that takes four minutes: no alert
+        for _ in 0..4 {
+            assert!(w.round(&[down(), ok()], "09:20").is_empty());
+        }
+        assert!(w.round(&[ok(), ok()], "09:24").is_empty());
+        // down for five checks: one alert, naming the index, since when, why and what to run
+        assert!(w.round(&[down(), ok()], "10:00").is_empty());
+        for _ in 0..3 {
+            assert!(w.round(&[down(), ok()], "10:01").is_empty());
+        }
+        let got = w.round(&[down(), ok()], "10:04");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].0, "engine-banknifty");
+        let t = &got[0].1;
+        assert!(t.contains("Bank Nifty desk not answering since 10:00") && t.contains("connection refused"), "{t}");
+        assert!(t.contains("sudo systemctl restart optiondesk-engine-banknifty") && t.contains("engines-switch-back"), "{t}");
+        // no repeat until an hour later
+        for _ in 0..(REMIND_EVERY - 1) {
+            assert!(w.round(&[down(), ok()], "10:30").is_empty());
+        }
+        let again = w.round(&[down(), ok()], "11:04");
+        assert_eq!(again.len(), 1);
+        assert!(again[0].1.contains("since 10:00"), "{}", again[0].1);
+        // back: one message, then quiet
+        let back = w.round(&[ok(), ok()], "11:05");
+        assert_eq!(back.len(), 1);
+        assert!(back[0].1.contains("Bank Nifty desk answers again") && back[0].1.contains("down since 10:00"), "{}", back[0].1);
+        assert!(w.round(&[ok(), ok()], "11:06").is_empty());
+        // engines started by this desk: the advice is about this desk
+        let mut local = EngineWatch::new(&[e("sensex", "Sensex", 40000)], false);
+        let mut last = vec![];
+        for _ in 0..DOWN_AFTER {
+            last = local.round(&[Err("it answered 503".into())], "12:00");
+        }
+        assert!(last[0].1.contains("runs inside this desk") && !last[0].1.contains("server 2"), "{}", last[0].1);
+    }
+
+    /// The watch's real check against an engine that answers and one that is not there.
+    #[test]
+    fn the_check_asks_the_engine_for_its_algo_page() {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            let (s, _) = l.accept().unwrap();
+            let mut first = String::new();
+            BufReader::new(s.try_clone().unwrap()).read_line(&mut first).unwrap();
+            let mut s = s;
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}").unwrap();
+            first
+        });
+        let h = HostedIndex { key: "sensex".into(), label: "Sensex".into(), host: "127.0.0.1".into(), port };
+        assert_eq!(check(&h, "k"), Ok(()));
+        assert!(t.join().unwrap().starts_with("GET /data/algo "));
+        let gone = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        let h2 = HostedIndex { port: gone, ..h };
+        assert!(check(&h2, "k").is_err());
     }
 
     #[test]

@@ -346,6 +346,9 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
             Ok(e) => {
                 server_opts.hosted = Some(e.hosted.clone());
                 *desk.hosted.lock() = Some(e.hosted.clone());
+                // an engine that stops answering (crash loop, hang, server 2 down) is reported on Telegram
+                let d = desk.clone();
+                e.watch(move |key, text| d.notify_text("alerts", text, Some(key), None));
                 Some(e)
             }
             Err(e) => {
