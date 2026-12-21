@@ -14,6 +14,8 @@
 #         INDICES         the other indices inside the desk           default sensex,finnifty,midcpnifty,niftynxt50
 #         SSH_OPTS        extra ssh options, e.g. "-i ~/.ssh/oracle.key"
 #         DESK_URL        public URL for the final check             default https://option-desk.duckdns.org
+#         ENGINES_HOST    ssh target of server 2, REQUIRED when the index engines run there (deploy/engines_server2):
+#                         it gets the same binary and models first, then server 1 is deployed as below
 #
 # What it does (each step stops the script on failure; the old binary and the database are backed up first):
 #   1. picks the prebuilt static binary in deploy/bin for the server's CPU (x86_64 or aarch64) and copies it over
@@ -62,6 +64,13 @@ if [ -f "$BIN.sha256" ]; then
 fi
 echo "$ARCH -> $(basename "$BIN")"
 
+# engines on server 2 (deploy/engines_server2): both servers must run the same binary
+SPLIT=0
+"${SSH[@]}" "test -f /etc/systemd/system/$SERVICE.service.d/70-engines-server2.conf" && SPLIT=1
+if [ "$SPLIT" = 1 ] && [ -z "${ENGINES_HOST:-}" ]; then
+  echo "the index engines run on server 2: set ENGINES_HOST=ubuntu@<server 2> so it gets this binary too (nothing changed)" >&2; exit 1
+fi
+
 say "copy binary"
 "${SCP[@]}" "$BIN" "$HOST:/tmp/optionselling-rs.new.gz"
 "${SCP[@]}" "$HERE/server_side.sh" "$HOST:/tmp/optionselling-deploy-server.sh"
@@ -69,6 +78,15 @@ TRAINED_TGZ="$(mktemp "${TMPDIR:-/tmp}/optionselling-trained.XXXXXX")"
 trap 'rm -f "$TRAINED_TGZ"' EXIT
 tar czf "$TRAINED_TGZ" -C "$HERE/../python/optionselling" trained
 "${SCP[@]}" "$TRAINED_TGZ" "$HOST:/tmp/optionselling-trained.tgz"
+
+if [ "$SPLIT" = 1 ]; then
+  # shellcheck disable=SC2086
+  SSH2=(ssh -o BatchMode=yes -o ConnectTimeout=15 ${SSH_OPTS:-} "$ENGINES_HOST")
+  say "server 2 ($ENGINES_HOST): the engines get the new binary and models first"
+  [ "$("${SSH2[@]}" uname -m)" = "$ARCH" ] || { echo "server 2 has another CPU than server 1" >&2; exit 1; }
+  "${SCP[@]}" "$BIN" "$TRAINED_TGZ" "$HERE/engines_server2/update_server2.sh" "$ENGINES_HOST:/tmp/"
+  "${SSH2[@]}" "mv -f /tmp/$(basename "$BIN") /tmp/optionselling-rs.new.gz && mv -f /tmp/$(basename "$TRAINED_TGZ") /tmp/optionselling-trained.tgz && sudo bash /tmp/update_server2.sh"
+fi
 
 say "install on the server"
 "${SSH[@]}" "sudo SERVICE='$SERVICE' EXITS='$EXITS' BN_CAPITAL='$BN_CAPITAL' INDICES='$INDICES' bash /tmp/optionselling-deploy-server.sh"

@@ -42,6 +42,10 @@ DATA_DIR="$(dirname "$DB")"
 STEM="$(basename "$DB")"; STEM="${STEM%.*}"
 BN_DB="$DATA_DIR/${STEM}_banknifty.db"
 say "Nifty desk: $BIN_PATH, db $DB; Bank Nifty (inside it) db $BN_DB; other indices: $INDICES"
+# engines on server 2 (deploy/engines_server2): the desk starts none here and the Bank Nifty exit guard runs there
+SPLIT=0
+[ -f "/etc/systemd/system/$SERVICE.service.d/70-engines-server2.conf" ] && SPLIT=1
+[ "$SPLIT" = 1 ] && say "engines on server 2: Bank Nifty and $INDICES run there; this server's Bank Nifty exit guard stays off"
 
 # ---- the new binary
 NEW="$BIN_PATH.new"
@@ -134,7 +138,7 @@ ExecStart=
 ExecStart=$BIN_PATH --underlying banknifty exit-guard --db $BN_DB
 UNIT
 }
-systemctl cat "$EXITS" >/dev/null 2>&1 && make_exits_unit "$EXITS" "$BN_EXITS"
+[ "$SPLIT" = 1 ] || { systemctl cat "$EXITS" >/dev/null 2>&1 && make_exits_unit "$EXITS" "$BN_EXITS"; }
 
 # ---- Caddy: the old cookie route to the Bank Nifty desk goes (the Nifty desk answers for Bank Nifty now)
 CADDY_CHANGED=0
@@ -161,7 +165,7 @@ if systemctl cat "$BN_SERVICE" >/dev/null 2>&1; then
 fi
 systemctl restart "$SERVICE"
 systemctl cat "$EXITS" >/dev/null 2>&1 && systemctl restart "$EXITS"
-if systemctl cat "$BN_EXITS" >/dev/null 2>&1; then systemctl enable --quiet "$BN_EXITS"; systemctl restart "$BN_EXITS"; fi
+if [ "$SPLIT" = 0 ] && systemctl cat "$BN_EXITS" >/dev/null 2>&1; then systemctl enable --quiet "$BN_EXITS"; systemctl restart "$BN_EXITS"; fi
 [ "$CADDY_CHANGED" = 1 ] && { systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null || true; }
 
 port_of() { local p=""; for ((i = 1; i < ${#DESK_ARGV[@]}; i++)); do case "${DESK_ARGV[$i]}" in --port) p="${DESK_ARGV[$((i + 1))]}" ;; --port=*) p="${DESK_ARGV[$i]#--port=}" ;; esac; done; echo "${p:-8765}"; }
@@ -179,12 +183,24 @@ else
   ok=0; say "desk NOT answering on 127.0.0.1:$NIFTY_PORT (HTTP $code)"
   journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
 fi
+if [ "$SPLIT" = 1 ]; then
+  sleep 3
+  if pgrep -f -- "--underlying [a-z0-9]* .*ui .*$DATA_DIR/${STEM}_" >/dev/null; then
+    ok=0; say "an engine started on this server although the engines run on server 2"
+  elif [ "$(journalctl -u "$SERVICE" --since "-3min" --no-pager | grep -c "(engines on server 2)")" -gt 0 ]; then
+    say "the desk forwards Bank Nifty and $INDICES to server 2"
+  else
+    ok=0; say "the desk did not report its engines on server 2"
+    journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
+  fi
+else
 for _ in $(seq 1 15); do pgrep -f -- "--underlying banknifty .*ui .*$(basename "$BN_DB")" >/dev/null && break; sleep 2; done
 if pgrep -f -- "--underlying banknifty .*ui .*$(basename "$BN_DB")" >/dev/null; then
   say "Bank Nifty runs inside the desk (database $BN_DB)"
 else
   ok=0; say "Bank Nifty did not start inside the desk"
   journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
+fi
 fi
 if pgrep -af -- "--underlying [a-z0-9]* " | grep -v exit-guard | grep -q -- '--allow-live-orders'; then
   ok=0; say "an index inside the desk has --allow-live-orders: not expected"
