@@ -21,8 +21,10 @@
 //!   (Tuesday Jan-Aug 2025, Friday before). Lot 20, strikes 100 apart.
 //! * Fin Nifty (lot 60, step 50), Nifty Midcap Select (lot 120, step 25) and Nifty Next 50 (lot 25, step 100):
 //!   NSE, monthly only since Nov 2024 (last Tuesday since Sep 2025, the session before on a holiday).
-//!   Their INDstocks index codes are not written here: the live feed finds them in the instrument master by
-//!   [`Underlying::master_symbols`].
+//!   Their INDstocks index codes are from the INDstocks index list of 21 Dec 2026, where they are named "Nifty
+//!   Financial" (40000100), "Nifty Midcap Sel" (40000093) and "Nifty Next 50" (40000040). The minute history and
+//!   the opening catch-up need the code; with none they asked for "NIDX_" and got nothing. A feed given no id
+//!   still finds one in the instrument master by [`Underlying::master_symbols`].
 //! Lots, steps and expiry days are as the brokers' chains showed them on 17 Dec 2026.
 
 use crate::clock::parse_date;
@@ -288,7 +290,7 @@ pub static FINNIFTY: Lazy<Underlying> = Lazy::new(|| Underlying {
     label: "Fin Nifty",
     fo_symbol: "FINNIFTY",
     kite_token: 257801,
-    indstocks_id: "",
+    indstocks_id: "40000100",
     strike_step: 50.0,
     lot: 60,
     points_scale: 1.0,
@@ -300,7 +302,7 @@ pub static FINNIFTY: Lazy<Underlying> = Lazy::new(|| Underlying {
     practice_spot: 27000.0,
     tradingview: "NSE:CNXFINANCE",
     groww_slug: "nifty-financial-services",
-    master_symbols: &["FINNIFTY", "NIFTY FIN SERVICE", "NIFTY FINANCIAL SERVICES", "NIFTYFIN"],
+    master_symbols: &["FINNIFTY", "NIFTY FIN SERVICE", "NIFTY FINANCIAL SERVICES", "NIFTYFIN", "NIFTY FINANCIAL"],
     expiry_rule: &NSE_MONTHLY_RULE,
 });
 
@@ -311,7 +313,7 @@ pub static MIDCPNIFTY: Lazy<Underlying> = Lazy::new(|| Underlying {
     label: "Midcap Select",
     fo_symbol: "MIDCPNIFTY",
     kite_token: 288009,
-    indstocks_id: "",
+    indstocks_id: "40000093",
     strike_step: 25.0,
     lot: 120,
     points_scale: 0.5,
@@ -323,7 +325,7 @@ pub static MIDCPNIFTY: Lazy<Underlying> = Lazy::new(|| Underlying {
     practice_spot: 13500.0,
     tradingview: "NSE:NIFTY_MID_SELECT",
     groww_slug: "nifty-midcap-select",
-    master_symbols: &["MIDCPNIFTY", "NIFTY MID SELECT", "NIFTY MIDCAP SELECT"],
+    master_symbols: &["MIDCPNIFTY", "NIFTY MID SELECT", "NIFTY MIDCAP SELECT", "NIFTY MIDCAP SEL"],
     expiry_rule: &NSE_MONTHLY_RULE,
 });
 
@@ -334,7 +336,7 @@ pub static NIFTYNXT50: Lazy<Underlying> = Lazy::new(|| Underlying {
     label: "Next 50",
     fo_symbol: "NIFTYNXT50",
     kite_token: 270857,
-    indstocks_id: "",
+    indstocks_id: "40000040",
     strike_step: 100.0,
     lot: 25,
     points_scale: 3.0,
@@ -742,6 +744,10 @@ mod tests {
         assert_eq!(get("midcap-select").unwrap().key, "midcpnifty");
         assert_eq!(get("next50").unwrap().key, "niftynxt50");
         assert_eq!(SENSEX.index_code(), "BIDX_40000006");
+        // the INDstocks index list of 21 Dec 2026: an empty code got no minutes and no option chain
+        assert_eq!(FINNIFTY.index_code(), "NIDX_40000100");
+        assert_eq!(MIDCPNIFTY.index_code(), "NIDX_40000093");
+        assert_eq!(NIFTYNXT50.index_code(), "NIDX_40000040");
         assert_eq!(SENSEX.fo_prefix(), "BFO");
         assert_eq!(FINNIFTY.fo_prefix(), "NFO");
         assert_eq!(SENSEX.points(100.0, true), 300.0);

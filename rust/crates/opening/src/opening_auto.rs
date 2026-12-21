@@ -191,9 +191,15 @@ fn book(frame: &ChainFrame, expiry: NaiveDate, kind: Kind) -> Book {
     out
 }
 
+/// The broker's code of a futures contract of `u`: NFO_<id>, or BFO_<id> for an index whose options trade on BSE.
+pub fn futures_code(u: &dcore::underlyings::Underlying, fut_id: &str) -> String {
+    format!("{}_{fut_id}", u.fo_prefix())
+}
+
 fn futures_prev_close(feed: &dyn LiveFeed) -> Option<f64> {
     let fut_id = feed.fut_id().filter(|s| !s.is_empty())?;
-    match feed.fetch_quote(&format!("NFO_{fut_id}"))? {
+    // BFO_ for Sensex (BSE): with NFO_ Sensex never had a previous close ("no futures close" at 9:10)
+    match feed.fetch_quote(&futures_code(dcore::underlyings::active(), &fut_id))? {
         Ok(q) => fin_value(q.get("prev_close")),
         Err(_) => None,
     }
@@ -1027,5 +1033,18 @@ impl OpeningAuto {
             state.note("opening", &plain.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join(" · "));
         }
         let _ = state.notify("opening", text, key, 6.0 * 3600.0);
+    }
+}
+
+#[cfg(test)]
+mod futures_code_tests {
+    use super::futures_code;
+    use dcore::underlyings::{BANKNIFTY, NIFTY, SENSEX};
+
+    #[test]
+    fn sensex_futures_are_quoted_on_bse() {
+        assert_eq!(futures_code(&SENSEX, "1145756"), "BFO_1145756");
+        assert_eq!(futures_code(&NIFTY, "58871"), "NFO_58871");
+        assert_eq!(futures_code(&BANKNIFTY, "58872"), "NFO_58872");
     }
 }

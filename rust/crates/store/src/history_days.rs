@@ -466,7 +466,7 @@ impl<'a> IndstocksHistory<'a> {
                 let id = r.get("security_id").filter(|v| dcore::pyjson::truthy(v));
                 if let (Some(kind), Some(id)) = (kind, id) {
                     let k = strike_of(r)?;
-                    out.insert((skey(k), kind), (k, format!("NFO_{}", py_str(id))));
+                    out.insert((skey(k), kind), (k, format!("{}_{}", dcore::underlyings::active().fo_prefix(), py_str(id))));
                 }
             }
             let count = match data.get("count") {

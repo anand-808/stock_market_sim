@@ -2574,6 +2574,13 @@ impl IndstocksFeed {
         let now = localize(*now, &self.sh.cfg);
         self.require_token(Some(&now))?;
         self.ensure_instruments(Some(&now))?;
+        if self.underlying_id().is_empty() {
+            // an empty underlying-scrip only gets a 400 "Invalid exchange, segment, underlying-scrip or expiry"
+            return Err(BrokerError::Broker(format!(
+                "The {} index is not in today's INDstocks index list under any of the names {:?}.",
+                self.sh.underlying, self.sh.master_symbols
+            )));
+        }
         let expiries = self.upcoming_expiries(&now);
         if expiries.is_empty() {
             return Err(BrokerError::Broker(format!("No upcoming {} option expiries found in instrument master.", self.sh.underlying)));
