@@ -43,7 +43,7 @@ sudo install -m 755 -o root -g root /tmp/engines_sync.sh /usr/local/sbin/engines
 sudo install -m 755 -o root -g root /tmp/switch_back.sh /usr/local/sbin/engines-switch-back
 printf '[Unit]\nDescription=Option Desk engines on server 2: settings out, risk snapshots back\nAfter=network-online.target\n[Service]\nExecStart=/usr/local/sbin/engines-sync\nRestart=always\nRestartSec=10\n[Install]\nWantedBy=multi-user.target\n' | sudo tee /etc/systemd/system/optiondesk-engines-sync.service >/dev/null
 [ \"\$(sha256sum /tmp/optionselling-rs.s2 | cut -d' ' -f1)\" = $new ]
-sudo /tmp/optionselling-rs.s2 --underlying banknifty --help >/dev/null
+chmod 755 /tmp/optionselling-rs.s2; /tmp/optionselling-rs.s2 --underlying banknifty --help >/dev/null
 sudo cp -p $S1_ROOT/optionselling-rs $S1_ROOT/optionselling-rs.bak-$STAMP
 sudo install -m 755 -o root -g root /tmp/optionselling-rs.s2 $S1_ROOT/optionselling-rs.new
 sudo mv -f $S1_ROOT/optionselling-rs.new $S1_ROOT/optionselling-rs
