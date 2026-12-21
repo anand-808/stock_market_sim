@@ -1,0 +1,190 @@
+{
+ "name": "LightGBM index-alone filter on the short_vol book: the skipped trades",
+ "reviewed": "2026-12-21 15:33",
+ "verdict": "fail",
+ "counts": {
+  "pass": 6,
+  "warn": 1,
+  "fail": 1,
+  "missing": 8
+ },
+ "trades": 550,
+ "fill_trades": 550,
+ "capital": 250000.0,
+ "acceptable_fall": 15000.0,
+ "acceptable_fall_note": "Anand's daily loss limit, Rs 15,000 (21 Dec 2026; Rs 10,000 once live orders start)",
+ "periods": {
+  "choose": [
+   "2024-01-01",
+   "2024-12-31"
+  ],
+  "test": [
+   "2025-01-01",
+   "2026-12-31"
+  ]
+ },
+ "notes": [
+  "Each 'trade' is a day the filter skipped; its result is what skipping it saved beyond a random skip, so the total is the money the model added beyond simply trading less.",
+  "Repo data only (Nifty, Bank Nifty, India VIX); no index volume.",
+  "A proxy on the index itself (no option legs): the fill checks do not apply to skipped trades."
+ ],
+ "checks": [
+  {
+   "id": "choices_vs_trades",
+   "group": "overfitting",
+   "name": "Choices against trades",
+   "status": "pass",
+   "detail": "400 test trades (at least 100 needed); 550 trades per tuned setting (550 trades, 1 settings; at least 20).",
+   "numbers": {
+    "test_trades": 400,
+    "settings": 1,
+    "per_setting": 550.0
+   }
+  },
+  {
+   "id": "nearby_settings",
+   "group": "overfitting",
+   "name": "Nearby settings",
+   "status": "pass",
+   "detail": "chosen Rs 3,60,001; 2 neighbours from Rs 3,37,432 to Rs 3,51,262.",
+   "numbers": {
+    "base": 360001.32309021126,
+    "worst": 337431.7127337502
+   }
+  },
+  {
+   "id": "chosen_vs_later",
+   "group": "overfitting",
+   "name": "Chosen period against the later one",
+   "status": "pass",
+   "detail": "2024-01-01 to 2024-12-31 Rs 766 a trade, 2025-01-01 to 2026-12-31 Rs 900 (118% kept).",
+   "numbers": {}
+  },
+  {
+   "id": "tries_vs_luck",
+   "group": "overfitting",
+   "name": "Many tries against luck",
+   "status": "pass",
+   "detail": "chosen Rs 3,60,001 against the best of the same search on shuffled labels: 95th percentile Rs 71,162 over 20 runs.",
+   "numbers": {
+    "base": 360001.32309021126,
+    "shuffled_p95": 71162.4503947696
+   }
+  },
+  {
+   "id": "seeds",
+   "group": "overfitting",
+   "name": "Seeds",
+   "status": "pass",
+   "detail": "5 seeds from Rs 3,00,539 to Rs 3,89,764 (spread Rs 89,225), median Rs 3,64,271, against a result of Rs 3,60,001 (each seed's own model; the chosen model averages all of them).",
+   "numbers": {
+    "spread": 89225.09965565428,
+    "base": 360001.32309021126,
+    "median": 364271.2764281477
+   }
+  },
+  {
+   "id": "concentration",
+   "group": "overfitting",
+   "name": "Concentration",
+   "status": "warn",
+   "detail": "total Rs 4,74,843; without the best 5 trades: Rs 3,78,413, best month (2026-03): Rs 3,86,527, best year (2026): Rs 2,25,928.",
+   "numbers": {
+    "total": 474842.5912030718,
+    "best_5_trades": 378413.2415810401,
+    "best_month": 386527.46390532795,
+    "best_year": 225927.9810807796
+   }
+  },
+  {
+   "id": "bootstrap",
+   "group": "overfitting",
+   "name": "Bootstrap",
+   "status": "fail",
+   "detail": "10,000 resampled years of 196 trades: deepest fall -Rs 34,850 at the 5% end (median -Rs 19,978); the year's total Rs 80,338 to Rs 2,64,096, below zero 0% of the time; acceptable fall Rs 15,000.",
+   "numbers": {
+    "fall_5": -34849.62472696059,
+    "fall_median": -19978.10076371672,
+    "total_5": 80337.59271115325,
+    "total_95": 264096.2868187059,
+    "lose_share": 0.0002,
+    "acceptable": 15000.0
+   }
+  },
+  {
+   "id": "lookahead",
+   "group": "overfitting",
+   "name": "Look-ahead",
+   "status": "pass",
+   "detail": "as built Rs 3,79,339, inputs one bar later Rs 3,27,870.",
+   "numbers": {
+    "base": 379339.0115722449,
+    "shifted": 327870.26363536273
+   }
+  },
+  {
+   "id": "measured_slippage",
+   "group": "fills",
+   "name": "Estimated against measured prices",
+   "status": "missing",
+   "detail": "Not checked: needs fill records with bid and ask (the desk's fills table, --fills desk.db).",
+   "numbers": {}
+  },
+  {
+   "id": "double_slippage",
+   "group": "fills",
+   "name": "Slippage on every leg",
+   "status": "missing",
+   "detail": "Not checked: needs each trade's legs with entry and exit prices, or its slippage in rupees.",
+   "numbers": {}
+  },
+  {
+   "id": "thin_candles",
+   "group": "fills",
+   "name": "Thin or stale candles",
+   "status": "missing",
+   "detail": "Not checked: needs a flag on each trade for prices taken from thin or stale candles (stale / thin).",
+   "numbers": {}
+  },
+  {
+   "id": "gaps_through_stops",
+   "group": "fills",
+   "name": "Gaps through stops",
+   "status": "missing",
+   "detail": "Not checked: needs overnight trades with their stop, side, exit reason and exit spot.",
+   "numbers": {}
+  },
+  {
+   "id": "costs",
+   "group": "fills",
+   "name": "Costs",
+   "status": "missing",
+   "detail": "Not checked: needs each trade's costs.",
+   "numbers": {}
+  },
+  {
+   "id": "fill_timing",
+   "group": "fills",
+   "name": "Fill timing",
+   "status": "missing",
+   "detail": "Not checked: needs entry and exit times.",
+   "numbers": {}
+  },
+  {
+   "id": "size_vs_liquidity",
+   "group": "fills",
+   "name": "Size against liquidity",
+   "status": "missing",
+   "detail": "Not checked: needs each order's minute volume and margin.",
+   "numbers": {}
+  },
+  {
+   "id": "impossible_marks",
+   "group": "fills",
+   "name": "Impossible marks",
+   "status": "missing",
+   "detail": "Not checked: needs each trade's maximum loss (a defined-risk structure), with its worst mark.",
+   "numbers": {}
+  }
+ ]
+}

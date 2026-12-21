@@ -279,6 +279,13 @@ pub fn is_independent(s: &Sim) -> bool {
 }
 
 /// Whether a profile trades with the chart model's filter (Profile 6, the user's choice of 21 Dec 2026).
+/// Whether the shared day rules (daily and monthly loss limits, profit stop) size a profile's trades. Not for
+/// Profiles 1 to 5: they trade by their own saved rules only, as backtested (Anand, 21 Dec 2026). Profile 6 and any
+/// other book still follow them.
+pub fn day_rules_apply(profile: i64) -> bool {
+    !(1..=5).contains(&profile)
+}
+
 pub fn chart_filter_profile(n: i64) -> bool {
     PROFILES.get(&n).and_then(|p| p.get("live")).and_then(|l| l.get("chart_filter")).map(truthy).unwrap_or(false)
 }
@@ -2141,10 +2148,11 @@ impl LiveSims {
         Ok(opened)
     }
 
-    /// Lots for a trade: the book's own sizing, then the day rules (profit stop, daily and monthly loss limits).
+    /// Lots for a trade: the book's own sizing, then the day rules (profit stop, daily and monthly loss limits),
+    /// except for Profiles 1 to 5 (see [`day_rules_apply`]).
     pub fn size(&self, s: &Sim, c: &Cand, v: &Variant, ctx: &Ctx) -> PyResult<(i64, String)> {
         let (lots, why) = self.size_by_book(s, c, v, ctx)?;
-        if lots < 1 || python_rules() {
+        if lots < 1 || python_rules() || !day_rules_apply(s.profile) {
             return Ok((lots, why));
         }
         let dir = self.shared_dir.clone().unwrap_or_else(|| misc::day_rules::shared_dir(&self.cfg.sqlite_path));

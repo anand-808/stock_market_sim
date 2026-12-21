@@ -577,7 +577,7 @@ fn test_one_btst_lot_may_risk_three_percent() {
     let off = dir.join("off");
     let on = dir.join("on");
     misc::day_rules::save(&off, &misc::day_rules::DayRules { enabled: false, ..Default::default() }).unwrap();
-    let book_with = |risk: f64, rules: &std::path::Path| {
+    let book_as = |risk: f64, rules: &std::path::Path, profile: i64| {
         let mut sims = new_sims();
         sims.shared_dir = Some(rules.to_path_buf());
         let mut models = Models::new(Some(Arc::new(DeskRankKit)));
@@ -602,17 +602,21 @@ fn test_one_btst_lot_may_risk_three_percent() {
             last_ts: ctx.at(day(), t(15, 15)), slot: None,
         };
         let p2 = al::sims().into_iter().find(|s| s.id == "p2").unwrap();
-        sims.size(&p2, &c, &v, &ctx).unwrap()
+        sims.size(&Sim { profile, ..p2 }, &c, &v, &ctx).unwrap()
     };
+    let book_with = |risk: f64, rules: &std::path::Path| book_as(risk, rules, 2);
     let book = |risk: f64| book_with(risk, &off);
     assert!((1..=2).contains(&book(2400.0).0)); // sized at 2%: two lots when the margin allows, never three
     assert_eq!(book(5600.0), (1, String::new())); // over 2%, within 3%: one lot
     let (lots, why) = book(7600.0);
     assert!(lots == 0 && why == "one lot would risk Rs 7,600, over the Rs 7,500 (3%) limit", "{why}");
-    // the placeholder day rules (Rs 7,500 a day, 1.5x overnight): a 2% lot fits on a flat day, a 3% one does not
-    assert_eq!(book_with(4900.0, &on).0, 1);
-    let (lots, why) = book_with(5600.0, &on);
+    // the placeholder day rules (Rs 7,500 a day, 1.5x overnight), on Profile 2's rules in a book they apply to
+    // (profile 0): a 2% lot fits on a flat day, a 3% one does not
+    assert_eq!(book_as(4900.0, &on, 0).0, 1);
+    let (lots, why) = book_as(5600.0, &on, 0);
     assert!(lots == 0 && why.starts_with("day rules: one lot loses"), "{why}");
+    // Profile 2 itself is not held to them (Profiles 1 to 5 trade by their own rules): its one lot stands
+    assert_eq!(book_with(5600.0, &on), (1, String::new()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -742,6 +746,19 @@ fn test_day_rules_cap_the_books() {
     let (lots, why) = sims.size(&s, &c, &v, &ctx).unwrap();
     assert_eq!(lots, 0);
     assert!(why.starts_with("day rules: one lot loses"), "{why}");
+    // Profiles 1 to 5 trade by their own rules only: the same day leaves their sizing as the book's own
+    let blocking = misc::day_rules::DayRules { daily_loss: v.risk * 2.5, monthly_loss: 0.0, profit_stop: 0.0, ..Default::default() };
+    for n in 1..=5 {
+        let p = Sim { profile: n, ..test_sim() };
+        // its own sizing (Profile 5 sizes its own way): as with the day rules switched off
+        misc::day_rules::save(&dir, &misc::day_rules::DayRules { enabled: false, ..blocking.clone() }).unwrap();
+        let own = sims.size(&p, &c, &v, &ctx).unwrap();
+        misc::day_rules::save(&dir, &blocking).unwrap();
+        let (lots, why) = sims.size(&p, &c, &v, &ctx).unwrap();
+        assert!(lots >= 1 && (lots, why.clone()) == own, "profile {n}: {lots} {why} vs {own:?}");
+    }
+    assert_eq!(sims.size(&s, &c, &v, &ctx).unwrap().0, 0); // the day rules still block the other books
+    assert!(!al::day_rules_apply(1) && !al::day_rules_apply(5) && al::day_rules_apply(6) && al::day_rules_apply(0));
     // a gain since: the day is up past the profit stop, no new trades
     sims.conn.lock().execute("UPDATE live_trades SET net = ? WHERE id = ?", rusqlite::params![3000.0, id]).unwrap();
     misc::day_rules::save(&dir, &misc::day_rules::DayRules { profit_stop: 2500.0, ..Default::default() }).unwrap();
