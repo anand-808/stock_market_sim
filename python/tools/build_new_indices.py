@@ -324,6 +324,12 @@ def job_review(u, a) -> dict:
 
 # ---------------------------------------------------------------- the strategy labs
 
+def _tuned(combos) -> int:
+    """How many settings a profile search tried: run_profiles.py stores a list of them, or just their count."""
+    n = combos if isinstance(combos, int) else len(combos or [])
+    return n or 1
+
+
 def profile_result(u, name: str, book: dict, opens: dict) -> dict | None:
     """A profile's book (data/lab/profileN.json from tools/run_profiles.py) as a reviewer result: every trade since
     2021 ("all"), with the test trades' full cards (times, costs, margin, worst point) in place of their short rows.
@@ -356,7 +362,7 @@ def profile_result(u, name: str, book: dict, opens: dict) -> dict | None:
     return {"name": f"{u.key} {name}", "capital": CAPITAL, "acceptable_fall": PAUSE_SHARE * CAPITAL,
             "acceptable_fall_note": "stand-in: the desk's pause at a fall of 10% of the Rs 2.5 lakh capital",
             "periods": {"choose": sel or ["2025-01-01", "2026-08-07"], "test": test or ["2026-08-10", "2026-12-31"]},
-            "trades": rows, "evidence": {"settings_tuned": len(book.get("combos") or []) or 1},
+            "trades": rows, "evidence": {"settings_tuned": _tuned(book.get("combos"))},
             "opens": opens,
             "notes": [f"{name} on {u.name}: the same search rules and periods as Nifty's profiles (tools/run_profiles.py); "
                       "estimated option prices (no recorded candles for this index)"]}
