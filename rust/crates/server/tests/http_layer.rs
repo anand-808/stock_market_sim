@@ -382,6 +382,20 @@ fn serve_refuses_an_open_host_without_a_login() {
     assert!(err.starts_with("Refusing to listen on 0.0.0.0 without a login: this desk can place real broker orders.\n"));
 }
 
+/// An index engine on server 2 listens on that server's private address without a login of its own: allowed only
+/// with the engines' secret, without which it answers nothing.
+#[test]
+fn an_engine_with_the_secret_may_listen_on_a_private_address() {
+    assert_eq!(server::webui::listen_allowed("10.0.0.244", false, true), Ok(()));
+    assert!(server::webui::listen_allowed("10.0.0.244", false, false).unwrap_err().starts_with("Refusing to listen on 10.0.0.244 without a login"));
+    assert_eq!(server::webui::listen_allowed("0.0.0.0", true, false), Ok(()));
+    assert_eq!(server::webui::listen_allowed("127.0.0.1", false, false), Ok(()));
+    // an empty secret is no secret: serve() still refuses
+    let mut opts = server::ServeOptions { host: "0.0.0.0".into(), port: 0, handle_signals: false, ..Default::default() };
+    opts.server.internal_key = Some("  ".into());
+    assert!(server::serve(Arc::new(FakeDesk::new()), opts).unwrap_err().starts_with("Refusing to listen on 0.0.0.0"));
+}
+
 #[test]
 fn offline_build_answers_broker_paths_with_an_explanation() {
     let desk = FakeDesk::new();

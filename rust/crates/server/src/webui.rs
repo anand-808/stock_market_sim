@@ -1480,15 +1480,23 @@ fn stop_on_signals(on_signal: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Whether a desk may listen on `host`: anywhere with a login; without one only on this machine, unless it is an
+/// index engine (`internal_key`), which answers nothing without the secret only the desk in front of it holds
+/// (engines on server 2 listen on that server's private address).
+pub fn listen_allowed(host: &str, has_login: bool, has_internal_key: bool) -> Result<(), String> {
+    if has_login || has_internal_key || ["127.0.0.1", "localhost", "::1"].contains(&host) {
+        return Ok(());
+    }
+    Err(format!(
+        "Refusing to listen on {host} without a login: this desk can place real broker orders.\n\
+         Set one with: python -m optionselling.cli set-login --username NAME, or use --host 127.0.0.1."
+    ))
+}
+
 /// `serve()`: start the desk server and run until stopped (Ctrl-C or SIGTERM), saving the session on the way out.
 pub fn serve<D: Desk>(desk: Arc<D>, opts: ServeOptions) -> Result<(), String> {
     let host = opts.host.as_str();
-    if opts.login_sl.is_none() && !["127.0.0.1", "localhost", "::1"].contains(&host) {
-        return Err(format!(
-            "Refusing to listen on {host} without a login: this desk can place real broker orders.\n\
-             Set one with: python -m optionselling.cli set-login --username NAME, or use --host 127.0.0.1."
-        ));
-    }
+    listen_allowed(host, opts.login_sl.is_some(), opts.server.internal_key.as_deref().is_some_and(|k| !k.trim().is_empty()))?;
     if opts.handle_signals {
         // before any thread starts, so all of them inherit the blocked mask
         let (tx, rx) = std::sync::mpsc::channel::<()>();
