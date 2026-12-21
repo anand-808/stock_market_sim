@@ -27,10 +27,11 @@ live="$("${SSH1[@]}" "sha256sum $S1_ROOT/optionselling-rs | cut -d' ' -f1")"
 [ "$live" = "$EXPECT_S1_SHA" ] || die "server 1 runs $live, not the expected $EXPECT_S1_SHA (another deploy?)"
 new="$(sha256sum "$BIN" | cut -d' ' -f1)"
 [ "$("${SSH2[@]}" "sha256sum $S2_ROOT/optionselling-rs | cut -d' ' -f1")" = "$new" ] || die "server 2 has another binary than $BIN"
-"${SSH1[@]}" "sudo ssh -i $SYNC_SSH_KEY -o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile=/root/.ssh/engines_known_hosts -o StrictHostKeyChecking=yes ubuntu@$S2_PRIVATE status" | grep -q "optiondesk-engine-banknifty inactive" ||
-  die "server 2 engines are not set up and stopped, or the sync key does not work"
+st="$("${SSH1[@]}" "sudo ssh -i $SYNC_SSH_KEY -o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile=/root/.ssh/engines_known_hosts -o StrictHostKeyChecking=yes ubuntu@$S2_PRIVATE status")" || true
+grep -q "optiondesk-engine-banknifty inactive" <<<"$st" || die "server 2 engines are not set up and stopped, or the sync key does not work"
 "${SSH1[@]}" "sudo test -s $S1_KEY_FILE" || die "no engines secret on server 1"
-"${SSH1[@]}" "systemctl show optionselling-desk -p ExecStart --value" | grep -q -- '--allow-live-orders' && LIVE=on || LIVE=off
+exec_line="$("${SSH1[@]}" "systemctl show optionselling-desk -p ExecStart --value")"
+grep -q -- '--allow-live-orders' <<<"$exec_line" && LIVE=on || LIVE=off
 echo "server 1 live binary $live; new binary $new; Nifty live orders: $LIVE (left as it is)"
 
 say "server 1: new binary (old one kept), sync and switch-back tools"
