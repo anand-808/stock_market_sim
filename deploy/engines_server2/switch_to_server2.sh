@@ -59,7 +59,7 @@ say "copy the engines' data to server 2"
 "${SSH1[@]}" "set -e; cd $S1_ROOT/data; f=(); for k in $KEYS; do for x in \$k.db \$k.db-wal \$k.db-shm \$k.session.pickle footprint_\${k#desk_}; do [ -e \$x ] && f+=(\$x); done; done
 sudo mkdir -p backup-engines-$STAMP; sudo cp -a \"\${f[@]}\" backup-engines-$STAMP/; sudo chown -R desk:desk backup-engines-$STAMP
 sudo tar cf - \"\${f[@]}\" instruments/indstocks_*_\$(ls instruments | sed -n 's/^indstocks_index_\(.*\)\.csv$/\1/p' | sort | tail -1).csv
-cd $S1_ROOT/.config/optionselling; sudo tar cf - brokers/desk.broker.json telegram.json" >"${TMPD:-/tmp}/engines-$STAMP.tar"
+sudo tar cf - -C $S1_ROOT/.config/optionselling brokers/desk.broker.json telegram.json" >"${TMPD:-/tmp}/engines-$STAMP.tar"
 # two tars back to back: data, then settings
 "${SCP[@]}" "${TMPD:-/tmp}/engines-$STAMP.tar" "$S2:/tmp/engines-data.tar"
 rm -f "${TMPD:-/tmp}/engines-$STAMP.tar"

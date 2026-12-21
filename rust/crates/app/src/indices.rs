@@ -272,19 +272,20 @@ impl Engines {
                 let results: Vec<Result<(), String>> = hosted.entries.iter().map(|h| check(h, &hosted.internal_key)).collect();
                 for (h, r) in hosted.entries.iter().zip(&results) {
                     if let Err(e) = r {
-                        log::warn!("engine watch: the {} desk ({}:{}) did not answer: {e}", h.label, h.host, h.port);
+                        // the journal (println: this binary sets up no logger, so log:: lines go nowhere)
+                        println!("engine watch: the {} desk ({}:{}) did not answer: {e}", h.label, h.host, h.port);
                     }
                 }
                 let now = chrono::Local::now().format("%H:%M").to_string();
                 for (key, text) in w.round(&results, &now) {
-                    log::warn!("engine watch: {text}");
+                    println!("engine watch: {text}");
                     send(&key, &text);
                 }
             }
         });
         match t {
             Ok(t) => self.threads.lock().push(t),
-            Err(e) => log::error!("engine watch: could not start: {e}"),
+            Err(e) => eprintln!("engine watch: could not start: {e}"),
         }
     }
 
