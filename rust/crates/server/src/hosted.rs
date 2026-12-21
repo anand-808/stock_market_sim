@@ -133,10 +133,22 @@ pub fn read_head(r: &mut BufReader<TcpStream>) -> io::Result<(u16, Vec<(String, 
     Ok((status, headers))
 }
 
+/// How long this desk waits for an engine's answer. A desk action (history download, training: a POST) can
+/// take minutes. A read (a GET, or the market view the page asks for by POST) comes back in seconds; one that has not after a minute will not, and waiting the
+/// full ten minutes kept this desk's connection thread (and the page's connection behind it) busy for nothing,
+/// so a stuck engine used up connections until the whole desk stopped answering.
+pub fn read_limit(method: &str, target: &str) -> Duration {
+    let path = target.split('?').next().unwrap_or(target);
+    if method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD") || path == "/data/view" {
+        Duration::from_secs(60)
+    } else {
+        Duration::from_secs(600)
+    }
+}
+
 /// Forwards one request and reads the whole answer (the engine closes the connection after it).
 pub fn fetch(port: u16, method: &str, target: &str, headers: &[(String, String)], body: &[u8], key: &str) -> io::Result<Upstream> {
-    // a desk action (history download, training) can take minutes
-    let s = open(port, method, target, headers, body, key, Duration::from_secs(600))?;
+    let s = open(port, method, target, headers, body, key, read_limit(method, target))?;
     let mut r = BufReader::new(s);
     let (status, mut headers) = read_head(&mut r)?;
     let length = headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("content-length")).and_then(|(_, v)| v.parse::<usize>().ok());
@@ -157,6 +169,14 @@ pub fn fetch(port: u16, method: &str, target: &str, headers: &[(String, String)]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_wait_a_minute_actions_ten() {
+        assert_eq!(read_limit("GET", "/data/algo"), Duration::from_secs(60));
+        assert_eq!(read_limit("get", "/data/chart?days=5"), Duration::from_secs(60));
+        assert_eq!(read_limit("POST", "/data/view"), Duration::from_secs(60));
+        assert_eq!(read_limit("POST", "/data/history"), Duration::from_secs(600));
+    }
 
     #[test]
     fn cookie_and_secret() {

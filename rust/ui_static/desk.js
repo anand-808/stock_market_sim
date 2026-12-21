@@ -23,6 +23,32 @@
     niftynxt50: { key: "niftynxt50", symbol: "NIFTYNXT50", label: "Next 50", index_name: "Nifty Next 50", strike_step: 100, example: 68000,
       tradingview: "NSE:NIFTYJR", groww: "nifty-next-50" },
   };
+  // A request the desk does not answer must not hold the page. Every page script keeps one request of its own at
+  // a time (the "Updating…" line, the algo, risk and chart tabs), so one answer that never came stopped that tab
+  // for good: no more live updates until a reload. Reads (GET) and the market view get a time limit; a request
+  // past it fails like any other error and the next update tries again. Actions (orders, history, training)
+  // are left alone, since they may take minutes and must not look failed while the desk still does them.
+  const READ_LIMIT_MS = 45000;
+  const LIMITED_POSTS = ["/data/view"];
+  (function limitFetch() {
+    const native = window.fetch;
+    if (typeof native !== "function" || typeof AbortController === "undefined") return;
+    window.fetch = function (input, init) {
+      if (typeof input !== "string" || (init && init.signal)) return native.call(window, input, init);
+      const method = String((init && init.method) || "GET").toUpperCase();
+      const path = input.split("?")[0];
+      const limited = path.startsWith("/data/") && (method === "GET" || (method === "POST" && LIMITED_POSTS.includes(path)));
+      if (!limited) return native.call(window, input, init);
+      // the limit covers the whole answer, its body included (the timer is not cleared when the headers come)
+      const ctl = new AbortController();
+      const msg = `the desk did not answer within ${READ_LIMIT_MS / 1000} seconds`;
+      setTimeout(() => { try { ctl.abort(new Error(msg)); } catch (e) { ctl.abort(); } }, READ_LIMIT_MS);
+      return native.call(window, input, Object.assign({}, init || {}, { signal: ctl.signal })).catch((err) => {
+        throw ctl.signal.aborted ? new Error(msg) : err;
+      });
+    };
+  })();
+
   const COOKIE = "desk_index";
   // the selector's indices as the server last listed them (kept, so the selector shows at once on the next page)
   const LIST_KEY = "desk-indices";

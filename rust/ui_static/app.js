@@ -531,7 +531,14 @@
       toLogin();
       throw new Error("login needed");
     }
-    if (!res.ok) throw new Error(body.error || res.statusText);
+    if (!res.ok) {
+      const err = new Error(body.error || res.statusText);
+      err.status = res.status;
+      // the index's engine is starting or restarting (the selector's other desks): worth asking again soon
+      err.starting = !!body.starting;
+      err.retryAfter = Number(res.headers.get("Retry-After")) || 3;
+      throw err;
+    }
     return body;
   }
 
@@ -606,9 +613,20 @@
         renderAll();
         syncStaticFields(d);
       }
+      ui.startingTries = 0;
     } catch (err) {
-      if (uiRestored && !uiConfirmed && ui.mode === "synthetic") return forgetUiAndReload();
-      if (!silent) setNotice("Could not update: " + err.message);
+      if (err.starting && (ui.startingTries || 0) < 40) {
+        // Right after an index switch (or while that index's engine restarts) its desk answers 503 for a few
+        // seconds. Ask again by itself, so the chain loads without a click, instead of showing an error.
+        ui.startingTries = (ui.startingTries || 0) + 1;
+        setNotice(err.message);
+        clearTimeout(ui.startingTimer);
+        ui.startingTimer = setTimeout(() => refresh(action, extra, { silent: true }), Math.min(10, err.retryAfter) * 1000);
+      } else if (uiRestored && !uiConfirmed && ui.mode === "synthetic" && !err.starting) {
+        return forgetUiAndReload();
+      } else if (!silent) {
+        setNotice("Could not update: " + err.message);
+      }
     } finally {
       ui.busy = false;
       byId("main").classList.remove("loading");
@@ -3484,7 +3502,10 @@
     if (ui.eventSource || typeof EventSource === "undefined") return;
     const es = new EventSource("/data/stream");
     ui.eventSource = es;
+    ui.streamSeenAt = Date.now();
     es.addEventListener("ticks", (ev) => {
+      ui.streamSeenAt = Date.now();
+      ui.streamRetries = 0;
       try {
         const msg = JSON.parse(ev.data);
         if (msg.status) updateLiveBadge(msg.status);
@@ -3523,14 +3544,50 @@
       } catch (e) { /* ignore malformed tick frame */ }
     });
     es.onerror = () => {
-      // Browser EventSource reconnects automatically unless closed; closed can mean the session ended.
-      if (es.readyState === EventSource.CLOSED) {
+      // Browser EventSource reconnects automatically unless closed. Closed means the server answered with an
+      // error: the session ended, or (after an index switch, or while that index's engine restarts) its desk
+      // answered 503. The browser never tries again by itself then, so the page stopped being live for good.
+      if (es.readyState === EventSource.CLOSED && ui.eventSource === es) {
         fetch("/auth/status", { cache: "no-store" }).then((r) => r.json()).then((s) => {
           if (!s.logged_in) toLogin();
-        }).catch(() => {});
+          else restartStream(false);
+        }).catch(() => restartStream(false));
       }
     };
   }
+
+  // Opens the live stream again: at once, or after a pause that grows (2 s doubling to 30 s) while it keeps failing.
+  function restartStream(now) {
+    if (ui.eventSource) ui.eventSource.close();
+    ui.eventSource = null;
+    clearTimeout(ui.streamTimer);
+    const tries = ui.streamRetries || 0;
+    ui.streamRetries = tries + 1;
+    const wait = now ? 0 : Math.min(30000, 2000 * 2 ** Math.min(tries, 4));
+    ui.streamTimer = setTimeout(() => { ui.streamTimer = null; ensureStream(); }, wait);
+  }
+
+  // The server sends the stream at least a heartbeat every 5 s. A stream silent for 20 s is dead even if the
+  // browser still shows it open (a phone that slept, a dropped connection, a restarted engine): open it again.
+  const STREAM_SILENT_MS = 20000;
+  setInterval(() => {
+    if (document.hidden || !ui.eventSource || ui.streamTimer) return;
+    if (Date.now() - ui.streamSeenAt > STREAM_SILENT_MS) restartStream(false);
+  }, 5000);
+
+  // Coming back to the page (another tab, the phone unlocked): mend the stream and bring the view up to date now,
+  // not at the next timer.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (!ui.eventSource || Date.now() - ui.streamSeenAt > STREAM_SILENT_MS) {
+      ui.streamRetries = 0;
+      restartStream(true);
+    }
+    if (ui.mode === "live" && !ui.busy && !pendingAction && byId("live-auto").checked) {
+      ui.liveLastRefresh = Date.now();
+      refresh("none", null, { silent: true });
+    }
+  });
 
   // The live view refreshes on a timer too. A broker that is only polled sends no ticks, so the stream never
   // asked for a refresh and the Strategies page kept the prices it first got.

@@ -927,7 +927,11 @@ impl<D: Desk> Exchange<'_, D> {
 
     fn engine_down(&mut self, h: &crate::hosted::HostedIndex, e: &io::Error) -> Result<(), HErr> {
         log::info!("desk: the {} engine did not answer: {e}", h.label);
-        let msg = format!("The {} desk is starting or restarting. Try again in a few seconds.", h.label);
+        let msg = if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+            format!("The {} desk is slow to answer right now; asking again.", h.label)
+        } else {
+            format!("The {} desk is starting or restarting. Try again in a few seconds.", h.label)
+        };
         Ok(self.json(&json!({"error": msg, "starting": true, "index": h.key}), 503, &[("Retry-After", "3")])?)
     }
 
