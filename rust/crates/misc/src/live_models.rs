@@ -38,9 +38,10 @@ macro_rules! embedded_models {
     };
 }
 
-embedded_models!(embedded_nifty, "", "intraday", "btst", "btst_v2", "multiday", "multiday_v2");
+embedded_models!(embedded_nifty, "", "intraday", "btst", "btst_v2", "multiday", "multiday_v2", "chart");
 // Bank Nifty: no BTST v2 or second multi-day model (both were built and tested on Nifty only).
-embedded_models!(embedded_banknifty, "banknifty/", "intraday", "btst", "multiday");
+// Both have the chart model (opening::chart_live; not a LiveModel, read with `raw_parts`).
+embedded_models!(embedded_banknifty, "banknifty/", "intraday", "btst", "multiday", "chart");
 
 /// The built-in copy for the process's underlying.
 fn embedded(name: &str) -> Option<(&'static str, &'static [u8])> {
@@ -415,6 +416,21 @@ pub fn load(name: &str, folder_: Option<&Path>) -> Result<Option<LiveModel>, Str
         Some((text, bytes)) => from_parts(text, bytes).map(Some),
         None => Ok(None),
     }
+}
+
+/// The meta text and npz bytes saved as `name` (the files on disk under the trained folder when both are there,
+/// else the built-in copy), for models other than the tree and MLP ones (the chart model).
+pub fn raw_parts(name: &str) -> Option<(String, Vec<u8>)> {
+    if let Some(dir) = folder() {
+        let (meta_path, arr_path) = (dir.join(format!("{name}.json")), dir.join(format!("{name}.npz")));
+        if meta_path.exists() && arr_path.exists() {
+            match (std::fs::read_to_string(&meta_path), std::fs::read(&arr_path)) {
+                (Ok(t), Ok(b)) => return Some((t, b)),
+                (Err(e), _) | (_, Err(e)) => log::warn!("{name}: {e}"),
+            }
+        }
+    }
+    embedded(name).map(|(t, b)| (t.to_string(), b.to_vec()))
 }
 
 static CACHE: Lazy<Mutex<HashMap<String, Option<Arc<LiveModel>>>>> = Lazy::new(|| Mutex::new(HashMap::new()));

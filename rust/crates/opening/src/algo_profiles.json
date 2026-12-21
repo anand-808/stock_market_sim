@@ -302,5 +302,71 @@
    "multiday_open": null
   },
   "test": null
+ },
+ "6": {
+  "name": "Profile 6",
+  "live": {
+   "per_day": 3,
+   "md_open": 1,
+   "intraday": {
+    "mode": "all",
+    "bar": 0.1,
+    "styles": [
+     "intraday",
+     "btst",
+     "swing",
+     "neutral"
+    ]
+   },
+   "btst": {
+    "mode": "all",
+    "bar": 0.0
+   },
+   "multiday": {
+    "mode": "all",
+    "bar": 0.25
+   },
+   "chart_filter": true
+  },
+  "summary": "Profile 4's trades with the chart model as a trade filter: it skips the trades it rates worst. The reviewer failed this filter; it runs by your choice of 21 Dec 2026, to watch it live.",
+  "capital": 250000,
+  "pieces": {
+   "multiday": {
+    "model": "multi-day strategy model, second version of 15 Dec 2026, MLP",
+    "bar_r": 0.31,
+    "what": "the best of the 61 registered strategies at 09:20, 11:00, 13:00 or the close, held to the weekly expiry",
+    "exits": "stop 1R and target 2R on the position's profit and loss, both checked every 30 seconds; stop moved to cost after a close at +1.5R; out at 15:27 on the expiry day when neither is reached"
+   },
+   "btst": {
+    "model": "BTST model, MLP",
+    "bar_r": 0.0,
+    "what": "the best of 48 choices at 15:20 (up or down x buy, sell, spreads x 2-4R x trailing)",
+    "exits": "stop half a daily ATR on Nifty, target 2-4R, exit by 15:15 next session"
+   },
+   "intraday": {
+    "model": "trade lab, LightGBM",
+    "bar_r": 0.1,
+    "trades": "every instrument",
+    "what": "every signal: 6 intraday rules 09:30-14:30, 4 daily rules and the iron condor / butterfly at 15:20; the best instrument and target for each",
+    "exits": "stop on Nifty, target 2-4R picked by the model, trailing or not"
+   },
+   "chart_filter": {
+    "model": "the shared chart model (pretrained on 267 markets, heads fine-tuned on this index), 5 seeds averaged",
+    "what": "directional trades: skipped when the predicted chance of the standard trade's stop is above the 2024 line (the run's 60% skip share); sold non-directional positions: skipped when the widest predicted 5-day move is above the 2024 line (30%); bought non-directional positions: no rule",
+    "review": "failed on both books (trend: loses to random skips; short_vol: the deepest-fall bootstrap and the look-ahead check fail)"
+   }
+  },
+  "limits": {
+   "trades_a_day": 3,
+   "multiday_open": 1,
+   "btst_a_day": 1,
+   "intraday_open": 1,
+   "min_reward_risk": 2.0,
+   "risk_intraday": 0.01,
+   "risk_overnight": 0.02,
+   "open_margin_share": 1.0
+  },
+  "test": null,
+  "indices": "Nifty and Bank Nifty only (the chart model has heads for these two)"
  }
 }

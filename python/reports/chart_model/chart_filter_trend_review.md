@@ -1,6 +1,6 @@
 # Strategy review: chart model filter on the trend book: the skipped trades
 
-Reviewed 2026-12-16 19:06. **Fail: at least one check failed, so the result is blocked.**
+Reviewed 2026-12-20 23:02. **Fail: at least one check failed, so the result is blocked.**
 
 Checks: 3 pass, 5 fail, 8 missing
 
@@ -14,14 +14,14 @@ Acceptable fall: Rs 25,000 (stand-in from step 1 (the 10% pause of 2.5 lakh) unt
 
 | check | result | detail |
 |---|---|---|
-| Choices against trades | pass | 487 test trades (at least 100 needed); 735 trades per tuned setting (735 trades, 1 settings; at least 20). |
-| Nearby settings | pass | chosen -Rs 87,340; 2 neighbours from -Rs 92,473 to -Rs 89,601. |
-| Chosen period against the later one | fail | 2024-01-01 to 2024-12-31 Rs 396 a trade, 2025-01-01 to 2026-12-31 -Rs 179 (it loses). |
-| Many tries against luck | fail | chosen -Rs 87,340 against the best of the same search on shuffled labels: 95th percentile Rs 4,540 over 20 runs. |
-| Seeds | fail | 5 seeds from -Rs 1,63,504 to -Rs 56,300 (spread Rs 1,07,203), median -Rs 79,916, against a result of -Rs 87,340 (each seed's own model; the chosen model averages all of them). |
-| Concentration | fail | total Rs 10,975; without the best 5 trades: -Rs 61,133, best month (2026-02): -Rs 51,481, best year (2024): -Rs 87,340. |
-| Bootstrap | fail | 10,000 resampled years of 261 trades: deepest fall -Rs 1,34,677 at the 5% end (median -Rs 66,250); the year's total -Rs 98,870 to Rs 1,06,895, below zero 48% of the time; acceptable fall Rs 25,000. |
-| Look-ahead | pass | as built -Rs 74,769, inputs one bar later -Rs 1,43,617. |
+| Choices against trades | pass | 645 test trades (at least 100 needed); 943 trades per tuned setting (943 trades, 1 settings; at least 20). |
+| Nearby settings | pass | chosen -Rs 1,47,437; 1 neighbours from -Rs 1,40,128 to -Rs 1,40,128. |
+| Chosen period against the later one | fail | 2024-01-01 to 2024-12-31 Rs 496 a trade, 2025-01-01 to 2026-12-31 -Rs 229 (it loses). |
+| Many tries against luck | fail | chosen -Rs 1,47,437 against the best of the same search on shuffled labels: 95th percentile Rs 20,387 over 20 runs. |
+| Seeds | fail | 5 seeds from -Rs 1,67,874 to -Rs 41,668 (spread Rs 1,26,205), median -Rs 1,04,263, against a result of -Rs 1,47,437 (each seed's own model; the chosen model averages all of them). |
+| Concentration | fail | total Rs 340; without the best 5 trades: -Rs 65,284, best month (2025-12): -Rs 68,594, best year (2024): -Rs 1,47,437. |
+| Bootstrap | fail | 10,000 resampled years of 320 trades: deepest fall -Rs 1,46,576 at the 5% end (median -Rs 72,476); the year's total -Rs 1,10,533 to Rs 1,11,795, below zero 49% of the time; acceptable fall Rs 25,000. |
+| Look-ahead | pass | as built -Rs 41,668, inputs one bar later -Rs 1,85,136. |
 
 ## Fills
 

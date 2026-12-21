@@ -227,9 +227,10 @@ fn open_test_call(mk: &Market, sims: &LiveSims) -> (serde_json::Map<String, Valu
 fn test_profiles_and_books() {
     let ids: Vec<String> = al::sims().into_iter().map(|s| s.id).collect();
     let plain: Vec<&str> = ids.iter().filter(|i| !i.contains('v')).map(|s| s.as_str()).collect();
-    assert_eq!(plain, ["p1", "p2", "p3", "p4", "p5i", "p5b", "p5m", "p5s", "p5n"]);
+    // Profile 6 (the chart model's filter) runs on Nifty, which has a chart model
+    assert_eq!(plain, ["p1", "p2", "p3", "p4", "p5i", "p5b", "p5m", "p5s", "p5n", "p6"]);
     let v2: BTreeSet<&str> = ids.iter().filter(|i| i.contains('v')).map(|s| s.as_str()).collect();
-    assert_eq!(v2, ["p5v", "p2v2", "p3v2", "p4v2"].into_iter().collect()); // BTST v2 beside them
+    assert_eq!(v2, ["p5v", "p2v2", "p3v2", "p4v2", "p6v2"].into_iter().collect()); // BTST v2 beside them
     for s in al::sims() {
         assert!(!al::rules_text(&s).is_empty());
     }
@@ -658,7 +659,7 @@ fn test_every_book_runs_the_new_multiday_model() {
     assert!(model.predict(&x)[0].is_finite() && model.predict(&x) != first.predict(&x));
     for s in al::sims() {
         if let Some(c) = s.pieces.get("multiday") {
-            let want = if matches!(s.profile, 2 | 4) { al::MULTIDAY_BAR } else { 0.0 };
+            let want = if matches!(s.profile, 2 | 4 | 6) { al::MULTIDAY_BAR } else { 0.0 };
             assert_eq!(c["bar"].as_f64().unwrap(), want, "{}", s.id);
             assert!(al::rules_text(&s).contains("new model (15 Dec 2026)"));
         }
@@ -823,4 +824,90 @@ fn test_no_stop_is_taken_on_the_late_bars() {
     // the morning's 09:20 minute crosses it: closed there as a stop
     let got = run(&morning(stop - 5.0)).expect("stopped in the morning");
     assert_eq!(got["reason"], "stop");
+}
+
+#[test]
+fn test_chart_advice_is_logged_and_only_profile_6_acts_on_it() {
+    let mk = &*MARKET;
+    let mut sims = new_sims();
+    for now in [day().and_time(t(9, 21)), day().and_time(t(11, 1)), day().and_time(t(15, 21))] {
+        step(mk, &mut sims, now);
+    }
+    let trades = sims.rows("1=1", &[]).unwrap();
+    assert!(!trades.is_empty());
+    let advice: Vec<(String, i64, Option<i64>, String, String)> = {
+        let c = sims.conn.lock();
+        let mut st = c.prepare("SELECT sim, profile, trade_id, verdict, acted FROM live_advice ORDER BY id").unwrap();
+        let got = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        got
+    };
+    // every trade on every profile has its advice beside it (Nifty has a chart model)
+    for r in &trades {
+        let id = r["id"].as_i64().unwrap();
+        assert!(r["advice"].as_str().unwrap_or("").starts_with("chart model:"), "trade {id} has no advice");
+        let a = advice.iter().find(|a| a.2 == Some(id)).expect("the trade's advice row");
+        assert_eq!(a.0, r["sim"].as_str().unwrap());
+        if a.1 == 6 {
+            assert_eq!(a.4, "taken");
+            assert_ne!(a.3, "skip", "Profile 6 opened a trade its filter skips");
+        } else {
+            // Profiles 1 to 5: advice only, even when it says skip
+            assert_eq!(a.4, "logged only");
+        }
+    }
+    // Profile 6's skips are logged without a trade
+    for a in advice.iter().filter(|a| a.4 == "skipped") {
+        assert_eq!((a.1, a.2, a.3.as_str()), (6, None, "skip"));
+    }
+    eprintln!("advice rows {}, profile 6 skipped {}, taken {}", advice.len(), advice.iter().filter(|a| a.4 == "skipped").count(), advice.iter().filter(|a| a.4 == "taken").count());
+    assert!(advice.iter().any(|a| a.1 == 6), "Profile 6 saw no trade in the test day");
+    assert!(advice.iter().any(|a| a.1 != 6));
+    // the book's report carries its advice for review
+    let rep = sims.report("p6", &serde_json::Map::new(), day()).unwrap();
+    assert!(rep["advice"].as_array().is_some_and(|a| !a.is_empty()));
+    assert!(al::rules_text(&al::sims().into_iter().find(|s| s.id == "p6").unwrap()).contains("chart model skips"));
+}
+
+#[test]
+fn test_profile_6_skips_what_its_filter_rates_worst_and_profile_4_still_trades() {
+    // the same chart model with both skip lines at zero: every directional trade and every sold position is skipped
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/algo_models/");
+    let mut meta: Value = serde_json::from_str(&std::fs::read_to_string(format!("{dir}chart.json")).unwrap()).unwrap();
+    meta["thresholds"] = json!({"trend": 0.0, "short_vol": -100.0});
+    let npz = std::fs::read(format!("{dir}chart.npz")).unwrap();
+    let strict = opening::chart_live::ChartModel::from_parts(&meta.to_string(), &npz).unwrap();
+    let mk = &*MARKET;
+    let mut sims = new_sims();
+    sims.chart_model = Some(Arc::new(strict));
+    for now in [day().and_time(t(9, 21)), day().and_time(t(11, 1)), day().and_time(t(15, 21))] {
+        step(mk, &mut sims, now);
+    }
+    let trades = sims.rows("1=1", &[]).unwrap();
+    let skipped: Vec<(String, String)> = {
+        let c = sims.conn.lock();
+        let mut st = c.prepare("SELECT sim, verdict FROM live_advice WHERE acted = 'skipped'").unwrap();
+        let got = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        got
+    };
+    assert!(!skipped.is_empty(), "Profile 6 skipped nothing");
+    assert!(skipped.iter().all(|(sim, v)| sim.starts_with("p6") && v == "skip"));
+    // Profile 6 opened only what has no rule (bought non-directional positions); Profile 4, with the same rules
+    // and no filter, still traded, and its trades carry the same skip advice without being stopped
+    for r in trades.iter().filter(|r| r["sim"].as_str().unwrap().starts_with("p6")) {
+        assert!(r["advice"].as_str().unwrap().starts_with("chart model: no rule"), "{:?}", r["advice"]);
+    }
+    let p4: Vec<_> = trades.iter().filter(|r| r["sim"] == "p4").collect();
+    assert!(!p4.is_empty());
+    assert!(p4.iter().any(|r| r["advice"].as_str().unwrap().starts_with("chart model: skip")));
+    let dec: Vec<String> = {
+        let c = sims.conn.lock();
+        let mut st = c.prepare("SELECT text FROM live_decisions WHERE sim = 'p6' AND text LIKE '%skipped: chart model%'").unwrap();
+        let got = st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        got
+    };
+    assert!(!dec.is_empty());
 }

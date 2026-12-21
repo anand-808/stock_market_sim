@@ -6,6 +6,7 @@ pub mod algo_auto;
 pub mod algo_live;
 pub mod algo_profiles;
 pub mod btst_v2;
+pub mod chart_live;
 pub mod opening;
 pub mod opening_auto;
 pub mod option_estimator;

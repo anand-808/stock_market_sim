@@ -101,9 +101,9 @@ pub fn close_step() -> NaiveTime {
 /// the multi-day slots inside the day
 pub const MD_SLOTS: [(&str, &str); 3] = [("0920", "09:20"), ("1100", "11:00"), ("1300", "13:00")];
 
-pub const REPORT_COLUMNS: [(&str, &str); 7] = [
+pub const REPORT_COLUMNS: [(&str, &str); 8] = [
     ("mfe", "REAL"), ("mae", "REAL"), ("why_in", "TEXT"), ("why_out", "TEXT"), ("choices", "INTEGER"),
-    ("vix_in", "REAL"), ("gross_at_best", "REAL"),
+    ("vix_in", "REAL"), ("gross_at_best", "REAL"), ("advice", "TEXT"),
 ];
 
 pub const SCHEMA: &str = "
@@ -121,6 +121,12 @@ CREATE INDEX IF NOT EXISTS live_trades_sim ON live_trades (sim, status);
 CREATE TABLE IF NOT EXISTS live_days (day TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS live_decisions (ts INTEGER NOT NULL, sim TEXT, piece TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS live_state (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS live_advice (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, sim TEXT, profile INTEGER, piece TEXT, trade_id INTEGER,
+    label TEXT, side INTEGER, inst TEXT, verdict TEXT, rule TEXT, score REAL, threshold REAL, as_of TEXT, acted TEXT,
+    text TEXT
+);
+CREATE INDEX IF NOT EXISTS live_advice_sim ON live_advice (sim, ts);
 ";
 
 fn hm(h: u32, m: u32) -> NaiveTime {
@@ -272,6 +278,22 @@ pub fn is_independent(s: &Sim) -> bool {
             .unwrap_or(false)
 }
 
+/// Whether a profile trades with the chart model's filter (Profile 6, the user's choice of 21 Dec 2026).
+pub fn chart_filter_profile(n: i64) -> bool {
+    PROFILES.get(&n).and_then(|p| p.get("live")).and_then(|l| l.get("chart_filter")).map(truthy).unwrap_or(false)
+}
+
+/// Whether this book skips the trades the chart model rates worst.
+pub fn has_chart_filter(s: &Sim) -> bool {
+    chart_filter_profile(s.profile)
+}
+
+/// A chart-filter profile runs only where the index has a chart model (Nifty and Bank Nifty), and never in the
+/// recorded Python sessions the golden tests replay.
+fn profile_runs_here(n: i64) -> bool {
+    !chart_filter_profile(n) || (!python_rules() && crate::chart_live::cached().is_some())
+}
+
 /// Every live simulator: one per profile, Profile 5 split into one per model (each on its own capital), and
 /// BTST v2 beside each profile's own book.
 pub fn sims() -> Vec<Sim> {
@@ -279,6 +301,9 @@ pub fn sims() -> Vec<Sim> {
     let mut nums: Vec<&i64> = PROFILES.keys().collect();
     nums.sort();
     for &n in &nums {
+        if !profile_runs_here(*n) {
+            continue;
+        }
         let prof = &PROFILES[n];
         let name = prof["name"].as_str().unwrap_or("").to_string();
         let live = match prof.get("live") {
@@ -347,6 +372,9 @@ pub fn sims() -> Vec<Sim> {
         }
     }
     for &n in &nums {
+        if !profile_runs_here(*n) {
+            continue;
+        }
         let prof = &PROFILES[n];
         let empty = Map::new();
         let live = match prof.get("live") {
@@ -434,6 +462,12 @@ pub fn rules_text(s: &Sim) -> String {
         );
     } else {
         parts.push(format!("no trade-count limits: only the risk per trade and margin within its own {}", dcore::underlyings::lakh_text(capital())));
+    }
+    if has_chart_filter(s) {
+        let lines = crate::chart_live::cached()
+            .map(|m| format!(" (stop chance above {:.0}%, or a widest 5-day move above {:.2} sigma)", m.thr_trend * 100.0, m.thr_short_vol))
+            .unwrap_or_default();
+        parts.push(format!("the chart model skips the trades it rates worst{lines}; the reviewer failed this filter, kept on by your choice"));
     }
     parts.join("; ")
 }
@@ -1644,6 +1678,10 @@ pub struct LiveSims {
     /// the folder the desks share, with the day rules (`misc::day_rules::shared_dir` of the desk's database; when
     /// None, of the settings' database path)
     pub shared_dir: Option<std::path::PathBuf>,
+    /// the chart model's prediction for the day (key: the day and whether today's bar so far is in it)
+    chart_pred: Mutex<Option<(String, Option<(Vec<f64>, NaiveDate)>)>>,
+    /// a chart model to use instead of the index's own (tests)
+    pub chart_model: Option<Arc<crate::chart_live::ChartModel>>,
 }
 
 impl LiveSims {
@@ -1663,7 +1701,18 @@ impl LiveSims {
                 }
             }
         }
-        Ok(LiveSims { conn, cfg: cfg.clone(), holidays, models: None, sims: sims(), status: json!({}), kit, shared_dir: None })
+        Ok(LiveSims {
+            conn,
+            cfg: cfg.clone(),
+            holidays,
+            models: None,
+            sims: sims(),
+            status: json!({}),
+            kit,
+            shared_dir: None,
+            chart_pred: Mutex::new(None),
+            chart_model: None,
+        })
     }
 
     // -- storage
@@ -1688,6 +1737,130 @@ impl LiveSims {
             Some(r) => r.get::<_, Option<String>>(0)?,
             None => None,
         })
+    }
+
+    /// The chart model's prediction for this step: from the daily bars before today, and from 15:15 with today's
+    /// bar so far added (as the books enter at the close). Made once per day and mode. None without a chart model,
+    /// in the Python replays, or with too little history.
+    fn chart_pred(&self, ctx: &Ctx, model: &crate::chart_live::ChartModel) -> Option<(Vec<f64>, NaiveDate)> {
+        let partial = ctx.m1.is_some() && ctx.now.time() >= NaiveTime::from_hms_opt(15, 15, 0).expect("time");
+        let key = format!("{}|{partial}", date_iso(ctx.today));
+        let mut cache = self.chart_pred.lock();
+        if let Some((k, p)) = cache.as_ref() {
+            if *k == key {
+                return p.clone();
+            }
+        }
+        let today_iso = date_iso(ctx.today);
+        let mut bars: Vec<crate::chart_live::DayBar> = ctx
+            .daily_rows
+            .iter()
+            .filter(|b| quant::util::day10(&b.day) < today_iso.as_str())
+            .filter_map(|b| {
+                Some(crate::chart_live::DayBar {
+                    day: dcore::clock::parse_date(quant::util::day10(&b.day))?,
+                    open: b.open,
+                    high: b.high,
+                    low: b.low,
+                    close: b.close,
+                    vix: b.vix_close.filter(|v| *v > 0.0),
+                })
+            })
+            .collect();
+        if partial {
+            let (m1, i) = (ctx.m1(), ctx.i);
+            if let Some(lo) = m1.day.iter().position(|d| *d == m1.day[i]) {
+                let hi = m1.h[lo..=i].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let low = m1.l[lo..=i].iter().copied().fold(f64::INFINITY, f64::min);
+                bars.push(crate::chart_live::DayBar { day: ctx.today, open: m1.o[lo], high: hi, low, close: ctx.spot, vix: Some(ctx.vix) });
+            }
+        }
+        let got = bars.last().and_then(|last| {
+            let next = ctx.session_after(last.day, 1);
+            crate::chart_live::predict_bars(model, &bars, next).map(|(p, _)| (p, last.day))
+        });
+        *cache = Some((key, got.clone()));
+        got
+    }
+
+    /// What the chart model says about a trade (None where there is no chart model or in the Python replays).
+    pub fn chart_advice(&self, ctx: &Ctx, side: i64, v: &Variant) -> Option<crate::chart_live::Advice> {
+        if python_rules() {
+            return None;
+        }
+        let model = self.chart_model.clone().or_else(crate::chart_live::cached)?;
+        let Some((pred, as_of)) = self.chart_pred(ctx, &model) else {
+            return Some(crate::chart_live::Advice::none("chart model: not enough daily history for a prediction"));
+        };
+        let selling = side == 0 && v.legs.iter().map(|g| g.q as f64 * g.mid0 * g.mult.unwrap_or(1) as f64).sum::<f64>() < 0.0;
+        Some(crate::chart_live::advise(&model, &pred, as_of, side, selling))
+    }
+
+    /// One piece of advice in the log (`acted`: "skipped" or "taken" on Profile 6, "logged only" elsewhere).
+    #[allow(clippy::too_many_arguments)]
+    fn log_advice(
+        &self,
+        ctx: &Ctx,
+        s: &Sim,
+        piece: &str,
+        trade: Option<i64>,
+        label: &str,
+        side: i64,
+        inst: &str,
+        a: &crate::chart_live::Advice,
+        acted: &str,
+    ) -> PyResult<()> {
+        let num = |x: f64| if x.is_finite() { Some(x) } else { None };
+        self.conn.lock().execute(
+            "INSERT INTO live_advice (ts, sim, profile, piece, trade_id, label, side, inst, verdict, rule, score, threshold, as_of, acted, text) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            rusqlite::params![
+                ctx.now.timestamp(),
+                s.id,
+                s.profile,
+                piece,
+                trade,
+                label,
+                side,
+                inst,
+                a.verdict,
+                a.rule,
+                num(a.score),
+                num(a.threshold),
+                a.as_of.map(date_iso),
+                acted,
+                format!("{}; {}", a.text, crate::chart_live::REVIEWER_NOTE)
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The advice log, newest first (for the desk's page and review later).
+    pub fn advice_rows(&self, sim: Option<&str>, limit: i64) -> PyResult<Vec<Value>> {
+        let conn = self.conn.lock();
+        let sql = format!(
+            "SELECT ts, sim, profile, piece, trade_id, label, side, inst, verdict, rule, score, threshold, as_of, acted, text \
+             FROM live_advice {} ORDER BY id DESC LIMIT ?",
+            if sim.is_some() { "WHERE sim = ?" } else { "" }
+        );
+        let mut st = conn.prepare(&sql)?;
+        let map = |r: &rusqlite::Row| -> rusqlite::Result<Value> {
+            Ok(json!({
+                "time": ist(r.get::<_, i64>(0)?).format("%Y-%m-%d %H:%M").to_string(),
+                "sim": r.get::<_, Option<String>>(1)?, "profile": r.get::<_, Option<i64>>(2)?,
+                "piece": r.get::<_, Option<String>>(3)?, "trade_id": r.get::<_, Option<i64>>(4)?,
+                "label": r.get::<_, Option<String>>(5)?, "side": r.get::<_, Option<i64>>(6)?,
+                "inst": r.get::<_, Option<String>>(7)?, "verdict": r.get::<_, Option<String>>(8)?,
+                "rule": r.get::<_, Option<String>>(9)?, "score": r.get::<_, Option<f64>>(10)?,
+                "threshold": r.get::<_, Option<f64>>(11)?, "as_of": r.get::<_, Option<String>>(12)?,
+                "acted": r.get::<_, Option<String>>(13)?, "text": r.get::<_, Option<String>>(14)?,
+            }))
+        };
+        let rows: Vec<Value> = match sim {
+            Some(id) => st.query_map(rusqlite::params![id, limit], map)?.collect::<rusqlite::Result<_>>()?,
+            None => st.query_map(rusqlite::params![limit], map)?.collect::<rusqlite::Result<_>>()?,
+        };
+        Ok(rows)
     }
 
     pub fn decide(&self, ctx: &Ctx, sim: &str, piece: &str, text: &str) -> PyResult<()> {
@@ -1908,6 +2081,12 @@ impl LiveSims {
                 self.decide(ctx, &s.id, c.piece, &format!("{label}: {what} expects {pred_text}R, not taken: {why}"))?;
                 continue;
             }
+            let advice = self.chart_advice(ctx, side, v);
+            if let Some(a) = advice.as_ref().filter(|a| a.verdict == "skip" && has_chart_filter(s)) {
+                self.log_advice(ctx, s, c.piece, None, &label, side, &v.inst, a, "skipped")?;
+                self.decide(ctx, &s.id, c.piece, &format!("{label}: {what} expects {pred_text}R, skipped: {}", a.text))?;
+                continue;
+            }
             let model = match c.piece {
                 "intraday" => "intraday trade model",
                 "btst" => "BTST model",
@@ -1945,7 +2124,17 @@ impl LiveSims {
                 fmt(ctx.vix, ".1f"),
             )
             };
-            let row = self.open(s, &cs, v, lots, ctx, &why, n as i64)?;
+            let mut row = self.open(s, &cs, v, lots, ctx, &why, n as i64)?;
+            if let Some(a) = &advice {
+                let id = row.get("id").and_then(|v| v.as_i64());
+                let acted = if has_chart_filter(s) { "taken" } else { "logged only" };
+                self.log_advice(ctx, s, c.piece, id, &label, side, &v.inst, a, acted)?;
+                let text = format!("{}; {}", a.text, crate::chart_live::REVIEWER_NOTE);
+                if let Some(id) = id {
+                    self.conn.lock().execute("UPDATE live_trades SET advice = ? WHERE id = ?", rusqlite::params![text, id])?;
+                }
+                row.insert("advice".into(), json!(text));
+            }
             opened.push(row);
             self.decide(ctx, &s.id, c.piece, &format!("{label}: opened {what}, {lots} lot{}, expects {pred_text}R", plural(lots)))?;
         }
@@ -2749,6 +2938,14 @@ impl LiveSims {
                   "today": date_iso(today), "sessions": sessions.into_iter().collect::<Vec<_>>(), "events": evs,
                   "trades": trades, "decisions": by_day,
                   "books": self.sims.iter().map(|x| json!({"id": x.id, "name": x.name})).collect::<Vec<_>>()}))
+        .and_then(|mut v| {
+            // the chart model's advice on this book's trades (logged since 21 Dec 2026; acted on only by Profile 6)
+            let advice = self.advice_rows(Some(&s.id), 2000)?;
+            if !advice.is_empty() {
+                v["advice"] = json!(advice);
+            }
+            Ok(v)
+        })
     }
 
     // -- page
@@ -2852,6 +3049,13 @@ fn report_trade(r: &Row) -> PyResult<Value> {
               "gross": rnd(r.get("gross"), 0), "costs": rnd(r.get("costs"), 0),
               "net": if closed { rnd(r.get("net"), 0) } else { rnd(r.get("mark"), 0) }, "r": rnd(r.get("r"), 2),
               "mark": rnd(r.get("mark"), 0), "mfe": rnd(r.get("mfe"), 0), "mae": rnd(r.get("mae"), 0)}))
+    .map(|mut v| {
+        // the chart model's advice, logged on every profile since 21 Dec 2026 (absent on older trades)
+        if let Some(a) = r.get("advice").filter(|a| truthy(a)) {
+            v["advice"] = a.clone();
+        }
+        v
+    })
 }
 
 fn card(r: &Row) -> PyResult<Value> {

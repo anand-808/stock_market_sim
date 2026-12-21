@@ -1,0 +1,101 @@
+{
+ "name": "chart",
+ "what": "the shared chart model (pretrained on 267 markets, heads fine-tuned on this index), 5 seeds averaged",
+ "index": "banknifty",
+ "seeds": 5,
+ "x_cols": [
+  "x_ret1",
+  "x_ret2",
+  "x_ret5",
+  "x_ret10",
+  "x_ret20",
+  "x_ret60",
+  "x_ma20",
+  "x_ma50",
+  "x_ma200",
+  "x_hi20",
+  "x_lo20",
+  "x_hi55",
+  "x_lo55",
+  "x_hi252",
+  "x_lo252",
+  "x_vol5_20",
+  "x_vol20_252",
+  "x_rsi",
+  "x_dow",
+  "x_break",
+  "x_gap_last",
+  "x_range_last",
+  "x_range5",
+  "x_cloc",
+  "x_ohlc",
+  "x_vix",
+  "x_vix_chg1",
+  "x_vix_chg5",
+  "x_vix_vs_rv"
+ ],
+ "seq_channels": [
+  "ret",
+  "gap",
+  "high",
+  "low",
+  "ohlc",
+  "vol_path",
+  "volume",
+  "has_volume"
+ ],
+ "seq_len": 60,
+ "outputs": [
+  "ret1_q05",
+  "ret1_q50",
+  "ret1_q95",
+  "dn5_q05",
+  "dn5_q50",
+  "dn5_q95",
+  "up5_q05",
+  "up5_q50",
+  "up5_q95",
+  "gap_q05",
+  "gap_q50",
+  "gap_q95",
+  "lo1_q05",
+  "lo1_q50",
+  "lo1_q95",
+  "hi1_q05",
+  "hi1_q50",
+  "hi1_q95",
+  "lo5_q05",
+  "lo5_q50",
+  "lo5_q95",
+  "hi5_q05",
+  "hi5_q50",
+  "hi5_q95",
+  "big1",
+  "long_stop",
+  "long_target",
+  "long_tail",
+  "short_stop",
+  "short_target",
+  "short_tail"
+ ],
+ "thresholds": {
+  "trend": 0.5579697941135476,
+  "short_vol": 4.5829507187961065
+ },
+ "skip_shares": {
+  "trend": 0.6,
+  "short_vol": 0.3
+ },
+ "chosen_on": [
+  "2024-01-01",
+  "2024-12-31"
+ ],
+ "reviewer": {
+  "chart_filter": {
+   "trend": "fail",
+   "short_vol": "fail",
+   "why": "the chart model as a trade filter failed the reviewer on both books (20 Dec 2026)"
+  }
+ },
+ "made_from": "2026-12-20"
+}
