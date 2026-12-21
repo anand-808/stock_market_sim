@@ -938,7 +938,7 @@ impl<D: Desk> Exchange<'_, D> {
     /// Forwards the request to the engine and sends its answer back on this connection.
     fn proxy(&mut self, h: &crate::hosted::HostedIndex, method: &str, body: &[u8]) -> Result<(), HErr> {
         let key = self.sh.opts.hosted.as_ref().map(|d| d.internal_key.clone()).unwrap_or_default();
-        let up = match crate::hosted::fetch(h.port, method, &self.req.path, &self.req.headers, body, &key) {
+        let up = match crate::hosted::fetch(&h.host, h.port, method, &self.req.path, &self.req.headers, body, &key) {
             Ok(u) => u,
             Err(e) => return self.engine_down(h, &e),
         };
@@ -952,7 +952,7 @@ impl<D: Desk> Exchange<'_, D> {
     fn proxy_stream(&mut self, h: &crate::hosted::HostedIndex) -> Result<(), HErr> {
         let key = self.sh.opts.hosted.as_ref().map(|d| d.internal_key.clone()).unwrap_or_default();
         // the engine sends at least a heartbeat every 5 s
-        let up = match crate::hosted::open(h.port, "GET", &self.req.path, &self.req.headers, b"", &key, Duration::from_secs(30)) {
+        let up = match crate::hosted::open(&h.host, h.port, "GET", &self.req.path, &self.req.headers, b"", &key, Duration::from_secs(30)) {
             Ok(s) => s,
             Err(e) => return self.engine_down(h, &e),
         };

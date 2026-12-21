@@ -11,9 +11,11 @@
 //!   `OPTIONSELLING_INTERNAL_KEY` answers nothing without it, so only this desk (not another program on the
 //!   machine) reaches the engines, which run without a login of their own on 127.0.0.1.
 //! * an engine that is not up (starting, or restarting after a crash) answers 503 with a short message.
+//! * the engines can also run on another machine ("engines on server 2", `app::indices::RemoteEngines`): each
+//!   entry then names that machine's private address, and the secret is one both machines keep in a file.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 /// The header that carries the run's secret from this desk to an engine.
@@ -27,6 +29,9 @@ pub const INDEX_COOKIE: &str = "desk_index";
 pub struct HostedIndex {
     pub key: String,
     pub label: String,
+    /// where the engine listens: 127.0.0.1 when this desk started it, the other server's private address when the
+    /// engines run there
+    pub host: String,
     pub port: u16,
 }
 
@@ -82,14 +87,24 @@ pub struct Upstream {
     pub body: Vec<u8>,
 }
 
+/// The engine's address: `host` is an IP address (127.0.0.1, or the other server's private address) or a name.
+pub fn engine_addr(host: &str, port: u16) -> io::Result<SocketAddr> {
+    let h = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = h.parse::<IpAddr>() {
+        return Ok(SocketAddr::new(ip, port));
+    }
+    (h, port).to_socket_addrs()?.next().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no address for the engine host {host}")))
+}
+
 /// Opens a connection to the engine and sends the request head (and body).
-pub fn open(port: u16, method: &str, target: &str, headers: &[(String, String)], body: &[u8], key: &str, read_timeout: Duration) -> io::Result<TcpStream> {
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+#[allow(clippy::too_many_arguments)]
+pub fn open(host: &str, port: u16, method: &str, target: &str, headers: &[(String, String)], body: &[u8], key: &str, read_timeout: Duration) -> io::Result<TcpStream> {
+    let addr = engine_addr(host, port)?;
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
     let _ = s.set_nodelay(true);
     s.set_read_timeout(Some(read_timeout))?;
     s.set_write_timeout(Some(Duration::from_secs(30)))?;
-    let mut head = format!("{method} {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n{INTERNAL_HEADER}: {key}\r\n");
+    let mut head = format!("{method} {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n{INTERNAL_HEADER}: {key}\r\n");
     for (n, v) in headers {
         if FORWARD_HEADERS.iter().any(|f| f.eq_ignore_ascii_case(n)) && !v.contains(['\r', '\n']) {
             head.push_str(&format!("{n}: {v}\r\n"));
@@ -147,8 +162,8 @@ pub fn read_limit(method: &str, target: &str) -> Duration {
 }
 
 /// Forwards one request and reads the whole answer (the engine closes the connection after it).
-pub fn fetch(port: u16, method: &str, target: &str, headers: &[(String, String)], body: &[u8], key: &str) -> io::Result<Upstream> {
-    let s = open(port, method, target, headers, body, key, read_limit(method, target))?;
+pub fn fetch(host: &str, port: u16, method: &str, target: &str, headers: &[(String, String)], body: &[u8], key: &str) -> io::Result<Upstream> {
+    let s = open(host, port, method, target, headers, body, key, read_limit(method, target))?;
     let mut r = BufReader::new(s);
     let (status, mut headers) = read_head(&mut r)?;
     let length = headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("content-length")).and_then(|(_, v)| v.parse::<usize>().ok());
@@ -189,5 +204,45 @@ mod tests {
         assert!(!same_secret("abc", "abd"));
         assert!(!same_secret("", ""));
         assert!(!same_secret("abc", "abcd"));
+    }
+
+    #[test]
+    fn engine_addresses() {
+        assert_eq!(engine_addr("127.0.0.1", 8771).unwrap(), SocketAddr::from(([127, 0, 0, 1], 8771)));
+        assert_eq!(engine_addr(" 10.0.0.244 ", 8775).unwrap(), SocketAddr::from(([10, 0, 0, 244], 8775)));
+        assert_eq!(engine_addr("[::1]", 9).unwrap().port(), 9);
+        assert!(engine_addr("localhost", 1).unwrap().ip().is_loopback());
+    }
+
+    /// A request forwarded to an engine at a host and port: the secret goes along, the client's cookies do not.
+    #[test]
+    fn fetch_from_an_engine_at_a_host() {
+        use std::io::Write as _;
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (s, _) = l.accept().unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut head = String::new();
+            loop {
+                let mut line = String::new();
+                if r.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                head.push_str(&line);
+            }
+            let mut s = s;
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nServer: x\r\n\r\nok").unwrap();
+            head
+        });
+        let hs = vec![("Cookie".to_string(), "desk_session=abc".to_string()), ("Accept".to_string(), "*/*".to_string())];
+        let up = fetch("127.0.0.1", port, "GET", "/data/algo", &hs, b"", "sekrit").unwrap();
+        assert_eq!((up.status, up.body.as_slice()), (200, &b"ok"[..]));
+        assert!(up.headers.iter().all(|(n, _)| !n.eq_ignore_ascii_case("server")));
+        let head = server.join().unwrap();
+        assert!(head.starts_with("GET /data/algo HTTP/1.1\r\n"), "{head}");
+        assert!(head.contains(&format!("Host: 127.0.0.1:{port}\r\n")), "{head}");
+        assert!(head.contains("X-Desk-Internal: sekrit\r\n") && head.contains("Accept: */*\r\n"), "{head}");
+        assert!(!head.contains("desk_session"), "{head}");
     }
 }

@@ -275,7 +275,11 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
     } else {
         println!("real orders are off: nothing is sent to a broker's order endpoints (start with --allow-live-orders to allow them)");
     }
-    if sl.is_none() && !LOCAL_HOSTS.contains(&host.as_str()) {
+    // an engine on server 2 listens on that server's private address without a login of its own: it answers
+    // nothing without the engines' secret (OPTIONSELLING_INTERNAL_KEY), which only the desk in front of it holds
+    if sl.is_none() && internal_key.is_some() && !LOCAL_HOSTS.contains(&host.as_str()) {
+        println!("index engine on {host}: answers only requests that carry the engines' secret");
+    } else if sl.is_none() && !LOCAL_HOSTS.contains(&host.as_str()) {
         eprintln!("Refusing to listen on {host} without a login: this desk can place real broker orders.\nSet one with: python -m optionselling.cli set-login --username NAME, or use --host 127.0.0.1.");
         std::process::exit(1);
     }
@@ -326,7 +330,19 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
             }
             t
         };
-        match app::indices::Engines::start(extra, &db, config, &telegram) {
+        // engines on server 2 (OPTIONSELLING_ENGINES_HOST): nothing starts here, the desk forwards to them there
+        let remote = match app::indices::RemoteEngines::from_env() {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("engines on server 2: {e}");
+                std::process::exit(1);
+            }
+        };
+        let started = match &remote {
+            Some(r) => Ok(app::indices::Engines::remote(extra, r)),
+            None => app::indices::Engines::start(extra, &db, config, &telegram),
+        };
+        match started {
             Ok(e) => {
                 server_opts.hosted = Some(e.hosted.clone());
                 *desk.hosted.lock() = Some(e.hosted.clone());
@@ -610,6 +626,8 @@ fn main() {
             println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty,sensex,finnifty,midcpnifty,niftynxt50}}] [--algo-capital RUPEES] {{ui,exit-guard,watchdog,set-login,telegram-setup,telegram-test}} ...");
             println!("  ui --indices sensex,finnifty,...: the page's index selector lists these too, and the Nifty desk runs");
             println!("     a paper-trading desk for each behind it (default: $OPTIONSELLING_INDICES, else none)");
+            println!("     engines on server 2: with $OPTIONSELLING_ENGINES_HOST (that server's private address) and");
+            println!("     $OPTIONSELLING_ENGINES_KEY_FILE set, the desk starts none and forwards to them there (fixed ports 8771-8775)");
             println!("  --underlying: the index this process trades (default: $OPTIONSELLING_UNDERLYING, else nifty)");
             println!("  --algo-capital: the capital the algo books of this index trade within (default: $OPTIONSELLING_ALGO_CAPITAL, else 250000)");
             return;

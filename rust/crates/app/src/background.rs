@@ -140,7 +140,7 @@ impl AlgoDesk for AlgoAdapter {
             .entries
             .iter()
             .map(|h| {
-                let got = server::hosted::fetch(h.port, "GET", "/data/algo", &[], b"", &hosted.internal_key)
+                let got = server::hosted::fetch(&h.host, h.port, "GET", "/data/algo", &[], b"", &hosted.internal_key)
                     .map_err(|e| format!("its desk did not answer ({e})"))
                     .and_then(|up| {
                         if up.status != 200 {

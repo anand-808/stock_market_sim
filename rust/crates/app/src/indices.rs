@@ -16,6 +16,13 @@
 //! An engine that stops is started again after a pause that grows (2 s, doubling to a minute; back to 2 s after
 //! it ran 2 minutes). An engine stops when the desk stops: on SIGTERM from [`Engines::stop`], or from the kernel
 //! (`PR_SET_PDEATHSIG`) if the desk dies first.
+//!
+//! **Engines on server 2** ([`RemoteEngines`]): with `OPTIONSELLING_ENGINES_HOST` set (the other server's private
+//! address), the desk starts no engines. Each runs there as a service of its own (`--underlying <key> ui --host
+//! <that address> --port <fixed port> --no-login`, deploy/engines_server2.sh) and the desk forwards to it as above.
+//! Both machines read the secret from one file (`OPTIONSELLING_ENGINES_KEY_FILE`); the ports are fixed
+//! ([`remote_port`], or `OPTIONSELLING_ENGINE_PORT_<KEY>`). Unset the variable and restart the desk to run the
+//! engines here again.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -82,7 +89,78 @@ pub fn engine_capital(key: &str) -> f64 {
         .unwrap_or(dcore::underlyings::DEFAULT_ALGO_CAPITAL)
 }
 
+/// The fixed port of an index's engine on server 2: `$OPTIONSELLING_ENGINE_PORT_<KEY>`, else 8771 (Bank Nifty),
+/// 8772 (Fin Nifty), 8773 (Midcap Select), 8774 (Next 50), 8775 (Sensex), 8779 for any other index.
+pub fn remote_port(key: &str) -> u16 {
+    let var = format!("OPTIONSELLING_ENGINE_PORT_{}", key.to_ascii_uppercase());
+    if let Some(p) = std::env::var(var).ok().and_then(|v| v.trim().parse::<u16>().ok()).filter(|p| *p > 0) {
+        return p;
+    }
+    match key {
+        "banknifty" => 8771,
+        "finnifty" => 8772,
+        "midcpnifty" => 8773,
+        "niftynxt50" => 8774,
+        "sensex" => 8775,
+        _ => 8779,
+    }
+}
+
+/// "Engines on server 2": where the engines run and the secret they expect.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RemoteEngines {
+    pub host: String,
+    pub key: String,
+}
+
+impl RemoteEngines {
+    /// The setting from the environment: None when `OPTIONSELLING_ENGINES_HOST` is unset or empty (engines run
+    /// here); an error when it is set but the secret file is missing, unreadable or too short.
+    pub fn from_env() -> Result<Option<RemoteEngines>, String> {
+        let host = std::env::var("OPTIONSELLING_ENGINES_HOST").unwrap_or_default();
+        let file = std::env::var("OPTIONSELLING_ENGINES_KEY_FILE").unwrap_or_default();
+        Self::from_settings(&host, &file)
+    }
+
+    pub fn from_settings(host: &str, key_file: &str) -> Result<Option<RemoteEngines>, String> {
+        let host = host.trim();
+        if host.is_empty() {
+            return Ok(None);
+        }
+        if host.contains(|c: char| c.is_whitespace() || c == '/' || c == '@') {
+            return Err(format!("OPTIONSELLING_ENGINES_HOST={host:?} is not an address"));
+        }
+        if key_file.trim().is_empty() {
+            return Err("OPTIONSELLING_ENGINES_HOST is set but OPTIONSELLING_ENGINES_KEY_FILE (the engines' secret) is not".into());
+        }
+        let key = std::fs::read_to_string(key_file.trim()).map_err(|e| format!("the engines' secret file {key_file}: {e}"))?;
+        let key = key.trim().to_string();
+        if key.len() < 32 || key.contains(char::is_whitespace) {
+            return Err(format!("the engines' secret in {key_file} must be one word of at least 32 characters"));
+        }
+        Ok(Some(RemoteEngines { host: host.to_string(), key }))
+    }
+}
+
 impl Engines {
+    /// The engines run on another server (see [`RemoteEngines`]): nothing is started here, the desk only forwards.
+    pub fn remote(indices: &[&'static Underlying], r: &RemoteEngines) -> Engines {
+        let entries = indices
+            .iter()
+            .map(|u| {
+                let port = remote_port(u.key);
+                println!("index selector: {} desk on {}:{} (engines on server 2)", u.label, r.host, port);
+                HostedIndex { key: u.key.into(), label: u.label.into(), host: r.host.clone(), port }
+            })
+            .collect();
+        Engines {
+            engines: vec![],
+            stop: Arc::new(AtomicBool::new(false)),
+            threads: Mutex::new(vec![]),
+            hosted: Arc::new(HostedDesks { entries, internal_key: r.key.clone() }),
+        }
+    }
+
     /// Starts an engine for each of `indices` behind the desk whose database is `desk_db`.
     pub fn start(indices: &[&'static Underlying], desk_db: &str, config: Option<&str>, telegram: &[String]) -> std::io::Result<Engines> {
         let exe = std::env::current_exe()?;
@@ -99,7 +177,7 @@ impl Engines {
         for u in indices {
             let port = free_port()?;
             let e = Arc::new(Engine { u, port, db: engine_db(desk_db, u.key), pid: AtomicI32::new(0) });
-            entries.push(HostedIndex { key: u.key.into(), label: u.label.into(), port });
+            entries.push(HostedIndex { key: u.key.into(), label: u.label.into(), host: "127.0.0.1".into(), port });
             println!("index selector: {} desk on 127.0.0.1:{} (database {})", u.label, port, e.db.display());
             let spec = Spawn {
                 exe: exe.clone(),
@@ -244,6 +322,43 @@ mod tests {
         let a = new_secret();
         assert_eq!(a.len(), 48);
         assert_ne!(a, new_secret());
+    }
+
+    #[test]
+    fn engines_on_server_2() {
+        assert_eq!(RemoteEngines::from_settings("", "/nowhere"), Ok(None));
+        assert_eq!(RemoteEngines::from_settings("  ", ""), Ok(None));
+        assert!(RemoteEngines::from_settings("10.0.0.244", "").unwrap_err().contains("OPTIONSELLING_ENGINES_KEY_FILE"));
+        assert!(RemoteEngines::from_settings("10.0.0.244", "/no/such/file").is_err());
+        assert!(RemoteEngines::from_settings("ubuntu@10.0.0.244", "/x").is_err());
+        let dir = std::env::temp_dir().join(format!("engines_key_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("engines.key");
+        std::fs::write(&f, "short\n").unwrap();
+        assert!(RemoteEngines::from_settings("10.0.0.244", f.to_str().unwrap()).unwrap_err().contains("32"));
+        let secret = new_secret();
+        std::fs::write(&f, format!("{secret}\n")).unwrap();
+        let r = RemoteEngines::from_settings(" 10.0.0.244 ", f.to_str().unwrap()).unwrap().unwrap();
+        assert_eq!(r, RemoteEngines { host: "10.0.0.244".into(), key: secret.clone() });
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let list: Vec<&'static Underlying> =
+            ["banknifty", "finnifty", "midcpnifty", "niftynxt50", "sensex"].iter().map(|k| dcore::underlyings::get(k).unwrap()).collect();
+        let e = Engines::remote(&list, &r);
+        let got: Vec<(String, String, u16)> = e.hosted.entries.iter().map(|h| (h.key.clone(), h.host.clone(), h.port)).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("banknifty".into(), "10.0.0.244".into(), 8771),
+                ("finnifty".into(), "10.0.0.244".into(), 8772),
+                ("midcpnifty".into(), "10.0.0.244".into(), 8773),
+                ("niftynxt50".into(), "10.0.0.244".into(), 8774),
+                ("sensex".into(), "10.0.0.244".into(), 8775),
+            ]
+        );
+        assert_eq!(e.hosted.internal_key, secret);
+        e.stop(); // nothing was started here: returns at once
+        assert_eq!(remote_port("nosuchindex"), 8779);
     }
 
     #[test]
