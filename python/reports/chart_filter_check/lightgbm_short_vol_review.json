@@ -1,6 +1,6 @@
 {
  "name": "LightGBM index-alone filter on the short_vol book: the skipped trades",
- "reviewed": "2026-12-21 15:24",
+ "reviewed": "2026-12-21 15:33",
  "verdict": "fail",
  "counts": {
   "pass": 6,
@@ -11,8 +11,8 @@
  "trades": 550,
  "fill_trades": 550,
  "capital": 250000.0,
- "acceptable_fall": 25000.0,
- "acceptable_fall_note": "stand-in from step 1 (the 10% pause of 2.5 lakh) until Anand sets it",
+ "acceptable_fall": 15000.0,
+ "acceptable_fall_note": "Anand's daily loss limit, Rs 15,000 (21 Dec 2026; Rs 10,000 once live orders start)",
  "periods": {
   "choose": [
    "2024-01-01",
@@ -101,14 +101,14 @@
    "group": "overfitting",
    "name": "Bootstrap",
    "status": "fail",
-   "detail": "10,000 resampled years of 196 trades: deepest fall -Rs 34,850 at the 5% end (median -Rs 19,978); the year's total Rs 80,338 to Rs 2,64,096, below zero 0% of the time; acceptable fall Rs 25,000.",
+   "detail": "10,000 resampled years of 196 trades: deepest fall -Rs 34,850 at the 5% end (median -Rs 19,978); the year's total Rs 80,338 to Rs 2,64,096, below zero 0% of the time; acceptable fall Rs 15,000.",
    "numbers": {
     "fall_5": -34849.62472696059,
     "fall_median": -19978.10076371672,
     "total_5": 80337.59271115325,
     "total_95": 264096.2868187059,
     "lose_share": 0.0002,
-    "acceptable": 25000.0
+    "acceptable": 15000.0
    }
   },
   {

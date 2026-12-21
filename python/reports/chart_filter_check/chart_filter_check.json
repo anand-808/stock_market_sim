@@ -1,7 +1,7 @@
 {
  "made": "2026-12-21",
- "seconds": 30,
- "data": "repo history (market_data.import_repo): Nifty, Bank Nifty, India VIX to 2026-12-10",
+ "seconds": 28,
+ "data": "/home/user/chartdata",
  "fix": "lightgbm, index alone (the plan's bar), short_vol book",
  "pretrained reproduced": {
   "trend": {
@@ -131,6 +131,18 @@
     "fall_5": -181755.65318821376,
     "fall_median": -88278.75027581604,
     "lose_share": 0.3455
+   },
+   "worst_day_kept_test": {
+    "no filter": {
+     "day": "2026-02-02",
+     "net": -30896.712413324494,
+     "days_below_minus_15k": 4
+    },
+    "filter": {
+     "day": "2025-04-02",
+     "net": -14061.765209182257,
+     "days_below_minus_15k": 0
+    }
    }
   },
   "short_vol": {
@@ -216,6 +228,18 @@
     "fall_5": -73184.13059108781,
     "fall_median": -37992.10627135022,
     "lose_share": 0.0378
+   },
+   "worst_day_kept_test": {
+    "no filter": {
+     "day": "2025-03-17",
+     "net": -37132.913064956665,
+     "days_below_minus_15k": 20
+    },
+    "filter": {
+     "day": "2026-02-27",
+     "net": -22116.998624801636,
+     "days_below_minus_15k": 2
+    }
    }
   }
  }

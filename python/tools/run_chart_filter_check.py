@@ -42,6 +42,7 @@ INDEXES = rcm.INDEXES
 NPZ = {"nifty": ROOT / "optionselling/trained/algo_models/chart.npz",
        "banknifty": ROOT / "optionselling/trained/banknifty/algo_models/chart.npz"}
 LGB_TARGETS = {"up5", "dn5", "long_stop", "short_stop"}   # the only outputs the two books read
+ACCEPTABLE = [15_000.0, "Anand's daily loss limit, Rs 15,000 (21 Dec 2026; Rs 10,000 once live orders start)"]
 FIX = "lightgbm, index alone (the plan's bar), short_vol book"
 
 
@@ -104,6 +105,18 @@ def block_bootstrap(trades: list[dict], runs: int = 10_000, block: int = 5, seed
             "lose_share": float((s.sum(axis=1) < 0).mean())}
 
 
+def worst_day(ev: cm.Dataset, bk: dict, skip: np.ndarray) -> dict:
+    """The kept book's worst single entry day on 2025-26 (both indexes together), against a daily loss limit."""
+    m = rcm.mask_days(ev, *rcm.TEST) & bk["ok"]
+    out = {}
+    for name, keep in (("no filter", m), ("filter", m & ~skip)):
+        days, inv = np.unique(ev.day[keep], return_inverse=True)
+        tot = np.bincount(inv, weights=bk["net"][keep])
+        i = int(np.argmin(tot))
+        out[name] = {"day": str(days[i]), "net": float(tot[i]), "days_below_minus_15k": int((tot < -15_000).sum())}
+    return out
+
+
 def review_book(sp: Split, bk: dict, main: np.ndarray, seed_preds, shuffled_preds, shifted_base, shifted_preds,
                 name: str, tries: int) -> tuple[dict, dict]:
     ev = sp.ev
@@ -125,8 +138,8 @@ def review_book(sp: Split, bk: dict, main: np.ndarray, seed_preds, shuffled_pred
                "one bar older": rcm.filter_result(ev1, bk1, p, share=seed_f[i]["share"])["test_lift"]}
               for i, p in enumerate(shifted_preds)]
     result = {
-        "name": name, "capital": rcm.CAPITAL, "acceptable_fall": rcm.ACCEPTABLE_FALL,
-        "acceptable_fall_note": "stand-in from step 1 (the 10% pause of 2.5 lakh) until Anand sets it",
+        "name": name, "capital": rcm.CAPITAL, "acceptable_fall": ACCEPTABLE[0],
+        "acceptable_fall_note": ACCEPTABLE[1],
         "periods": {"choose": list(rcm.PERIODS["choose 2024"]), "test": list(rcm.TEST)},
         "trades": trades,
         "evidence": {
@@ -146,7 +159,8 @@ def review_book(sp: Split, bk: dict, main: np.ndarray, seed_preds, shuffled_pred
     extra = {"share": share, "lift": f["lift"], "test_lift": f["test_lift"],
              "baselines_test": rcm.book_baselines(ev, bk, f["skip"]),
              "seed_lifts": [x["test_lift"] for x in seed_f], "shuffled": shuffled, "nearby": nearby,
-             "look_ahead_paired": paired, "block_bootstrap": block_bootstrap(trades)}
+             "look_ahead_paired": paired, "block_bootstrap": block_bootstrap(trades),
+             "worst_day_kept_test": worst_day(ev, bk, f["skip"])}
     return rv, extra
 
 
@@ -156,7 +170,9 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=ROOT / "reports/chart_filter_check")
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--shuffles", type=int, default=20)
+    ap.add_argument("--acceptable-fall", type=float, default=ACCEPTABLE[0])
     a = ap.parse_args(argv)
+    ACCEPTABLE[0] = a.acceptable_fall
     t0 = time.time()
     sp, sp1 = Split(load(a.data)), Split(load(a.data, shift=1))
     ev, ev1 = sp.ev, sp1.ev

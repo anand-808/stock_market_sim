@@ -1,10 +1,10 @@
 # Strategy review: LightGBM index-alone filter on the trend book: the skipped trades
 
-Reviewed 2026-12-21 15:24. **Fail: at least one check failed, so the result is blocked.**
+Reviewed 2026-12-21 15:33. **Fail: at least one check failed, so the result is blocked.**
 
 Checks: 3 pass, 5 fail, 8 missing
 
-Acceptable fall: Rs 25,000 (stand-in from step 1 (the 10% pause of 2.5 lakh) until Anand sets it).
+Acceptable fall: Rs 15,000 (Anand's daily loss limit, Rs 15,000 (21 Dec 2026; Rs 10,000 once live orders start)).
 
 * Each 'trade' is a day the filter skipped; its result is what skipping it saved beyond a random skip, so the total is the money the model added beyond simply trading less.
 * Repo data only (Nifty, Bank Nifty, India VIX); no index volume.
@@ -20,7 +20,7 @@ Acceptable fall: Rs 25,000 (stand-in from step 1 (the 10% pause of 2.5 lakh) unt
 | Many tries against luck | fail | chosen -Rs 8,094 against the best of the same search on shuffled labels: 95th percentile Rs 21,047 over 20 runs. |
 | Seeds | fail | 5 seeds from -Rs 1,14,687 to Rs 2,958 (spread Rs 1,17,645), median -Rs 53,805, against a result of -Rs 8,094 (each seed's own model; the chosen model averages all of them). |
 | Concentration | fail | total Rs 1,12,819; without the best 5 trades: Rs 39,158, best month (2026-02): Rs 32,782, best year (2024): -Rs 8,094. |
-| Bootstrap | fail | 10,000 resampled years of 338 trades: deepest fall -Rs 1,26,117 at the 5% end (median -Rs 62,363); the year's total -Rs 76,409 to Rs 1,53,145, below zero 29% of the time; acceptable fall Rs 25,000. |
+| Bootstrap | fail | 10,000 resampled years of 338 trades: deepest fall -Rs 1,26,117 at the 5% end (median -Rs 62,363); the year's total -Rs 76,409 to Rs 1,53,145, below zero 29% of the time; acceptable fall Rs 15,000. |
 | Look-ahead | pass | as built -Rs 1,14,687, inputs one bar later -Rs 1,64,114. |
 
 ## Fills

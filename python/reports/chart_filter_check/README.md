@@ -36,7 +36,7 @@ again with inputs one bar older). The reviewer was run unchanged.
 | seeds | pass | pass (Rs 3,00,539 to Rs 3,89,764) |
 | concentration | pass | warn |
 | look-ahead (seed 0) | fail | pass |
-| bootstrap, 5% deepest fall vs Rs 25,000 | fail (-Rs 25,497) | fail (-Rs 34,850) |
+| bootstrap, 5% deepest fall vs Rs 15,000 (your limit) | fail (-Rs 25,497) | fail (-Rs 34,850) |
 | verdict | fail | fail |
 
 Why these two checks are not settled by more tuning:
@@ -51,9 +51,17 @@ Why these two checks are not settled by more tuning:
   5% end. The honest test is the real option book at its real size, against a limit Anand sets.
 - 2025-26 were already printed for both models on Dec 20, so neither has a clean hold-out left.
 
+## With your daily limit (Rs 15,000, set 21 Dec)
+
+The reviewer was rerun with Rs 15,000 in place of the Rs 25,000 stand-in: the short_vol filter still fails only the
+bootstrap (-Rs 34,850), now by more. The bootstrap measures a year's deepest fall, not one day's loss, so a daily
+limit is a stricter bar than it was built for. Read as a daily limit on the proxy book (2025-26, both indexes, the
+made-up Rs 2,500 stake): without the filter, 20 entry days lost more than Rs 15,000 (worst -Rs 37,133 on 17 Mar
+2025); with the LightGBM filter, 2 days did (worst -Rs 22,117 on 27 Feb 2026).
+
 ## What would let a filter pass
 
-1. Anand's own acceptable fall (day or month), replacing the Rs 25,000 stand-in.
+1. A month or year fall limit for the bootstrap to judge (the daily Rs 15,000 is now in; it is a different measure).
 2. Judge the filter on real trades, not the index proxy: Profile 6 and the advice log on profiles 1 to 6 are
    collecting exactly that from live paper days. About 100 skipped trades (a few months at the current rate) is
    the reviewer's minimum.
