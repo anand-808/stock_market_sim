@@ -2373,7 +2373,8 @@ impl AlgoAuto {
     pub fn live_book_pnls(&self, state: &dyn AlgoDesk, today: NaiveDate) -> PyResult<Vec<(String, String, misc::day_rules::BookPnl)>> {
         let live = self.live(state)?;
         let mut out = vec![];
-        for s in &live.sims {
+        // Profiles 1 to 5 are not held to the day rules (algo_live::day_rules_apply), so they are not listed
+        for s in live.sims.iter().filter(|s| crate::algo_live::day_rules_apply(s.profile)) {
             out.push((s.id.clone(), s.name.clone(), live.book_pnl(&s.id, today)?));
         }
         Ok(out)

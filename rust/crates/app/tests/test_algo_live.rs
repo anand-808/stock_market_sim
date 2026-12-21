@@ -742,6 +742,14 @@ fn test_day_rules_cap_the_books() {
     let (lots, why) = sims.size(&s, &c, &v, &ctx).unwrap();
     assert_eq!(lots, 0);
     assert!(why.starts_with("day rules: one lot loses"), "{why}");
+    // Profiles 1 to 5 trade by their own rules only: the same day leaves their sizing as the book's own
+    for n in 1..=5 {
+        let p = Sim { profile: n, ..test_sim() };
+        let (lots, why) = sims.size(&p, &c, &v, &ctx).unwrap();
+        assert_eq!(lots, lots0, "profile {n}: {why}");
+        assert!(!why.starts_with("day rules"), "profile {n}: {why}");
+    }
+    assert!(!al::day_rules_apply(1) && !al::day_rules_apply(5) && al::day_rules_apply(6) && al::day_rules_apply(0));
     // a gain since: the day is up past the profit stop, no new trades
     sims.conn.lock().execute("UPDATE live_trades SET net = ? WHERE id = ?", rusqlite::params![3000.0, id]).unwrap();
     misc::day_rules::save(&dir, &misc::day_rules::DayRules { profit_stop: 2500.0, ..Default::default() }).unwrap();
