@@ -35,7 +35,7 @@ fn clean_symbol(raw: &str) -> Result<String, DeskError> {
 
 impl DeskState {
     /// The live feed when its token works.
-    fn active_feed(&self) -> Option<std::sync::Arc<dyn crate::feed::DeskFeed>> {
+    pub(crate) fn active_feed(&self) -> Option<std::sync::Arc<dyn crate::feed::DeskFeed>> {
         let feed = self.inner.lock().live_feed.clone();
         feed.filter(|f| f.token_status().as_deref() == Some("active"))
     }

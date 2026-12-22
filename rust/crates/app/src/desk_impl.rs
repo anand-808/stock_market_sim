@@ -87,8 +87,17 @@ impl Desk for DeskState {
     fn stock_chain(&self, query: &Query) -> DeskResult {
         self.stock_chain_impl(query)
     }
+    fn recorder(&self, what: &str, query: &Query) -> DeskResult {
+        self.recorder_impl(what, query)
+    }
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
+    }
+    fn stock_picks(&self, refresh: bool) -> DeskResult {
+        self.stock_picks_impl(refresh)
+    }
+    fn stock_picks_action(&self, req: &Value) -> DeskResult {
+        self.stock_picks_action_impl(req)
     }
     fn portfolio_risk(&self) -> DeskResult {
         self.portfolio_risk_impl()

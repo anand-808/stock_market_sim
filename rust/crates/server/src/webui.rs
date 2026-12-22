@@ -146,6 +146,21 @@ pub trait Desk: Send + Sync + 'static {
     fn stock_chain(&self, _query: &Query) -> DeskResult {
         Err(DeskError::bad("stock option chains are not available on this desk"))
     }
+    /// GET /data/stock_picks?refresh=1: the stock options picker's scan of every F&O stock, an option trade for each
+    /// pick, its size and room in the stock options book (simulator only).
+    fn stock_picks(&self, _refresh: bool) -> DeskResult {
+        Err(DeskError::bad("the stock picker is not available on this desk"))
+    }
+    /// POST /data/stock_picks: {"action": "trade", "symbol"} opens a pick in the simulator; {"action": "settings",
+    /// ...} saves the picker's settings.
+    fn stock_picks_action(&self, _req: &Value) -> DeskResult {
+        Err(DeskError::bad("the stock picker is not available on this desk"))
+    }
+    /// GET /data/recorder and /data/recorder/<what>: what the recorders and the prediction log hold. `what` is empty
+    /// (each job's last run), costs, flow, participants, cues, calendar, predictions or prediction_rows.
+    fn recorder(&self, _what: &str, _query: &Query) -> DeskResult {
+        Err(DeskError::bad("the recorders are not available on this desk"))
+    }
     /// GET /data/journal?days=30: closed trades with the gateway's advice, and what they add up to.
     fn journal(&self, _days: i64) -> DeskResult {
         Err(DeskError::bad("the trade journal is not available on this desk"))
@@ -429,7 +444,13 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             "/data/instrument_chart" => return Ok((200, state.instrument_chart(&query)?)),
             "/data/fno_stocks" => return Ok((200, state.fno_stocks()?)),
             "/data/stock_chain" => return Ok((200, state.stock_chain(&query)?)),
+            "/data/stock_picks" => {
+                let refresh = matches!(first("refresh"), Some("1") | Some("true") | Some("yes"));
+                return Ok((200, state.stock_picks(refresh)?));
+            }
             "/data/algo" => return Ok((200, state.algo_view()?)),
+            "/data/recorder" => return Ok((200, state.recorder("", &query)?)),
+            p if p.starts_with("/data/recorder/") => return Ok((200, state.recorder(&p["/data/recorder/".len()..], &query)?)),
             "/data/portfolio_risk" => return Ok((200, state.portfolio_risk()?)),
             "/data/journal" => {
                 let days = int_arg(first("days").unwrap_or("30"))?;
@@ -467,6 +488,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             "/data/broker" => return Ok((200, state.configure_broker(&read_json()?)?)),
             "/data/groww" => return Ok((200, state.groww_action(&read_json()?)?)),
             "/data/simlab" => return Ok((200, state.simlab_action(&read_json()?)?)),
+            "/data/stock_picks" => return Ok((200, state.stock_picks_action(&read_json()?)?)),
             "/data/autorun" => return Ok((200, state.autorun_action(&read_json()?)?)),
             "/data/watch" => return Ok((200, state.watch_action(&read_json()?)?)),
             "/data/notify" => return Ok((200, state.notify_action(&read_json()?)?)),

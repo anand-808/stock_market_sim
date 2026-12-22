@@ -1,0 +1,467 @@
+day,index,symbol,weight,source
+2024-09-30,nifty,HDFCBANK,11.34,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,RELIANCE,8.64,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,ICICIBANK,7.74,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,INFY,5.82,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,ITC,4.16,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,BHARTIARTL,3.95,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,TCS,3.76,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,LT,3.73,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,AXISBANK,3.03,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,SBIN,2.62,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,M&M,2.38,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,KOTAKBANK,2.35,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,HINDUNILVR,2.27,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,BAJFINANCE,1.86,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,NTPC,1.81,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,SUNPHARMA,1.79,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,TMPV,1.78,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,HCLTECH,1.64,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,MARUTI,1.5,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,TRENT,1.45,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,POWERGRID,1.38,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,TITAN,1.37,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,ASIANPAINT,1.3,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,TATASTEEL,1.21,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,BAJAJ-AUTO,1.18,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,ULTRACEMCO,1.16,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,COALINDIA,1.0,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,ONGC,1.0,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,HINDALCO,0.95,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,BAJAJFINSV,0.93,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,ADANIPORTS,0.92,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,GRASIM,0.9,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,BEL,0.88,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,SHRIRAMFIN,0.86,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,TECHM,0.86,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,JSWSTEEL,0.85,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,NESTLEIND,0.83,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,INDUSINDBK,0.82,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,CIPLA,0.78,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,DRREDDY,0.71,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,SBILIFE,0.71,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,TATACONSUM,0.67,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,HDFCLIFE,0.66,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,WIPRO,0.66,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,ADANIENT,0.64,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,BRITANNIA,0.64,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,HEROMOTOCO,0.64,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,APOLLOHOSP,0.63,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,BPCL,0.62,Taurus Nifty 50 Index Fund constituent list
+2024-09-30,nifty,EICHERMOT,0.6,Taurus Nifty 50 Index Fund constituent list
+2025-01-31,nifty,HDFCBANK,12.22,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,ICICIBANK,8.36,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,RELIANCE,8.13,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,INFY,6.41,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,BHARTIARTL,4.13,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,TCS,3.98,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,LT,3.97,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,ITC,3.93,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,SBIN,2.81,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,AXISBANK,2.66,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,KOTAKBANK,2.64,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,M&M,2.5,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,BAJFINANCE,2.09,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,HINDUNILVR,2.08,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,SUNPHARMA,1.79,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,HCLTECH,1.73,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,MARUTI,1.53,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,NTPC,1.45,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,TMPV,1.42,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,TITAN,1.37,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,POWERGRID,1.29,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,ULTRACEMCO,1.24,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,TRENT,1.21,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,TATASTEEL,1.05,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,TECHM,1.01,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,BEL,0.99,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,ASIANPAINT,0.99,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,ONGC,0.96,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,BAJAJ-AUTO,0.93,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,BAJAJFINSV,0.9,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,GRASIM,0.88,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,JSWSTEEL,0.86,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,COALINDIA,0.85,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,WIPRO,0.83,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,HINDALCO,0.82,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,NESTLEIND,0.78,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,CIPLA,0.77,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,ADANIPORTS,0.77,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,SHRIRAMFIN,0.72,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,DRREDDY,0.7,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,EICHERMOT,0.67,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,APOLLOHOSP,0.65,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,HDFCLIFE,0.64,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,TATACONSUM,0.63,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,SBILIFE,0.63,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,INDUSINDBK,0.62,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,BRITANNIA,0.57,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,ADANIENT,0.54,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,HEROMOTOCO,0.54,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,nifty,BPCL,0.48,Axis Nifty ETF monthly portfolio filed with NSE
+2025-09-29,nifty,HDFCBANK,12.8436,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,ICICIBANK,8.5129,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,RELIANCE,8.2238,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,INFY,4.5965,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,BHARTIARTL,4.5878,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,LT,3.833,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,ITC,3.4722,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,SBIN,3.197,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,AXISBANK,2.8692,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,M&M,2.6806,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,TCS,2.6174,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,KOTAKBANK,2.5918,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,BAJFINANCE,2.3331,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,ETERNAL,2.0017,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,HINDUNILVR,1.9617,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,MARUTI,1.856,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,SUNPHARMA,1.4821,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,NTPC,1.4305,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,HCLTECH,1.3007,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,BEL,1.2676,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,ULTRACEMCO,1.2649,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,TMPV,1.2431,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,TITAN,1.242,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,TATASTEEL,1.2366,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,POWERGRID,1.1247,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,INDIGO,1.1033,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,BAJAJFINSV,1.0227,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,HINDALCO,0.9661,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,ASIANPAINT,0.9374,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,JSWSTEEL,0.9303,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,TRENT,0.9292,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,GRASIM,0.9288,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,ADANIPORTS,0.9033,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,BAJAJ-AUTO,0.8551,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,JIOFIN,0.8532,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,EICHERMOT,0.8505,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,ONGC,0.8249,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,TECHM,0.7925,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,COALINDIA,0.7803,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,SHRIRAMFIN,0.758,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,CIPLA,0.7406,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,MAXHEALTH,0.7314,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,NESTLEIND,0.7312,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,HDFCLIFE,0.7184,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,SBILIFE,0.7101,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,DRREDDY,0.6656,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,APOLLOHOSP,0.6655,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,TATACONSUM,0.6473,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,WIPRO,0.605,HSBC AMC Nifty 50 constituent list
+2025-09-29,nifty,ADANIENT,0.5784,HSBC AMC Nifty 50 constituent list
+2026-01-02,nifty,HDFCBANK,12.76,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,RELIANCE,8.95,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,ICICIBANK,8.06,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,BHARTIARTL,4.89,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,INFY,4.79,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,LT,4.07,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,SBIN,3.45,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,AXISBANK,3.02,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,M&M,2.83,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,ITC,2.81,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,TCS,2.76,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,KOTAKBANK,2.69,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,BAJFINANCE,2.19,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,MARUTI,1.85,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,HINDUNILVR,1.77,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,ETERNAL,1.7,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,SUNPHARMA,1.52,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,HCLTECH,1.44,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,NTPC,1.39,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,TITAN,1.39,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,TATASTEEL,1.26,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,BEL,1.2,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,SHRIRAMFIN,1.18,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,ULTRACEMCO,1.17,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,HINDALCO,1.12,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,ASIANPAINT,1.04,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,POWERGRID,1.02,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,BAJAJFINSV,0.97,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,INDIGO,0.96,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,JSWSTEEL,0.92,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,GRASIM,0.91,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,BAJAJ-AUTO,0.88,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,ADANIPORTS,0.86,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,TECHM,0.85,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,EICHERMOT,0.84,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,JIOFIN,0.82,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,COALINDIA,0.81,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,TRENT,0.81,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,ONGC,0.78,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,SBILIFE,0.77,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,NESTLEIND,0.76,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,CIPLA,0.71,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,HDFCLIFE,0.68,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,MAXHEALTH,0.66,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,DRREDDY,0.64,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,TMPV,0.64,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,WIPRO,0.64,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,TATACONSUM,0.63,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,APOLLOHOSP,0.61,Taurus Nifty 50 Index Fund constituent list
+2026-01-02,nifty,ADANIENT,0.49,Taurus Nifty 50 Index Fund constituent list
+2026-04-30,nifty,HDFCBANK,10.73,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,RELIANCE,8.78,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,ICICIBANK,8.21,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,BHARTIARTL,5.26,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,LT,4.28,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,SBIN,4.03,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,INFY,3.76,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,AXISBANK,3.31,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,ITC,2.76,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,KOTAKBANK,2.56,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,M&M,2.51,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,TCS,2.29,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,BAJFINANCE,2.28,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,HINDUNILVR,1.81,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,SUNPHARMA,1.74,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,NTPC,1.72,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,TITAN,1.64,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,ETERNAL,1.62,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,MARUTI,1.59,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,TATASTEEL,1.59,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,BEL,1.4,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,HINDALCO,1.36,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,POWERGRID,1.31,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,ULTRACEMCO,1.25,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,SHRIRAMFIN,1.19,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,HCLTECH,1.15,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,ADANIPORTS,1.11,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,JSWSTEEL,1.08,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,ONGC,1.06,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,BAJAJ-AUTO,1.01,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,ASIANPAINT,1.0,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,COALINDIA,0.99,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,GRASIM,0.97,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,NESTLEIND,0.95,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,BAJAJFINSV,0.92,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,EICHERMOT,0.89,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,INDIGO,0.88,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,TECHM,0.85,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,TRENT,0.84,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,SBILIFE,0.74,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,JIOFIN,0.73,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,DRREDDY,0.73,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,APOLLOHOSP,0.71,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,TATACONSUM,0.68,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,MAXHEALTH,0.67,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,CIPLA,0.67,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,TMPV,0.65,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,ADANIENT,0.63,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,HDFCLIFE,0.57,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,nifty,WIPRO,0.52,Axis Nifty ETF monthly portfolio filed with NSE
+2026-06-11,nifty,HDFCBANK,10.74,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,ICICIBANK,8.88,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,RELIANCE,8.04,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,BHARTIARTL,5.16,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,LT,4.28,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,SBIN,3.92,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,INFY,3.68,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,AXISBANK,3.56,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,KOTAKBANK,2.73,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,ITC,2.57,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,M&M,2.53,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,BAJFINANCE,2.2,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,TCS,2.06,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,HINDUNILVR,1.79,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,SUNPHARMA,1.79,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,MARUTI,1.62,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,ETERNAL,1.6,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,NTPC,1.57,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,TITAN,1.57,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,TATASTEEL,1.54,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,HINDALCO,1.4,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,BEL,1.36,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,ADANIPORTS,1.24,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,POWERGRID,1.22,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,ULTRACEMCO,1.21,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,SHRIRAMFIN,1.17,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,ASIANPAINT,1.15,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,JSWSTEEL,1.13,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,GRASIM,1.11,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,HCLTECH,1.1,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,BAJAJ-AUTO,1.06,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,COALINDIA,0.96,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,INDIGO,0.96,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,NESTLEIND,0.96,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,EICHERMOT,0.93,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,ONGC,0.93,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,BAJAJFINSV,0.9,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,TECHM,0.88,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,TRENT,0.85,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,APOLLOHOSP,0.82,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,ADANIENT,0.79,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,TMPV,0.74,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,CIPLA,0.73,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,DRREDDY,0.73,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,SBILIFE,0.73,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,JIOFIN,0.71,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,MAXHEALTH,0.71,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,TATACONSUM,0.68,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,HDFCLIFE,0.55,Taurus Nifty 50 Index Fund constituent list
+2026-06-11,nifty,WIPRO,0.48,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,HDFCBANK,10.01,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,ICICIBANK,9.11,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,RELIANCE,8.04,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,BHARTIARTL,5.3,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,LT,4.29,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,SBIN,3.93,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,INFY,3.56,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,AXISBANK,3.22,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,M&M,2.77,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,BAJFINANCE,2.63,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,KOTAKBANK,2.61,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,ITC,2.34,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,TCS,2.12,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,ETERNAL,2.1,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,TITAN,1.9,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,SUNPHARMA,1.83,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,HINDUNILVR,1.63,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,MARUTI,1.62,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,NTPC,1.45,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,SHRIRAMFIN,1.41,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,TATASTEEL,1.38,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,HINDALCO,1.37,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,BEL,1.33,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,HCLTECH,1.27,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,ULTRACEMCO,1.23,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,BAJAJ-AUTO,1.17,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,ADANIPORTS,1.13,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,GRASIM,1.12,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,JSWSTEEL,1.09,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,ASIANPAINT,1.08,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,POWERGRID,1.08,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,INDIGO,1.07,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,BAJAJFINSV,1.06,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,EICHERMOT,1.0,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,NESTLEIND,0.95,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,TECHM,0.92,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,TRENT,0.89,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,COALINDIA,0.87,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,ONGC,0.84,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,APOLLOHOSP,0.82,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,ADANIENT,0.78,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,CIPLA,0.73,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,SBILIFE,0.73,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,JIOFIN,0.72,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,MAXHEALTH,0.67,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,DRREDDY,0.65,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,TATACONSUM,0.63,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,TMPV,0.61,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,HDFCLIFE,0.52,Taurus Nifty 50 Index Fund constituent list
+2026-08-19,nifty,WIPRO,0.44,Taurus Nifty 50 Index Fund constituent list
+2026-11-30,nifty,HDFCBANK,11.09,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,ICICIBANK,9.99,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,RELIANCE,7.65,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,BHARTIARTL,5.4,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,LT,4.07,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,SBIN,3.98,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,INFY,3.46,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,AXISBANK,3.31,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,KOTAKBANK,3.12,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,M&M,2.59,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,BAJFINANCE,2.48,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,ITC,2.48,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,ETERNAL,2.29,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,TCS,2.2,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,SUNPHARMA,1.73,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,TITAN,1.61,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,HINDUNILVR,1.58,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,MARUTI,1.49,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,BSE,1.37,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,NTPC,1.32,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,ULTRACEMCO,1.26,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,HCLTECH,1.25,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,BEL,1.22,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,ADANIPORTS,1.2,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,TATASTEEL,1.14,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,HINDALCO,1.11,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,SHRIRAMFIN,1.09,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,JSWSTEEL,1.06,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,INDIGO,1.06,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,POWERGRID,1.05,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,GRASIM,1.01,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,TECHM,1.0,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,BAJAJ-AUTO,0.95,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,ASIANPAINT,0.95,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,EICHERMOT,0.92,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,TRENT,0.91,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,BAJAJFINSV,0.91,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,NESTLEIND,0.79,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,COALINDIA,0.77,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,APOLLOHOSP,0.77,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,ADANIENT,0.74,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,ONGC,0.72,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,SBILIFE,0.7,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,DRREDDY,0.69,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,CIPLA,0.68,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,MAXHEALTH,0.65,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,JIOFIN,0.61,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,TATACONSUM,0.6,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,HDFCLIFE,0.53,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,nifty,TMPV,0.45,Axis Nifty ETF monthly portfolio filed with NSE
+2023-07-31,banknifty,HDFCBANK,28.45,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,ICICIBANK,24.07,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,SBIN,9.9,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,KOTAKBANK,9.4,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,AXISBANK,9.36,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,INDUSINDBK,6.76,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,BANKBARODA,2.75,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,AUBANK,2.56,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,FEDERALBNK,2.1,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,IDFCFIRSTB,1.98,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,PNB,1.34,Edelweiss Nifty Bank ETF factsheet
+2023-07-31,banknifty,BANDHANBNK,1.21,Edelweiss Nifty Bank ETF factsheet
+2025-01-31,banknifty,HDFCBANK,27.63,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,ICICIBANK,25.05,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,KOTAKBANK,9.61,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,SBIN,8.43,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,AXISBANK,8.12,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,INDUSINDBK,4.77,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,FEDERALBNK,3.34,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,BANKBARODA,2.9,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,IDFCFIRSTB,2.85,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,PNB,2.54,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,AUBANK,2.46,Axis Nifty ETF monthly portfolio filed with NSE
+2025-01-31,banknifty,CANBK,2.29,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,HDFCBANK,18.37,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,ICICIBANK,13.55,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,AXISBANK,10.02,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,SBIN,9.93,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,KOTAKBANK,9.67,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,FEDERALBNK,6.27,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,INDUSINDBK,5.35,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,AUBANK,4.97,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,BANKBARODA,4.34,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,IDFCFIRSTB,4.12,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,CANBK,4.05,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,PNB,3.37,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,YESBANK,3.13,Axis Nifty ETF monthly portfolio filed with NSE
+2026-04-30,banknifty,UNIONBANK,2.86,Axis Nifty ETF monthly portfolio filed with NSE
+2026-07-31,banknifty,HDFCBANK,18.14,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,ICICIBANK,14.81,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,SBIN,10.05,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,KOTAKBANK,9.28,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,AXISBANK,8.78,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,FEDERALBNK,7.26,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,INDUSINDBK,5.48,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,AUBANK,4.69,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,IDFCFIRSTB,4.65,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,BANKBARODA,3.57,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,PNB,3.36,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,YESBANK,3.36,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,CANBK,3.31,Edelweiss Nifty Bank ETF factsheet
+2026-07-31,banknifty,UNIONBANK,2.9,Edelweiss Nifty Bank ETF factsheet
+2026-11-30,banknifty,HDFCBANK,19.36,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,ICICIBANK,15.25,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,KOTAKBANK,10.55,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,SBIN,10.16,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,AXISBANK,9.62,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,FEDERALBNK,6.58,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,INDUSINDBK,4.42,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,IDFCFIRSTB,4.18,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,AUBANK,4.14,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,BANKBARODA,3.72,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,PNB,3.65,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,CANBK,3.18,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,UNIONBANK,3.02,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,banknifty,YESBANK,2.17,Axis Nifty ETF monthly portfolio filed with NSE

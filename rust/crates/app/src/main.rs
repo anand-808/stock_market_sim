@@ -403,6 +403,27 @@ fn cmd_exit_guard(argv: &[String]) {
     }
 }
 
+/// `record JOB --db DATABASE`: a recorder's job (`crate recorder`), started by a systemd timer (deploy/recorders).
+fn cmd_record(config: Option<&str>, argv: &[String]) {
+    let Some(job) = argv.first().filter(|j| recorder::jobs::JOBS.contains(&j.as_str())) else {
+        usage_error(&format!("record: choose a job from {}", recorder::jobs::JOBS.join(", ")))
+    };
+    let flags = [("db", true), ("strikes", true), ("every", true), ("backfill", true), ("now", false), ("file", true)];
+    let args = parse(&flags, &argv[1..], &[]);
+    let Some(db) = args.get("db") else { usage_error("the following arguments are required: --db (the desk's database)") };
+    let cfg = settings(config);
+    let base = recorder::jobs::Options::default();
+    let o = recorder::jobs::Options {
+        desk_db: db.to_string(),
+        strikes: args.int("strikes", base.strikes as i64).clamp(1, 25) as usize,
+        every: args.int("every", base.every).clamp(60, 3600),
+        backfill: args.int("backfill", 0).clamp(0, 800) as usize,
+        now: args.on("now"),
+        file: args.get("file").map(str::to_string),
+    };
+    std::process::exit(recorder::jobs::main(job, &cfg, o));
+}
+
 struct WatchdogNotifier(Arc<Notifier>);
 
 impl store::watchdog::Notifier for WatchdogNotifier {
@@ -626,11 +647,12 @@ fn main() {
                 usage_error(&format!("argument --algo-capital: {e}"));
             }
         } else if a == "--help" || a == "-h" {
-            println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty,sensex,finnifty,midcpnifty,niftynxt50}}] [--algo-capital RUPEES] {{ui,exit-guard,watchdog,set-login,telegram-setup,telegram-test}} ...");
+            println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty,sensex,finnifty,midcpnifty,niftynxt50}}] [--algo-capital RUPEES] {{ui,exit-guard,watchdog,record,set-login,telegram-setup,telegram-test}} ...");
             println!("  ui --indices sensex,finnifty,...: the page's index selector lists these too, and the Nifty desk runs");
             println!("     a paper-trading desk for each behind it (default: $OPTIONSELLING_INDICES, else none)");
             println!("     engines on server 2: with $OPTIONSELLING_ENGINES_HOST (that server's private address) and");
             println!("     $OPTIONSELLING_ENGINES_KEY_FILE set, the desk starts none and forwards to them there (fixed ports 8771-8775)");
+            println!("  record JOB --db DATABASE: one recorder's job ({})", recorder::jobs::JOBS.join(", "));
             println!("  --underlying: the index this process trades (default: $OPTIONSELLING_UNDERLYING, else nifty)");
             println!("  --algo-capital: the capital the algo books of this index trade within (default: $OPTIONSELLING_ALGO_CAPITAL, else 250000)");
             return;
@@ -664,6 +686,7 @@ fn main() {
         }
         "exit-guard" => cmd_exit_guard(rest),
         "watchdog" => cmd_watchdog(config, rest),
+        "record" => cmd_record(config, rest),
         "set-login" => cmd_set_login(rest),
         "telegram-setup" => cmd_telegram_setup(rest),
         "telegram-test" => cmd_telegram_test(rest),
