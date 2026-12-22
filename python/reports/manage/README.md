@@ -20,7 +20,7 @@ the .json files.
 
 ## How it was tested
 
-* **Trades.** The real multi-day books (Profile 5: 465 of 471 trades, Profiles 2 and 4: 242 of 251), and the structures they
+* **Trades.** The real multi-day books (Profile 5: 465 of 471 trades, Profiles 2 and 4: 242 of 250), and the structures they
   sell most opened on every session since 2019 (8,189 trades), all managed on Nifty's five-minute bars.
 * **Prices are stand-ins.** No option minutes were at hand, so each leg starts at the premium it was opened at and moves with
   the desk's option estimator. Today's exits replayed this way end like the recorded book in about 92% of trades, but the
