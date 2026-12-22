@@ -268,11 +268,12 @@ pub fn opening_model(d: &Desk, c: &Connection) -> Res<Tally> {
         .map_err(text)?;
     let mut st = d
         .conn
-        .prepare(
+        .prepare(&format!(
             "SELECT r.run_id, r.made_at, r.open_time, r.model_version, r.expiry, b.source, p.contract, p.point, p.p10, p.p90, p.prev_close, \
              p.iv, p.base_delta FROM opening_predictions p JOIN opening_runs r ON r.run_id = p.run_id \
-             LEFT JOIN opening_batches b ON b.batch_id = r.batch_id WHERE r.run_id > ? ORDER BY r.run_id, p.contract",
-        )
+             LEFT JOIN opening_batches b ON b.batch_id = r.batch_id WHERE r.run_id > ? AND NOT COALESCE({}, 0) ORDER BY r.run_id, p.contract",
+            opening::opening_auto::REPLACED
+        ))
         .map_err(text)?;
     let mut rows = st.query([last]).map_err(text)?;
     while let Some(r) = rows.next().map_err(text)? {

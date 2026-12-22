@@ -285,7 +285,7 @@ fn exclusions(method: &str, path: &str) -> Vec<&'static str> {
         out.extend(["now", "market_open"]);
     }
     if method == "GET" && path.starts_with("/data/opening") {
-        out.extend(["auto.next_run", "auto.can_retry", "auto.at_time"]);
+        out.extend(["auto.next_run", "auto.no_fetch", "auto.fetch_left", "auto.score_from", "auto.now", "auto.at_time"]);
     }
     out
 }

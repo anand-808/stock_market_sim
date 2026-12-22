@@ -1132,9 +1132,13 @@
         </div>
         <div id="op-fail" class="op-fail" hidden>
           <div id="op-fail-text"></div>
-          <button id="op-retry" type="button" class="primary">Try again now</button>
         </div>
         <div id="op-key" class="op-key" hidden></div>
+        <div class="op-acts">
+          <div><button id="op-fetch" type="button" aria-describedby="op-fetch-why" disabled>Fetch again</button><small id="op-fetch-why"></small></div>
+          <div><button id="op-again" type="button" aria-describedby="op-again-why" disabled>Score again</button><small id="op-again-why"></small></div>
+        </div>
+        <div id="op-act-say" class="op-act-say" role="status" hidden></div>
       </section>
 
       <section class="card" data-page="opening" id="op-result-card" hidden>
@@ -1165,7 +1169,8 @@
         <details class="gw-more"><summary>How it works</summary>
           <div class="note op-how">At 9:08 the exchange settles a price for Nifty futures, seven minutes before options trade. At 9:10 the desk
             takes that price and yesterday's option closes, and works out what each option should open at. After 9:15 it reads the first real trades and scores itself.
-            There is nothing to run or fill in. Today's page shows the range for the night; this one is sharper because it has the 9:08 price.</div>
+            There is nothing to fill in. Fetch again takes the newest pre-open price until 9:15, and the last forecast before 9:15 is the one that counts.
+            Score again reads the first trades once more to show you; the errors kept here stay those of the daily score. Today's page shows the range for the night; this one is sharper because it has the 9:08 price.</div>
         </details>
       </section>
 

@@ -183,15 +183,89 @@ impl DeskState {
         let wall = now.naive_local();
         let holidays = self.store.holidays().map_err(db_err)?;
         let today = dcore::clock::date_iso(wall.date());
-        let ran = grouped.iter().any(|b| b["source"] == "auto" && b["open_time"].as_str().is_some_and(|t| t.starts_with(&today)));
+        let ran = grouped.iter().any(|b| (b["source"] == "auto" || b["source"] == oa::AGAIN) && b["open_time"].as_str().is_some_and(|t| t.starts_with(&today)));
         let trading = dcore::clock::is_operating_day(wall.date(), &holidays);
         let day = if trading && !ran && wall.time() <= oa::auto_last() { wall.date() } else { dcore::clock::next_operating_day(wall.date(), &holidays) };
         auto.insert("next_run".into(), json!(day.and_time(oa::auto_at()).format("%Y-%m-%dT%H:%M:%S").to_string()));
-        auto.insert("can_retry".into(), json!(trading && !ran && wall.time() >= oa::auto_at() && wall.time() < self.cfg.market_open));
+        // the page's two buttons: until when the first works or why it does not, and from when the second does
+        let live = self.inner.lock().live_feed.is_some();
+        auto.insert("no_fetch".into(), json!(self.opening_auto.no_fetch(&now, trading, live)));
+        auto.insert("fetch_left".into(), json!((wall.date().and_time(self.cfg.market_open) - wall).num_seconds().max(0)));
+        auto.insert("score_from".into(), json!(wall.date().and_time(oa::score_at()).format("%Y-%m-%dT%H:%M:%S").to_string()));
+        auto.insert("now".into(), json!(wall.format("%Y-%m-%dT%H:%M:%S").to_string()));
         auto.insert("enabled".into(), json!(*self.opening_auto.enabled.lock() && self.is_background()));
         auto.insert("at".into(), json!(oa::auto_at().format("%H:%M").to_string()));
-        auto.insert("live".into(), json!(self.inner.lock().live_feed.is_some()));
+        auto.insert("live".into(), json!(live));
         Ok(json!({"batches": grouped, "scores": scores, "runs": runs, "model_version": opening::opening::model_version(), "auto": auto}))
+    }
+
+    /// The day's first trades for a batch: the 09:15 candles, else the live chain (just after the open), else the
+    /// logger's snapshot of the open; with where they came from. Reads only.
+    fn opening_prints(&self, id: i64, now: &Dt, lfeed: &Option<Arc<dyn oa::LiveFeed>>) -> Result<(oa::Prints, String), DeskError> {
+        let open_text = {
+            let _l = self.lock.lock();
+            self.opening_batch(id)?["open_time"].as_str().unwrap_or("").to_string()
+        };
+        let open_time = chrono::NaiveDateTime::parse_from_str(&open_text, "%Y-%m-%dT%H:%M:%S")
+            .or_else(|_| chrono::NaiveDateTime::parse_from_str(&open_text, "%Y-%m-%dT%H:%M"))
+            .map_err(|_| DeskError::bad(format!("Invalid isoformat string: {}", misc::util::py_repr_str(&open_text))))?;
+        let where_ = oa::score_timing(open_time, now).map_err(py_err)?;
+        let mut prints = oa::Prints::new();
+        let mut source = String::new();
+        if oa::has_candles(lfeed.as_deref()) {
+            let wanted = {
+                let _l = self.lock.lock();
+                oa::wanted_contracts(&self.store.conn(), id).map_err(py_err)?
+            };
+            let get = lfeed.as_ref().and_then(|f| f.broker());
+            match get.map(|g| oa::prints_from_candles(g, open_time.date(), &wanted, &self.cfg, Some(now.date_naive()))) {
+                Some(Ok(p)) => {
+                    prints = p;
+                    source = oa::CANDLE_SOURCE.to_string();
+                }
+                Some(Err(err)) => log::info!("opening score: no candles ({err})"),
+                None => {}
+            }
+        }
+        let any = |p: &oa::Prints| p.values().any(|m| !m.is_empty());
+        if !any(&prints) && where_ == "live" {
+            if let Some(f) = &lfeed {
+                let frame = oa::fetch_live(&**f, now, oa::AUTO_EXPIRIES).map_err(py_err)?;
+                prints = oa::prints_from_frame(&frame);
+                source = format!("live chain at {}", localize(frame.ts, &self.cfg).format("%H:%M:%S"));
+            }
+        }
+        let _l = self.lock.lock();
+        if !any(&prints) {
+            let (p, s) = oa::first_prints_by_expiry(&self.store, open_time.date(), &self.cfg, 3.0).map_err(py_err)?;
+            prints = p;
+            source = s;
+        }
+        if !any(&prints) {
+            return Err(DeskError::bad("no first trades found: connect the live broker between 9:15 and 9:45 on the open day, or let the logger store a snapshot within 3 minutes of the open"));
+        }
+        Ok((prints, source))
+    }
+
+    /// "Score again": the forecast against the first trades as they read now. Nothing is saved: the error history keeps
+    /// the one score of the daily run.
+    fn opening_rescore(&self, id: i64, now: &Dt, lfeed: &Option<Arc<dyn oa::LiveFeed>>) -> Result<Value, DeskError> {
+        let (prints, source) = self.opening_prints(id, now, lfeed)?;
+        let _l = self.lock.lock();
+        let mut item = self.opening_batch(id)?;
+        for run in item.get_mut("runs").and_then(Value::as_array_mut).into_iter().flatten() {
+            let got = run["expiry"].as_str().and_then(dcore::clock::parse_date).and_then(|e| prints.get(&e)).cloned().unwrap_or_default();
+            let Some(rows) = run.get_mut("rows").and_then(Value::as_array_mut) else { continue };
+            let closes = rows.iter().map(|r| (r["contract"].as_str().unwrap_or("").to_string(), r["prev_close"].as_f64())).collect();
+            let used = opening::opening::usable_prints(&got, &closes).map_err(py_err)?;
+            for r in rows.iter_mut() {
+                r["actual"] = json!(r["contract"].as_str().and_then(|c| used.get(c)));
+            }
+            let summary = opening_summary(rows);
+            run["summary"] = summary;
+        }
+        item["rescored"] = json!({"at": dcore::clock::dt_iso_seconds(now), "source": source});
+        Ok(item)
     }
 
     fn opening_rows(&self, run_id: i64) -> Result<Vec<Value>, DeskError> {
@@ -237,24 +311,7 @@ impl DeskState {
         if let Some(runs) = item.get_mut("runs").and_then(Value::as_array_mut) {
             for run in runs.iter_mut() {
                 let rows = self.opening_rows(run["run_id"].as_i64().unwrap_or(0))?;
-                let f = |r: &Value, k: &str| r[k].as_f64().unwrap_or(f64::NAN);
-                let scored: Vec<&Value> = rows.iter().filter(|r| !r["actual"].is_null()).collect();
-                let summary = if !scored.is_empty() {
-                    let n = scored.len() as f64;
-                    let tot: f64 = scored.iter().map(|r| f(r, "actual")).sum();
-                    let total = if tot == 0.0 { 1.0 } else { tot };
-                    let mut pcts: Vec<f64> = scored.iter().filter(|r| f(r, "actual") > 0.0).map(|r| (f(r, "point") - f(r, "actual")).abs() / f(r, "actual")).collect();
-                    pcts.sort_by(f64::total_cmp);
-                    let ae_model: f64 = scored.iter().map(|r| (f(r, "point") - f(r, "actual")).abs()).sum();
-                    let ae_prev: f64 = scored.iter().map(|r| (f(r, "prev_close") - f(r, "actual")).abs()).sum();
-                    json!({"scored": scored.len(),
-                           "mae": {"model": ae_model / n, "prev_close": ae_prev / n},
-                           "pct": {"model": ae_model / total, "prev_close": ae_prev / total,
-                                   "median": if pcts.is_empty() { Value::Null } else { json!(pcts[pcts.len() / 2]) }},
-                           "in_band": scored.iter().filter(|r| f(r, "p10") <= f(r, "actual") && f(r, "actual") <= f(r, "p90")).count()})
-                } else {
-                    json!({"scored": 0})
-                };
+                let summary = opening_summary(&rows);
                 if let Some(m) = run.as_object_mut() {
                     m.insert("rows".into(), json!(rows));
                     m.insert("summary".into(), summary);
@@ -335,6 +392,12 @@ impl DeskState {
             }
         };
         match action.as_str() {
+            "fetch" => {
+                let id = self.opening_auto.fetch_again(&crate::background::OpeningAdapter(self.arc()), &now).map_err(py_err)?;
+                let _l = self.lock.lock();
+                self.opening_batch(id)
+            }
+            "rescore" => self.opening_rescore(batch_id()?, &now, &lfeed),
             "errors" => {
                 let since = match body.get("since").filter(|v| dcore::pyjson::truthy(v)) {
                     Some(v) => Some(dcore::clock::parse_date(&misc::util::py_str(v)).ok_or_else(|| DeskError::bad("Invalid isoformat string"))?),
@@ -351,52 +414,12 @@ impl DeskState {
             }
             "score" => {
                 let id = batch_id()?;
-                let open_text = {
-                    let _l = self.lock.lock();
-                    self.opening_batch(id)?["open_time"].as_str().unwrap_or("").to_string()
-                };
-                let open_time = chrono::NaiveDateTime::parse_from_str(&open_text, "%Y-%m-%dT%H:%M:%S")
-                    .or_else(|_| chrono::NaiveDateTime::parse_from_str(&open_text, "%Y-%m-%dT%H:%M"))
-                    .map_err(|_| DeskError::bad(format!("Invalid isoformat string: {}", misc::util::py_repr_str(&open_text))))?;
-                let where_ = oa::score_timing(open_time, &now).map_err(py_err)?;
-                let mut prints = oa::Prints::new();
-                let mut source = String::new();
-                if oa::has_candles(lfeed.as_deref()) {
-                    let wanted = {
-                        let _l = self.lock.lock();
-                        oa::wanted_contracts(&store.conn(), id).map_err(py_err)?
-                    };
-                    let get = lfeed.as_ref().and_then(|f| f.broker());
-                    match get.map(|g| oa::prints_from_candles(g, open_time.date(), &wanted, &self.cfg, Some(now.date_naive()))) {
-                        Some(Ok(p)) => {
-                            prints = p;
-                            source = oa::CANDLE_SOURCE.to_string();
-                        }
-                        Some(Err(err)) => log::info!("opening score: no candles ({err})"),
-                        None => {}
-                    }
-                }
-                let any = |p: &oa::Prints| p.values().any(|m| !m.is_empty());
-                if !any(&prints) && where_ == "live" {
-                    if let Some(f) = &lfeed {
-                        let frame = oa::fetch_live(&**f, &now, oa::AUTO_EXPIRIES).map_err(py_err)?;
-                        prints = oa::prints_from_frame(&frame);
-                        source = format!("live chain at {}", localize(frame.ts, &self.cfg).format("%H:%M:%S"));
-                    }
-                }
+                let (prints, source) = self.opening_prints(id, &now, &lfeed)?;
                 let _l = self.lock.lock();
-                if !any(&prints) {
-                    let (p, s) = oa::first_prints_by_expiry(store, open_time.date(), &self.cfg, 3.0).map_err(py_err)?;
-                    prints = p;
-                    source = s;
-                }
-                if !any(&prints) {
-                    return Err(DeskError::bad("no first trades found: connect the live broker between 9:15 and 9:45 on the open day, or let the logger store a snapshot within 3 minutes of the open"));
-                }
                 oa::score_batch(&store.conn(), id, &prints, &source, Some(now.naive_local())).map_err(py_err)?;
                 self.opening_batch(id)
             }
-            _ => Err(DeskError::bad("action must be inputs, predict, batch, score, errors or case")),
+            _ => Err(DeskError::bad("action must be fetch, rescore, inputs, predict, batch, score, errors or case")),
         }
     }
 
@@ -1231,3 +1254,24 @@ pub fn sql_json(v: rusqlite::types::Value) -> Value {
 
 #[allow(dead_code)]
 fn _store_type(_: &TelemetryStore) {}
+
+/// How far a run's forecasts were off, over the contracts that traded.
+fn opening_summary(rows: &[Value]) -> Value {
+    let f = |r: &Value, k: &str| r[k].as_f64().unwrap_or(f64::NAN);
+    let scored: Vec<&Value> = rows.iter().filter(|r| !r["actual"].is_null()).collect();
+    if scored.is_empty() {
+        return json!({"scored": 0});
+    }
+    let n = scored.len() as f64;
+    let tot: f64 = scored.iter().map(|r| f(r, "actual")).sum();
+    let total = if tot == 0.0 { 1.0 } else { tot };
+    let mut pcts: Vec<f64> = scored.iter().filter(|r| f(r, "actual") > 0.0).map(|r| (f(r, "point") - f(r, "actual")).abs() / f(r, "actual")).collect();
+    pcts.sort_by(f64::total_cmp);
+    let ae_model: f64 = scored.iter().map(|r| (f(r, "point") - f(r, "actual")).abs()).sum();
+    let ae_prev: f64 = scored.iter().map(|r| (f(r, "prev_close") - f(r, "actual")).abs()).sum();
+    json!({"scored": scored.len(),
+           "mae": {"model": ae_model / n, "prev_close": ae_prev / n},
+           "pct": {"model": ae_model / total, "prev_close": ae_prev / total,
+                   "median": if pcts.is_empty() { Value::Null } else { json!(pcts[pcts.len() / 2]) }},
+           "in_band": scored.iter().filter(|r| f(r, "p10") <= f(r, "actual") && f(r, "actual") <= f(r, "p90")).count()})
+}

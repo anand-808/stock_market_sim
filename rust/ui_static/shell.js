@@ -286,7 +286,7 @@
 
   // The server runs the model by itself at 9:10 and scores it after the open, so the page asks for nothing: it says
   // where options should open, when that was worked out, and how far off it has been.
-  const op = { batch: null, expiry: null, all: false, auto: {}, timer: null };
+  const op = { batch: null, again: null, expiry: null, all: false, auto: {}, timer: null, close: null, busy: "" };
   const hhmm = (iso) => String(iso || "").replace("T", " ").slice(0, 16);
   const clockOf = (iso) => String(iso || "").slice(11, 16).replace(/^0/, "");
   const dayLabel = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
@@ -306,11 +306,17 @@
       const r = await api("/data/opening");
       op.auto = r.auto || {};
       const list = r.batches || [];
+      // the server refuses a fetch from 9:15 on; the button goes off at that moment too, not at the next reading
+      clearTimeout(op.close);
+      op.at = Date.now();
+      if (!op.auto.no_fetch && op.auto.fetch_left > 0) op.close = setTimeout(() => { if (page === "opening") loadOpening(op.picked); }, Math.min(op.auto.fetch_left * 1000 + 300, 2e9));
       op.picked = pick && list.some((b) => b.batch_id === pick) ? pick : null;
       const id = op.picked || (list[0] && list[0].batch_id);
       if (id && (!op.batch || op.batch.batch_id !== id || !op.batch.scored_at)) op.batch = await api("/data/opening", { action: "batch", batch_id: id });
       if (!id) op.batch = null;
+      if (op.again && op.again.batch_id !== id) { op.again = null; actSay(""); }
       drawAnswer();
+      drawActs();
       drawStrikes();
       drawPast(r.scores || [], list);
     } catch (err) {
@@ -338,9 +344,36 @@
     return { expiry: run.expiry, strike: k, CE: of("CE"), PE: of("PE") };
   }
 
+  // How far off a run was over every option that traded, as a share of the price (null: not scored).
+  function offBy(b, k) {
+    const runs = ((b && b.runs) || []).filter((r) => r.summary && r.summary.scored);
+    const n = runs.reduce((s, r) => s + r.summary.scored, 0);
+    return n ? runs.reduce((s, r) => s + (r.summary.pct ? r.summary.pct[k] : 0) * r.summary.scored, 0) / n : null;
+  }
+
+  function actSay(text, bad) {
+    const e = byId("op-act-say");
+    e.hidden = !text;
+    e.textContent = text;
+    e.classList.toggle("bad", !!bad);
+  }
+
+  // The two buttons: what each does, or why it cannot now.
+  function drawActs() {
+    const a = op.auto, b = op.batch;
+    const deskNow = a.now ? new Date(Date.parse(a.now + "Z") + (Date.now() - op.at)).toISOString().slice(0, 19) : "";
+    byId("op-fetch").disabled = !!op.busy || !!a.no_fetch;
+    byId("op-fetch").textContent = op.busy === "fetch" ? "Fetching…" : "Fetch again";
+    byId("op-fetch-why").textContent = a.no_fetch || "Takes the pre-open price now and forecasts again, until 9:15.";
+    const early = b && b.open_time.slice(0, 10) >= deskNow.slice(0, 10) && deskNow < String(a.score_from || "");
+    byId("op-again").disabled = !!op.busy || !b || early;
+    byId("op-again").textContent = op.busy === "score" ? "Scoring…" : "Score again";
+    byId("op-again-why").textContent = !b ? "There is no forecast to score yet." : early ? "Works after 9:15, once options have traded." : "Only shows you the result. The saved score stays.";
+  }
+
   function drawAnswer() {
     const a = op.auto;
-    const b = op.batch;
+    const b = op.again || op.batch;
     const pill = byId("op-auto");
     const today = istToday();
     const openDay = b && b.open_time.slice(0, 10);
@@ -348,12 +381,11 @@
     const failed = a.state === "error" && a.job === "predict" && !isToday && String(a.at_time || a.failed_at || "").slice(0, 10) === today;
     pill.hidden = false;
     pill.className = "gw-state " + (failed ? "old" : !a.enabled || !a.live ? "" : "live");
-    pill.textContent = failed ? "Did not run" : !a.enabled ? "Needs the desk server" : !a.live ? "Waiting for the broker" : isToday ? `Ran at ${clockOf(b.made_at)}` : `Runs at ${(a.at || "09:10").replace(/^0/, "")}`;
+    pill.textContent = failed ? "Did not run" : !a.enabled ? "Needs the desk server" : !a.live ? "Waiting for the broker" : isToday ? `${b.source === "again" ? "Fetched" : "Ran"} at ${clockOf(b.made_at)}` : `Runs at ${(a.at || "09:10").replace(/^0/, "")}`;
     byId("op-fail").hidden = !failed;
     if (failed) {
       byId("op-fail-text").innerHTML = `<b>This morning's run failed.</b> ${esc(a.message || "")} ` +
-        (a.can_retry ? "The desk tries again every minute until 9:14." : "The market has opened, so a run now would not be a forecast.");
-      byId("op-retry").hidden = !a.can_retry;
+        (a.no_fetch ? "" : "The desk tries again every minute until 9:14. You can fetch now too.");
     }
     const key = byId("op-key");
     if (!b) {
@@ -383,16 +415,16 @@
     const runs = (b.runs || []).filter((r) => r.summary && r.summary.scored);
     if (runs.length) {
       const n = runs.reduce((s, r) => s + r.summary.scored, 0);
-      const w = (k) => runs.reduce((s, r) => s + (r.summary.pct ? r.summary.pct[k] : 0) * r.summary.scored, 0) / n;
+      const w = (k) => offBy(b, k);
       const better = w("model") < w("prev_close");
-      score = `<div class="op-tile"><span>How close it was</span><b>${pct1(w("model"))} off</b><small class="${better ? "gd-pos" : "gd-neg"}">${better ? "better" : "worse"} than using yesterday's close, ${pct1(w("prev_close"))} off</small><small>over ${fmt(n, 0)} options that traded</small></div>`;
+      score = `<div class="op-tile"><span>${op.again ? `Scored again at ${clockOf(op.again.rescored.at)}` : "How close it was"}</span><b>${pct1(w("model"))} off</b><small class="${better ? "gd-pos" : "gd-neg"}">${better ? "better" : "worse"} than using yesterday's close, ${pct1(w("prev_close"))} off</small><small>over ${fmt(n, 0)} options that traded</small></div>`;
     }
     key.hidden = !p;
     if (p) key.innerHTML = tile(`${fmt(p.strike, 0)} call, ${dayLabel(p.expiry)}`, p.CE) + tile(`${fmt(p.strike, 0)} put, ${dayLabel(p.expiry)}`, p.PE) + score;
   }
 
   function drawStrikes() {
-    const b = op.batch;
+    const b = op.again || op.batch;
     const card = byId("op-result-card");
     const runs = (b && b.runs) || [];
     card.hidden = !runs.length;
@@ -431,20 +463,37 @@
   });
   byId("op-more").addEventListener("click", () => { op.all = !op.all; drawStrikes(); });
 
-  byId("op-retry").addEventListener("click", async () => {
-    const b = byId("op-retry");
-    b.disabled = true;
-    b.textContent = "Trying…";
+  // One press at a time; the message under the buttons says what came of it.
+  async function act(kind, run) {
+    if (op.busy) return;
+    op.busy = kind;
+    actSay("");
+    drawActs();
     try {
-      op.batch = await api("/data/opening", { action: "predict" });
-      await loadOpening();
+      await run();
     } catch (err) {
-      byId("op-fail-text").innerHTML = `<b>It failed again.</b> ${esc(err.message)}`;
+      actSay(err.message, true);
     } finally {
-      b.disabled = false;
-      b.textContent = "Try again now";
+      op.busy = "";
+      drawActs();
     }
-  });
+  }
+  byId("op-fetch").addEventListener("click", () => act("fetch", async () => {
+    const was = op.batch && op.batch.open_time.slice(0, 10) === istToday() ? op.batch.inputs.fut_preopen : null;
+    op.again = null;
+    op.batch = await api("/data/opening", { action: "fetch" });
+    const now = op.batch.inputs.fut_preopen, by = was === null ? 0 : now - was;
+    await loadOpening();
+    actSay(`Fetched at ${clockOf(op.batch.made_at)}. ` + (was === null ? "This is today's forecast now." : Math.abs(by) < 0.05 ? "The pre-open price has not changed." : `The pre-open price is ${fmt(Math.abs(by), 1)} points ${by > 0 ? "higher" : "lower"} than before, and this is today's forecast now.`));
+  }));
+  byId("op-again").addEventListener("click", () => act("score", async () => {
+    op.again = await api("/data/opening", { action: "rescore", batch_id: op.batch.batch_id });
+    drawAnswer();
+    drawStrikes();
+    const again = offBy(op.again, "model"), saved = offBy(op.batch, "model");
+    actSay(again === null ? "None of these options has a first trade yet." : `Scored again: ${pct1(again)} off. ` +
+      (saved === null ? "The daily score is not in yet; it is saved by itself." : pct1(saved) === pct1(again) ? "The same as the saved score." : `The saved score stays ${pct1(saved)} off.`));
+  }));
 
   // One bar pair per open: the model's miss against simply using yesterday's close.
   function drawPast(scores, batches) {
@@ -466,8 +515,10 @@
     const most = Math.max(0.0001, ...top.map((d) => Math.max(d.model, d.prev)));
     byId("op-days").innerHTML = top.length ? `<div class="op-key-line"><span class="k model">The model</span><span class="k prev">Yesterday's close</span></div>` + top.map((d) =>
       `<div class="op-day"><span>${esc(dayLabel(d.day))}</span><div><i class="model" style="width:${(100 * d.model / most).toFixed(1)}%"></i><em>${pct1(d.model)}</em></div><div><i class="prev" style="width:${(100 * d.prev / most).toFixed(1)}%"></i><em>${pct1(d.prev)}</em></div></div>`).join("") : "";
+    // a later forecast before the same open took its place, so it is never scored
+    const replaced = (b) => b.source !== "manual" && batches.some((n) => n.open_time === b.open_time && n.batch_id > b.batch_id && n.source !== "manual" && n.made_at < n.open_time);
     byId("op-runs").innerHTML = batches.length ? batches.map((b) =>
-      `<button type="button" class="op-run" data-batch="${b.batch_id}"${op.batch && op.batch.batch_id === b.batch_id ? ' aria-current="true"' : ""}><b>${esc(dayLabel(b.open_time.slice(0, 10)))}</b><span>${b.source === "auto" ? "by itself" : "by hand"} at ${esc(clockOf(b.made_at))}</span><span>${b.scored_at ? "scored" : "not scored"}</span></button>`).join("")
+      `<button type="button" class="op-run" data-batch="${b.batch_id}"${op.batch && op.batch.batch_id === b.batch_id ? ' aria-current="true"' : ""}><b>${esc(dayLabel(b.open_time.slice(0, 10)))}</b><span>${{ auto: "by itself", again: "fetched again" }[b.source] || "by hand"} at ${esc(clockOf(b.made_at))}</span><span>${b.scored_at ? "scored" : replaced(b) ? "replaced" : "not scored"}</span></button>`).join("")
       : '<div class="note">No runs yet.</div>';
     byId("op-scores-wrap").hidden = !scores.length;
     byId("op-errors-csv").hidden = !scores.length;

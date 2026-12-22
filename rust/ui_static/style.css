@@ -1713,6 +1713,12 @@ button.exec-sim.is-sell, button.exec-sim.is-sell:hover { background: var(--criti
 .op-real { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--grid); }
 .op-fail { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border: 1px solid #c98a16; border-radius: 12px; padding: 12px 14px; }
 .op-fail > div { flex: 1 1 260px; }
+.op-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; max-width: 640px; }
+.op-acts > div { display: flex; flex-direction: column; gap: 6px; }
+.op-acts button { min-height: 44px; font-weight: 600; }
+.op-acts small { font-size: 12px; line-height: 1.4; color: var(--text-muted); }
+.op-act-say { font-size: 14px; }
+.op-act-say.bad { color: var(--critical); }
 .op-strikes { font-variant-numeric: tabular-nums; }
 .op-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--grid); padding: 7px 0; }
 .op-row > div:first-child { text-align: right; }
@@ -2014,3 +2020,5 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 .advice { display: flex; gap: 10px; align-items: flex-start; background: var(--wash); border-radius: 12px; padding: 10px 12px; font-size: 13px; color: var(--text-secondary); }
 .advice b { color: var(--text-primary); }
 .advice .ico { width: 18px; height: 18px; margin-top: 1px; }
+/* a two-word page name stays on one line on a computer */
+@media (min-width: 900px) { .top #page-title { white-space: nowrap; } }

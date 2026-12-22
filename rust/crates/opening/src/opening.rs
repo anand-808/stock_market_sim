@@ -1349,6 +1349,22 @@ pub fn score_run(conn: &Connection, run_id: i64, prints: &IndexMap<String, f64>,
     score_run_at(conn, run_id, prints, source, None)
 }
 
+/// The first prints that count for a run: contracts it predicted (`closes`: their previous closes), without a price
+/// that is still yesterday's.
+pub fn usable_prints(prints: &IndexMap<String, f64>, closes: &IndexMap<String, Option<f64>>) -> PyResult<IndexMap<String, f64>> {
+    let mut wanted: IndexMap<String, f64> = IndexMap::new();
+    for (tag, px) in prints {
+        let (strike, kind) = parse_tag(tag)?;
+        let t = contract_tag(strike, kind);
+        if let Some(prev) = closes.get(&t) {
+            if !is_stale_print(*px, *prev) {
+                wanted.insert(t, *px);
+            }
+        }
+    }
+    Ok(wanted)
+}
+
 /// `score_run` with the time the score is saved at (None: now).
 pub fn score_run_at(
     conn: &Connection,
@@ -1363,16 +1379,7 @@ pub fn score_run_at(
         let rows = st.query_map([run_id], |r| Ok((r.get::<_, String>(0)?, store::util::get_f(r, 1)?)))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    let mut wanted: IndexMap<String, f64> = IndexMap::new();
-    for (tag, px) in prints {
-        let (strike, kind) = parse_tag(tag)?;
-        let t = contract_tag(strike, kind);
-        if let Some(prev) = closes.get(&t) {
-            if !is_stale_print(*px, *prev) {
-                wanted.insert(t, *px);
-            }
-        }
-    }
+    let wanted = usable_prints(prints, &closes)?;
     // A new score replaces the old one: earlier first prints (and the day's summary) go.
     {
         let tx = conn.unchecked_transaction()?;

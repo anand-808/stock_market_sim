@@ -41,6 +41,10 @@ pub fn auto_at() -> NaiveTime {
 pub fn auto_last() -> NaiveTime {
     hms(9, 14, 30)
 }
+/// "Fetch again" on the page works from here, when the exchange starts to match pre-open orders ...
+pub fn fetch_from() -> NaiveTime {
+    hms(9, 0, 0)
+}
 /// The first trades are in the live chain from about here.
 pub fn score_at() -> NaiveTime {
     hms(9, 15, 20)
@@ -62,6 +66,12 @@ pub const CANDLE_SOURCE: &str = "first trades: 09:15 one-minute candles (broker)
 /// Unscored (or chain-scored) batches this recent are scored from candles.
 pub const CATCH_UP_DAYS: i64 = 7;
 pub const GIVE_UP_TRIES: i64 = 3;
+/// `opening_batches.source` of a forecast made by "Fetch again". The day's score is for the newest forecast made before
+/// the open, whichever of the two made it; the ones it replaced are kept but never scored.
+pub const AGAIN: &str = "again";
+/// SQL: batch `b` was replaced by a later forecast made before the same open.
+pub const REPLACED: &str = "(b.source IN ('auto', 'again') AND EXISTS (SELECT 1 FROM opening_batches n WHERE n.open_time = b.open_time \
+    AND n.batch_id > b.batch_id AND n.source IN ('auto', 'again') AND n.made_at < n.open_time))";
 
 /// First prints by expiry: "25000CE" -> price.
 pub type Prints = IndexMap<NaiveDate, IndexMap<String, f64>>;
@@ -574,10 +584,10 @@ impl PendingScore {
 pub fn pending_scores(conn: &Connection, now: &Dt, days: i64) -> PyResult<Vec<PendingScore>> {
     let wall = now.naive_local();
     let since = naive_iso(&(wall.date() - Duration::days(days)).and_time(NaiveTime::MIN));
-    let mut st = conn.prepare(
-        "SELECT batch_id, open_time, source, scored_at, score_source FROM opening_batches \
-         WHERE open_time >= ? ORDER BY open_time, source != 'auto', batch_id",
-    )?;
+    let mut st = conn.prepare(&format!(
+        "SELECT batch_id, open_time, source, scored_at, score_source FROM opening_batches b \
+         WHERE open_time >= ? AND NOT {REPLACED} ORDER BY open_time, source != 'auto', batch_id"
+    ))?;
     let rows = st.query_map([since], |r| {
         Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?))
     })?;
@@ -775,14 +785,21 @@ impl OpeningAuto {
         let today = naive_iso(&wall.date().and_time(self.cfg.market_open));
         let row: Option<(i64, Option<String>)> = conn
             .query_row(
-                "SELECT batch_id, scored_at FROM opening_batches WHERE open_time = ? AND source = 'auto' \
+                "SELECT batch_id, scored_at FROM opening_batches WHERE open_time = ? AND source IN ('auto', 'again') \
                  ORDER BY batch_id DESC LIMIT 1",
-                [today],
+                [&today],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
         let t = wall.time();
-        if row.is_none() && auto_at() <= t && t <= auto_last() {
+        // one fetched before 9:10 may hold a price that was not settled yet: the daily run still follows it
+        let ten_past = naive_iso(&wall.date().and_time(auto_at()));
+        let made: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM opening_batches WHERE open_time = ? AND (source = 'auto' OR (source = 'again' AND made_at >= ?)))",
+            [&today, &ten_past],
+            |r| r.get(0),
+        )?;
+        if !made && auto_at() <= t && t <= auto_last() {
             return Ok(Some("predict"));
         }
         if let Some((_, None)) = row {
@@ -837,7 +854,7 @@ impl OpeningAuto {
     pub fn run(&self, state: &dyn OpeningDesk, job: &str, now: &Dt) {
         let _busy = self.busy.lock();
         let result = match job {
-            "predict" => self.predict(state, now),
+            "predict" => self.predict(state, now, "auto").map(|_| ()),
             "score" => self.score(state, now),
             "catch_up" => self.catch_up(state, now),
             other => Err(PyErr::key(format!("'{other}'"))),
@@ -865,7 +882,34 @@ impl OpeningAuto {
         state.store().ok_or_else(|| PyErr::new("AttributeError", "'NoneType' object has no attribute 'store'"))
     }
 
-    fn predict(&self, state: &dyn OpeningDesk, now: &Dt) -> PyResult<()> {
+    /// Why "Fetch again" cannot run at `now` (None: it can). A forecast made after the open would not be one.
+    pub fn no_fetch(&self, now: &Dt, trading_day: bool, live: bool) -> Option<&'static str> {
+        let t = now.naive_local().time();
+        if !trading_day {
+            Some("Works on trading days, from 9:00 to 9:15.")
+        } else if t >= self.cfg.market_open {
+            Some("Closed at 9:15. The market is open, so a new run would not be a forecast.")
+        } else if t < fetch_from() {
+            Some("Works from 9:00, when pre-open prices start, to 9:15.")
+        } else if !live {
+            Some("Needs the live broker connected in Settings.")
+        } else {
+            None
+        }
+    }
+
+    /// The page's "Fetch again": the pre-open prices now and a new forecast, which replaces the one before it. Refused
+    /// from 9:15 on, also when the broker's answer only comes in then. Returns the new batch.
+    pub fn fetch_again(&self, state: &dyn OpeningDesk, now: &Dt) -> PyResult<i64> {
+        let trading = is_operating_day(now.date_naive(), &Self::store_of(state)?.holidays()?);
+        if let Some(why) = self.no_fetch(now, trading, state.live_feed().is_some()) {
+            return Err(PyErr::value(why));
+        }
+        let _busy = self.busy.lock();
+        self.predict(state, now, AGAIN)
+    }
+
+    fn predict(&self, state: &dyn OpeningDesk, now: &Dt, by: &str) -> PyResult<i64> {
         let store = Self::store_of(state)?;
         let feed = state
             .live_feed()
@@ -875,7 +919,15 @@ impl OpeningAuto {
             let _g = state.desk_lock().lock();
             let mut inputs =
                 gather_inputs(store, Some(&*feed), now, Some(now.date_naive()), &self.cfg, Typed::default(), AUTO_EXPIRIES, Some(live))?;
-            let result = predict_batch(store, &mut inputs, now, "auto", &OpeningParams::default(), &self.cfg, AUTO_MC)?;
+            if by == AGAIN && localize((self.clock)(), &self.cfg).naive_local() >= now.date_naive().and_time(self.cfg.market_open) {
+                return Err(PyErr::value("The prices came in after 9:15, so this run was not kept. The earlier forecast stands."));
+            }
+            let result = predict_batch(store, &mut inputs, now, by, &OpeningParams::default(), &self.cfg, AUTO_MC)?;
+            if by == AGAIN && result["runs"].as_array().is_none_or(|r| r.is_empty()) {
+                // an empty run must not replace the forecast that is there
+                store.conn().execute("DELETE FROM opening_batches WHERE batch_id = ?", [result["batch_id"].as_i64()])?;
+                return Err(PyErr::value("The broker's prices were not enough for a forecast. The earlier one stands."));
+            }
             (inputs, result)
         };
         let runs = result["runs"].as_array().cloned().unwrap_or_default();
@@ -883,6 +935,12 @@ impl OpeningAuto {
         *self.status.lock() = json!({"state": "predicted", "at": dt_iso_seconds(now), "batch_id": result["batch_id"],
                                      "message": format!("{n} contracts over {} expiries", runs.len())});
         let i = &inputs;
+        let id = result["batch_id"].as_i64().unwrap_or(0);
+        if by == AGAIN {
+            let _g = state.desk_lock().lock();
+            state.note("opening", &format!("Opening model fetched again: futures {} → {}, {n} contracts.", fmt(i.fut_close, ".1f"), fmt(i.fut_preopen, ".1f")));
+            return Ok(id);
+        }
         Self::tell(
             state,
             &dcore::tgfmt::Card::new(
@@ -899,7 +957,7 @@ impl OpeningAuto {
             .html(),
             &format!("opening-predict-{}", date_iso(now.date_naive())),
         );
-        Ok(())
+        Ok(id)
     }
 
     fn today_batch(&self, store: &TelemetryStore, now: &Dt) -> PyResult<i64> {
@@ -907,7 +965,7 @@ impl OpeningAuto {
         let conn = store.conn();
         let row: Option<i64> = conn
             .query_row(
-                "SELECT batch_id FROM opening_batches WHERE open_time = ? AND source = 'auto' ORDER BY batch_id DESC LIMIT 1",
+                "SELECT batch_id FROM opening_batches WHERE open_time = ? AND source IN ('auto', 'again') ORDER BY batch_id DESC LIMIT 1",
                 [today],
                 |r| r.get(0),
             )
@@ -1019,7 +1077,7 @@ impl OpeningAuto {
             &format!(
                 "Opening model {what} the {} open ({}) from the 09:15 candles: {line}.",
                 b.open_time.format("%d %b"),
-                if b.source == "auto" { "automatic" } else { "by hand" }
+                match b.source.as_str() { "auto" => "automatic", AGAIN => "fetched again", _ => "by hand" }
             ),
         );
         Ok(())

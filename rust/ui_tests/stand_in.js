@@ -30,19 +30,20 @@ const start = () => ({
 let state = start();
 
 // The opening model's answers. state.opening: "ran" (before the open), "scored", "waiting" (yesterday's shows), "failed",
-// "late" (failed and the market has opened), "first" (nothing yet).
+// "late" (failed and the market has opened), "first" (nothing yet), "closing" (9:14:58 when first asked, then 9:15).
 function opening(body) {
   const mode = state.opening || "scored";
   const day = (n) => new Date(Date.now() + 330 * 60000 + n * 86400000).toISOString().slice(0, 10);
-  const last = mode === "ran" || mode === "scored" ? 0 : -1;
-  const scoredDay = (n) => !(n === 0 && mode === "ran");
+  const before = mode === "ran" || mode === "closing", again = state.refetched && before;
+  const last = before || mode === "scored" ? 0 : -1;
+  const scoredDay = (n) => !(n === 0 && before);
   const make = (n) => {
-    const close = 25180 - n * 12, gap = [45, -82, 6, 120, -31, 18, -140, 64, 22, -9][n % 10], fwd = close + gap;
+    const close = 25180 - n * 12, gap = [45, -82, 6, 120, -31, 18, -140, 64, 22, -9][n % 10] + (n === 0 && again ? 24 : 0), fwd = close + gap;
     const runs = ["2026-12-29", "2027-01-05", "2027-01-27"].map((expiry, e) => {
       const rows = [];
       for (let k = 24400; k <= 26000; k += 50) for (const kind of ["CE", "PE"]) {
         const t = 150 + 90 * e, val = (f) => { const x = kind === "CE" ? f - k : k - f; return Math.max(0.6, x / 2 + Math.sqrt(x * x / 4 + t * t / 6)); };
-        const point = val(fwd), prev = val(close), miss = 1 + 0.05 * Math.sin(k / 70 + n + (kind === "CE" ? 0 : 2));
+        const point = val(fwd), prev = val(close), miss = 1 + (body && body.action === "rescore" ? 0.042 : 0.05) * Math.sin(k / 70 + n + (kind === "CE" ? 0 : 2));
         const r = (x) => Math.round(x * 100) / 100;
         rows.push({ strike: k, kind, point: r(point), p10: r(point * 0.93), p50: r(point), p90: r(point * 1.08), prev_close: r(prev), actual: scoredDay(n) ? r(point * miss) : null });
       }
@@ -50,16 +51,22 @@ function opening(body) {
       return { run_id: n * 10 + e, expiry, rows, summary: s.length ? { scored: s.length, mae: { model: sum("point") / s.length, prev_close: sum("prev_close") / s.length },
         pct: { model: sum("point") / tot, prev_close: sum("prev_close") / tot, median: 0.03 }, in_band: s.filter((x) => x.p10 <= x.actual && x.actual <= x.p90).length } : { scored: 0 } };
     });
-    return { batch_id: 100 - n, open_time: `${day(last - n)}T09:15:00`, made_at: `${day(last - n)}T09:10:04`, source: "auto", scored_at: scoredDay(n) ? `${day(last - n)}T09:21:00` : null,
+    return { batch_id: 100 - n, open_time: `${day(last - n)}T09:15:00`, made_at: `${day(last - n)}T09:${n === 0 && again ? "13:20" : "10:04"}`, source: n === 0 && again ? "again" : "auto", scored_at: scoredDay(n) ? `${day(last - n)}T09:21:00` : null,
       score_source: "first trades: 09:15 one-minute candles (broker)", inputs: { fut_close: close, fut_preopen: fwd }, runs };
   };
   if (body && body.action === "batch") return make(100 - body.batch_id);
+  if (body && body.action === "rescore") return Object.assign(make(100 - body.batch_id), { rescored: { at: `${day(0)}T10:32:05+05:30`, source: "first trades: 09:15 one-minute candles (broker)" } });
   const n = mode === "first" ? 0 : 8;
   const all = Array.from({ length: n }, (_, i) => make(i));
   const failed = mode === "failed" || mode === "late";
-  const auto = Object.assign({ enabled: true, live: mode !== "first", at: "09:10", next_run: `${day(mode === "waiting" || mode === "failed" || mode === "first" ? 0 : 1)}T09:10:00`, can_retry: mode === "failed" },
+  if (mode === "closing" && !state.close_at) state.close_at = Date.now() + 2000;
+  const left = mode === "closing" ? Math.max(0, Math.ceil((state.close_at - Date.now()) / 1000)) : 240;
+  const open = !!left && ["ran", "failed", "closing"].includes(mode);
+  const desk = { now: `${day(0)}T${mode === "first" ? "08:20:00" : mode === "closing" ? (left ? "09:14:58" : "09:15:00") : open ? "09:11:00" : "10:32:00"}`, fetch_left: open ? left : 0,
+    no_fetch: open ? null : mode === "first" ? "Works from 9:00, when pre-open prices start, to 9:15." : "Closed at 9:15. The market is open, so a new run would not be a forecast." };
+  const auto = Object.assign({ enabled: true, live: mode !== "first", at: "09:10", next_run: `${day(mode === "waiting" || mode === "failed" || mode === "first" ? 0 : 1)}T09:10:00`, score_from: `${day(0)}T09:15:20`, ...desk },
     failed ? { state: "error", job: "predict", at_time: `${day(0)}T09:11:05+05:30`, message: "The broker sent no pre-open price for Nifty futures." } : { state: "waiting" });
-  if (body && body.action === "predict") { state.opening = "ran"; return opening({ action: "batch", batch_id: 100 }); }
+  if (body && body.action === "fetch") { state.opening = "ran"; state.refetched = true; return opening({ action: "batch", batch_id: 100 }); }
   return { batches: all.map((b) => Object.assign({}, b, { runs: b.runs.map(({ rows, ...r }) => r) })), auto,
     scores: all.filter((b) => b.scored_at).flatMap((b) => b.runs.map((r) => ({ open_date: b.open_time.slice(0, 10), expiry: r.expiry, gap: b.inputs.fut_preopen - b.inputs.fut_close, contracts: r.summary.scored,
       pct_model: r.summary.pct.model, pct_prev_close: r.summary.pct.prev_close, pct_median: 0.03, mae_model: r.summary.mae.model, mae_prev_close: r.summary.mae.prev_close, bias_model: 0.2, in_band: r.summary.in_band, source: b.score_source }))) };
@@ -130,7 +137,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/data/opening" && state.opening) {
     const b = body.length ? JSON.parse(body.toString()) : null;
     if (b) state.sent.push(b);
-    if (!b || ["batch", "predict"].includes(b.action)) return send(res, 200, opening(b));
+    if (!b || ["batch", "fetch", "rescore"].includes(b.action)) return send(res, 200, opening(b));
   }
   if (url.pathname === "/data/stock_picks" && state.picks) {
     if (req.method === "GET") return send(res, 200, picks());
