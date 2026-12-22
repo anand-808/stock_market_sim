@@ -1,6 +1,6 @@
 # The combined release of 22 Dec 2026: laptop guide
 
-Branch `release/expansion-dec22`. Do part 1 on the laptop first. Parts 2 to 4 need Anand's yes to this deploy.
+Branch `release/expansion-dec22`. Part 1 first: Anand looks at it on localhost. Parts 2 to 4 wait until all the phases are done and Anand says yes to this deploy.
 Live orders stay off all the way: nothing here adds `--allow-live-orders`, and every new trade is in the simulator.
 
 ## 1. Check it on the laptop with the real broker
