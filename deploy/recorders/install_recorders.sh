@@ -138,7 +138,7 @@ if [ "$JOBS" = none ]; then say "all recorders off"; exit 0; fi
   printf 'run=(sudo -H -u %q env' "$RUN_AS"
   printf ' %q' "${ENVS[@]}" "$BIN"
   printf ')\ncase "${1:-check}" in\n'
-  echo "  status) systemctl list-timers 'optiondesk-record-*' --no-pager; journalctl -u 'optiondesk-record-*' --since '-3 days' -o short --no-pager | grep -E ' (quotes|flow|cues|calendar|predictions [a-z0-9]+): ' | tail -n 40 ;;"
+  echo "  status) systemctl list-timers 'optiondesk-record-*' --no-pager; journalctl -u 'optiondesk-record-*' --since '-3 days' -o short --no-pager | grep -E ' (quotes|flow|cues|calendar|benchmarks|predictions [a-z0-9]+): ' | tail -n 40 ;;"
   printf '  off) exec bash %q none ;;\n' "$TOOL-install"
   for e in $INDEX_DBS; do printf '  %s) shift; exec "${run[@]}" --underlying %s record "$1" --db %q "${@:2}" ;;\n' "${e%%:*}" "${e%%:*}" "${e#*:}"; done
   printf '  *) exec "${run[@]}" record "${1:-check}" --db %q "${@:2}" ;;\nesac\n' "$DB"
