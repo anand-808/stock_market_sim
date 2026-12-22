@@ -179,6 +179,7 @@ from `/proc`. `bench/run_all.sh` runs all three builds. Commands for running it 
 volatility, regime, fall response, move), `store` (SQLite, history, minute bars, news, watchdog), `misc`
 (login, Telegram, footprint, algo risk, numpy rule core), `strat` (strategies, buyer, edge, carry, exits),
 `feeds` (synthetic market, Indstocks, Groww, sessions, desk merge), `opening` (opening model, algo),
+`master` (the master trade manager's model and watch-only log, standard library only),
 `sim` (simulator, sim lab, harness, exit guard), `decide` (evaluator, picker, overnight, models view,
 track record), `rank` (premium model, ranker, suggest, credit shadow, desk view, generator), `server`
 (HTTP layer), `app` (desk state and the `optionselling-rs` binary). Porting rules: [PORTING.md](PORTING.md).

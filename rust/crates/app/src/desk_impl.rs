@@ -105,6 +105,9 @@ impl Desk for DeskState {
     fn portfolio_risk(&self) -> DeskResult {
         self.portfolio_risk_impl()
     }
+    fn master_manager(&self) -> DeskResult {
+        Ok(opening::master_watch::view(&self.shared_dir()))
+    }
     fn day_rules_save(&self, req: &Value) -> DeskResult {
         self.day_rules_save_impl(req)
     }

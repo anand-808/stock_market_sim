@@ -175,6 +175,11 @@ pub trait Desk: Send + Sync + 'static {
     fn portfolio_risk(&self) -> DeskResult {
         Err(DeskError::bad("the risk view across desks is not available on this desk"))
     }
+    /// GET /data/master_manager: what the master trade manager would do with the open multi-day trades, and how the
+    /// closed ones would have ended with its advice (`opening::master_watch`; it changes no trade).
+    fn master_manager(&self) -> DeskResult {
+        Err(DeskError::bad("the master manager is not available on this desk"))
+    }
     /// POST /data/day_rules: save the day rules both desks follow ({"enabled", "daily_loss", "monthly_loss",
     /// "profit_stop", "gap_factor"}); answers the saved rules.
     fn day_rules_save(&self, _req: &Value) -> DeskResult {
@@ -458,6 +463,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             p if p.starts_with("/data/recorder/") => return Ok((200, state.recorder(&p["/data/recorder/".len()..], &query)?)),
             p if p.starts_with("/data/models/") => return Ok((200, state.model_cards(&p["/data/models/".len()..], &query)?)),
             "/data/portfolio_risk" => return Ok((200, state.portfolio_risk()?)),
+            "/data/master_manager" => return Ok((200, state.master_manager()?)),
             "/data/journal" => {
                 let days = int_arg(first("days").unwrap_or("30"))?;
                 return Ok((200, state.journal(days)?));

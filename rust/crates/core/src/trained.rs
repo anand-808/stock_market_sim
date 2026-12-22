@@ -32,6 +32,7 @@ embedded!(
     embedded,
     "",
     "algo_backtest_trades.json",
+    "algo_models/master_manager.txt",
     "algo_playbook.json",
     "events_history.csv",
     "fall.json",

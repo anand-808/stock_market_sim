@@ -107,6 +107,9 @@ for u in "$SERVICE" "$EXITS"; do
 done
 printf '[Service]\nEnvironment=OPTIONSELLING_INDICES=%s\nEnvironment=OPTIONSELLING_ALGO_CAPITAL_BANKNIFTY=%s\n' "$INDICES" "$BN_CAPITAL" \
   >"/etc/systemd/system/$SERVICE.service.d/60-one-desk.conf"
+# the master trade manager watches the Nifty books' open multi-day trades and writes down what it would do; it changes
+# no trade. Delete this file and restart to switch it off.
+printf '[Service]\nEnvironment=OPTIONDESK_MASTER_WATCH=1\n' >"/etc/systemd/system/$SERVICE.service.d/70-master-watch.conf"
 
 # ---- the separate Bank Nifty desk is retired: the Nifty desk's Bank Nifty engine uses the same database
 # (<stem>_banknifty.db), footprint folder and broker files, so positions and history carry on

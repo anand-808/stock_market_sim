@@ -266,7 +266,7 @@ pub fn b76(f: f64, strike: f64, t: f64, v: f64, rate: f64, kind: Kind) -> f64 {
     }
 }
 
-fn kind_of(is_call: bool) -> Kind {
+pub(crate) fn kind_of(is_call: bool) -> Kind {
     if is_call {
         Kind::Upper
     } else {
