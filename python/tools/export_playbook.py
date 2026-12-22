@@ -18,7 +18,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from optionselling.underlyings import ACTIVE as _UNDERLYING  # noqa: E402
+from optionselling.underlyings import ACTIVE as _UNDERLYING, require_traded  # noqa: E402
 
 LAB_DIR = _UNDERLYING.lab_dir   # data/lab for Nifty, data/lab/banknifty for Bank Nifty
 
@@ -59,6 +59,7 @@ def chart_trades(oos) -> list[list]:
 
 
 def main() -> None:
+    require_traded()
     verdicts = {}
     vpath = LAB / "verdicts.json"
     if vpath.exists():

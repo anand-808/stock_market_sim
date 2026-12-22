@@ -1,0 +1,191 @@
+{
+ "name": "index family, managed",
+ "reviewed": "2026-12-22 10:22",
+ "verdict": "fail",
+ "counts": {
+  "pass": 3,
+  "warn": 1,
+  "fail": 5,
+  "missing": 7
+ },
+ "trades": 258,
+ "fill_trades": 258,
+ "capital": 250000.0,
+ "acceptable_fall": 75000.0,
+ "acceptable_fall_note": "10% of Rs 2.5 lakh for each of 3 indices",
+ "periods": {
+  "choose": [
+   "2021-01-01",
+   "2023-12-31"
+  ],
+  "test": [
+   "2024-01-01",
+   "2026-12-11"
+  ]
+ },
+ "notes": [
+  "one book an index, added up: sensex, finnifty, midcpnifty"
+ ],
+ "checks": [
+  {
+   "id": "choices_vs_trades",
+   "group": "overfitting",
+   "name": "Choices against trades",
+   "status": "pass",
+   "detail": "183 test trades (at least 100 needed); 86 trades per tuned setting (258 trades, 3 settings; at least 20).",
+   "numbers": {
+    "test_trades": 183,
+    "settings": 3,
+    "per_setting": 86.0
+   }
+  },
+  {
+   "id": "nearby_settings",
+   "group": "overfitting",
+   "name": "Nearby settings",
+   "status": "missing",
+   "detail": "Not checked: needs the results of the settings next to the chosen one (evidence.nearby).",
+   "numbers": {}
+  },
+  {
+   "id": "chosen_vs_later",
+   "group": "overfitting",
+   "name": "Chosen period against the later one",
+   "status": "fail",
+   "detail": "2021-01-01 to 2023-12-31 -Rs 462 a trade, 2024-01-01 to 2026-12-11 -Rs 1,818 (the chosen period lost).",
+   "numbers": {}
+  },
+  {
+   "id": "tries_vs_luck",
+   "group": "overfitting",
+   "name": "Many tries against luck",
+   "status": "missing",
+   "detail": "Not checked: needs the search rerun on shuffled labels, or a fresh-seed rerun of the chosen one against the one it replaced (evidence.shuffled or evidence.lead).",
+   "numbers": {}
+  },
+  {
+   "id": "seeds",
+   "group": "overfitting",
+   "name": "Seeds",
+   "status": "missing",
+   "detail": "Not checked: needs the result of each of 5-10 seeds (evidence.seeds).",
+   "numbers": {}
+  },
+  {
+   "id": "concentration",
+   "group": "overfitting",
+   "name": "Concentration",
+   "status": "fail",
+   "detail": "total -Rs 3,67,275; without the best 5 trades: -Rs 4,23,176, best month (2026-04): -Rs 4,15,857, best year (2022): -Rs 3,80,205.",
+   "numbers": {
+    "total": -367274.82759274007,
+    "best_5_trades": -423175.8402561967,
+    "best_month": -415856.98686724075,
+    "best_year": -380204.9603077406
+   }
+  },
+  {
+   "id": "bootstrap",
+   "group": "overfitting",
+   "name": "Bootstrap",
+   "status": "fail",
+   "detail": "10,000 resampled years of 44 trades: deepest fall -Rs 1,35,299 at the 5% end (median -Rs 79,210); the year's total -Rs 1,27,655 to Rs 3,541, below zero 94% of the time; acceptable fall Rs 75,000.",
+   "numbers": {
+    "fall_5": -135299.09806045916,
+    "fall_median": -79209.7034431858,
+    "total_5": -127655.10478660991,
+    "total_95": 3541.173820221351,
+    "lose_share": 0.9412,
+    "acceptable": 75000.0
+   }
+  },
+  {
+   "id": "lookahead",
+   "group": "overfitting",
+   "name": "Look-ahead",
+   "status": "missing",
+   "detail": "Not checked: needs the result rerun with the inputs shifted one bar later (evidence.shifted).",
+   "numbers": {}
+  },
+  {
+   "id": "measured_slippage",
+   "group": "fills",
+   "name": "Estimated against measured prices",
+   "status": "missing",
+   "detail": "Not checked: needs fill records with bid and ask (the desk's fills table, --fills desk.db).",
+   "numbers": {}
+  },
+  {
+   "id": "double_slippage",
+   "group": "fills",
+   "name": "Slippage on every leg",
+   "status": "fail",
+   "detail": "258 trades: -Rs 3,67,275 with the model's slippage (Rs 1,11,337 of it), -Rs 4,78,612 at double.",
+   "numbers": {
+    "net": -367274.8275927401,
+    "slippage": 111336.95916718569,
+    "net_double": -478611.78675992583,
+    "trades": 258
+   }
+  },
+  {
+   "id": "thin_candles",
+   "group": "fills",
+   "name": "Thin or stale candles",
+   "status": "missing",
+   "detail": "Not checked: needs a flag on each trade for prices taken from thin or stale candles (stale / thin).",
+   "numbers": {}
+  },
+  {
+   "id": "gaps_through_stops",
+   "group": "fills",
+   "name": "Gaps through stops",
+   "status": "missing",
+   "detail": "Not checked: needs overnight trades with their stop, side, exit reason and exit spot.",
+   "numbers": {}
+  },
+  {
+   "id": "costs",
+   "group": "fills",
+   "name": "Costs",
+   "status": "fail",
+   "detail": "258 trades: -Rs 3,67,275 after Rs 2,06,316 of costs; -Rs 4,70,433 at 1.5x costs, -Rs 5,73,590 at 2x.",
+   "numbers": {
+    "net": -367274.8275927401,
+    "costs": 206315.61951660746,
+    "net_15x": -470432.6373510439,
+    "net_2x": -573590.4471093476
+   }
+  },
+  {
+   "id": "fill_timing",
+   "group": "fills",
+   "name": "Fill timing",
+   "status": "pass",
+   "detail": "258 trades: 0 fills after 15:27; 0 filled on the signal bar itself.",
+   "numbers": {
+    "late": 0,
+    "same_bar": 0
+   }
+  },
+  {
+   "id": "size_vs_liquidity",
+   "group": "fills",
+   "name": "Size against liquidity",
+   "status": "warn",
+   "detail": "0 of 258 trades need more margin than the Rs 2,50,000 capital (largest Rs 2,49,973); minute volumes not given, so order size against volume is not checked.",
+   "numbers": {}
+  },
+  {
+   "id": "impossible_marks",
+   "group": "fills",
+   "name": "Impossible marks",
+   "status": "pass",
+   "detail": "258 trades with a maximum loss; 0 marked or closed beyond it.",
+   "numbers": {
+    "checked": 258,
+    "beyond": 0
+   }
+  }
+ ]
+}

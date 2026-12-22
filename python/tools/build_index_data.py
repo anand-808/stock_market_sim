@@ -4,9 +4,8 @@
 
 * optionselling/trained/<key>/expiries.csv: every option expiry seen in the F&O end-of-day file, the calendar the
   labs and the desk use (the desk's rule takes over after the last one). For the NSE indices the file comes from
-  tools/fetch_nse_fo_bhavcopy.py --symbol FINNIFTY (or MIDCPNIFTY, NIFTYNXT50). Sensex options trade on BSE, whose
-  bhavcopy is a different file: this repo has no fetcher for it yet, so a Sensex EOD CSV in the same columns
-  (instrument, expiry) has to be made first.
+  tools/fetch_nse_fo_bhavcopy.py --symbol FINNIFTY (or MIDCPNIFTY, NIFTYNXT50), for Sensex from
+  tools/fetch_bse_fo_bhavcopy.py.
 * optionselling/trained/<key>/<key>_vix_daily.csv (with --daily-json): Kite daily candles of the index (its token
   is in optionselling/underlyings.py) with the India VIX close taken from the Nifty history on the same day.
 
