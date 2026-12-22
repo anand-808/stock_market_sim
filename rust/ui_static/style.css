@@ -1586,3 +1586,10 @@ table.sc-table .sc-chg { display: block; font-size: 11px; }
   .sl-toolbar button { flex: 1 1 auto; }
 }
 #simlab-whatif[hidden], #simlab-archive-panel[hidden], #simlab-pnl-hero[hidden] { display: none; }
+table.sp-table th, table.sp-table td { white-space: nowrap; vertical-align: top; }
+table.sp-table td.sp-why { white-space: normal; min-width: 220px; max-width: 360px; color: var(--text-secondary); font-size: 12px; }
+table.sp-table td.sp-trade { white-space: normal; min-width: 180px; }
+table.sp-table .sp-sub { display: block; font-size: 11px; color: var(--text-secondary); }
+table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--critical); white-space: normal; }
+.sp-settings { margin-top: 10px; }
+.sp-settings summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }

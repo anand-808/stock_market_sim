@@ -7,5 +7,6 @@ pub mod fall_response;
 pub mod moves;
 pub mod pricing;
 pub mod regime;
+pub mod stock_picker;
 pub mod util;
 pub mod volatility;

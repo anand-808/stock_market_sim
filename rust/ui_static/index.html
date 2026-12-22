@@ -519,6 +519,29 @@
         <div class="note" id="sc-status"></div>
         <div class="table-wrap chain-wrap" id="sc-wrap" hidden><table id="sc-table" class="num sc-table"></table></div>
       </section>
+      <section class="card" id="sp-card" data-page="market">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Stock picks</div>
+            <div class="note" id="sp-note">F&amp;O stocks moving more than usual, ranked, with the option trade for each and its size in the stock options book. Trades open in the simulator only; nothing is sent to the broker.</div>
+          </div>
+          <button type="button" id="sp-scan">Scan now</button>
+        </div>
+        <div class="note" id="sp-status"></div>
+        <div class="table-wrap" id="sp-wrap" hidden><table id="sp-table" class="num sp-table"></table></div>
+        <details class="sp-settings" id="sp-settings">
+          <summary>Stock options book settings</summary>
+          <div class="sc-controls">
+            <label class="inp"><span>Bucket, Rs</span><input id="sp-bucket" type="number" min="0" step="1000"></label>
+            <label class="inp"><span>Risk per trade, %</span><input id="sp-risk" type="number" min="0" max="10" step="0.1"></label>
+            <label class="inp"><span>Open trades, most</span><input id="sp-maxopen" type="number" min="1" step="1"></label>
+            <label class="inp"><span>Per sector, most</span><input id="sp-persector" type="number" min="1" step="1"></label>
+            <label class="inp"><span>Picks shown</span><input id="sp-topn" type="number" min="1" max="30" step="1"></label>
+            <button type="button" id="sp-save">Save</button>
+          </div>
+          <div class="note" id="sp-settings-note"></div>
+        </details>
+      </section>
       <section class="card" data-fold="mkt-oi" data-page="market">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">Open interest by strike</div>
