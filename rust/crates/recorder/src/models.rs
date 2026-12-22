@@ -552,7 +552,7 @@ pub fn one(key: &str, parts: &[Value], past: Vec<Value>) -> Option<Value> {
     let cards = all_cards(&e, &facts(), parts);
     let mut m = Map::new();
     m.insert("ready".into(), json!(true));
-    for k in ["key", "name", "group", "question", "plain", "architecture", "inputs", "used_in", "mark", "says_where", "off_why", "no_benchmark"] {
+    for k in ["key", "name", "group", "question", "plain", "architecture", "inputs", "built", "used_in", "mark", "says_where", "off_why", "no_benchmark"] {
         m.insert(k.into(), e[k].clone());
     }
     m.insert("how_scored".into(), e["training"]["how"].clone());

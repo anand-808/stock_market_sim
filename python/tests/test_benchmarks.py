@@ -1,10 +1,12 @@
 """The model entries, what was built from them, and the weekly check's marks (optionselling/benchmarks.py)."""
 import json
 import random
+import re
 import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +28,7 @@ def test_every_entry_is_whole():
     assert len(set(keys)) == len(keys)
     assert LOGGED <= set(keys)                       # what harvest.rs and stocks.rs log
     for e in ENTRIES:
-        for k in ("name", "group", "question", "plain", "architecture", "inputs", "used_in", "training", "benchmarks"):
+        for k in ("name", "group", "question", "plain", "architecture", "inputs", "built", "used_in", "training", "benchmarks"):
             assert k in e, (e["key"], k)
         assert e["benchmarks"] or e["no_benchmark"], e["key"]
         assert e.get("says") or e.get("says_where") or not e["used_in"] or e.get("no_benchmark"), e["key"]
@@ -36,6 +38,64 @@ def test_every_entry_is_whole():
         for b in e["benchmarks"]:
             assert b["unit"] in ("%", "x", "R", "pct") and 0 < b["least"] <= b["window"]
             bm.measure([{"value": 1.0, "actual": 1.0, "baseline": 1.0, "inside": 1, "label": ""}], b["metric"], b.get("group"))
+
+
+PARTS = ["Type", "Inputs", "Target and loss", "Data", "Unseen test", "Settings", "Score to trade", "Live"]
+
+
+@pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["key"])
+def test_every_entry_says_how_the_model_was_built(entry):
+    assert [x["part"] for x in entry["built"]] == PARTS
+    for x in entry["built"]:
+        assert 1 <= len(x["text"].split()) <= 75, (entry["key"], x["part"])        # short enough to skim on a phone
+
+
+def built(key: str) -> dict:
+    return {x["part"]: x["text"] for x in next(e for e in ENTRIES if e["key"] == key)["built"]}
+
+
+def test_how_it_was_built_matches_the_saved_nets_and_trees():
+    """Fails after a retrain until `built` in models.json is brought up to date."""
+    T = bm.FACTS_JSON.parent
+
+    def meta(name):
+        return json.loads((T / f"{name}.json").read_text(encoding="utf-8"))
+
+    def says(key, *numbers):
+        text = " ".join(built(key).values())
+        for x in numbers:
+            assert re.search(rf"(?<![\d,.]){re.escape(f'{x:,}')}(?![\d]|[,.]\d)", text), (key, x)
+
+    for key, name in (("btst", "btst"), ("btst_v2", "btst_v2"), ("multiday", "multiday_v2"), ("multiday", "banknifty/algo_models/multiday")):
+        path = name if "/" in name else f"algo_models/{name}"
+        m = meta(path)
+        with np.load(T / f"{path}.npz") as z:
+            weights = sum(z[k].size for k in z.files if k.startswith("0_") and k[2] in "wb")
+            assert z["0_w0"].shape == (128, len(m["features"])) and z["0_w1"].shape == (64, 128)
+        says(key, len(m["features"]), weights, m["rows"], m["seeds"])
+    for path in ("algo_models/intraday", "banknifty/algo_models/intraday"):
+        m = meta(path)
+        says("intraday", len(m["features"]), m["trees"], m["rows"])
+    c = meta("algo_models/chart")
+    with np.load(T / "algo_models/chart.npz") as z:
+        says("chart", sum(z[k].size for k in z.files if k.startswith("s0_") and "__" in k), len(c["x_cols"]), len(c["outputs"]), c["seeds"], c["seq_len"])
+    f = meta("stocks/forecast_p_up")
+    says("stock_forecaster", len(f["features"]), f["trees"], f["rows"], f["stocks"])
+    r = meta("stocks/picker_rank")
+    says("picker_learned", len(r["features"]), r["trees"], r["rows"])
+    k = meta("ranker")
+    says("ranker", len(k["features"]), len(k["model"]["trees"]["trees"]), k["samples"]["rows"], k["samples"]["sessions"])
+    p = meta("premium")
+    says("premium", p["meta"]["trees"], p["meta"]["rows"])
+    says("gap", len(meta("gap")["records"]))
+    text = (T / "algo_models/master_manager.txt").read_text(encoding="utf-8")
+    trees = {b.split()[1] if b.startswith("head") else "world": 0 for b in re.findall(r"^(?:head|world) \w+", text, re.M)}
+    now = ""
+    for line in text.splitlines():
+        w = line.split()
+        now = w[1] if w[0] == "head" else "world" if w[0] == "world" else now
+        trees[now] = trees.get(now, 0) + (w[0] == "t")
+    says("master_manager", trees["world"], trees["tail"], trees["stop"], trees["goal"])
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["key"])

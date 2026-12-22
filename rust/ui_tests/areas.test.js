@@ -98,10 +98,23 @@ run([
     ok(/Usual range, losing/.test(await text(p, "#models-page")), "a losing model is not painted green");
     await click(p, "[data-model=intraday]"); await p.until(`document.querySelector(".sheet .path svg")`, "its chart");
     const s = await text(p, ".sheet");
-    ok(["Now", "Usual", "Where the desk uses it", "How it is built", "What it learned from", "Score when it was trained"].every((x) => s.includes(x)), s.slice(0, 300));
+    ok(["Now", "Usual", "Where the desk uses it", "How it's built", "What it learned from", "Score when it was trained"].every((x) => s.includes(x)), s.slice(0, 300));
     await p.js(`document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))`); ok(!(await p.js(`return !!document.querySelector(".sheet")`)), "Escape closes it");
     await click(p, "[data-model=btst]"); await go(p, "today"); ok(!(await p.js(`return !!document.querySelector(".sheet")`)), "another page closes it"); await go(p, "models"); await sleep(300);
     for (const k of ["stock_forecaster", "picker_learned", "master_manager"]) { await click(p, `[data-model=${k}]`); await p.until(`/What it learned from/.test(document.querySelector(".sheet").innerText)`, k); ok(/Did not pass the strategy reviewer/.test(await text(p, ".sheet")), k); await click(p, ".sheet [data-close]"); }
+    ok(!p.errors.length, p.errors.join()); p.close();
+  }],
+  ["models: every card says how the model was built, and fits a phone", async () => {
+    const p = await page(PHONE); await go(p, "models"); await p.until(`document.querySelectorAll("#models-page [data-model]").length>=18`, "the models");
+    const keys = await p.js(`return [...new Set([...document.querySelectorAll("#models-page [data-model]")].map((x) => x.dataset.model))]`);
+    ok(keys.length >= 18, keys.join());
+    for (const k of keys) {
+      await p.js(`document.querySelector('#models-page [data-model="${k}"]').click()`);
+      await p.until(`document.querySelectorAll(".sheet .built > div").length===8`, k);
+      const r = await p.js(`const s = document.querySelector(".sheet"); return { parts: [...s.querySelectorAll(".built dt")].map((x) => x.textContent).join(), empty: [...s.querySelectorAll(".built dd")].some((x) => !x.textContent.trim()), open: s.querySelector(".built").closest("details").open, wide: s.scrollWidth - s.clientWidth }`);
+      ok(r.parts === "Type,Inputs,Target and loss,Data,Unseen test,Settings,Score to trade,Live" && !r.empty && r.open && r.wide <= 0, k + JSON.stringify(r));
+      await click(p, ".sheet [data-close]");
+    }
     ok(!p.errors.length, p.errors.join()); p.close();
   }],
   ["today: the open before 9:15, the market after it", async () => {

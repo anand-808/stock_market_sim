@@ -411,7 +411,7 @@
       <section class="card flat"><p class="lead">All models: ${n(run.length)} running, ${bad}</p><p class="sub">${checked} These figures are for ${esc(of)}. Tap a model to see how it works.</p></section>
       <div class="legend3"><div>${strip(0.9, 0.7, 0.3, 0.1)}<p><b>Green:</b> as good as usual. The line is its usual score.</p></div><div>${strip(0.2, 0.7, 0.3, 0.1)}<p><b>Yellow:</b> weaker than 19 in 20 past stretches.</p></div><div>${strip(0.02, 0.7, 0.3, 0.1)}<p><b>Red:</b> worse than ever, two weeks running. That is drift.</p></div></div>
       ${groups.map(grp).join("")}
-      <section class="card leftout">${fold(`<span>Tried and left out <span class="muted">${off.length + LEFT_OUT.length}</span></span>`, [...LEFT_OUT, ...off.map((m) => [m.name, m.why])].map(([a, b]) => `<div class="ln2"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join(""))}</section>`;
+      <section class="card leftout">${fold(`<span>Tried and left out <span class="muted">${off.length + LEFT_OUT.length}</span></span>`, [...off.map((m) => [m.name, m.why, m.key]), ...LEFT_OUT].map(([a, b, k]) => { const s = `<b>${esc(a)}</b><span>${esc(b)}</span>`; return k ? `<button type="button" class="ln2" data-model="${esc(k)}">${s}<span class="chev"></span></button>` : `<div class="ln2">${s}</div>`; }).join(""))}</section>`;
     });
   }
 
@@ -429,6 +429,8 @@
   }
   const para = (t) => `<p>${esc(t)}${/[.!?]$/.test(String(t)) ? "" : "."}</p>`;
   const line2 = (a, b, note) => `<div class="ln2"><span>${esc(a)}${note ? `<br><small>${esc(note)}</small>` : ""}</span><b>${esc(b)}</b></div>`;
+  // [{part, text}]: how the model was made, for someone who builds models
+  const builtRows = (l) => `<dl class="built">${l.map((x) => `<div><dt>${esc(x.part)}</dt><dd>${esc(x.text)}</dd></div>`).join("")}</dl>`;
   const pills = (l) => `<div><div class="sec-title">Where the desk uses it</div><div class="pills">${(l || []).map((t) => `<span>${esc(t)}</span>`).join("")}</div></div>`;
 
   function sheet(inner, name) {
@@ -467,7 +469,7 @@
       <div>${mark(one.state, b)} <span class="note">${esc(b ? `${b.label}. ${b.help || ""}` : m.off_why || m.no_benchmark || "")}${band && span ? ` ${esc(span)}.` : ""}</span></div>${band ? pathChart(b) : ""}
       ${said(m.key) ? `<p class="sheet-now">${esc(said(m.key))}.</p>` : ""}${(m.used_in || []).length ? pills(m.used_in) : ""}
       ${one.review && one.review.verdict === "failed" ? `<div class="advice"><div><b>Did not pass the strategy reviewer</b><div>${esc(one.review.why)}</div></div></div>` : ""}
-      <div>${fold("How it is built", para(m.architecture) + para(`It reads ${/^(India|Nifty|VIX|US)/.test(m.inputs) ? m.inputs : m.inputs.charAt(0).toLowerCase() + m.inputs.slice(1)}`))}${fold("What it learned from", (one.trained_on ? para(one.trained_on) : "") + (m.how_scored ? para(m.how_scored) : ""), true)}
+      <div>${fold("How it's built", para(m.architecture) + ((m.built || []).length ? builtRows(m.built) : para(`It reads ${/^(India|Nifty|VIX|US)/.test(m.inputs) ? m.inputs : m.inputs.charAt(0).toLowerCase() + m.inputs.slice(1)}`)), true)}${fold("What it learned from", (one.trained_on ? para(one.trained_on) : "") + (m.how_scored ? para(m.how_scored) : ""), true)}
       ${(one.scores || []).length ? fold("Score when it was trained", one.scores.map((s) => line2(s.label, s.unit === "R" ? sg(s.value, s.digits, "R") : `${n(s.value, s.digits)}${s.unit === "%" ? "%" : ""}`, s.note || s.period)).join(""), true) : ""}
       ${ix.length > 1 ? fold(`All ${ix.length} indices`, ix.map((c) => { const k = (c.benchmarks || []).find((x) => x.main !== false); return line2(c.label, !c.used ? "Not used" : hasBand(k) ? `now ${show(k.value, k.unit)}, usual ${show(k.middle, k.unit)}` : "Too few results"); }).join("")) : ""}
       ${fold("Every weekly check", live.length ? live.slice(0, 20).map((c) => line2(longDay(c.at), c.text || c.state_text || c.state || "")).join("") : `<p>The first live check runs on the Saturday after the release. Until then the score is from past data.</p>`)}</div>`, m.name);

@@ -192,6 +192,10 @@ fn the_cards_hold_every_model_before_anything_is_logged() {
     assert_eq!(n["trained_on"], "4,648 trading days, 3 Mar 2008 to 10 Dec 2026");
     assert!(n["benchmarks"][0]["path"].as_array().unwrap().len() > 10);
     assert!(models::one("nothing", &[], vec![]).is_none());
+    for e in models::entries() {
+        let m = models::one(e["key"].as_str().unwrap(), &[], vec![]).unwrap();
+        assert_eq!(m["built"].as_array().map(Vec::len), Some(8), "{}: how it was built", e["key"]);
+    }
 }
 
 #[test]

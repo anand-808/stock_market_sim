@@ -6,7 +6,7 @@ The Models tab reads all of this from three data routes. **A mark changes no tra
 
 | File | What | Who writes it |
 |---|---|---|
-| `python/optionselling/trained/models.json` | One entry a model: what it is in plain words, its architecture, where it is used, its training scores, its benchmarks | by hand |
+| `python/optionselling/trained/models.json` | One entry a model: what it is in plain words, its architecture, how it was built (`built`), where it is used, its training scores, its benchmarks | by hand |
 | `python/optionselling/trained/model_facts.json` | Built from the entries and the model files: training set, scores, what is usual, the last check on past data | `python tools/build_model_benchmarks.py` (one to three minutes) |
 | `<database folder>/recorder/benchmarks.db` | Every weekly check | the `benchmarks` job |
 | `python/reports/model_benchmarks/summary.md` | The checks on past data as a table, and how often a mark would have been a false alarm | the same tool |
@@ -47,10 +47,18 @@ The shortest entry that works, for a model that speaks about many stocks:
 ```json
 {"key": "stock_forecaster", "name": "Stock forecaster", "group": "Stocks", "pool": true,
  "question": "...", "plain": "...", "architecture": "...", "inputs": "...", "used_in": ["..."],
+ "built": [{"part": "Type", "text": "..."}, {"part": "Inputs", "text": "..."}, {"part": "Target and loss", "text": "..."},
+   {"part": "Data", "text": "..."}, {"part": "Unseen test", "text": "..."}, {"part": "Settings", "text": "..."},
+   {"part": "Score to trade", "text": "..."}, {"part": "Live", "text": "..."}],
  "training": {"none": "..."}, "says": null, "says_where": "...",
  "benchmarks": [{"id": "up", "label": "Up chances against the usual rate", "help": "...", "targets": ["touch_up_chance"],
    "metric": "chance_closer", "unit": "%", "window": 20, "least": 10, "main": true, "reference": {"kind": "own"}}]}
 ```
+
+`built` is the "How it's built" part of the card, for someone who builds models: these eight parts, in this order, a few
+lines each. Take every number from the training code, the saved files or a report, write "not recorded" where there is
+none, and for a formula say that nothing is trained. After a retrain, bring it up to date: `tests/test_benchmarks.py`
+holds its layers, weights, trees, inputs and rows against the saved files.
 
 `pool` puts all its stocks in one score. The kinds of `metric`: `closer` (average miss against the simple rule's),
 `chance_closer`, `vol_closer`, `held` (share inside the range), `lean`, `apart` (one label's days against the rest),
@@ -61,7 +69,7 @@ other entries do. `used: {"always": false}` with `off_why` shows a model as swit
 
 - `/data/models/list`: a short card a model: state, one current score beside the usual one, its training score, the
   reviewer's verdict, the state on each index, and one readable line where it has something to tell
-- `/data/models/one?key=chart`: everything about one model, for when someone opens it: architecture, training set and
+- `/data/models/one?key=chart`: everything about one model, for when someone opens it: architecture, how it was built, training set and
   scores, every benchmark on every index with its path over two years, every weekly check
 - `/data/models/says`: only the readable lines, all models
 - `/data/models/here`: this server's part; the main desk asks the other server for its own and joins the two

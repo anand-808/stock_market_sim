@@ -9,6 +9,16 @@
    "plain": "Big days tend to follow big days, and falls stir the market more than rises. The model keeps a running estimate of how jumpy the index is and projects it to the expiry.",
    "architecture": "GJR-GARCH(1,1), a statistical formula with five fitted numbers. It is not a neural network.",
    "inputs": "Daily closes of the index",
+   "built": [
+    {"part": "Type", "text": "GJR-GARCH(1,1) by maximum likelihood, four parameters: next variance = omega + (alpha + gamma if the day fell) × return² + beta × last variance. Nifty: omega 1.88e-6, alpha 0.034, gamma 0.113, beta 0.896."},
+    {"part": "Inputs", "text": "Daily log returns with their mean taken out. No VIX, no other features."},
+    {"part": "Target and loss", "text": "The next day's variance. Loss: Gaussian negative log likelihood, minimised with Nelder-Mead (up to 2,000 steps, log and sigmoid transforms keep the parameters valid and the persistence below 1)."},
+    {"part": "Data", "text": "4,648 Nifty days, 3 Mar 2008 to 10 Dec 2026. Bank Nifty has its own fit. The other indices have no saved file and are fitted on the desk."},
+    {"part": "Unseen test", "text": "Walk-forward from day 1,000, refitted every 60 days: 3,647 unseen Nifty days, QLIKE 0.71% better than the last 20 days' variance. A HAR-RV regression, saved beside it, gained 0.25%."},
+    {"part": "Settings", "text": "Persistence 0.987, so a shock halves in 51 sessions. Long-run volatility 18.8% a year on Nifty."},
+    {"part": "Score to trade", "text": "No trade by itself. The variance path is averaged to the expiry and turned into a yearly volatility, which is compared with implied volatility and used for expected moves."},
+    {"part": "Live", "text": "Saved parameters in volatility.json (3.5 KB). The Rust desk rolls the variance forward over the stored daily bars. Speed is not recorded."}
+   ],
    "used_in": ["Strategies: implied volatility against the forecast, and the buying edge table", "Trade evaluator: the expected move behind every check", "Strategy picker", "Expiry odds of each SimLab position"],
    "training": {
     "file": "volatility.json", "at": "trained_at", "from": "history.first_day", "to": "history.last_day", "rows": "history.days", "row_word": "trading days",
@@ -30,6 +40,16 @@
    "plain": "It sorts each day into one of three moods from the size of recent moves, volatility and India VIX, and remembers yesterday's mood, because moods last.",
    "architecture": "Hidden Markov model with three states, a statistical model",
    "inputs": "Daily bars of the index and India VIX",
+   "built": [
+    {"part": "Type", "text": "Hidden Markov model: 3 states, Gaussian emissions with diagonal covariance, a 3×3 transition matrix."},
+    {"part": "Inputs", "text": "3 standardised numbers a day: size of the 5-day move in units of 60-day daily deviation × √5, log of the 5-day whole-day variance, and the India VIX close."},
+    {"part": "Target and loss", "text": "No labels (unsupervised). EM (Baum-Welch in log space) maximises the likelihood of the days."},
+    {"part": "Data", "text": "4,633 Nifty days, 2008 to 10 Dec 2026. Bank Nifty has its own fit. The other indices have no saved file."},
+    {"part": "Unseen test", "text": "Walk-forward: 750 days of warm-up, refitted every 500. Over 3,878 unseen days its labels explain 12.8% of the next 5 sessions' volatility. The plain rules explain 5.4%."},
+    {"part": "Settings", "text": "6 random starts, best likelihood kept, up to 200 iterations, tolerance 1e-5, variance floor 0.001. Chance of staying in the same state next day: 0.96 to 0.98."},
+    {"part": "Score to trade", "text": "Only the forward filter is used, so no future data leaks in. The state with the highest volatility and VIX is stressed. On Nifty the other two differ in volatility, not trend, so a day there counts as trending when its trend input is 1.0 or more. The label decides which strategies fit."},
+    {"part": "Live", "text": "Means, variances and transitions in regime.json (5 KB), filtered in Rust over the stored daily bars. Speed is not recorded."}
+   ],
    "used_in": ["Market tiles", "Strategy picker and trade generator: which strategies fit", "Overnight planner", "Exit manager's fall rule"],
    "training": {
     "file": "regime.json", "at": "trained_at", "from": "history.first_day", "to": "history.last_day", "rows": "history.days", "row_word": "trading days",
@@ -52,6 +72,16 @@
    "plain": "It looks up past nights that were like tonight (the same mood, a close as strong, a weekend ahead or not), stretches them to today's VIX and reads off the likely range.",
    "architecture": "A table of past nights, drawn from the closest matches. A statistical model.",
    "inputs": "Past opens and closes, India VIX, the market regime",
+   "built": [
+    {"part": "Type", "text": "Not a trained network: a conditional empirical distribution. It finds past nights like tonight and uses their gaps as the forecast."},
+    {"part": "Inputs", "text": "Regime at the close, close strength (weak, middle or strong third of the day's range), weekend or holiday ahead, and India VIX."},
+    {"part": "Target and loss", "text": "The overnight gap, open against the last close, as a distribution. Nothing is fitted by gradient. The choices were made by quantile (pinball) loss."},
+    {"part": "Data", "text": "3,950 Nifty nights, 4 Jan 2011 to 10 Dec 2026. It draws from the latest 1,250. Bank Nifty has its own table."},
+    {"part": "Unseen test", "text": "Choices made on 2016 to 2020, then scored on 1,473 nights of 2021 to 2026: pinball loss 2.8% lower than using all past gaps, and 73.7% of gaps inside the 10 to 90% range (80% is right)."},
+    {"part": "Settings", "text": "The closest bucket needs at least 15 nights, otherwise conditions are dropped one at a time. Each past gap is multiplied by VIX now ÷ VIX then. Event days and the US close were tried as conditions and dropped for no gain."},
+    {"part": "Score to trade", "text": "No trade by itself. The drawn gaps are run through your open positions to give the overnight risk and the carry or exit advice."},
+    {"part": "Live", "text": "All nights in gap.json (798 KB), sampled in Rust. New nights are added from the stored history. Speed is not recorded."}
+   ],
    "used_in": ["Carry decision (Strategies)", "Overnight planner (Positions)", "Overnight risk of each SimLab position"],
    "training": {
     "file": "gap.json", "at": "trained_at", "from": "records_first_day", "to": "records_last_day", "rows": "records.length", "row_word": "nights",
@@ -76,6 +106,16 @@
    "plain": "It groups every past fall by size and market mood, and tells you how the next day usually went. It only speaks on days the index falls 0.5% or more.",
    "architecture": "A table of past falls by size and regime, with a quantile regression behind it. A statistical model.",
    "inputs": "Daily bars of the index and India VIX",
+   "built": [
+    {"part": "Type", "text": "Not a trained network: an event-study table (fall size × regime) with a location-scale quantile regression behind it."},
+    {"part": "Inputs", "text": "The day's fall in %, in four bands (0.5 to 1, 1 to 2, 2 to 3, over 3), and the regime at the close."},
+    {"part": "Target and loss", "text": "The VIX change, and realised volatility over the next 1 to 5 sessions as a multiple of the 20 before. The regression uses least squares for the centre, then least squares on the absolute residuals for the width."},
+    {"part": "Data", "text": "4,626 Nifty sessions, Apr 2008 to 9 Dec 2026, with 1,180 falls of 0.5% or more. Bank Nifty has its own table."},
+    {"part": "Unseen test", "text": "Built on days before 2019, scored on 449 later falls: 76 to 79% inside its 10 to 90% range (80% is right). Pinball loss better than any day's by 12% for next-day volatility, 8% for 5 days and 4% for VIX."},
+    {"part": "Settings", "text": "A table cell is used only with 15 falls or more. Next in line: that regime's regression, all regimes' cell, all regimes' regression."},
+    {"part": "Score to trade", "text": "No trade by itself. The exit manager's rule tightens the stop when the expected next-day volatility multiple reaches 1.25 or VIX is expected up a point, and exits at 1.8."},
+    {"part": "Live", "text": "fall.json (45 KB), a lookup in Rust. Speed is not recorded."}
+   ],
    "used_in": ["Trade evaluator: fall check", "Exit manager: tighten or exit after a fall", "Warning on SimLab selling positions"],
    "training": {
     "file": "fall.json", "at": "trained_at", "from": "history.first_day", "to": "history.last_day", "rows": "table.meta.falls", "row_word": "falls of 0.5% or more",
@@ -100,6 +140,16 @@
    "plain": "It takes last evening's option prices, moves them by how far the futures open away from their close, lets the night's time value run off, and prices each option again.",
    "architecture": "An option pricing formula (Black-76) with a simulated range. Nothing in it is trained.",
    "inputs": "The previous close of each option, the futures price just before the open, India VIX",
+   "built": [
+    {"part": "Type", "text": "A formula, not a trained model: Black-76 with a Monte Carlo band. Price = Black-76(new forward, strike, IV, variance time left)."},
+    {"part": "Inputs", "text": "Each strike's last close, the futures close and pre-open price, India VIX at the close and now, and recent daily closes."},
+    {"part": "Target and loss", "text": "Nothing is trained and there is no loss. It gives the first 9:15 print of each option. IV is solved backwards from the last close."},
+    {"part": "Data", "text": "None. The settings are priors from the opening-price guide of 8 Nov 2026."},
+    {"part": "Unseen test", "text": "No test on past data is recorded. Every live prediction is scored against two simple guesses: the last close, and the last close moved by delta × the futures move."},
+    {"part": "Settings", "text": "New forward = put-call parity forward + the futures' move. IV × VIX now ÷ VIX then, smile slope 0.5, 10% weight on realised volatility. An overnight gap counts as 0.25 of a session's variance, a weekend 0.30. Band: 1,500 paths with a standard deviation of 10 points on the forward and 10% on the IV."},
+    {"part": "Score to trade", "text": "It never trades. It shows a fair opening price with a 10 to 90% range for each strike. The settings are not to be refitted before 5 to 10 weekend opens."},
+    {"part": "Live", "text": "Rust code with no model file, run on up to 6 expiries before the open. The version shown is a hash of the code. Speed is not recorded."}
+   ],
    "used_in": ["Opening model page", "Pre-open check"],
    "training": {
     "none": "Not trained: its settings are set by hand.",
@@ -120,6 +170,16 @@
    "plain": "It has read the daily charts of 267 markets and stocks, and learned what tends to follow each shape. For your index it gives a likely range for the next day and week, and the chance that a usual stop is hit.",
    "architecture": "Neural network: a GRU reads the last 60 days, with 29 summary numbers beside it and small output layers tuned to each index. Five copies are averaged.",
    "inputs": "The last 60 daily bars, India VIX, 29 summary numbers",
+   "built": [
+    {"part": "Type", "text": "PyTorch net. One GRU layer (8 channels in, 64 hidden) over 60 days, plus a 58 → 64 GELU layer for the summary inputs. Joined: 128 → 128 (GELU, dropout 0.1) → 32 (tanh) → 31 linear outputs. 39,647 weights a copy, 5 copies averaged."},
+    {"part": "Inputs", "text": "Sequence: 60 daily bars × 8 channels (return, gap, high, low, volatility path, volume, and flags for whether the high and low and the volume are known). Beside it 29 summary numbers (returns, averages, 20/55/252-day highs and lows, RSI, VIX), each with a known or missing flag."},
+    {"part": "Target and loss", "text": "8 targets as 5, 50 and 95% quantiles (next close, gap, next-day and 5-day low and high, best and worst 5-day close), and 7 chances (a 2-sigma day, the standard trade's stop, target and tail each way). Loss: pinball + cross-entropy, each divided by its past-rate loss."},
+    {"part": "Data", "text": "1,341,154 daily bars of 267 markets, 25 Apr 1990 to 18 Dec 2026 in all. Fitted to 21 Dec 2021 and early-stopped on 2022 and 2023. Then the encoder is frozen and only the 31-output head is refitted on each index."},
+    {"part": "Unseen test", "text": "Chosen on 2024, then read once on 2025 and 2026. Skill over past rates for both indices together: +1.4% in 2025 and +3.7% in 2026. LightGBM on the index alone got +0.5% and +0.9%."},
+    {"part": "Settings", "text": "AdamW, learning rate 1e-3 (head 3e-3), weight decay 1e-4, batch 512, up to 40 epochs (head 60), patience 6, gradient clip 1.0. The epochs actually run are not recorded."},
+    {"part": "Score to trade", "text": "Profile 6 skips a directional trade when the chance of its stop is over 53% (Bank Nifty 56%), and a sold two-sided trade when the widest likely 5-day close is over 5.1 sigma (Bank Nifty 4.6). As a filter it failed the strategy reviewer."},
+    {"part": "Live", "text": "Weights exported from PyTorch to chart.npz (754 KB an index, float32). The forward pass is written in plain Rust and checked against Python. No PyTorch, ONNX or GPU. Speed is not recorded."}
+   ],
    "used_in": ["Profile 6: skips trades it finds too risky", "Advice written beside every trade of Profiles 1 to 5, which never act on it"],
    "indices": ["NIFTY", "BANKNIFTY"],
    "training": {
@@ -146,6 +206,16 @@
    "plain": "Six chart rules raise signals through the day. The model gives each one an expected result and picks the instrument, target and trail that suit it best.",
    "architecture": "LightGBM: a few hundred small decision trees added up (158 for Nifty, 210 for Bank Nifty)",
    "inputs": "96 numbers: recent moves, distances to averages and levels, volatility, time of day and the trade's own terms",
+   "built": [
+    {"part": "Type", "text": "LightGBM regression, 31 leaves a tree: 158 trees for Nifty, 210 for Bank Nifty."},
+    {"part": "Inputs", "text": "96 numbers: 66 on the market (1 to 60 minute returns, distance to VWAP, EMAs, pivots and opening range, RSI, ADX, MACD, ATR, VIX, time of day), then the side, the rule that fired, and the trade's style, instrument, target, trail, stop and risk."},
+    {"part": "Target and loss", "text": "The simulated result after costs, in R (1R is the loss at the stop), clipped to -3 and +6. Loss: Huber with delta 1.5."},
+    {"part": "Data", "text": "From 2018 to 11 Dec 2026: every signal of 6 intraday and 4 daily rules, replayed minute by minute in every instrument and exit. 373,700 rows for Nifty, 381,044 for Bank Nifty. Estimated option prices where none were recorded."},
+    {"part": "Unseen test", "text": "Walk-forward: each period by a model fitted only on earlier days. Bars chosen on Jan 2025 to 7 Aug 2026, last test 10 Aug to 11 Dec 2026: AUC 0.603 on Nifty. A dense network and the average of both were tried and lost."},
+    {"part": "Settings", "text": "Learning rate 0.03, at least 400 rows a leaf, 70% of features, 80% of rows, L2 10. Trees chosen by early stopping (100 rounds) on the last 365 days, then refitted on everything."},
+    {"part": "Score to trade", "text": "When a rule fires, every instrument, target (2, 3 or 4R) and trail is scored and the best one kept. It trades if the expected R clears the profile's bar: 0 in Profiles 1 and 5, 0.3 in Profile 2, 0.1 in Profile 4. Then the risk book sizes it."},
+    {"part": "Live", "text": "Trees as flat arrays in intraday.npz (79 KB, Bank Nifty 105 KB), walked in Rust. Exported trees match LightGBM to 1e-6. Speed is not recorded."}
+   ],
    "used_in": ["Profile 1", "Profiles 2 and 4, beside the others", "Profile 5, on its own", "Profile 6, with the chart model's filter"],
    "indices": ["NIFTY", "BANKNIFTY"],
    "training": {
@@ -171,6 +241,16 @@
    "plain": "At 15:20 it weighs 48 ways to hold a position until the next day (up or down, bought, sold or spread, near or far target) and takes the best one if it expects a profit.",
    "architecture": "Neural network (dense layers), five copies averaged",
    "inputs": "97 numbers: the day so far, trend, levels, volatility and the trade's own terms",
+   "built": [
+    {"part": "Type", "text": "PyTorch dense net: 97 → 128 → 64 → 1, ReLU, dropout 0.2 in training. 20,865 weights a copy, 5 copies (seeds) averaged. One set for each index."},
+    {"part": "Inputs", "text": "97 numbers at 15:20: the intraday model's 96 and the day's move so far. Standardised, clipped at ±8, missing set to 0."},
+    {"part": "Target and loss", "text": "The simulated result after costs, in R, clipped to -3 and +6. Loss: Huber with delta 1.5."},
+    {"part": "Data", "text": "Every session from 2018 to 11 Dec 2026, both directions × 4 instruments × 3 targets × trail or not = 48 ways a day: 105,552 rows an index. Estimated option prices where none were recorded."},
+    {"part": "Unseen test", "text": "Walk-forward by year, 2020 to 2026, each year by a model fitted on the years before. 2026 on Nifty: AUC 0.538."},
+    {"part": "Settings", "text": "AdamW, learning rate 1e-3, weight decay 1e-4, batch 4,096, up to 40 epochs, patience 4 on the last 365 days, then refitted on everything for that many epochs. The number of epochs is not recorded."},
+    {"part": "Score to trade", "text": "The 48 ways are scored and the best is taken if its expected R is above 0. Stop: half a daily ATR on the index. Target 2, 3 or 4R. Out by 15:15 the next session. Profile 3 may only buy."},
+    {"part": "Live", "text": "Weights in btst.npz (467 KB, float64), multiplied out in Rust. No PyTorch on the desk. Speed is not recorded."}
+   ],
    "used_in": ["Profiles 2, 3 and 4", "Profile 5, on its own", "Profile 6, with the chart model's filter"],
    "indices": ["NIFTY", "BANKNIFTY"],
    "training": {
@@ -196,6 +276,16 @@
    "plain": "The BTST model with more to read: the last hour, support and resistance, the US and Japan markets, scheduled events and winning or losing streaks. It leaves by 9:30 the next morning.",
    "architecture": "Neural network (dense layers), five copies averaged",
    "inputs": "167 numbers",
+   "built": [
+    {"part": "Type", "text": "PyTorch dense net: 167 → 128 → 64 → 1, ReLU, dropout 0.2 in training. 29,825 weights a copy, 5 copies averaged. Nifty only."},
+    {"part": "Inputs", "text": "167 numbers: the first BTST model's 97 and 70 new ones (last-hour candle, support and resistance zones, Fibonacci levels, US and Japan closes, events, winning and losing streaks, and which of the 3 entry times it is)."},
+    {"part": "Target and loss", "text": "The simulated result after costs, in R, clipped to -3 and +6. Loss: Huber with delta 1.5."},
+    {"part": "Data", "text": "Every Nifty session from 2018 to 11 Dec 2026 at 3 entry times × 48 ways: 316,704 rows. Estimated option prices where none were recorded."},
+    {"part": "Unseen test", "text": "Walk-forward by year, 2020 to 2026. The network was picked over LightGBM and their average on 2020 to 2025. The strategy reviewer then failed it: 2026 lost Rs 130 a trade."},
+    {"part": "Settings", "text": "AdamW, learning rate 1e-3, weight decay 1e-4, batch 4,096, up to 40 epochs, patience 4 on the last 365 days, then refitted on everything. The number of epochs is not recorded."},
+    {"part": "Score to trade", "text": "It looks at 15:00, 15:15 and 15:25 and takes the first time its best of 48 clears the bar of 0R. Stop: half a daily ATR. Out by 9:30 the next session. One trade a day."},
+    {"part": "Live", "text": "Weights in btst_v2.npz (665 KB, float64), multiplied out in Rust. Speed is not recorded."}
+   ],
    "used_in": ["A second book beside each of Profiles 2, 3, 4 and 6", "Profile 5, on its own"],
    "indices": ["NIFTY"],
    "training": {
@@ -221,6 +311,16 @@
    "plain": "Four times a day it rates all 61 registered strategies for the days until the expiry, and takes the best one that clears its bar.",
    "architecture": "Neural network (dense layers): ten copies averaged on Nifty, five on Bank Nifty",
    "inputs": "48 numbers: VIX, trend, gap, days left and what each strategy is exposed to",
+   "built": [
+    {"part": "Type", "text": "PyTorch dense net: 48 → 128 → 64 → 4 outputs on Nifty, 1 on Bank Nifty, ReLU, dropout 0.2 in training. 14,593 live weights a copy. Nifty averages 10 copies (second version), Bank Nifty 5 (first version)."},
+    {"part": "Inputs", "text": "48 numbers: VIX, realised volatility at 3 lengths, trend, gap, regime, sessions left and events, daily RSI, EMAs and Donchian, the day so far, and the strategy's own shape (direction, volatility, time decay, width, risk). The strategy's name goes in as one code number."},
+    {"part": "Target and loss", "text": "The result after costs, in R, clipped to -3 and +6. Loss: Huber with delta 1.5. Nifty's version learns four results at once, one for each kind of exit, and only the output for the live exits is kept."},
+    {"part": "Data", "text": "61 strategies opened at 9:20, 11:00, 13:00 and the close, held to the expiry, from Mar 2019 to 11 Dec 2026: 366,345 rows for Nifty, 376,257 for Bank Nifty. The close uses real option chains, the day's other times estimated prices."},
+    {"part": "Unseen test", "text": "Walk-forward by year, 2021 to 2026. The second version was picked from 21 recipes on 2021 to 2025, with 2026 left out of the search. First version on 2026: AUC 0.631. The second has no AUC recorded and failed the strategy reviewer."},
+    {"part": "Settings", "text": "AdamW, learning rate 1e-3, weight decay 1e-4, batch 4,096, up to 40 epochs, patience 4 on the last 250 days, then refitted on everything. The number of epochs is not recorded."},
+    {"part": "Score to trade", "text": "All 61 are scored and the best one trades above the bar. Profiles 2 and 4: 0.31R on Nifty, 0.25R on Bank Nifty. Profiles 3 and 5: 0. Stop 1R, target 2R, stop moved to cost after a close at +1.5R. On Nifty, strategies whose one lot fits the 2% risk go first."},
+    {"part": "Live", "text": "multiday_v2.npz (665 KB) on Nifty, multiday.npz (332 KB) on Bank Nifty, float64, multiplied out in Rust. Speed is not recorded."}
+   ],
    "used_in": ["Profiles 2, 3 and 4", "Profile 5, on its own", "Profile 6, with the chart model's filter"],
    "indices": ["NIFTY", "BANKNIFTY"],
    "training": {
@@ -246,6 +346,16 @@
    "plain": "It replays six well-known option-selling trades on thousands of past days and says which one has paid best on days like today, or that none has.",
    "architecture": "Gradient-boosted decision trees",
    "inputs": "32 numbers: VIX, trend, days left and each trade's exposure",
+   "built": [
+    {"part": "Type", "text": "Gradient-boosted regression trees written in numpy (not LightGBM), depth 3. Early stopping left only 11 trees on Nifty."},
+    {"part": "Inputs", "text": "32 numbers: 20 on the day (VIX and its rank, realised volatility, VIX minus realised, returns, regime, sessions left, events) and 12 on the trade (direction, volatility, time decay, legs, credit, worst loss, width). The strategy's name does not go in."},
+    {"part": "Target and loss", "text": "The result after costs as a share of the capital tied up, clipped to ±150%. Loss: squared error."},
+    {"part": "Data", "text": "265,533 replayed trades of 61 strategies over 4,353 sessions, 2009 to Dec 2026, on option chains priced from the close and VIX. It is fitted only on the rows of the six credit trades it ranks."},
+    {"part": "Unseen test", "text": "Walk-forward by year, 2014 to 2026: 0.140 of return per unit of swing. Always selling the straddle gives 0.130 and the rules -0.011. On real NSE chains (590 sessions): 0.068, 0.065 and 0.013."},
+    {"part": "Settings", "text": "Learning rate 0.05, up to 300 trees, at least 300 rows a leaf, 80% of rows, L2 1, 32 bins, early stopping of 40 on the latest 15%, then refitted on everything."},
+    {"part": "Score to trade", "text": "It scores six trades (short straddle, short strangle, iron condor, iron butterfly, bull put and bear call spreads), puts the best first in Best for now, and stands aside when none is expected to make money. It opens nothing."},
+    {"part": "Live", "text": "Trees in ranker.json (40 KB), read by Rust. Bank Nifty's version is saved but switched off. Speed is not recorded."}
+   ],
    "used_in": ["Best for now, on Nifty only"],
    "used": {"path": "used_by_desk"},
    "off_why": "It did not beat the simple rules on this index, so the desk uses the rules.",
@@ -273,6 +383,16 @@
    "plain": "It works out an option's price from the index and VIX, for the times when no real price was recorded.",
    "architecture": "A pricing formula with fitted tables for volatility by strike and days left",
    "inputs": "The index, India VIX, strike and time to expiry",
+   "built": [
+    {"part": "Type", "text": "A pricing formula with fitted tables: IV = at-the-money IV(VIX, days left) × smile(strike), then Black-76 on spot × e^(carry × time)."},
+    {"part": "Inputs", "text": "Spot, India VIX, strike, time left on a trading clock and, when there is one, the last close's real option chain."},
+    {"part": "Target and loss", "text": "Per days-left bucket: log(ATM IV) = a + b × log(VIX), by least squares. The smile is the median ratio of a strike's IV to the ATM IV at 41 distances, smoothed over 3 points."},
+    {"part": "Data", "text": "NSE closing chains, 1 Jan 2015 to 10 Dec 2026. Nifty: 2,945 days, 11,592 chains, 644,100 out-of-the-money prices. Bank Nifty has its own fit."},
+    {"part": "Unseen test", "text": "Fitted on 2015 to 2025 and checked on 2026: median price miss 19.7% by itself, 7.1% when it starts from the last close's real chain. The final tables are then refitted on every day."},
+    {"part": "Settings", "text": "11 days-left buckets for the level, 5 for the smile, carry 4.9% on Nifty, rate 6.5%. An overnight gap counts as 0.37 of a day, a weekend day 0.2."},
+    {"part": "Score to trade", "text": "No trade by itself. It gives a price where none was recorded, so simulated and backtested trades can be opened, marked and closed."},
+    {"part": "Live", "text": "option_estimator.json (4.3 KB for Nifty, 7.6 KB for Bank Nifty), computed in Rust. Speed is not recorded."}
+   ],
    "used_in": ["Backtests, wherever no option price was recorded", "Choosing strikes for the simulators' trades"],
    "training": {
     "file": "option_estimator.json", "from": "trained_on.from", "to": "trained_on.to", "rows": "trained_on.otm_rows", "row_word": "option closing prices",
@@ -294,6 +414,16 @@
    "plain": "It guesses how an option's implied volatility changes overnight. It was right about volatility, but the prices that gave were further off than assuming no change.",
    "architecture": "Gradient-boosted decision trees",
    "inputs": "23 numbers for each option",
+   "built": [
+    {"part": "Type", "text": "Gradient-boosted regression trees written in numpy, depth 3, 125 trees."},
+    {"part": "Inputs", "text": "23 numbers an option: VIX and its change, IV against the forecast and the smile, regime, days left, moneyness, 1 and 5-day moves, OI and PCR changes, distance to the OI walls."},
+    {"part": "Target and loss", "text": "The change of the option's IV to the next close. Loss: squared error, with the most extreme 0.5% of targets clipped at each end."},
+    {"part": "Data", "text": "59,470 option rows from NSE's daily files, Nifty, over 698 sessions, 8 Feb 2024 to 9 Dec 2026. Bank Nifty has its own fit."},
+    {"part": "Unseen test", "text": "Walk-forward in 22 blocks of 20 sessions, starting after 250: IV error 19.8% below assuming no change, better in 21 of 22 blocks. But the price it leads to was 26% further off."},
+    {"part": "Settings", "text": "Learning rate 0.05, at least 40 rows a leaf, 80% of rows, L2 1, 32 bins, early stopping of 30 on the latest 15%. Weighting by vega was tried and did not help."},
+    {"part": "Score to trade", "text": "None. It is switched off, because what matters is the price and the price got worse."},
+    {"part": "Live", "text": "premium.json (176 KB) is kept in the repo. The desk makes no predictions with it."}
+   ],
    "used_in": [],
    "used": {"path": "used_by_desk"},
    "off_why": "Its prices were further off than assuming that implied volatility stays put.",
@@ -314,6 +444,16 @@
    "plain": "It tried to call tomorrow's direction from 28 numbers at the close. Following yesterday's direction did as well or better.",
    "architecture": "Decision trees with calibrated chances",
    "inputs": "28 numbers at the close",
+   "built": [
+    {"part": "Type", "text": "scikit-learn histogram gradient boosting: 2 classifiers (up, down) of depth 2 with Platt scaling, and 3 quantile regressors of depth 3."},
+    {"part": "Inputs", "text": "28 numbers at the close: returns, distance to averages and to 20-day highs and lows, ATR, OI walls, PCR, IV and VIX changes, regime, the US move, weekday, days left and events."},
+    {"part": "Target and loss", "text": "The chance that the next close is over 0.3% up, or over 0.3% down (log loss), and the 10, 50 and 90% quantiles of the move (pinball loss)."},
+    {"part": "Data", "text": "718 Nifty sessions, 9 Jan 2024 to 9 Dec 2026, from end-of-day option chains."},
+    {"part": "Unseen test", "text": "4 expanding folds, 468 unseen sessions: Brier score 0.2322 against 0.2285 for the simple rule. It made only 27 calls and 48% were right. The rule had 53%. It won 1 fold of 4."},
+    {"part": "Settings", "text": "Classifiers: 100 rounds, learning rate 0.05, at least 30 rows a leaf, L2 5. Quantiles: 150 rounds, learning rate 0.05, at least 20 rows a leaf."},
+    {"part": "Score to trade", "text": "None. It is switched off, and the direction for buyers stays with the rules."},
+    {"part": "Live", "text": "Nothing runs. Only its test result is saved in move.json (4.6 KB). The trees were not kept."}
+   ],
    "used_in": [],
    "used": {"always": false},
    "off_why": "It did not beat the simple rule by enough, so direction stays with the rule.",
@@ -335,6 +475,16 @@
    "plain": "It reads every F&O stock after the close and gives each a chance of a big move up and of a big move down. The two lists on Breakouts are its highest chances. It is better at finding stocks that will move than at the direction.",
    "architecture": "Boosted decision trees on daily candles: separate ones for the way up and the way down",
    "inputs": "78 numbers a stock: trend, distance to the breakout level, volume, how jumpy the stock is, its sector and the market",
+   "built": [
+    {"part": "Type", "text": "5 LightGBM models over all stocks together: chance of a big move up, the same down, best and worst close in 5 sessions, and the next day against the market. 350 trees each, 31 leaves."},
+    {"part": "Inputs", "text": "78 numbers a stock a day, all scale-free: returns, averages, breakout distance, squeeze, volume, beta, sector and market moves, market breadth, and the stock's rank that day. Price, name and sector do not go in, so it cannot learn who survived."},
+    {"part": "Target and loss", "text": "Big is a close 3 normal days away within 5 sessions, where a normal day is the stock's own volatility. Up and down chances: log loss. The other three: Huber loss, clipped at ±8 normal days."},
+    {"part": "Data", "text": "218 of today's F&O stocks since 2007, days with Rs 5 crore of turnover or more. The live version is fitted on every second session to 11 Dec 2026: 356,068 rows. Only today's F&O list is used, which leans to survivors."},
+    {"part": "Unseen test", "text": "Walk-forward by year from 2012, with 10 sessions dropped before each year. In-day AUC of the up chance: 0.610 in 2024, 0.598 in 2025, 0.607 in 2026."},
+    {"part": "Settings", "text": "Learning rate 0.04, at least 400 rows a leaf, 60% of features, 70% of rows, L2 5, 127 bins. No early stopping."},
+    {"part": "Score to trade", "text": "No trade by itself. A stock is listed when its chance is above that side's usual rate (11.9% up, 9.8% down), highest first, with no limit on how many."},
+    {"part": "Live", "text": "Trees as flat arrays (five files, 862 KB), walked in Rust once an evening. Measured: 220 stocks in 131 ms on one core, the learned ranking included."}
+   ],
    "used_in": ["Breakouts", "Today: stocks to watch", "The learned ranking for option trades"],
    "training": {
     "file": "stocks/forecast_p_up.json",
@@ -364,6 +514,16 @@
    "plain": "Today's fixed rule and this ranking each pick stocks, and each has its own simulator book. It may replace the rule only once its own record is better.",
    "architecture": "Boosted decision trees that rank a day's stocks against each other",
    "inputs": "What today's rule sees, and the stock forecaster's chances",
+   "built": [
+    {"part": "Type", "text": "LightGBM in ranking mode (LambdaRank): 300 trees, 15 leaves."},
+    {"part": "Inputs", "text": "25 numbers a stock and side: 6 from the stock forecaster, 11 from today's rule's scan (volume, range, gap, breakouts, the rule's own score), and 8 on the market and the trade's cost."},
+    {"part": "Target and loss", "text": "Which of a day's trades did better. Results after costs are graded 0 for a loss, then 1, 2 and 3 for up to 0.5R, up to 1.5R and beyond. One group a day."},
+    {"part": "Data", "text": "288,978 past candidates of 218 stocks to 11 Dec 2026: every stock that passed the movement scan, once up and once down. The forecasts it reads were themselves made without seeing that day."},
+    {"part": "Unseen test", "text": "Walk-forward by year, 2017 to 2026, with 14 days left out before each. Top 5 a day: +0.061R in 2025 and +0.003R in 2026. It is priced on the stock, not on its options."},
+    {"part": "Settings", "text": "Learning rate 0.03, at least 200 rows a leaf, 80% of features and rows, L2 5, 127 bins. No early stopping."},
+    {"part": "Score to trade", "text": "The best 10 a day are logged, one side a stock. At 9:20 the simulator opens one lot of an option trade on each, beside a second book for today's rule. Out after 5 sessions. No real orders."},
+    {"part": "Live", "text": "Trees in picker_rank.npz (70 KB), walked in Rust once an evening. Its time is inside the forecaster's 131 ms."}
+   ],
    "used_in": ["Option trades, simulator only"],
    "training": {
     "file": "stocks/picker_rank.json",
@@ -391,6 +551,16 @@
    "plain": "It looks at every open algo trade through the day and writes down what it would do. It changes no trade: the books' own rules decide.",
    "architecture": "Boosted decision trees with three chances: a loss past twice the risk, the stop in the next half hour, and the target",
    "inputs": "34 numbers: the trade's result so far, its stop and target, time left, and how the index and India VIX are moving",
+   "built": [
+    {"part": "Type", "text": "Gradient-boosted regression trees written in numpy, one set for each chance: big loss (80 trees, depth 3), stop within 30 minutes (120, depth 4), target (80, depth 3). A separate world model of 480 trees only writes to the log."},
+    {"part": "Inputs", "text": "34 slots, 30 in use: the index's move against the trade over 15 minutes to 5 hours, VIX, time left, the result so far in R, distance to stop and target, what a 1 and 2-sigma move would do, and the overnight risk. The last 4, for the world model's chances, made it worse and stay empty."},
+    {"part": "Target and loss", "text": "Three yes or no outcomes: ends past -2R, stopped within 30 minutes, reaches its target. Loss: squared error on 0 or 1."},
+    {"part": "Data", "text": "189,374 half-hourly looks at replayed sold option trades on Nifty since 2019, on estimated option prices. World model: daily bars of 264 markets, 1.3 million days. How many of those rows each fit used is not recorded."},
+    {"part": "Unseen test", "text": "Walk-forward by year, 2020 to 2026. AUC in 2025 and 2026: big loss 0.56 and 0.58, stop 0.93 and 0.92, target 0.74 and 0.71. The strategy reviewer failed it."},
+    {"part": "Settings", "text": "Learning rate 0.05 (stop 0.06), 70% of rows, L2 5, 32 bins, no early stopping. Settings and lines were chosen on 2020 to 2024."},
+    {"part": "Score to trade", "text": "Close when the chance of a big loss is over 10%, or over 8% before a night. Let it run with a locked-in stop when the target is over 90% likely. It only writes this down and changes no trade."},
+    {"part": "Live", "text": "Plain text file master_manager.txt (377 KB), read by Rust with no extra library. It looks at Nifty's open multi-day trades once every five-minute bar. Speed is not recorded."}
+   ],
    "used_in": ["Algo: advice under open trades"],
    "training": {
     "none": "189,374 looks at replayed trades of the desk's own books, since 2019",
@@ -410,6 +580,16 @@
    "plain": "One model trained on all six indices, tuned for each.",
    "architecture": "Boosted decision trees, with one set of trades for each index",
    "inputs": "Each index's daily candles, India VIX and estimated option prices",
+   "built": [
+    {"part": "Type", "text": "LightGBM regression shared by the indices, 31 leaves, with a ridge correction for each index: level, slope and one offset for each strategy. A second version forecasts how far the index moves by the expiry."},
+    {"part": "Inputs", "text": "44 numbers: VIX, realised volatility, trend, regime, sessions left, daily indicators, the strategy's shape, the trade's cost in R, and whether the expiry is monthly."},
+    {"part": "Target and loss", "text": "The result in R after the live bid-ask spread, clipped to -3 and +6. Loss: Huber with delta 1.5."},
+    {"part": "Data", "text": "14 capped-risk or bought strategies opened near the close since Mar 2019 on Nifty, Bank Nifty, Sensex, Fin Nifty and Midcap Select, each index weighing the same. Next 50 only feeds the move forecast. All on estimated option prices. The row count is not recorded."},
+    {"part": "Unseen test", "text": "Walk-forward by year, 2021 to 2026, against a model fitted on each index alone. Every version failed the strategy reviewer."},
+    {"part": "Settings", "text": "Learning rate 0.03, at least 400 rows a leaf, L2 10, up to 1,500 trees, early stopping of 60 on the last 250 days, ridge penalty 300. The trees used are not recorded."},
+    {"part": "Score to trade", "text": "None. It is switched off. In the test, the best strategy above a bar was opened at the close, one position at a time, 2% at risk."},
+    {"part": "Live", "text": "Nothing runs and no model file is in the repo. Measured in the study: 105 KB for the trade model, 35 KB for the move forecast, about 17 ms in Python to score 14 strategies."}
+   ],
    "used_in": [],
    "used": {"always": false},
    "off_why": "It lost money or could be luck on every index, once real price gaps were counted.",
