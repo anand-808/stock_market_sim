@@ -1,6 +1,6 @@
 "use strict";
 
-// The stock option chain on the Market page: pick any F&O stock and see its calls and puts, live from the broker
+// The stock option chain, a page of the Stocks area: pick any F&O stock and see its calls and puts, live from the broker
 // (INDstocks) or simulated around a price (Black-Scholes, when no broker is connected or Simulated is picked).
 // B and S on a row open the simulator's order box for that contract (trade.js openOutright); nothing goes to the
 // broker. The chain refreshes every 20 seconds while it is on screen.
@@ -189,169 +189,13 @@
     const io = new IntersectionObserver((entries) => { if (entries.some((x) => x.isIntersecting)) { loadStocks(); io.disconnect(); } });
     io.observe(byId("sc-card"));
   }
-  start();
-})();
-
-// The stock picks card on the Market page (plan Part 2b): GET /data/stock_picks scans every F&O stock's daily
-// candles, ranks those moving more than usual, and gives each pick an option trade, its size and room in the stock
-// options book. "Trade" opens the pick in the simulator (POST /data/stock_picks); nothing goes to the broker.
-(function () {
-  const byId = (id) => document.getElementById(id);
-  const isNum = (v) => typeof v === "number" && Number.isFinite(v);
-  const sp = { busy: false, loaded: false, view: null };
-  const TRADE_NAMES = { long_call: "Buy call", long_put: "Buy put", call_debit_spread: "Call debit spread",
-    put_debit_spread: "Put debit spread", none: "No trade" };
-
-  function app() { return window.deskApp; }
-  function el(tag, cls, text) {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text !== undefined && text !== null) e.textContent = text;
-    return e;
-  }
-  function num(v, d = 2) {
-    if (!isNum(v)) return "–";
-    return v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
-  }
-  function rupees(v) { return isNum(v) ? "Rs " + Math.round(v).toLocaleString("en-IN") : "–"; }
-  function status(text) { byId("sp-status").textContent = text || ""; }
-  async function call(method, body) {
-    const opts = method === "GET" ? {} : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-    return app().getJson(method === "GET" ? `/data/stock_picks${body ? "?refresh=1" : ""}` : "/data/stock_picks", opts);
-  }
-
-  function fillSettings(s) {
-    if (!s) return;
-    byId("sp-bucket").value = s.bucket;
-    byId("sp-risk").value = s.risk_pct;
-    byId("sp-maxopen").value = s.max_open;
-    byId("sp-persector").value = s.per_sector;
-    byId("sp-topn").value = s.top_n;
-  }
-
-  function tradeCell(p) {
-    const td = el("td", "sp-trade");
-    const c = p.choice || {};
-    td.append(el("b", "", TRADE_NAMES[c.trade] || c.trade || "–"));
-    if (c.trade && c.trade !== "none") {
-      const legs = (c.legs || []).map((l) => `${l.side === "buy" ? "Buy" : "Sell"} ${num(l.strike, l.strike % 1 ? 2 : 0)} ${l.option_type} at ${num(l.price)}`);
-      td.append(el("span", "sp-sub", legs.join(", ")));
-      td.append(el("span", "sp-sub", `${p.expiry ? "Expiry " + p.expiry + ", " : ""}${p.chain === "live" ? "live prices" : "simulated prices"}${c.iv_high ? ", IV high" : ""}`));
-    } else if (c.reason) {
-      td.append(el("span", "sp-sub", c.reason));
-    }
-    return td;
-  }
-
-  function sizeCell(p) {
-    const td = el("td");
-    const z = p.size || {};
-    if (!p.choice || p.choice.trade === "none") { td.textContent = "–"; return td; }
-    td.append(el("b", "", `${z.lots || 0} lot${z.lots === 1 ? "" : "s"}`));
-    td.append(el("span", "sp-sub", `Cost ${rupees(z.outlay)}, risk ${rupees(z.risk)}`));
-    td.append(el("span", "sp-sub", `Per lot: ${rupees(p.choice.debit_per_lot)}, risk ${rupees(p.choice.risk_per_lot)}`));
-    return td;
-  }
-
-  function actionCell(p) {
-    const td = el("td");
-    const b = el("button", "chain-bs buy", "Trade");
-    b.type = "button";
-    b.disabled = !p.can_trade;
-    b.title = p.can_trade ? `Open ${p.symbol}'s option trade in the simulator` : "Not tradable now";
-    b.addEventListener("click", () => trade(p, b));
-    td.append(b);
-    for (const why of p.blocked || []) td.append(el("span", "sp-blocked", why));
-    return td;
-  }
-
-  function render(v) {
-    sp.view = v;
-    fillSettings(v.settings);
-    const t = byId("sp-table");
-    t.replaceChildren();
-    if (!v.live) {
-      byId("sp-wrap").hidden = true;
-      status(v.hint || "The picker needs INDstocks connected.");
-      return;
-    }
-    const head = el("tr");
-    for (const h of ["#", "Stock", "Move", "Score", "Why", "Option trade", "Size", ""]) head.append(el("th", "", h));
-    t.append(el("thead"));
-    t.tHead.append(head);
-    const body = el("tbody");
-    for (const p of v.picks || []) {
-      const tr = el("tr");
-      const stock = el("td");
-      stock.append(el("b", "", p.symbol), el("span", "sp-sub", `${p.sector}, ${num(p.close)}`));
-      const move = el("td", p.direction === "up" ? "ox-pos" : "ox-neg");
-      move.append(el("b", "", p.direction === "up" ? "Up" : "Down"),
-        el("span", "sp-sub", `Stop ${num(p.stock_stop)}, target ${num(p.stock_target)}`));
-      const score = el("td");
-      score.append(el("b", "", num(p.score)), el("span", "sp-sub", `${num(p.expected_move_atr, 1)} ATR × ${num(p.confidence)}`));
-      tr.append(el("td", "", String(p.rank)), stock, move, score, el("td", "sp-why", p.why), tradeCell(p), sizeCell(p), actionCell(p));
-      body.append(tr);
-    }
-    t.append(body);
-    byId("sp-wrap").hidden = !(v.picks || []).length;
-    const book = v.book || {};
-    const at = v.at ? new Date(v.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "";
-    const lines = [
-      `${v.scanned} of ${v.listed} F&O stocks scanned at ${at}: ${v.filtered} filtered out, ${v.moving} moving, ${(v.picks || []).length} picked (${v.version}).`,
-      `Book: ${(book.open || []).length} of ${book.max_open} trades open, ${rupees(book.used)} of ${rupees(book.bucket)} in use.`,
-    ];
-    if (v.no_candles) lines.push(`${v.no_candles} stocks had no candles from ${v.source}.`);
-    if ((v.not_checked || []).length) lines.push(`Not checked yet: ${v.not_checked.join(", ")}.`);
-    status(lines.join(" "));
-  }
-
-  async function load(refresh) {
-    if (sp.busy) return;
-    sp.busy = true;
-    status(refresh ? "Scanning every F&O stock…" : "Loading picks…");
-    try {
-      render(await call("GET", refresh));
-      sp.loaded = true;
-    } catch (e) {
-      status(e.message);
-    } finally {
-      sp.busy = false;
-    }
-  }
-
-  async function trade(p, button) {
-    const c = p.choice || {};
-    const ok = window.confirm(`Open ${TRADE_NAMES[c.trade] || c.trade} on ${p.symbol}, ${p.size.lots} lot(s), in the simulator?`);
-    if (!ok) return;
-    button.disabled = true;
-    try {
-      const r = await call("POST", { action: "trade", symbol: p.symbol });
-      app().setNotice(`${r.title}: ${r.lots} lot(s) opened in the simulator. ${(r.notes || []).join(" ")}`);
-      await load(false);
-    } catch (e) {
-      app().setNotice(e.message);
-      button.disabled = false;
-    }
-  }
-
-  async function save() {
-    const body = { action: "settings", bucket: byId("sp-bucket").value, risk_pct: byId("sp-risk").value,
-      max_open: byId("sp-maxopen").value, per_sector: byId("sp-persector").value, top_n: byId("sp-topn").value };
-    try {
-      await call("POST", body);
-      byId("sp-settings-note").textContent = "Saved.";
-      await load(false);
-    } catch (e) {
-      byId("sp-settings-note").textContent = e.message;
-    }
-  }
-
-  function start() {
-    if (!window.deskApp || !byId("sp-card")) { setTimeout(start, 50); return; }
-    byId("sp-scan").addEventListener("click", () => load(true));
-    byId("sp-save").addEventListener("click", save);
-    const io = new IntersectionObserver((entries) => { if (entries.some((x) => x.isIntersecting) && !sp.loaded) { load(false); io.disconnect(); } });
-    io.observe(byId("sp-card"));
-  }
+  // areas.js: the chain of a stock from its breakout row
+  window.deskStocks = {
+    open(symbol) {
+      byId("sc-symbol").value = symbol;
+      if (window.deskShowPage) window.deskShowPage("stockchain");
+      loadStocks().then(() => show());
+    },
+  };
   start();
 })();

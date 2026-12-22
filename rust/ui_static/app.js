@@ -1259,6 +1259,22 @@
     document.addEventListener("click", (e) => { if (!e.target.closest("#chain .gc-row, #chain .gc-actrow")) closeChainRow(); });
   }
 
+  // The gap between the buying and the selling price, in percent of the price between them: what getting in and out costs.
+  const WIDE_GAP = 1.2;
+  function priceGap(c) {
+    if (!c || !isNum(c.bid) || !isNum(c.ask) || c.bid <= 0 || c.ask < c.bid) return null;
+    return ((c.ask - c.bid) / ((c.ask + c.bid) / 2)) * 100;
+  }
+  // both options at the money, in and out once, for one lot
+  function gapNote(d, rows) {
+    const mid = d.chain_central_strike !== undefined ? d.chain_central_strike : d.central_strike;
+    const r = rows.find((x) => x.strike === mid), lot = (window.DESK && window.DESK.lot) || (d.settings && d.settings.unit_multiple);
+    if (!r || !lot || priceGap(r.upper) === null || priceGap(r.lower) === null) return "";
+    const cost = (r.upper.ask - r.upper.bid + r.lower.ask - r.lower.bid) * lot;
+    return `Gap is the difference between the buying and the selling price. Getting in and out of one lot of the ${num(mid)} call and put costs about ₹${inrWhole(cost)} in gaps. `;
+  }
+  const inrWhole = (v) => Math.round(v).toLocaleString("en-IN");
+
   function drawGrowwChain(d) {
     const table = byId("chain");
     const wrap = byId("chain-wrap");
@@ -1378,9 +1394,17 @@
       if (!c) { td.textContent = "–"; return; }
       const val = document.createElement("span");
       val.className = "gc-val";
-      val.textContent = "₹" + inr(isNum(c.ltp) ? c.ltp : c.value, 2);
+      const price = isNum(c.ltp) ? c.ltp : c.value;
+      val.textContent = "₹" + inr(price, 2);
       td.append(val);
       change(td, c.day_change_pct);
+      const g = priceGap(c);
+      if (g !== null) {
+        const sub = document.createElement("small");
+        sub.className = "gc-gap" + (g > WIDE_GAP ? " wide" : "");
+        sub.textContent = `${g > WIDE_GAP ? "wide gap" : "gap"} ${num(g, 1)}%`;
+        td.append(sub);
+      }
     };
     const oiBars = (td, r) => {
       const box = document.createElement("div");
@@ -1430,7 +1454,7 @@
       if (back) wrap.scrollTop = back.offsetTop - anchor.off;
       if (chainSel.strike !== null) chainSel.top = wrap.scrollTop;
     }
-    byId("chain-note").textContent = (narrow ? "Tap a strike to buy, sell or see its chart; tap it again or scroll to close. The bars show OI, calls left and puts right."
+    byId("chain-note").textContent = gapNote(d, rows) + (narrow ? "Tap a strike to buy, sell or see its chart; tap it again or scroll to close. The bars show OI, calls left and puts right."
       : "Hover a strike for B (buy), S (sell) and ↗ (chart). The bars show OI, calls left and puts right; bold OI marks the call and put walls.")
       + " Scroll the list for further strikes.";
   }
@@ -2479,17 +2503,31 @@
     const box = byId("index-strip");
     if (!strip || !strip.items) { box.hidden = true; return; }
     box.hidden = false;
-    box.classList.toggle("with-day", strip.items.some((i) => "open" in i));
-    box.innerHTML = strip.items.map((i) => {
+    const choices = ui.mode === "simlab" || !window.DESK ? [] : window.DESK.choices();
+    box.classList.toggle("cards", !!choices.length);
+    box.classList.toggle("with-day", !choices.length && strip.items.some((i) => "open" in i));
+    // one card an index: the open one is marked, a tap on another opens that index's desk
+    const desk = window.DESK || { symbol: "" };
+    const items = strip.items.concat(choices.filter((c) => !strip.items.some((i) => i.key === c.symbol)).map((c) => ({ key: c.symbol, name: c.label, more: true })));
+    const was = box.scrollLeft;
+    box.innerHTML = items.map((i) => {
+      const go = choices.find((c) => c.symbol === i.key);
+      const el = go ? "button" : "div";
       const has = isNum(i.change);
       const cls = !has ? "" : i.change >= 0 ? "idx-up" : "idx-down";
       const chg = has ? `${signed(i.change, 2)} (${signed(i.change_pct, 2)}%)` : "";
-      return `<div class="idx ${cls}"><span class="idx-name">${i.name}</span>` +
-        `<span class="idx-price">${isNum(i.ltp) ? num(i.ltp, 2) : "—"}</span>` +
-        `<span class="idx-chg">${chg}</span>${indexDay(i, strip)}</div>`;
-    }).join("") + (strip.note ? `<div class="idx-note">${strip.note}</div>` : "") +
+      return `<${el} class="idx ${cls}"${go ? ` type="button" data-desk="${go.key}" aria-pressed="${i.key === desk.symbol}"` : ""}><span class="idx-name">${i.name}</span>` +
+        (i.more ? `<span class="idx-open">Open its desk</span>` : `<span class="idx-price">${isNum(i.ltp) ? num(i.ltp, 2) : "—"}</span>` +
+        `<span class="idx-chg">${chg}</span>${choices.length ? "" : indexDay(i, strip)}`) + `</${el}>`;
+    }).join("") + (choices.length ? strip.items.filter((i) => i.key === desk.symbol).map((i) => indexDay(i, strip)).join("") : "") + (strip.note ? `<div class="idx-note">${strip.note}</div>` : "") +
       (strip.live ? '<span class="idx-live" title="Live from the broker">LIVE</span>' : "");
+    box.scrollLeft = was;
   }
+
+  byId("index-strip").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-desk]");
+    if (b && window.DESK) window.DESK.switchTo(b.dataset.desk);
+  });
 
   function renderAll() {
     const d = ui.data;

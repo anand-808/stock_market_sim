@@ -531,7 +531,8 @@ pub fn list(parts: &[Value]) -> Value {
             "used": !on.is_empty(), "used_in": e["used_in"],
             "state": state, "state_text": state_text(state), "why": why,
             "score": if main.is_null() { Value::Null } else {
-                json!({"label": main["label"], "text": main["text"], "usual_text": main["usual_text"], "of": first["label"], "basis": main["basis"], "to": main["to"]})
+                json!({"label": main["label"], "text": main["text"], "usual_text": main["usual_text"], "of": first["label"], "basis": main["basis"], "to": main["to"],
+                       "value": main["value"], "middle": main["middle"], "line": main["line"], "floor": main["floor"], "unit": main["unit"]})
             },
             "training_score": first["scores"][0],
             "review": first["review"]["verdict"],

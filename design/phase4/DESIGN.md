@@ -1,7 +1,12 @@
 # Phase 4: one redesign of the desk, as pictures first
 
-Design only. `desk.html` opens in a browser with no server and shows every new screen on sample data, with the desk's own
-`style.css` and `desk.css` for the new pieces. Nothing in `rust/` changed. The screens wait for Anand's yes before they are built.
+**Built** (22 Dec, after Anand's yes to the pictures): the pages are in `rust/ui_static` (`areas.js`, `shell.js`, `style.css`), tested by
+`rust/ui_tests/areas.test.js`. What differs from the pictures: the range on Today is 9 in 10 nights (the gap model has no 8 in 10), an index
+card without a live price opens its desk, Market's old figures and the watch list are folded at the bottom, and Option trades shows both
+rankings' picks side by side. The files here stay as the design's record.
+
+`desk.html` opens in a browser with no server and shows every new screen on sample data, with the desk's own
+`style.css` and `desk.css` for the new pieces.
 
 `desk.html#PAGE?theme=dark&state=empty&open=KEY`, pages: `today breakouts calls trades market algo models`.
 `shoot.sh ELECTRON_DIR OUT_DIR` takes all the pictures.

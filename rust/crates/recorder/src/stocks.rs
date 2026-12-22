@@ -205,8 +205,18 @@ pub fn log(c: &Connection, e: &Evening, m: &Models, at: &str) -> Res<usize> {
         Ok(())
     };
     let (up, down) = sf::lists(&e.all, m, |_| true);
-    let rank = |l: &[sf::Listed]| l.iter().map(|x| (x.symbol.clone(), x.rank)).collect::<HashMap<_, _>>();
-    let (up, down) = (rank(&up), rank(&down));
+    // its place on the up or down list, when it is on it, with what the page shows beside it
+    let place = |l: &[sf::Listed]| -> HashMap<String, Value> {
+        l.iter()
+            .map(|x| {
+                let level = json!({"rank": x.rank, "sector": x.sector, "close": fnum(rnd(x.close, 2)), "atr": fnum(rnd(x.atr, 4)),
+                                   "breakout": fnum(rnd(x.breakout_level, 2)), "broken": x.already_broken, "volume_x": fnum(rnd(x.volume_x, 2)),
+                                   "move_pct": fnum(rnd(x.expected_move_pct, 2)), "against": fnum(rnd(x.against, 4))});
+                (x.symbol.clone(), level)
+            })
+            .collect()
+    };
+    let (up, down) = (place(&up), place(&down));
     for x in &e.all {
         let (sym, nd) = (x.row.symbol.as_str(), x.row.normal_day);
         for (target, value, base, level, place) in [
@@ -215,8 +225,7 @@ pub fn log(c: &Connection, e: &Evening, m: &Models, at: &str) -> Res<usize> {
         ] {
             let mut p = Prediction::new(&day, FORECASTER, sym, target, Is::Chance, value);
             (p.baseline, p.level) = (base, level);
-            // its place on the up or down list, when it is on it
-            p.extra = place.map_or(Value::Null, |r| json!({"rank": r}));
+            p.extra = place.cloned().unwrap_or(Value::Null);
             put(p, &m.version)?;
         }
         for (target, value) in [("up5_pct", pct(x.up5 * nd)), ("dn5_pct", pct(x.dn5 * nd))] {

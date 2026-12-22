@@ -137,6 +137,8 @@ fn picks_size_book_and_simulator_trades() {
     let clock = TestClock::new(at(2026, 12, 21, 18, 0)); // after the close: candles kept until the next session
     let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
 
+    // this test is about the size and room rules: with every pick taken (the default) they are off, see below
+    post(&d, "/data/stock_picks", &json!({"action": "settings", "every_pick": 0}));
     // no broker: nothing to scan, and the page is told why
     let v = get(&d, "/data/stock_picks");
     assert_eq!(v["live"], false);
@@ -281,4 +283,45 @@ fn the_learned_ranking_runs_beside_the_rule() {
     *d.history_feed_override.lock() = Some(Arc::new(Candles { calls: AtomicUsize::new(0) }));
     log_evening(&d, "2026-12-11");
     assert!(get(&d, "/data/stock_picks")["learned"]["why"].as_str().unwrap().contains("last ran on 2026-12-11"));
+}
+
+#[test]
+fn every_pick_opens_by_itself_and_closes_after_its_sessions() {
+    let dir = TmpDir::new("every-pick");
+    let clock = TestClock::new(at(2026, 12, 22, 9, 21));
+    let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
+    let frame = SyntheticFeed::new(SyntheticOptions { spot: 24000.0, seed: 7, ..Default::default() }).frame(&d.now());
+    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame })));
+    *d.history_feed_override.lock() = Some(Arc::new(Candles { calls: AtomicUsize::new(0) }));
+
+    // no lists yet: it says so and opens nothing
+    assert!(d.open_every_pick().unwrap()[0].contains("nothing was opened"));
+
+    // the evening's picks open one lot each in their own books, a lot too big for the old limits too
+    log_evening(&d, "2026-12-21");
+    let lines = d.open_every_pick().unwrap();
+    assert!(lines[0].contains("today's rule") && lines[0].contains("DROP") && lines[1].contains("BREAK"), "{lines:?}");
+    let v = d.with_inner(|g| g.simlab.outrights_view());
+    let titles: Vec<&str> = v["positions"].as_array().unwrap().iter().map(|p| p["title"].as_str().unwrap()).collect();
+    assert_eq!(titles.len(), 2, "{titles:?}");
+    assert!(titles.iter().any(|t| t.starts_with("Picker · DROP")) && titles.iter().any(|t| t.starts_with("Learned picker · BREAK")));
+    let qty = |t: &str| f(&v["positions"].as_array().unwrap().iter().find(|p| p["title"].as_str().unwrap().contains(t)).unwrap()["qty"]);
+    assert_eq!((qty("DROP"), qty("BREAK")), (2000.0, 25.0));
+
+    // asked twice, it opens nothing twice
+    assert!(d.open_every_pick().unwrap().iter().all(|l| l.contains("nothing opened") && l.contains("already open")));
+
+    // a stock in the ban list or with results due is left out, and the page says why
+    let c = recorder::db::open(&recorder::db::folder(&d.db_path)).unwrap();
+    c.execute_batch("INSERT INTO ban_days VALUES('2026-12-22', 1, '2026-12-21T20:00:00+05:30', 'nse'); INSERT INTO ban_list VALUES('2026-12-22', 'BREAK');").unwrap();
+    let b = pick(&get(&d, "/data/stock_picks"), "BREAK").unwrap().clone();
+    assert!(b["can_trade"] == false && b["blocked"].to_string().contains("ban list"), "{b}");
+
+    // four sessions later they are still held; after the fifth they close
+    clock.set(at(2026, 12, 28, 15, 21));
+    assert!(d.close_old_picks().is_empty());
+    clock.set(at(2026, 12, 29, 15, 21));
+    let out = d.close_old_picks();
+    assert!(out.len() == 2 && out.iter().all(|l| l.contains("closed after its 5 sessions")), "{out:?}");
+    assert_eq!(d.with_inner(|g| g.simlab.outrights_view())["open_count"], 0);
 }

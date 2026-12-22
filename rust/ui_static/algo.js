@@ -131,6 +131,7 @@
         <div class="note">${esc(PIECE[r.piece] || r.piece || "")} · ${num(r.lots)} lot${r.lots === 1 ? "" : "s"}</div></div>
       <div class="apos-pnl ${cls(r.mark)}">${signed(r.mark)}</div></div>
       ${lv.bar}${lv.line ? `<div class="apos-dist">${lv.line}</div>` : ""}
+      ${window.deskAreas ? window.deskAreas.advice(r.id) : ""}
       <div class="apos-when">Exits by itself · closes by ${esc(when(r.last_ts))}</div>
       <details class="apos-more"><summary>Details</summary>
         <div class="apos-legs">${(r.legs || []).map((g) => legRow(g, undefined, g.now, true)).join("")}</div>
@@ -403,5 +404,6 @@
     .observe(app, { attributes: true, attributeFilter: ["data-current"] });
   document.addEventListener("visibilitychange", () => { if (onPage()) load(); });
   if (onPage()) { load(); schedule(); }
+  window.deskAlgo = { redraw() { if (data) drawLive(data.live); } };   // areas.js: the trade manager's advice came in
   window.deskAlgoDraw = draw;   // for page checks with saved data
 })();

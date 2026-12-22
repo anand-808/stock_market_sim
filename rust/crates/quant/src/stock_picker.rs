@@ -47,6 +47,9 @@ pub struct PickerSettings {
     // risk book
     /// rupees set aside for stock options, apart from the index desks
     pub bucket: f64,
+    /// 1: one lot of every pick, whatever it costs and however many are open, so that every pick can be compared
+    /// (simulator only). 0: sized and limited by the four settings below.
+    pub every_pick: u32,
     /// percent of the bucket at risk in one trade
     pub risk_pct: f64,
     pub max_open: usize,
@@ -82,6 +85,7 @@ impl Default for PickerSettings {
             hold_days: 5,
             cost_frac: 0.001,
             bucket: 250_000.0,
+            every_pick: 1,
             risk_pct: 0.5,
             max_open: 5,
             per_stock: 1,

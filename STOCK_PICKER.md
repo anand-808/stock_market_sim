@@ -63,3 +63,17 @@ book of their own. `{"action": "trade", "symbol": ..., "ranking": "learned"}` op
 * Beta-weighted direction across stock and index trades.
 * The chart data's F&O list is today's, so v1's training has survivor bias until each day's list comes from the
   F&O bhavcopy.
+
+## Every pick, one lot (phase 4, the default)
+
+Anand's plan: no limits for now on how many trades, so that every pick can be compared. With `every_pick: 1` in the picker's settings
+(`stock_picker.json`, or "How many to take" on the Option trades page):
+
+* On trading days at 9:20 the Nifty desk opens one lot of each pick that both rankings logged the evening before, each in its own simulator
+  book. The bucket, risk, open-trade and sector limits are off; one trade a stock and book still holds.
+* A stock in the F&O ban list, or with results due while the trade would be held, is left out. The desk log says which and why.
+* At 15:20, trades held for `hold_days` sessions, or whose expiry is `exit_before_expiry_days` away, close. Single options also
+  have their stop and target. A spread has none in the simulator, so it runs to its last session.
+* `every_pick: 0` brings back the limits, and nothing opens by itself.
+
+Nothing here reaches the broker. Code: `DeskState::picker_beat` in `crates/app/src/stock_picks.rs`.

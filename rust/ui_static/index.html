@@ -20,18 +20,30 @@
       <img class="nav-logo" src="/logo.svg" alt="" width="36" height="36">
       <div><div class="nav-title">Option Desk</div><div class="muted">Nifty · paper &amp; live</div></div>
     </div>
-      <div class="nav-group">Trade</div>
-      <button type="button" class="nav-item" data-go="today"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4v4H7z"/></svg><span>Today</span></button>
+      <div class="area" role="tablist" aria-label="Stocks or F&amp;O">
+        <button type="button" role="tab" data-area="stocks" aria-selected="false">Stocks</button>
+        <button type="button" role="tab" data-area="fno" aria-selected="true">F&amp;O</button>
+      </div>
+      <div data-area-nav="stocks" hidden>
+      <div class="nav-group only-phone">Stocks</div>
+      <button type="button" class="nav-item" data-go="breakouts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15h5l3-3"/><path d="M11 12l8-8"/><path d="M13 4h6v6"/><path d="M3 20h18" stroke-dasharray="2 3"/></svg><span>Breakouts</span></button>
+      <button type="button" class="nav-item" data-go="optiontrades"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11l-3-3M20 17H9l3 3"/></svg><span>Option trades</span></button>
+      <button type="button" class="nav-item" data-go="stockchain"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 9h18M3 14.5h18"/></svg><span>Option chain</span></button>
+      </div>
+      <div data-area-nav="fno">
+      <div class="nav-group only-phone">F&amp;O</div>
       <button type="button" class="nav-item" data-go="market"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><path d="M14 6h6v6"/></svg><span>Market</span></button>
       <button type="button" class="nav-item" data-go="strategies"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>Strategies</span></button>
+      <button type="button" class="nav-item" data-go="algo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"/></svg><span>Algo</span></button>
+      <button type="button" class="nav-item" data-go="opening"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><span>Opening prices</span></button>
+      <button type="button" class="nav-item" data-go="footprint"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18M12 6v12M18 4v14"/><path d="M4 8h4M10 10h4M16 7h4"/></svg><span>Footprint</span></button>
+      </div>
+      <div class="nav-group">Both</div>
+      <button type="button" class="nav-item" data-go="today"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4v4H7z"/></svg><span>Today</span></button>
       <button type="button" class="nav-item" data-go="simulation"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><span>Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></span></button>
       <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Journal</span></button>
-      <button type="button" class="nav-item" data-go="algo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"/></svg><span>Algo</span></button>
-      <div class="nav-group">Insight</div>
       <button type="button" class="nav-item" data-go="charts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 8h-2v8h2M17 4v16M17 7h-2v6h2M12 6v14M12 10h-2v6h2"/></svg><span>Charts</span></button>
       <button type="button" class="nav-item" data-go="models"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6.5A4 4 0 0 0 9 20h1V3.5M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1 3 6.5A4 4 0 0 1 15 20h-1V3.5"/></svg><span>Models</span></button>
-      <button type="button" class="nav-item" data-go="opening"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><span>Opening model</span></button>
-      <button type="button" class="nav-item" data-go="footprint"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18M12 6v12M18 4v14"/><path d="M4 8h4M10 10h4M16 7h4"/></svg><span>Footprint</span></button>
       <button type="button" class="nav-item" data-go="news"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/></svg><span>News</span></button>
       <div class="nav-group">Account</div>
       <button type="button" class="nav-item" data-go="orders"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7z"/><path d="M4 7h16M9 11h6"/></svg><span>Groww orders <span id="groww-tab-badge" class="badge-count" hidden>0</span></span></button>
@@ -42,8 +54,7 @@
 
   <div class="viz-root">
   <header class="top">
-    <button id="nav-toggle" type="button" class="icon-btn" aria-label="Open menu" aria-controls="side-nav" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-    <img class="top-logo" src="/logo.svg" alt="Option Desk" width="30" height="30">
+    <button id="nav-toggle" type="button" class="icon-btn" aria-label="Open menu" aria-controls="side-nav" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="ico-menu" d="M4 6h16M4 12h16M4 18h16"/><path class="ico-close" d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="brand">
       <div class="h1" id="page-title" role="heading" aria-level="1">Market</div>
       <div id="stamp" class="muted"></div>
@@ -55,6 +66,7 @@
       <div id="gs-results" class="gs-results" hidden></div>
     </form>
     <div class="top-actions">
+      <button id="find-toggle" type="button" class="icon-btn" aria-label="Search" aria-controls="gs-form" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
       <span id="status" class="status-pill" role="status" hidden></span>
       <span id="groww-badge" class="status-pill" title="Groww real order status">Groww: Not connected</span>
     </div>
@@ -160,16 +172,6 @@
   <div id="notice" class="notice" role="status" hidden></div>
 
   <section class="index-strip" id="index-strip" aria-label="Index prices" data-page="market simulation"></section>
-
-  <section class="card search-card" aria-label="Search stocks and options" data-page="market">
-    <div class="search-bar">
-      <input id="search-input" type="search" placeholder="Search any stock, index, or option (e.g. RELIANCE, TCS, NIFTY 25000 CE)…" aria-label="Search stocks or options">
-      <button id="search-btn" type="button">Search</button>
-      <span id="search-hint" class="muted"></span>
-    </div>
-    <div id="search-results" class="search-results" hidden></div>
-    <div id="watchlist" class="watchlist" hidden></div>
-  </section>
 
   <section id="simlab-panel" class="simlab-panel" hidden aria-label="Simulator" data-page="simulation">
     <section class="card sl-top">
@@ -411,7 +413,8 @@
 
   <div class="layout" id="desk-layout">
     <main id="main">
-      <section class="today-hero" data-page="today" aria-label="Market now">
+      <section class="card" id="open-card" data-page="today" aria-label="Before the open" hidden></section>
+      <section class="today-hero" id="td-hero" data-page="today" aria-label="Market now">
         <div class="today-hero-main">
           <div class="today-hero-label">Nifty 50</div>
           <div class="today-hero-spot" id="td-spot">—</div>
@@ -433,17 +436,17 @@
           <div id="td-positions" class="td-positions"></div>
         </section>
 
-        <section class="card">
+        <section class="card" id="td-watch-card">
           <div class="card-head">
-            <div class="h2" role="heading" aria-level="2">Market read</div>
-            <button type="button" class="quiet" data-go="models">All models</button>
+            <div class="h2" role="heading" aria-level="2">Stocks to watch</div>
+            <button type="button" class="quiet" data-go="breakouts">All of them</button>
           </div>
-          <div id="td-read" class="td-read"></div>
+          <div id="td-watch"></div>
         </section>
 
         <section class="card">
           <div class="card-head">
-            <div class="h2" role="heading" aria-level="2">Coming up</div>
+            <div class="h2" role="heading" aria-level="2">Dates that matter</div>
             <button type="button" class="quiet" data-go="news">News</button>
           </div>
           <div id="td-events" class="td-list"></div>
@@ -465,7 +468,10 @@
         </section>
       </div>
 
-      <section class="tiles" id="tiles" aria-label="Market state" data-page="market"></section>
+      <section id="brk-page" data-page="breakouts" aria-label="Breakouts"></section>
+      <section id="trd-page" data-page="optiontrades" aria-label="Option trades"></section>
+
+      <section class="card" id="flow-card" data-page="market" hidden></section>
       <section class="card" data-page="market">
         <div class="card-head">
           <div>
@@ -481,7 +487,7 @@
         <div class="table-wrap chain-wrap" id="chain-wrap"><table id="chain" class="num"></table></div>
         <div class="note" id="chain-note"></div>
       </section>
-      <section class="card" id="sc-card" data-page="market">
+      <section class="card" id="sc-card" data-page="stockchain">
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Stock option chain</div>
@@ -519,28 +525,19 @@
         <div class="note" id="sc-status"></div>
         <div class="table-wrap chain-wrap" id="sc-wrap" hidden><table id="sc-table" class="num sc-table"></table></div>
       </section>
-      <section class="card" id="sp-card" data-page="market">
-        <div class="card-head">
-          <div>
-            <div class="h2" role="heading" aria-level="2">Stock picks</div>
-            <div class="note" id="sp-note">F&amp;O stocks moving more than usual, ranked, with the option trade for each and its size in the stock options book. Trades open in the simulator only; nothing is sent to the broker.</div>
-          </div>
-          <button type="button" id="sp-scan">Scan now</button>
+      <section class="card" data-fold="mkt-tiles" data-page="market">
+        <div class="card-head"><div class="h2" role="heading" aria-level="2">All market figures</div></div>
+        <div class="tiles" id="tiles" aria-label="Market state"></div>
+      </section>
+      <section class="card search-card" aria-label="Search stocks and options" data-page="market" data-fold="mkt-watch">
+        <div class="card-head"><div class="h2" role="heading" aria-level="2">Prices you watch</div></div>
+        <div class="search-bar">
+          <input id="search-input" type="search" placeholder="Add a stock, index or option to watch" aria-label="Search stocks or options">
+          <button id="search-btn" type="button">Search</button>
+          <span id="search-hint" class="muted"></span>
         </div>
-        <div class="note" id="sp-status"></div>
-        <div class="table-wrap" id="sp-wrap" hidden><table id="sp-table" class="num sp-table"></table></div>
-        <details class="sp-settings" id="sp-settings">
-          <summary>Stock options book settings</summary>
-          <div class="sc-controls">
-            <label class="inp"><span>Bucket, Rs</span><input id="sp-bucket" type="number" min="0" step="1000"></label>
-            <label class="inp"><span>Risk per trade, %</span><input id="sp-risk" type="number" min="0" max="10" step="0.1"></label>
-            <label class="inp"><span>Open trades, most</span><input id="sp-maxopen" type="number" min="1" step="1"></label>
-            <label class="inp"><span>Per sector, most</span><input id="sp-persector" type="number" min="1" step="1"></label>
-            <label class="inp"><span>Picks shown</span><input id="sp-topn" type="number" min="1" max="30" step="1"></label>
-            <button type="button" id="sp-save">Save</button>
-          </div>
-          <div class="note" id="sp-settings-note"></div>
-        </details>
+        <div id="search-results" class="search-results" hidden></div>
+        <div id="watchlist" class="watchlist" hidden></div>
       </section>
       <section class="card" data-fold="mkt-oi" data-page="market">
         <div class="card-head">
@@ -884,6 +881,8 @@
         <details class="fold-line"><summary>Every fill of this book</summary><div id="algo-orders" class="aorders"></div></details>
       </section>
 
+      <section class="card" id="mm-card" data-page="algo"></section>
+
       <section class="card" data-page="algo" data-fold="algo-compare">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">Compare books</div>
@@ -1055,10 +1054,12 @@
         </details>
       </section>
 
-      <section class="card" data-page="models">
+      <section id="models-page" data-page="models" aria-label="Models"></section>
+
+      <section class="card" data-fold="models-now" data-page="models">
         <div class="card-head">
           <div>
-            <div class="h2" role="heading" aria-level="2">What the models say now</div>
+            <div class="h2" role="heading" aria-level="2">The figures behind it</div>
             <div class="note" id="mdl-now-note">From the models trained on Nifty and India VIX daily history since 2008.</div>
           </div>
           <button type="button" id="mdl-refresh" class="btn">Refresh</button>
@@ -1296,13 +1297,12 @@
     </main>
   </div>
 
-  <nav class="bottom-nav" aria-label="Quick menu">
-    <button type="button" data-go="today"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4v4H7z"/></svg><span>Today</span></button>
-    <button type="button" data-go="market"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><path d="M14 6h6v6"/></svg><span>Market</span></button>
-    <button type="button" data-go="simulation"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><span>Simulation</span></button>
-    <button type="button" data-go="algo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"/></svg><span>Algo</span></button>
-    <button type="button" id="bottom-more" aria-controls="side-nav"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>More</span></button>
-  </nav>
+  <div class="dock">
+    <div class="area" role="tablist" aria-label="Stocks or F&amp;O">
+      <button type="button" role="tab" data-area="stocks" aria-selected="false">Stocks</button>
+      <button type="button" role="tab" data-area="fno" aria-selected="true">F&amp;O</button>
+    </div>
+  </div>
   </div>
 </div>
 
@@ -1462,6 +1462,7 @@
 <script src="/charts.js"></script>
 <script src="/trade.js"></script>
 <script src="/stocks.js"></script>
+<script src="/areas.js"></script>
 <script src="/journal.js"></script>
 <script src="/algo.js"></script>
 <script src="/risk.js"></script>

@@ -65,6 +65,30 @@ function opening(body) {
       pct_model: r.summary.pct.model, pct_prev_close: r.summary.pct.prev_close, pct_median: 0.03, mae_model: r.summary.mae.model, mae_prev_close: r.summary.mae.prev_close, bias_model: 0.2, in_band: r.summary.in_band, source: b.score_source }))) };
 }
 
+// The stock picker with a broker connected, and the two books' trades. state.picks: "live"; state.books: true.
+function picks() {
+  const leg = (side, strike, option_type, price) => ({ side, strike, option_type, price, instrument: {} });
+  const p = (rank, symbol, sector, direction, close, atr, trade, legs, lots, risk, blocked, reason) => ({ rank, symbol, sector, direction, close, atr, score: 1.2 - rank / 10, confidence: 0.5, stock_stop: close - atr, stock_target: close + 2 * atr,
+    lot_size: 500, expiry: "2027-01-27", chain: "live", choice: { trade, legs, reason: reason || "" }, size: { lots, risk, outlay: risk * 2 }, blocked: blocked || [], can_trade: trade !== "none" && !(blocked || []).length });
+  const day = new Date().toISOString().slice(0, 10);
+  const rule = [p(1, "BSE", "Exchanges", "up", 2814, 88, "long_call", [leg("buy", 2800, "CE", 68.4)], 1, 1180), p(2, "TATACHEM", "Chemicals", "down", 798, 16.8, "put_debit_spread", [leg("buy", 790, "PE", 17.2), leg("sell", 760, "PE", 6.9)], 1, 1240),
+    p(3, "MCX", "Exchanges", "up", 10240, 305, "long_call", [leg("buy", 10200, "CE", 312)], 1, 2750), p(4, "KALYANKJIL", "Consumer", "up", 498, 14, "none", [], 0, 0, [], "in the F&O ban list")];
+  const model = [p(1, "PERSISTENT", "IT", "up", 6420, 142, "call_debit_spread", [leg("buy", 6400, "CE", 171), leg("sell", 6700, "CE", 74)], 1, 1210), p(2, "BSE", "Exchanges", "up", 2814, 88, "long_call", [leg("buy", 2800, "CE", 68.4)], 1, 1180),
+    p(3, "RBLBANK", "Banks", "down", 288, 7.4, "long_put", [leg("buy", 290, "PE", 7.9)], 1, 1090), p(4, "COFORGE", "IT", "up", 1905, 46, "long_call", [leg("buy", 1900, "CE", 58)], 1, 1230, ["reports results on 24 Dec"])];
+  return { live: true, source: "indstocks", at: ist(Date.now()), scanned: 214, listed: 218, picks: rule, learned: { ready: true, day, picks: model },
+    settings: { bucket: 250000, risk_pct: 0.5, max_open: 5, per_sector: 2, top_n: 10, every_pick: 1, hold_days: 5 }, book: {} };
+}
+function books() {
+  const t = (trade_id, title, side, strike, option_type, qty, entry, last, sl_price, target_price, dir, status) => ({ trade_id, title, side, qty, entry, last, sl_price, target_price, kind: "option", price_source: "live", status: status || "open",
+    instrument: { name: title.split(" · ")[1], strike, option_type, lot_size: qty }, opened_at: ist(Date.now() - 7200000), last_ts: ist(Date.now()), closed_at: status ? ist(Date.now()) : null, exit_price: status ? last : null, exit_reason: status ? "target" : "",
+    pnl: Math.round((last - entry) * qty * (side === "buy" ? 1 : -1) * 100) / 100, value: last * qty, advice: { side: dir } });
+  const positions = [t("B1", "Picker · BSE · Exchanges · long call", "buy", 2800, "CE", 375, 68.4, 85.5, 41, 118, "up"), t("B2", "Learned picker · BSE · Exchanges · long call", "buy", 2800, "CE", 375, 68.4, 85.5, 41, 118, "up"),
+    t("B3", "Learned picker · RBLBANK · Banks · long put", "buy", 290, "PE", 3175, 7.9, 8.55, 5.1, 13.4, "down"), t("B4", "Picker · TATACHEM · Chemicals · put debit spread", "buy", 790, "PE", 650, 17.2, 14.6, null, null, "down"),
+    t("B5", "Picker · TATACHEM · Chemicals · put debit spread", "sell", 760, "PE", 650, 6.9, 6.1, null, null, "down"), t("B6", "Picker · HAL · Defence · long call", "buy", 4900, "CE", 150, 92, 61, 55, 160, "up", "closed")];
+  const sum = (s) => positions.filter((p) => p.status === s).reduce((a, p) => a + p.pnl, 0);
+  return { positions, open_count: 5, open_pnl: sum("open"), realized_pnl: sum("closed"), total_pnl: sum("open") + sum("closed"), market_open: true, now: ist(Date.now()) };
+}
+
 const send = (res, code, body, type) => { res.writeHead(code, { "Content-Type": type || "application/json", "Cache-Control": "no-store" }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
 const ist = (ms) => new Date(ms + 330 * 60000).toISOString().slice(0, 19) + "+05:30";
 const read = (req) => new Promise((ok) => { const b = []; req.on("data", (c) => b.push(c)); req.on("end", () => ok(Buffer.concat(b))); });
@@ -74,6 +98,11 @@ function forward(req, res, body) {
     (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
   out.on("error", (e) => send(res, 502, { error: e.message }));
   out.end(body);
+}
+
+// the desk's own answer with a part changed
+function patch(req, res, body, change) {
+  http.get({ host: desk.hostname, port: desk.port, path: req.url }, (r) => { const b = []; r.on("data", (c) => b.push(c)); r.on("end", () => send(res, r.statusCode, change(JSON.parse(Buffer.concat(b).toString())))); }).on("error", (e) => send(res, 502, { error: e.message }));
 }
 
 http.createServer(async (req, res) => {
@@ -103,6 +132,13 @@ http.createServer(async (req, res) => {
     if (b) state.sent.push(b);
     if (!b || ["batch", "predict"].includes(b.action)) return send(res, 200, opening(b));
   }
+  if (url.pathname === "/data/stock_picks" && state.picks) {
+    if (req.method === "GET") return send(res, 200, picks());
+    const b = JSON.parse(body.toString());
+    state.sent.push(b);
+    return send(res, 200, b.action === "trade" ? { title: `${b.ranking === "learned" ? "Learned picker" : "Picker"} · ${b.symbol}`, lots: 1, notes: [] } : { settings: b });
+  }
+  if (url.pathname === "/data/simlab" && req.method === "GET" && state.books) return patch(req, res, body, (v) => Object.assign(v, { outrights: books() }));
   if (state.routes[url.pathname]) return send(res, 200, state.routes[url.pathname]);
   if (url.pathname.startsWith("/data") || url.pathname.startsWith("/auth")) return forward(req, res, body);
   const file = path.join(root, url.pathname === "/" ? "index.html" : path.normalize(url.pathname));

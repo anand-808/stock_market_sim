@@ -7,15 +7,16 @@
 //! is the live one for the chosen expiry; when the broker cannot give it, a simulated chain at the stock's own
 //! volatility stands in (its prices then move only with time, as on the stock chain card).
 //!
-//! Not checked yet, and said so on the page: the F&O ban list and results dates (no live source wired), and
-//! cash-only stocks (breakout suggestions come later).
+//! The F&O ban list and results dates come from the recorders' calendar; until it has a reading the page says they
+//! were not checked. With `every_pick` (the default) both books open one lot of each pick at 9:20 and close it after its
+//! sessions, with no limit on how many ([`DeskState::picker_beat`]).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use chrono::{Duration, NaiveDate};
+use chrono::{Duration, NaiveDate, Timelike};
 use dcore::clock::{date_iso, dt_iso, localize, session_bounds, tau_years, weekday, Dt};
 use dcore::model::Kind;
 use feeds::stock_chain::{self as sc, FnoStock, SimChainArgs};
@@ -37,6 +38,9 @@ pub const TITLE_PREFIX: &str = "Picker · ";
 pub const LEARNED_PREFIX: &str = "Learned picker · ";
 /// Marks the learned ranking's picks among the cached ones.
 const LEARNED_KEY: &str = "learned:";
+/// The minute of the day both books open their picks, and the one old trades close.
+const OPEN_AT: i64 = 9 * 60 + 20;
+const CLOSE_AT: i64 = 15 * 60 + 20;
 pub const SETTINGS_FILE: &str = "stock_picker.json";
 
 /// Candles by symbol, the stocks with none, and whether they came from the cache.
@@ -123,6 +127,23 @@ pub fn open_picks(outrights: &Value, prefix: &str) -> Vec<OpenPick> {
         e.outlay += sign * qty * entry;
     }
     by.into_values().collect()
+}
+
+/// One lot of every pick, or the size the settings allow.
+fn pick_size(choice: &sp::Choice, s: &PickerSettings) -> sp::Size {
+    let mut z = sp::size(choice, s);
+    if s.every_pick > 0 && choice.trade != "none" {
+        (z.lots, z.needs_pct, z.outlay, z.risk) = (1, None, choice.debit_per_lot, choice.risk_per_lot);
+    }
+    z
+}
+
+/// Why a book has no room for this stock (empty: it has). With every pick taken, only a trade already open on it counts.
+fn room(open: &[OpenPick], symbol: &str, sector: &str, outlay: f64, s: &PickerSettings) -> Vec<String> {
+    if s.every_pick > 0 {
+        return if open.iter().any(|o| o.symbol == symbol) { vec![format!("a trade on {symbol} is already open")] } else { vec![] };
+    }
+    sp::book_blocks(open, symbol, sector, outlay, s)
 }
 
 /// A stock one of the rankings picked, and which way.
@@ -251,8 +272,11 @@ impl DeskState {
             Some(ch) => sp::choose_option(ch, w.direction, w.atr, w.confidence, self.cfg.carry_rate, s),
             None => sp::choose_option(&StockChain::default(), 0, w.atr, 0.0, self.cfg.carry_rate, s),
         };
-        let size = sp::size(&choice, s);
-        let mut reasons = if choice.trade == "none" { vec![] } else { sp::book_blocks(open, &w.stock.symbol, sector, size.outlay, s) };
+        let size = pick_size(&choice, s);
+        let mut reasons = if choice.trade == "none" { vec![] } else { room(open, &w.stock.symbol, sector, size.outlay, s) };
+        if choice.trade != "none" {
+            reasons.extend(self.dates_against(&w.stock.symbol, s));
+        }
         if choice.trade != "none" && size.lots == 0 {
             reasons.push(format!("one lot risks {:.2}% of the bucket, above the {:.2}% per trade", size.needs_pct.unwrap_or(0.0), s.risk_pct));
         }
@@ -280,8 +304,17 @@ impl DeskState {
         let said: Vec<f64> = v["rule"].as_array().into_iter().flatten().filter_map(|x| x["confidence"].as_f64()).collect();
         let confidence = if said.is_empty() { 0.5 } else { said.iter().sum::<f64>() / said.len() as f64 };
         let open = open_picks(outrights, LEARNED_PREFIX);
+        let picks = self.logged_picks(&v, "learned", confidence, &open, stocks, bars, feed, today, now, s);
+        let used: f64 = open.iter().map(|o| o.outlay).sum();
+        json!({"ready": true, "day": v["day"], "version": "v1 (learned)", "picks": picks, "so_far": v["so_far"], "how": v["how"],
+               "book": {"open": open, "used": num(used), "bucket": s.bucket, "max_open": s.max_open}})
+    }
+
+    /// The picks one ranking (`list`: "rule" or "learned") logged that evening, each with an option trade at today's prices.
+    #[allow(clippy::too_many_arguments)]
+    fn logged_picks(&self, v: &Value, list: &str, confidence: f64, open: &[OpenPick], stocks: &BTreeMap<&str, &FnoStock>, bars: &BTreeMap<String, Vec<DailyBar>>, feed: &Arc<dyn crate::feed::DeskFeed>, today: NaiveDate, now: &Dt, s: &PickerSettings) -> Vec<Value> {
         let mut picks = vec![];
-        for x in v["learned"].as_array().into_iter().flatten() {
+        for x in v[list].as_array().into_iter().flatten() {
             let sym = x["symbol"].as_str().unwrap_or("");
             let (Some(stock), Some(direction)) = (stocks.get(sym), x["side"].as_i64()) else { continue };
             let logged = (x["close"].as_f64().unwrap_or(f64::NAN), x["atr"].as_f64().unwrap_or(f64::NAN));
@@ -293,20 +326,142 @@ impl DeskState {
             p.insert("rank".into(), x["rank"].clone());
             p.insert("score".into(), x["score"].clone());
             p.insert("day".into(), v["day"].clone());
-            p.insert("why".into(), json!(format!("number {} of the learned ranking on {}", x["rank"], v["day"].as_str().unwrap_or(""))));
+            p.insert("why".into(), json!(format!("number {} of {} on {}", x["rank"], if list == "learned" { "the learned ranking" } else { "today's rule" }, v["day"].as_str().unwrap_or(""))));
             let w = Want { stock, direction: direction as i32, close, atr, confidence };
-            picks.push(self.pick_view(p, &w, feed, &open, today, now, s));
+            picks.push(self.pick_view(p, &w, feed, open, today, now, s));
         }
-        let used: f64 = open.iter().map(|o| o.outlay).sum();
-        json!({"ready": true, "day": v["day"], "version": "v1 (learned)", "picks": picks, "so_far": v["so_far"], "how": v["how"],
-               "book": {"open": open, "used": num(used), "bucket": s.bucket, "max_open": s.max_open}})
+        picks
+    }
+
+    /// Why a trade on this stock should not open on these dates: the exchange's F&O ban list, and results due while it
+    /// would be held. Empty when the recorders have not saved them.
+    fn dates_against(&self, symbol: &str, s: &PickerSettings) -> Vec<String> {
+        let Ok(c) = self.recorder_impl("calendar", &Default::default()) else { return vec![] };
+        let mut out = vec![];
+        if c["banned"].as_array().into_iter().flatten().any(|x| x == symbol) {
+            out.push("in the F&O ban list".to_string());
+        }
+        let most = s.hold_days * 7 / 5;
+        if let Some(r) = c["results"].as_array().into_iter().flatten().find(|r| r["symbol"] == symbol && (0..=most).contains(&r["days_away"].as_i64().unwrap_or(-1))) {
+            out.push(format!("reports results on {}", NaiveDate::parse_from_str(r["day"].as_str().unwrap_or(""), "%Y-%m-%d").map(|d| d.format("%-d %b").to_string()).unwrap_or_default()));
+        }
+        out
+    }
+
+    /// The two books' day, with no page open: at 9:20 one lot of every pick of the evening before, and at 15:20 the trades
+    /// that have had their sessions (or whose expiry week begins) are closed. Simulator only, and only with `every_pick`.
+    /// The broker's calls take a while, so it runs on a thread of its own.
+    pub(crate) fn picker_beat(&self) {
+        use std::sync::atomic::Ordering;
+        let now = self.now();
+        let local = localize(now, &self.cfg);
+        let today = local.date_naive();
+        let minute = i64::from(local.hour() * 60 + local.minute());
+        let opening = (OPEN_AT..OPEN_AT + 30).contains(&minute);
+        let closing = (CLOSE_AT..CLOSE_AT + 9).contains(&minute);
+        if !(opening || closing) || !dcore::underlyings::active().is_nifty() || !dcore::clock::is_operating_day(today, &self.holidays()) {
+            return;
+        }
+        if self.active_feed().is_none() || self.stock_picker_settings().every_pick == 0 {
+            return;
+        }
+        let part = (today, opening);
+        if *self.picker_done.lock() == Some(part) || self.picker_busy.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.arc();
+        let run = move || {
+            match if opening { me.open_every_pick() } else { Ok(me.close_old_picks()) } {
+                Ok(lines) => {
+                    *me.picker_done.lock() = Some(part);
+                    for t in lines {
+                        me.inner.lock().note(&now, "simlab", &t, vec![]);
+                    }
+                    me.mark_dirty();
+                }
+                // tried again on a later beat of the same half hour
+                Err(e) => log::warn!("stock picks at {minute}: {e}"),
+            }
+            me.picker_busy.store(false, Ordering::SeqCst);
+        };
+        if std::thread::Builder::new().name("stock-picks".into()).spawn(run).is_err() {
+            self.picker_busy.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// One lot of every pick both rankings logged the evening before, each in its own book.
+    pub fn open_every_pick(&self) -> Result<Vec<String>, DeskError> {
+        let v = self.recorder_impl("picker", &Default::default())?;
+        let now = self.now();
+        let today = localize(now, &self.cfg).date_naive();
+        let day = NaiveDate::parse_from_str(v["day"].as_str().unwrap_or(""), "%Y-%m-%d").ok();
+        if v["ready"] != true || !day.is_some_and(|d| d < today && (today - d).num_days() <= 5) {
+            return Ok(vec!["Stock picks: no lists from the evening before, so nothing was opened.".into()]);
+        }
+        let feed = self.active_feed().ok_or_else(|| DeskError::bad("no broker connected"))?;
+        let stocks = match feed.fno_stocks() {
+            Some(Ok(l)) => l,
+            Some(Err(e)) => return Err(crate::live::broker_err(e)),
+            None => return Err(DeskError::bad(format!("{} cannot list F&O stocks", feed.name()))),
+        };
+        let by_symbol: BTreeMap<&str, &FnoStock> = stocks.iter().map(|x| (x.symbol.as_str(), x)).collect();
+        let s = self.stock_picker_settings();
+        let said: Vec<f64> = v["rule"].as_array().into_iter().flatten().filter_map(|x| x["confidence"].as_f64()).collect();
+        let confidence = if said.is_empty() { 0.5 } else { said.iter().sum::<f64>() / said.len() as f64 };
+        let mut lines = vec![];
+        for (list, prefix, name) in [("rule", TITLE_PREFIX, "today's rule"), ("learned", LEARNED_PREFIX, "the learned ranking")] {
+            let open = open_picks(&self.inner.lock().simlab.outrights_view(), prefix);
+            let picks = self.logged_picks(&v, list, confidence, &open, &by_symbol, &BTreeMap::new(), &feed, today, &now, &s);
+            let (mut opened, mut left) = (vec![], vec![]);
+            for p in &picks {
+                let sym = p["symbol"].as_str().unwrap_or("").to_string();
+                if p["can_trade"] != true {
+                    let why = p["blocked"][0].as_str().or(p["choice"]["reason"].as_str()).unwrap_or("no option trade");
+                    left.push(format!("{sym} ({why})"));
+                    continue;
+                }
+                match self.open_pick(p, &sym, prefix, &s) {
+                    Ok(_) => opened.push(sym),
+                    Err(e) => left.push(format!("{sym} ({e})")),
+                }
+            }
+            let mut t = format!("Stock picks of {name}: {}", if opened.is_empty() { "nothing opened".into() } else { format!("one lot each of {} opened in the simulator", opened.join(", ")) });
+            if !left.is_empty() {
+                t += &format!(". Left out: {}", left.join(", "));
+            }
+            lines.push(t + ".");
+        }
+        Ok(lines)
+    }
+
+    /// Closes the books' trades that have been held for their sessions, or whose expiry week begins.
+    pub fn close_old_picks(&self) -> Vec<String> {
+        let s = self.stock_picker_settings();
+        let today = localize(self.now(), &self.cfg).date_naive();
+        let hol = self.holidays();
+        let due: Vec<(String, String)> = self.inner.lock().simlab.outrights.iter()
+            .filter(|p| p.status == "open" && (p.title.starts_with(TITLE_PREFIX) || p.title.starts_with(LEARNED_PREFIX)))
+            .filter(|p| {
+                let from = localize(p.opened_at, &self.cfg).date_naive();
+                let held = dcore::clock::trading_days(from, today, &hol).len() as i64 - 1;
+                let expiry = p.instrument["expiry"].as_str().and_then(|e| NaiveDate::parse_from_str(e.get(..10)?, "%Y-%m-%d").ok());
+                held >= s.hold_days || expiry.is_some_and(|e| (e - today).num_days() <= s.exit_before_expiry_days)
+            })
+            .map(|p| (p.trade_id.clone(), p.title.clone()))
+            .collect();
+        due.into_iter()
+            .map(|(id, title)| match self.simlab_action_impl(&json!({"action": "outright_exit", "trade_id": id})) {
+                Ok(_) => format!("{title}: closed after its {} sessions.", s.hold_days),
+                Err(e) => format!("{title}: could not be closed: {e}"),
+            })
+            .collect()
     }
 
     /// GET /data/stock_picks?refresh=1: the scan, an option trade per pick, its size and room in the book.
     pub fn stock_picks_impl(&self, refresh: bool) -> Result<Value, DeskError> {
         let s = self.stock_picker_settings();
         let settings = serde_json::to_value(&s).unwrap_or(Value::Null);
-        let not_checked = ["the F&O ban list", "results dates", "cash-only stocks (breakout suggestions come later)"];
+        let not_checked: Vec<&str> = if self.recorder_impl("calendar", &Default::default()).is_ok_and(|c| c["ready"] == true) { vec![] } else { vec!["the F&O ban list", "results dates"] };
         let base = |hint: &str| json!({"live": false, "picks": [], "settings": settings, "hint": hint, "not_checked": not_checked});
         let Some(feed) = self.active_feed() else {
             return Ok(base("Connect INDstocks in Broker settings: the picker scans every F&O stock's daily candles from it. Trades it opens stay in the simulator."));
@@ -430,6 +585,11 @@ impl DeskState {
             return Err(DeskError::bad(format!("{symbol} is not in the latest picks; scan again first")));
         };
         let s = self.stock_picker_settings();
+        self.open_pick(&pick, &symbol, prefix, &s)
+    }
+
+    /// Opens one pick's option trade in the simulator, in the book `prefix` names.
+    fn open_pick(&self, pick: &Value, symbol: &str, prefix: &str, s: &PickerSettings) -> Result<Value, DeskError> {
         let choice = &pick["choice"];
         let trade = choice["trade"].as_str().unwrap_or("none");
         let lots = pick["size"]["lots"].as_i64().unwrap_or(0);
@@ -439,7 +599,7 @@ impl DeskState {
         let sector = pick["sector"].as_str().unwrap_or(sp::UNKNOWN_SECTOR).to_string();
         // the book again: a trade may have opened since the scan
         let open = open_picks(&self.inner.lock().simlab.outrights_view(), prefix);
-        let blocks = sp::book_blocks(&open, &symbol, &sector, pick["size"]["outlay"].as_f64().unwrap_or(0.0), &s);
+        let blocks = room(&open, symbol, &sector, pick["size"]["outlay"].as_f64().unwrap_or(0.0), s);
         if !blocks.is_empty() {
             return Err(DeskError::bad(format!("No room in the stock options book: {}.", blocks.join("; "))));
         }

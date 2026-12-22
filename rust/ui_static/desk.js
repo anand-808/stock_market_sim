@@ -75,6 +75,8 @@
   window.IXL = DESK.label;
   window.IXS = DESK.symbol;
   window.IXN = DESK.index_name;
+  // the index cards on Market: every index the selector offers, by symbol
+  DESK.choices = () => knownList().map((k) => ({ key: k, symbol: DESKS[k].symbol, label: DESKS[k].index_name }));
   DESK.isNifty = () => DESK.key === "nifty";
 
   // "Nifty 50" -> "Nifty Bank", "NIFTY 25000" -> "BANKNIFTY 55000", "Nifty" -> "Bank Nifty", "NIFTY" -> "BANKNIFTY"

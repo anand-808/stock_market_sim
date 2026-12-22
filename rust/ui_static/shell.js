@@ -10,8 +10,12 @@
   const PAGES = {
     today: "Today", market: "Market", strategies: "Strategies", positions: "Journal", simulation: "Simulation",
     models: "Models", charts: "Charts", algo: "Algo",
-    orders: "Groww orders", footprint: "Footprint", opening: "Opening model", news: "News", settings: "Settings",
+    orders: "Groww orders", footprint: "Footprint", opening: "Opening prices", news: "News", settings: "Settings",
+    breakouts: "Breakouts", optiontrades: "Option trades", stockchain: "Option chain",
   };
+  // The two areas of the desk. Every other page belongs to both, so the switch leaves it alone.
+  const AREAS = { stocks: ["breakouts", "optiontrades", "stockchain"], fno: ["market", "strategies", "algo", "opening", "footprint"] };
+  const AREA_KEY = "desk-area";
   const PAGE_MODE = { simulation: "simlab", orders: "groww" };
   const MARKET_MODES = ["synthetic", "live", "stored"];
   const PAGE_KEY = "desk-page";
@@ -61,7 +65,27 @@
   }));
 
   let page = null;
-  const onShow = {};
+  const onShow = window.deskOnShow = {};   // areas.js adds its pages here
+  const phone = () => window.matchMedia("(max-width: 959px)").matches;
+
+  let area = store(AREA_KEY) === "stocks" ? "stocks" : "fno";
+  function setArea(a) {
+    area = a;
+    store(AREA_KEY, a);
+    app.dataset.area = a;
+    document.querySelectorAll("[data-area]").forEach((b) => { if (b !== app) b.setAttribute("aria-selected", String(b.dataset.area === a)); });
+    document.querySelectorAll("[data-area-nav]").forEach((g) => { g.hidden = g.dataset.areaNav !== a; });
+  }
+  setArea(area);
+  document.querySelectorAll("button[data-area]").forEach((b) => b.addEventListener("click", () => {
+    const a = b.dataset.area;
+    // with the phone's menu open the switch only changes the menu's first group
+    const onlyMenu = phone() && app.classList.contains("nav-open");
+    setArea(a);
+    if (onlyMenu || AREAS[a].includes(page)) return;
+    const last = store(`desk-area-${a}`);
+    showPage(AREAS[a].includes(last) ? last : AREAS[a][0]);
+  }));
 
   function showPage(name, opts) {
     if (!PAGES[name]) name = "today";
@@ -69,6 +93,7 @@
     const o = opts || {};
     page = name;
     store(PAGE_KEY, name);
+    for (const a of Object.keys(AREAS)) if (AREAS[a].includes(name)) { setArea(a); store(`desk-area-${a}`, name); }
     // Pages that are app.js data sources switch the source; the others need a market source.
     if (PAGE_MODE[name]) clickMode(PAGE_MODE[name]);
     else if (!MARKET_MODES.includes(currentMode())) clickMode(store(MARKET_KEY) || "live");   // Live market is the first source
@@ -83,6 +108,7 @@
     document.title = PAGES[name] + " · Option Desk";
     app.dataset.current = name;
     closeNav();
+    closeFind();
     if (!o.keepScroll) window.scrollTo(0, 0);
     if (onShow[name]) onShow[name]();
     if (window.deskRedraw) requestAnimationFrame(() => window.deskRedraw());
@@ -94,14 +120,22 @@
     app.classList.add("nav-open");
     byId("nav-scrim").hidden = false;
     byId("nav-toggle").setAttribute("aria-expanded", "true");
+    byId("nav-toggle").setAttribute("aria-label", "Close menu");
   }
   function closeNav() {
     app.classList.remove("nav-open");
     byId("nav-scrim").hidden = true;
     byId("nav-toggle").setAttribute("aria-expanded", "false");
+    byId("nav-toggle").setAttribute("aria-label", "Open menu");
   }
   byId("nav-toggle").addEventListener("click", () => (app.classList.contains("nav-open") ? closeNav() : openNav()));
-  byId("bottom-more").addEventListener("click", openNav);
+  // on a phone the search opens from its button, on a row of its own under the title
+  function closeFind() { app.classList.remove("find-open"); byId("find-toggle").setAttribute("aria-expanded", "false"); }
+  byId("find-toggle").addEventListener("click", () => {
+    const on = app.classList.toggle("find-open");
+    byId("find-toggle").setAttribute("aria-expanded", String(on));
+    if (on) byId("gs-input").focus();
+  });
   byId("nav-scrim").addEventListener("click", closeNav);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNav(); });
   document.addEventListener("click", (e) => {
@@ -534,39 +568,12 @@
     }).join("");
   }
 
-  function drawTodayRead(m, track) {
-    if (m.error) { byId("td-read").innerHTML = `<div class="td-empty">${esc(m.error)}</div>`; return; }
-    const rows = [];
-    const r = m.regime;
-    if (r) rows.push(tdRow("Regime", `${esc(r.regime)} ${fmt(r.probability * 100, 0)}%`, `simple rules: ${r.rules || "—"}`));
-    const v = m.volatility;
-    if (v) {
-      rows.push(tdRow("Volatility forecast", pct(v.to_expiry), `realized 20 days ${pct(v.realized_20)}`));
-      if (v.iv !== null && v.iv !== undefined) {
-        const rich = v.iv > v.to_expiry;
-        rows.push(tdRow("Options vs forecast", `<span class="${rich ? "td-up" : ""}">${rich ? "priced above" : "at or below"}</span>`,
-          rich ? "sellers have the edge" : "no edge for sellers"));
-      }
-    }
-    const f = m.fall;
-    if (f) rows.push(tdRow("Today's move", signedPct(f.move_pct), f.is_fall ? f.text : "not a fall"));
-    const g = m.gap;
-    if (g) rows.push(tdRow("Gap beyond 0.5% / 1%", `${pct(g.beyond_half_pct, 0)} / ${pct(g.beyond_one_pct, 0)}`,
-      `${g.nights} past nights like tonight`));
-    const groups = (track && track.groups) || [];
-    const best = groups.find((x) => x.key === "live" && (x.summary.gap || {}).n >= 20) || groups.find((x) => x.key === "test" && (x.summary.gap || {}).n >= 20) || groups[groups.length - 1];
-    if (best && best.summary.gap) {
-      const s = best.summary.gap;
-      rows.push(tdRow("Gap model's track record", `${fmt(s.in90 * 100, 0)}% held`, `90% range, ${s.n} nights (${best.label.toLowerCase()})`));
-    }
-    byId("td-read").innerHTML = rows.join("") || `<div class="td-empty">No model reading yet.</div>`;
-  }
-
   function drawTodayEvents(m) {
-    const ev = m.events_ahead || [];
+    const more = window.deskAreas ? window.deskAreas.dates() : [];
+    const ev = (m.events_ahead || []).concat(more).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).slice(0, 8);
     byId("td-events").innerHTML = ev.length
-      ? ev.map((e) => tdRow(e.title, esc(e.day.slice(5)) + (e.at ? " " + esc(e.at) : ""), e.category.toUpperCase())).join("")
-      : `<div class="td-empty">No scheduled FOMC, RBI, Budget or election event in the next three weeks.</div>`;
+      ? ev.map((e) => tdRow(e.title, esc(dayLabel(e.day)) + (e.at ? " " + esc(e.at) : ""), e.category)).join("")
+      : `<div class="td-empty">Nothing scheduled in the next three weeks.</div>`;
   }
 
   function drawTodayDesk(models, broker, auto) {
@@ -593,22 +600,22 @@
     if (todayBusy) return;
     todayBusy = true;
     try {
-      const [models, lab, auto, broker, track] = await Promise.all([
+      const [models, lab, auto, broker] = await Promise.all([
         api("/data/models"), api("/data/simlab").catch(() => ({ positions: [] })),
         api("/data/autorun?since=" + awaySince).catch(() => null), api("/data/broker").catch(() => null),
-        api("/data/track_record").catch(() => null)]);
-      placeKept(() => drawToday(models, lab, auto, broker, track));
+        window.deskAreas ? window.deskAreas.loadToday().catch(() => null) : null]);
+      placeKept(() => drawToday(models, lab, auto, broker));
     } catch (err) {
       byId("td-positions").innerHTML = `<div class="note error">${esc(err.message)}</div>`;
     } finally {
       todayBusy = false;
     }
   }
-  function drawToday(models, lab, auto, broker, track) {
+  function drawToday(models, lab, auto, broker) {
     const m = models.market || {};
     drawTodayHero(m, lab);
     drawTodayPositions(lab, models, models.exit_guard);
-    drawTodayRead(m, track);
+    if (window.deskAreas) window.deskAreas.drawOpen(m);
     drawTodayEvents(m);
     if (auto && auto.events) {
       awayItems = awayItems.concat(auto.events).slice(-50);
