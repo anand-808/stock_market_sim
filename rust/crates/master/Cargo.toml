@@ -1,0 +1,8 @@
+[package]
+name = "master"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# The model and its limits use the standard library only, so `rustc --test src/lib.rs` checks them on their own.
+[dependencies]
