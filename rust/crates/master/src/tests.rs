@@ -1,4 +1,4 @@
-//! Against the Python that trained it: tests/data/master_golden.txt (tools/run_master_manager.py export --golden).
+//! Against the Python that trained it: tests/golden/master_golden.txt (tools/run_master_manager.py export --golden).
 
 use super::*;
 
@@ -52,7 +52,7 @@ fn nums(s: &str) -> Vec<f64> {
     s.split(' ').map(|v| v.parse().unwrap()).collect()
 }
 
-const GOLDEN: &str = include_str!("../tests/data/master_golden.txt");
+const GOLDEN: &str = include_str!("../tests/golden/master_golden.txt");
 const MODEL: &str = include_str!("../../../../python/optionselling/trained/algo_models/master_manager.txt");
 
 fn close(a: f64, b: f64, tol: f64) -> bool {
