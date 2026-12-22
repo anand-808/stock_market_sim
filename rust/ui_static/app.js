@@ -5067,11 +5067,18 @@
     }
   }
 
-  async function loadGroww(sync = false) {
+  // sync: also ask Groww for its orders. Not while it isn't connected: the desk would answer that with a 400.
+  async function loadGroww(sync = false, pressed = false) {
     try {
-      const seg = byId("groww-segment").value || "FNO";
-      const res = await getJson(`/data/groww?sync=${sync ? "1" : "0"}&segment=${encodeURIComponent(seg)}`);
-      renderGroww(res);
+      const seg = encodeURIComponent(byId("groww-segment").value || "FNO");
+      const kept = await getJson(`/data/groww?sync=0&segment=${seg}`);
+      renderGroww(kept);
+      if (!sync) return;
+      if ((kept.status || {}).token_status !== "active") {
+        if (pressed) setNotice("Connect Groww in Settings first: its orders can't be read without it.");
+        return;
+      }
+      renderGroww(await getJson(`/data/groww?sync=1&segment=${seg}`));
     } catch (err) {
       if (sync) setNotice("Groww sync: " + err.message);
     }
@@ -5225,8 +5232,8 @@
     }
   });
   byId("groww-disconnect-btn").addEventListener("click", () => growwCall({ action: "disconnect" }));
-  byId("groww-sync-btn").addEventListener("click", () => loadGroww(true));
-  byId("groww-refresh-top").addEventListener("click", () => loadGroww(true));
+  byId("groww-sync-btn").addEventListener("click", () => loadGroww(true, true));
+  byId("groww-refresh-top").addEventListener("click", () => loadGroww(true, true));
   byId("groww-segment").addEventListener("change", () => loadGroww(true));
 
   byId("exec-real").addEventListener("click", () => {

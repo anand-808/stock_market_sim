@@ -1681,6 +1681,14 @@ pub trait AlgoDesk: Send + Sync {
 
 /// How `AlgoAuto` gets the engine's estimator (default: the trained option_estimator.json).
 pub type EstimatorLoader = Box<dyn Fn() -> Result<Arc<dyn StrikePicker>, String> + Send + Sync>;
+const NO_RULES: &str = "The older rule book has no rules for ";
+
+/// The pre-open check's line when the index has no playbook: what stands still, and what does not.
+pub fn no_rules_text(index: &str, profiles_trade: bool) -> String {
+    let rest = if profiles_trade { "The profiles trade by their own models and carry on." } else { "The profiles have no trade model for it either." };
+    format!("{NO_RULES}{index}, so it opens nothing. {rest}")
+}
+
 /// How `AlgoAuto` gets the playbook (default: the shipped one).
 pub type PlaybookLoader = Box<dyn Fn() -> PyResult<Vec<Source>> + Send + Sync>;
 /// Quotes from the live chain.
@@ -1931,7 +1939,7 @@ impl AlgoAuto {
         match self.ensure_engine(&**state) {
             Ok(()) => {
                 if self.engine.lock().as_ref().map(|e| e.sources.is_empty()).unwrap_or(true) {
-                    problems.push("no playbook (trained/algo_playbook.json): no rules to run".into());
+                    problems.push(no_rules_text(dcore::underlyings::active().label, ["intraday", "btst", "multiday"].iter().any(|p| crate::algo_live::has_model(p))));
                 }
             }
             Err(err) => problems.push(format!("the paper engine did not start ({err})")),
@@ -1980,11 +1988,17 @@ impl AlgoAuto {
             Self::tell(
                 &**state,
                 &{
-                    let mut c = dcore::tgfmt::Card::new("⚠️", &dcore::tgfmt::b("Algo paused: pre-open check failed"));
+                    // an index without a playbook is not a fault: only the older rule book stands still
+                    let only_rules = problems.iter().all(|p| p.starts_with(NO_RULES));
+                    let head = if only_rules { "Algo pre-open check: the older rule book has no rules here" } else { "Algo paused: pre-open check failed" };
+                    let mut c = dcore::tgfmt::Card::new(if only_rules { "ℹ️" } else { "⚠️" }, &dcore::tgfmt::b(head));
                     for p in &problems {
                         c = c.line(format!("• {}", dcore::tgfmt::esc(p)));
                     }
-                    c.text("No new paper entries until these are fixed.").foot("Algo paper").html()
+                    if !only_rules {
+                        c = c.text("No new paper entries until these are fixed.");
+                    }
+                    c.foot("Algo paper").html()
                 },
                 &format!("algo-preopen-{}", date_iso(now.date_naive())),
             );
@@ -2384,7 +2398,9 @@ impl AlgoAuto {
 
     pub fn live_view(&self, state: &dyn AlgoDesk) -> PyResult<Value> {
         let today = (self.clock)().with_timezone(&dcore::clock::market_zone(&self.cfg)).date_naive();
-        let mut view = self.live(state)?.view(today)?;
+        let live = self.live(state)?;
+        let mut view = live.view(today)?;
+        crate::algo_live::mark_gaps(&mut view, &live.sims, dcore::underlyings::active(), &crate::algo_live::has_model);
         view["status"] = self.live_status();
         Ok(view)
     }
@@ -2423,7 +2439,11 @@ impl AlgoAuto {
     /// from the loop's clock.
     pub fn live_report(&self, state: &dyn AlgoDesk, sim_id: &str, events: &Map<String, Value>) -> PyResult<Value> {
         let today = (self.clock)().with_timezone(&dcore::clock::market_zone(&self.cfg)).date_naive();
-        self.live(state)?.report(sim_id, events, today)
+        let live = self.live(state)?;
+        let mut rep = live.report(sim_id, events, today)?;
+        let gap = live.sims.iter().find(|s| s.id == sim_id).and_then(|s| crate::algo_live::model_gap(s, dcore::underlyings::active().label, &crate::algo_live::has_model));
+        rep["no_model"] = gap.filter(|g| g.0).map(|g| json!(g.1)).unwrap_or(Value::Null);
+        Ok(rep)
     }
 
     /// `_report`: the day's report after the close.

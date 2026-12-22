@@ -418,6 +418,12 @@ pub fn load(name: &str, folder_: Option<&Path>) -> Result<Option<LiveModel>, Str
     }
 }
 
+/// Whether the process's index has a model saved as `name` (on disk or built in), without reading it.
+pub fn present(name: &str) -> bool {
+    let on_disk = |d: PathBuf| d.join(format!("{name}.json")).exists() && d.join(format!("{name}.npz")).exists();
+    folder().map(on_disk).unwrap_or(false) || embedded(name).is_some()
+}
+
 /// The meta text and npz bytes saved as `name` (the files on disk under the trained folder when both are there,
 /// else the built-in copy), for models other than the tree and MLP ones (the chart model).
 pub fn raw_parts(name: &str) -> Option<(String, Vec<u8>)> {

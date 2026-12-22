@@ -117,6 +117,31 @@ run([
     }
     ok(!p.errors.length, p.errors.join()); p.close();
   }],
+  ["algo: an index without trade models says so, and one that has them doesn't", async () => {
+    const real = await (await fetch(URL + "data/algo")).json();
+    ok(real.live.no_model === null && !real.live.missing.length, "Nifty has every model: " + JSON.stringify([real.live.no_model, real.live.missing]));
+    const none = JSON.parse(JSON.stringify(real));
+    Object.assign(none.live, { missing: ["intraday", "btst", "multiday", "btst2"], models: { intraday: false, btst: false, multiday: false, btst2: false }, no_model: { title: "Sensex has no trade model", text: "The profiles can't decide or trade here, so their books stay empty. None of the models tried on it has passed the strategy reviewer." } });
+    none.live.sims.forEach((s) => { s.decisions = []; s.gap = { stuck: true, text: "Sensex has no intraday model, so this book can't decide or trade here." }; });
+    none.decisions = []; none.playbook = { sources: 0, passed: 0 };
+    const p = await page(PHONE, { routes: { "/data/algo": none } }); await go(p, "algo");
+    await p.until(`!document.getElementById("algo-no-model").hidden`, "the notice");
+    ok(/Sensex has no trade model[\s\S]*can't decide or trade here/.test(await text(p, "#algo-no-model")), await text(p, "#algo-no-model"));
+    const says = await p.js(`return document.getElementById("algo-live-decisions").textContent + "|" + document.getElementById("algo-live-msg").textContent + "|" + document.getElementById("algo-decisions").textContent`);
+    ok(/can't decide or trade here/.test(says) && !/normal outcome|not loaded/.test(says) && /no rules in the older rule book/.test(says), says);
+    ok(!p.errors.length, p.errors.join()); p.close();
+    const some = JSON.parse(JSON.stringify(real)); some.live.missing = ["btst2"]; some.live.sims[0].decisions = []; some.live.sims[0].gap = { stuck: false, text: "Bank Nifty has no BTST v2 model, so this book trades with its other models." };
+    const q = await page(PC, { routes: { "/data/algo": some } }); await go(q, "algo"); await q.until(`!document.getElementById("ab-gap").hidden`, "the book's note");
+    ok(await q.js(`return document.getElementById("algo-no-model").hidden`), "the page does not say that nothing trades"); q.close();
+  }],
+  ["no page asks the desk for something it refuses, with no broker connected", async () => {
+    const p = await page(PC);
+    for (const name of EVERY) { await go(p, name); await sleep(700); }
+    ok(!p.errors.length, p.errors.join());
+    await go(p, "orders"); await p.js(`document.getElementById("groww-refresh-top").click()`); await sleep(500);
+    ok(/Connect Groww in Settings first/.test(await p.js(`return document.body.innerText`)), "the button says what to do");
+    ok(!p.errors.length, p.errors.join()); p.close();
+  }],
   ["today: the open before 9:15, the market after it", async () => {
     const p = await page(PC); const day = new Date(Date.now() + 330 * 60000); while ([0, 6].includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() - 1);
     const at = async (t) => { await p.js(`deskAreas.clock=()=>Date.parse("${day.toISOString().slice(0, 10)}T${t}:00+05:30")`); await go(p, "market"); await go(p, "today"); await sleep(900); };

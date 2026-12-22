@@ -1240,6 +1240,51 @@ pub struct Models {
     pub kit: Option<Arc<dyn RankKit>>,
 }
 
+/// Whether this index has a model file for a piece of the books (the same files `Models::new` reads).
+pub fn has_model(piece: &str) -> bool {
+    match piece {
+        "btst2" => live_models::present("btst_v2"),
+        "multiday" if multiday_v2() => live_models::present(MULTIDAY_MODEL) || live_models::present("multiday"),
+        other => live_models::present(other),
+    }
+}
+
+/// What to say of a book whose models are not there for this index: (it cannot trade at all, the words). None when
+/// every model it uses is there.
+pub fn model_gap(s: &Sim, index: &str, has: &dyn Fn(&str) -> bool) -> Option<(bool, String)> {
+    let gone: Vec<String> = s.pieces.keys().filter(|p| !has(p.as_str())).map(|p| piece_name(p).trim_end_matches(" model").to_string()).collect();
+    if gone.is_empty() {
+        return None;
+    }
+    let stuck = gone.len() == s.pieces.len();
+    let what = gone.iter().map(|g| if g.starts_with("BTST") { g.clone() } else { g.to_lowercase() }).collect::<Vec<_>>().join(" or ");
+    let then = if stuck { "so this book can't decide or trade here" } else { "so this book trades with its other models" };
+    Some((stuck, format!("{index} has no {what} model, {then}.")))
+}
+
+/// Puts the gaps into the page's view: `gap` on each book, `missing` (pieces without a file), and `no_model` when no
+/// book can trade. All of it comes from the files, so it goes away by itself when a model is added.
+pub fn mark_gaps(view: &mut Value, sims: &[Sim], u: &dcore::underlyings::Underlying, has: &dyn Fn(&str) -> bool) {
+    let gaps: Vec<_> = sims.iter().map(|s| model_gap(s, u.label, has)).collect();
+    let pieces = ["intraday", "btst", "multiday", "btst2"];
+    view["missing"] = json!(pieces.iter().filter(|p| !has(p)).collect::<Vec<_>>());
+    if let Some(rows) = view["sims"].as_array_mut() {
+        for (row, g) in rows.iter_mut().zip(&gaps) {
+            row["gap"] = g.as_ref().map(|(stuck, text)| json!({"stuck": stuck, "text": text})).unwrap_or(Value::Null);
+        }
+    }
+    let none = !gaps.is_empty() && gaps.iter().all(|g| matches!(g, Some((true, _))));
+    view["no_model"] = if !none {
+        Value::Null
+    } else {
+        let why = match dcore::underlyings::not_traded(u.key) {
+            Some(why) => format!("It is left out of trading by choice: {why}."),
+            None => "None of the models tried on it has passed the strategy reviewer.".to_string(),
+        };
+        json!({"title": format!("{} has no trade model", u.label), "text": format!("The profiles can't decide or trade here, so their books stay empty. {why}")})
+    };
+}
+
 fn load_model(name: &str) -> Option<Arc<dyn Scorer>> {
     live_models::cached(name).map(|m| Arc::new(Shared(m)) as Arc<dyn Scorer>)
 }

@@ -311,3 +311,34 @@ Held overnight: 1 position · open P&amp;L +₹450\n\
     let quiet = day_report_text(&[IndexDay::from_view("Nifty 50", &json!({"book": {"trades": 0, "net": 0}}), &json!({"sims": []}), lo)], "Tue 22 Dec");
     assert!(quiet.starts_with("📊 <b>No trades closed today</b>\nAlgo book ₹0 · 0 trades"), "{quiet}");
 }
+
+#[test]
+fn a_book_says_when_its_index_has_no_model() {
+    use opening::algo_live::{has_model, mark_gaps, sims};
+    let books = sims();
+    let fresh = || json!({"sims": books.iter().map(|s| json!({"id": s.id})).collect::<Vec<_>>()});
+    let u = |k: &str| dcore::underlyings::get(k).unwrap();
+    // Sensex today: nothing on file
+    let mut v = fresh();
+    mark_gaps(&mut v, &books, u("sensex"), &|_| false);
+    assert_eq!(v["no_model"]["title"], "Sensex has no trade model");
+    assert!(s(&v["no_model"]["text"]).contains("can't decide or trade here") && s(&v["no_model"]["text"]).contains("strategy reviewer"));
+    assert!(v["sims"].as_array().unwrap().iter().all(|x| x["gap"]["stuck"] == true));
+    // Next 50 is left out by choice, and the words go when a model is there
+    mark_gaps(&mut v, &books, u("niftynxt50"), &|_| false);
+    assert!(s(&v["no_model"]["text"]).contains("left out of trading by choice"));
+    mark_gaps(&mut v, &books, u("niftynxt50"), &|p| p == "intraday");
+    assert_eq!(v["no_model"], Value::Null);
+    // Bank Nifty: every model but the second BTST one
+    mark_gaps(&mut v, &books, u("banknifty"), &|p| p != "btst2");
+    assert_eq!((&v["no_model"], &v["missing"]), (&Value::Null, &json!(["btst2"])));
+    let gap = |id: &str| v["sims"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["gap"].clone();
+    assert_eq!(gap("p5v")["text"], "Bank Nifty has no BTST v2 model, so this book can't decide or trade here.");
+    assert_eq!(gap("p2v2")["stuck"], false);
+    assert_eq!(gap("p2"), Value::Null);
+    // Nifty, from the real files
+    mark_gaps(&mut v, &books, u("nifty"), &has_model);
+    assert_eq!((&v["no_model"], &v["missing"]), (&Value::Null, &json!([])));
+    let text = opening::algo_auto::no_rules_text("Bank Nifty", true);
+    assert!(text.contains("older rule book") && text.contains("carry on"));
+}

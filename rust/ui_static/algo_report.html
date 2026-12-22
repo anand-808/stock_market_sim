@@ -290,7 +290,7 @@ function trades() {
   $("tradeshead").innerHTML = `<span>${pick ? "Trades on " + fd(pick) : "Trades"}</span><small><span class="${cls(net)}">${srs(net)}</span> · ${ts.length}${pick ? ` · <button type="button" class="linkbtn" id="clr">All days</button>` : ""}</small>`;
   if ($("clr")) $("clr").onclick = () => { pick = null; calendar(); trades(); decisions(); };
   $("trades").innerHTML = ts.length ? ts.slice(0, shown).map(row).join("")
-    : `<p class="empty">No trades${pick ? " that day" : " here yet"}. No trade is a normal outcome: the decisions below say what the models brought.</p>`;
+    : D.no_model ? `<p class="empty">${esc(D.no_model)}</p>` : `<p class="empty">No trades${pick ? " that day" : " here yet"}. No trade is a normal outcome: the decisions below say what the models brought.</p>`;
   $("more").hidden = ts.length <= shown;
   for (const d of document.querySelectorAll("#trades details")) d.ontoggle = () => { d.open ? openRows.add(d.dataset.k) : openRows.delete(d.dataset.k); };
 }
@@ -300,7 +300,7 @@ function decisions() {
   const list = day ? (D.decisions[day] || []) : [];
   $("dechead").textContent = day ? `Decisions on ${fd(day)} (${list.length})` : "Decisions";
   $("decisions").innerHTML = list.length ? list.slice().reverse().map((d) => `<li><b>${esc(d.time)}</b> <span class="pc">${esc(PN[d.piece] || d.piece)}</span>${esc(d.text)}</li>`).join("")
-    : `<li class="mut">No decision yet${day ? " that day" : ""}.</li>`;
+    : `<li class="mut">${D.no_model ? esc(D.no_model) : `No decision yet${day ? " that day" : ""}.`}</li>`;
 }
 
 function equity() {

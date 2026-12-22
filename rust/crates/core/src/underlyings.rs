@@ -429,6 +429,12 @@ pub fn get(key: &str) -> Result<&'static Underlying, String> {
     all().into_iter().find(|u| u.key == k).ok_or_else(|| format!("unknown underlying '{k}': use one of {}", names.join(", ")))
 }
 
+/// Why no trade model is made for an index the algos leave alone (Python's `underlyings.NOT_TRADED`, decided 22 Dec
+/// 2026). Only words for the page: what decides whether the books can trade is the model files.
+pub fn not_traded(key: &str) -> Option<&'static str> {
+    (key == "niftynxt50").then_some("most strikes near the money had no buyer or seller on 22 Dec 2026")
+}
+
 /// The choice from `OPTIONSELLING_UNDERLYING` (Nifty when unset).
 pub fn from_env() -> Result<&'static Underlying, String> {
     get(&std::env::var("OPTIONSELLING_UNDERLYING").unwrap_or_default())

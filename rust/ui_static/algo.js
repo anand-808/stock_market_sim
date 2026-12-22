@@ -166,10 +166,13 @@
     const s = lv.status || {};
     st.textContent = ({ running: "Running", waiting: "Waiting", error: "Error", "no data": "No data" }[s.state] || s.state || "—");
     st.className = "status-pill " + (s.state === "running" ? "ok" : s.state === "error" ? "bad" : "");
-    const missing = lv.models ? Object.keys(lv.models).filter((k) => !lv.models[k]) : [];
-    // only what needs your attention: an error or a model that did not load
+    const missing = lv.models ? Object.keys(lv.models).filter((k) => !lv.models[k] && !(lv.missing || []).includes(k)) : [];
+    // only what needs your attention: an error or a model file that did not load
     byId("algo-live-msg").textContent = [s.state === "error" || s.state === "no data" ? s.message : "",
       missing.length ? `Model not loaded: ${missing.join(", ")}` : ""].filter(Boolean).join(" · ");
+    const nm = lv.no_model;
+    byId("algo-no-model").hidden = !nm;
+    byId("algo-no-model").innerHTML = nm ? `<div><b>${esc(nm.title)}</b><div>${esc(nm.text)}</div></div>` : "";
     const sims = lv.sims || [];
     if (!sims.length) { byId("ah-total").textContent = "—"; byId("ah-sub").textContent = "No book yet."; return; }
     if (!liveSel || !sims.some((x) => x.id === liveSel)) liveSel = sims[0].id;
@@ -190,6 +193,8 @@
 
     byId("ab-name").textContent = x.name;
     byId("ab-rules").textContent = x.rules || "";
+    byId("ab-gap").hidden = !x.gap || !!nm;       // with no model at all the card above says it once
+    byId("ab-gap").textContent = x.gap ? x.gap.text : "";
     byId("ab-report").href = "/algo-report?sim=" + encodeURIComponent(x.id);
     byId("algo-live-tiles").innerHTML = [
       stat("Total, closed", signed(x.net), cls(x.net)),
@@ -211,7 +216,7 @@
 
     byId("algo-live-decisions").innerHTML = (x.decisions || []).length
       ? x.decisions.map((d) => `<li><b>${when(d.ts)}</b> ${esc(PIECE[d.piece] || d.piece)}: ${esc(d.text)}</li>`).join("")
-      : "<li class=\"note\">No decision yet. No trade is a normal outcome.</li>";
+      : `<li class="note">${x.gap && x.gap.stuck ? esc(x.gap.text) : `No decision yet. No trade is a normal outcome.${x.gap ? " " + esc(x.gap.text) : ""}`}</li>`;
     drawOrders(x, openNow);
 
     byId("algo-live-summary").innerHTML = "<thead><tr><th class=\"left\">Book</th><th>Today</th><th>Total</th><th>Won</th><th>Worst fall</th></tr></thead><tbody>" +
@@ -290,8 +295,8 @@
       : "<div class=\"empty-line\">None yet.</div>";
   }
 
-  function drawDecisions(list) {
-    byId("algo-decisions").innerHTML = list.length ? list.map((x) => `<li><b>${esc(x.time)}</b> ${esc(x.source)}${x.side ? " " + esc(x.side) : ""}:
+  function drawDecisions(list, rules) {
+    byId("algo-decisions").innerHTML = !list.length && rules === 0 ? "<li class=\"note\">This index has no rules in the older rule book, so it raises no signals.</li>" : list.length ? list.map((x) => `<li><b>${esc(x.time)}</b> ${esc(x.source)}${x.side ? " " + esc(x.side) : ""}:
       ${esc(x.outcome)}</li>`).join("") : "<li class=\"note\">No signal yet today. No trade is a normal outcome.</li>";
   }
 
@@ -366,7 +371,7 @@
   function draw(d) {
     data = d;
     drawLive(d.live);
-    drawStatus(d); drawOpen(d.open || []); drawClosed(d.closed || []); drawDecisions(d.decisions || []);
+    drawStatus(d); drawOpen(d.open || []); drawClosed(d.closed || []); drawDecisions(d.decisions || [], (d.playbook || {}).sources);
     drawBoard(d.scoreboard || []); drawCredit(d.credit); drawLimits(d);
   }
 
