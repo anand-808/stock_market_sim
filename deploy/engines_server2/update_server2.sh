@@ -35,4 +35,5 @@ for e in $ENGINES; do
   ss -ltn | grep -q "$S2_PRIVATE:$port " && say "$k listens on $S2_PRIVATE:$port" || { say "$k does NOT listen on $S2_PRIVATE:$port"; exit 1; }
 done
 say "server 2: binary $(sha256sum "$S2_ROOT/optionselling-rs" | cut -c1-16) (old: $S2_ROOT/optionselling-rs.bak-$STAMP)"
+say "to roll server 2 back later: sudo install -o desk -g desk -m 755 $S2_ROOT/optionselling-rs.bak-$STAMP $S2_ROOT/optionselling-rs && sudo systemctl restart ${units[*]} optiondesk-exits-banknifty"
 say "SERVER 2 DONE"

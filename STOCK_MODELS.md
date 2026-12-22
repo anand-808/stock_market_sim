@@ -105,7 +105,7 @@ With fewer, the 250-day inputs differ from training.
 1. `record stocks` (rust/crates/recorder/src/stocks.rs) runs after the close: it reads 645 days of candles, forecasts every F&O stock and
    writes **every** forecast, listed or not, to the prediction log; each is scored 5 sessions later. The move against the average
    stock (`ret1`) is not logged, because only the dropped roll-up used it.
-2. The two breakout lists have no page yet: `stock_forecaster::lists` gives them, `/data/recorder/prediction_rows` the logged forecasts.
+2. The Breakouts page shows the two lists and scores past calls from `/data/recorder/prediction_rows`.
 3. Picker version 1 runs beside version 0, both logged, each with its own book in the simulator (STOCK_PICKER.md). Version 1 may take over
    the `rank` order once its recorded results are better. They are on the stock's price; checking them on option prices waits for the
    option quotes that the `quotes` recorder starts to save. The option chooser, sizing and limits stay as they are.

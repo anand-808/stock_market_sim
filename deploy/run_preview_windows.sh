@@ -43,7 +43,9 @@ unset OPTIONSELLING_TELEGRAM_TOKEN OPTIONSELLING_TELEGRAM_CHAT_ID OPTIONSELLING_
 cd "$ROOT"
 nohup "$EXE" ui --host 127.0.0.1 --port "$PORT" --db "$(win "$ROOT/data/preview.db")" --no-login --no-telegram \
   --indices "$INDICES" >"$ROOT/run/nifty.log" 2>&1 &
-echo $! >"$ROOT/run/nifty.pid"
+PID=$!; sleep 1
+# Git Bash has process numbers of its own; taskkill needs the Windows one
+cat "/proc/$PID/winpid" 2>/dev/null >"$ROOT/run/nifty.pid" || echo "$PID" >"$ROOT/run/nifty.pid"
 
 ok=1
 for pair in "One desk (Nifty, Bank Nifty and the new indices):$PORT:nifty"; do

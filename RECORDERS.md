@@ -57,7 +57,7 @@ Other models log from outside: one JSON object a line, then `record log --file F
 `move_pct`, `max_up_pct`, `max_down_pct`, `up_chance`, `down_chance`, `touch_up_chance` and `touch_down_chance` with a
 number of `sessions` are scored by themselves, for an index or any F&O stock; that is what the stock forecaster uses.
 
-## Data routes (behind the desk's login; no page yet)
+## Data routes (behind the desk's login)
 
 - `/data/recorder`: each job's last run on this server and the other
 - `/data/recorder/costs?symbol=&days=5`: what each stock's options cost to trade, tightest first

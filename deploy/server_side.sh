@@ -105,6 +105,9 @@ for u in "$SERVICE" "$EXITS"; do
   mkdir -p "/etc/systemd/system/$u.service.d"
   printf '[Service]\nEnvironment=MALLOC_ARENA_MAX=2\n' >"/etc/systemd/system/$u.service.d/50-malloc.conf"
 done
+ONE_DESK="/etc/systemd/system/$SERVICE.service.d/60-one-desk.conf"
+HAD_ONE_DESK=0
+[ -f "$ONE_DESK" ] && { HAD_ONE_DESK=1; cp -p "$ONE_DESK" "$DATA_DIR/backup-$STAMP/"; }
 printf '[Service]\nEnvironment=OPTIONSELLING_INDICES=%s\nEnvironment=OPTIONSELLING_ALGO_CAPITAL_BANKNIFTY=%s\n' "$INDICES" "$BN_CAPITAL" \
   >"/etc/systemd/system/$SERVICE.service.d/60-one-desk.conf"
 # the master trade manager watches the Nifty books' open multi-day trades and writes down what it would do; it changes
@@ -151,7 +154,7 @@ if [ -f "$CADDYFILE" ] && command -v caddy >/dev/null && grep -q '@banknifty' "$
   if ! caddy validate --config "$CADDYFILE" --adapter caddyfile >/tmp/caddy-validate.log 2>&1; then
     cp -p "$CADDYFILE.bak-$STAMP" "$CADDYFILE"
     cat /tmp/caddy-validate.log >&2
-    rm -f "/etc/systemd/system/$SERVICE.service.d/60-one-desk.conf"
+    if [ "$HAD_ONE_DESK" = 1 ]; then cp -p "$DATA_DIR/backup-$STAMP/60-one-desk.conf" "$ONE_DESK"; else rm -f "$ONE_DESK"; fi
     die "the Caddy change did not validate; Caddyfile restored and the one-desk setting taken back, nothing restarted (the new binary is installed, old one at $BIN_PATH.bak-$STAMP)"
   fi
   CADDY_CHANGED=1
@@ -208,7 +211,10 @@ fi
 if pgrep -af -- "--underlying [a-z0-9]* " | grep -v exit-guard | grep -q -- '--allow-live-orders'; then
   ok=0; say "an index inside the desk has --allow-live-orders: not expected"
 fi
-ROLLBACK="sudo install -m 755 $BIN_PATH.bak-$STAMP $BIN_PATH && sudo rm -f /etc/systemd/system/$SERVICE.service.d/60-one-desk.conf"
+ROLLBACK="sudo install -m 755 $BIN_PATH.bak-$STAMP $BIN_PATH"
+# a desk that already ran the other indices keeps its list of them
+if [ "$HAD_ONE_DESK" = 1 ]; then ROLLBACK="$ROLLBACK && sudo cp -p $DATA_DIR/backup-$STAMP/60-one-desk.conf $ONE_DESK"; else ROLLBACK="$ROLLBACK && sudo rm -f $ONE_DESK"; fi
+ROLLBACK="$ROLLBACK && sudo rm -f /etc/systemd/system/$SERVICE.service.d/70-master-watch.conf"
 [ "$BN_WAS_ON" = 1 ] && ROLLBACK="$ROLLBACK && sudo cp -rp $DATA_DIR/backup-$STAMP/$BN_SERVICE.service* /etc/systemd/system/"
 [ "$CADDY_CHANGED" = 1 ] && ROLLBACK="$ROLLBACK && sudo cp -p $CADDYFILE.bak-$STAMP $CADDYFILE"
 ROLLBACK="$ROLLBACK && sudo systemctl daemon-reload && sudo systemctl restart $SERVICE"
@@ -218,4 +224,5 @@ ROLLBACK="$ROLLBACK && sudo systemctl daemon-reload && sudo systemctl restart $S
 say "Nifty live-order flag unchanged: $(printf '%s\n' "${DESK_ARGV[@]}" | grep -qx -- --allow-live-orders && echo 'ON (as before)' || echo 'off (as before)')"
 say "one desk: Nifty, Bank Nifty (simulator only, algo capital Rs $BN_CAPITAL) and $INDICES (simulator only)"
 say "to roll back later: $ROLLBACK"
+[ "$SPLIT" = 1 ] && say "server 2 is rolled back on its own, with the line it printed above; do server 2 first, then this one"
 say "SERVER DONE"

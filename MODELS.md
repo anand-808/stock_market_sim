@@ -1,6 +1,6 @@
 # Every model: its card, its weekly check and its drift mark
 
-The Models tab reads all of this from three data routes; no page uses them yet. **A mark changes no trade.**
+The Models tab reads all of this from three data routes. **A mark changes no trade.**
 
 ## Where it lives
 

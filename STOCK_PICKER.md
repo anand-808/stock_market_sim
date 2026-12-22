@@ -54,7 +54,7 @@ The desk keeps serving the rule. Beside it, the evening job `record stocks` (REC
 model trained in phase 2 (STOCK_MODELS.md) and logs the top 10 of both, each scored five sessions later. `/data/stock_picks`
 carries the learned ones under `learned`: `picks` with an option trade each, `so_far` for the running comparison, and a
 book of their own. `{"action": "trade", "symbol": ..., "ranking": "learned"}` opens one in the simulator, titled
-`Learned picker · SYMBOL · ...`. No page shows them yet; that comes with the redesign.
+`Learned picker · SYMBOL · ...`. The Option trades page shows both side by side.
 
 ## Not covered yet
 
