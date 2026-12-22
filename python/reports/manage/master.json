@@ -62,7 +62,7 @@
    },
    "review_change": {
     "name": "master: the change alone, replayed sold trades, 2 lots",
-    "reviewed": "2026-12-22 06:47",
+    "reviewed": "2026-12-22 06:58",
     "verdict": "fail",
     "counts": {
      "pass": 6,
@@ -259,7 +259,7 @@
    },
    "review_book": {
     "name": "master: the whole book, replayed sold trades, 2 lots",
-    "reviewed": "2026-12-22 06:47",
+    "reviewed": "2026-12-22 06:58",
     "verdict": "fail",
     "counts": {
      "pass": 4,
@@ -508,7 +508,7 @@
    },
    "review_change": {
     "name": "master: the change alone, Profile 5's book",
-    "reviewed": "2026-12-22 06:47",
+    "reviewed": "2026-12-22 06:58",
     "verdict": "fail",
     "counts": {
      "pass": 3,
@@ -705,7 +705,7 @@
    },
    "review_book": {
     "name": "master: the whole book, Profile 5's book",
-    "reviewed": "2026-12-22 06:47",
+    "reviewed": "2026-12-22 06:58",
     "verdict": "fail",
     "counts": {
      "pass": 4,
@@ -953,7 +953,7 @@
    },
    "review_change": {
     "name": "master: the change alone, Profiles 2 and 4's book",
-    "reviewed": "2026-12-22 06:47",
+    "reviewed": "2026-12-22 06:58",
     "verdict": "fail",
     "counts": {
      "pass": 3,
@@ -1150,7 +1150,7 @@
    },
    "review_book": {
     "name": "master: the whole book, Profiles 2 and 4's book",
-    "reviewed": "2026-12-22 06:47",
+    "reviewed": "2026-12-22 06:58",
     "verdict": "fail",
     "counts": {
      "pass": 3,
