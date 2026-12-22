@@ -2346,7 +2346,7 @@ impl AlgoAuto {
             &holidays,
             &self.cfg,
         )?;
-        // the books are done with this minute: the master manager writes down what it would do (watch only)
+        // the books are done with this minute: the trade manager writes down what it would do, and does it on Profile 6
         crate::master_watch::after_step(&live, now, m1, vx, &rows.1, clock.as_deref(), &holidays, state.shared_dir());
         if let Some(t) = profile_entries_text(&live, &out.opened) {
             Self::tell(state, &t, &format!("live-open-{}", out.opened.iter().map(|r| ri0(r, "id").to_string()).collect::<Vec<_>>().join("-")));

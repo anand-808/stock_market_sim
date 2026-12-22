@@ -1,6 +1,7 @@
-//! The master trade manager in watch-only mode: after each minute's step of the profile books, it looks at their open
-//! multi-day trades (once per finished five-minute bar) and writes down what it would do, in `master_watch.tsv` in the
-//! folder the desks share. It reads copies of the books' rows and has no way to change one.
+//! The master trade manager: after each minute's step of the profile books, it looks at their open multi-day trades
+//! (once per finished five-minute bar) and writes down what it would do, in `master_watch.tsv` in the folder the desks
+//! share. On Profile 6 what it says is then done ([`LiveSims::act`], the user's choice of 22 Dec 2026); each of those
+//! trades has a copy run by today's exits. Every other profile is only watched: it reads copies of their rows.
 //!
 //! Off unless `OPTIONDESK_MASTER_WATCH=1`, and Nifty only: the model was trained on Nifty's trades.
 //! The model, its limits and the file are in the `master` crate; python/reports/manage/README.md has the tests.
@@ -19,7 +20,7 @@ use parking_lot::Mutex;
 use serde_json::{json, Value};
 
 use crate::algo_auto::Row;
-use crate::algo_live::LiveSims;
+use crate::algo_live::{floor_of, manager_profile, profile_of, LiveSims, REAL};
 use crate::option_estimator::{OptionEstimator, TauClock, OVERNIGHT_SHARE};
 
 pub const MODEL_FILE: &str = "algo_models/master_manager.txt";
@@ -107,7 +108,6 @@ fn open_trade(r: &Row, clock: &dyn TauClock, holidays: &Holidays, now: i64) -> O
         left += if is_operating_day(d, holidays) { 1.0 } else { 0.0 };
         d += Duration::days(1);
     }
-    let armed = r.get("armed").and_then(Value::as_i64).unwrap_or(0) != 0;
     Some(Open {
         id: r.get("id")?.as_i64()?,
         book: text(r, "sim").to_string(),
@@ -122,7 +122,7 @@ fn open_trade(r: &Row, clock: &dyn TauClock, holidays: &Holidays, now: i64) -> O
         best: num(r, "mfe").unwrap_or(0.0),
         worst: num(r, "mae").unwrap_or(0.0),
         risk: num(r, "risk")?,
-        floor: if armed { 0.0 } else { num(r, "pnl_stop")? },
+        floor: Some(floor_of(r)).filter(|x| x.is_finite())?,
         goal: num(r, "pnl_target")?,
     })
 }
@@ -168,7 +168,7 @@ impl MasterWatch {
         }
         let Some(vx) = vx else { return Ok(0) };
         let open: Vec<Open> = live
-            .rows("status = 'open' AND kind = 'strategy'", &[])
+            .rows(&format!("status = 'open' AND kind = 'strategy' AND {REAL}"), &[])
             .map_err(bad)?
             .iter()
             .filter_map(|r| open_trade(r, clock, holidays, minute))
@@ -189,7 +189,11 @@ impl MasterWatch {
             break_ahead: !is_operating_day(today + Duration::days(1), holidays),
             overnight: OVERNIGHT_SHARE,
         };
-        Ok(self.watch.look(&seen, &open, &Estimator(&self.est))?.len())
+        let looks = self.watch.look(&seen, &open, &Estimator(&self.est))?;
+        for l in &looks {
+            live.act(l, now).map_err(bad)?;
+        }
+        Ok(looks.len())
     }
 }
 
@@ -259,7 +263,10 @@ pub fn view(shared: &Path) -> Value {
             }))
         })
         .collect();
-    let done = log.outcomes();
+    // where the manager acts, its own trades can't show what it changed: those books compare with their copies instead
+    let acting = wanted();
+    let mut done = log.outcomes();
+    done.retain(|o| !(acting && manager_profile(profile_of(&o.book))));
     let mut books: BTreeMap<&str, Vec<&Outcome>> = BTreeMap::new();
     for o in &done {
         books.entry(o.book.as_str()).or_default().push(o);
@@ -267,9 +274,9 @@ pub fn view(shared: &Path) -> Value {
     let mut recent: Vec<&Outcome> = done.iter().collect();
     recent.sort_by_key(|o| -o.minute);
     json!({
-        "mode": "watch only",
-        "watching": wanted(),
-        "changes_trades": false,
+        "mode": if acting { "acts on Profile 6, watches the others" } else { "watch only" },
+        "watching": acting,
+        "changes_trades": acting,
         "looks": log.looks.values().map(Vec::len).sum::<usize>(),
         "last_look": log.looks.values().filter_map(|l| l.last()).map(|l| l.minute).max().map(at),
         "last_look_ms": TOOK.load(Relaxed) as f64 / 1000.0,

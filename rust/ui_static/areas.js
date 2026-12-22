@@ -546,11 +546,15 @@
       ${cell("Foreign funds", isNum(net) ? `${n(Math.abs(net))} ${net < 0 ? "short" : "long"}` : "Not received", isNum(net) ? "index futures, net contracts" : "no file from the exchange")}</div>`;
   }
 
-  // ------------------------------------------------------------------ Algo: the trade manager, watching only
+  // ------------------------------------------------------------------ Algo: the trade manager
   const BRAIN = '<path d="M12 3a4 4 0 0 0-4 4v1a4 4 0 0 0-3 6.5A4 4 0 0 0 9 20h1V3.5M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1 3 6.5A4 4 0 0 1 15 20h-1V3.5"/>';
   let manager = null;
-  me.advice = function (id) {   // algo.js puts it under the open trade
-    const a = manager && (manager.open || []).find((x) => x.trade === id);
+  me.advice = function (r) {   // algo.js puts it under the open trade
+    const a = manager && (manager.open || []).find((x) => x.trade === r.id);
+    if (r.plain || r.manager) {   // Profile 6: the manager acts
+      const did = r.manager || [], last = did[did.length - 1];
+      return `<div class="advice">${ico(BRAIN)}<div><div class="eyebrow">Trade manager, in charge</div><b>${esc(last ? last.text : a ? a.says : "No look yet")}</b><div class="note">${last ? `Done at ${esc(String(last.at).slice(11))}.` : a ? `Seen at ${esc(String(a.at).slice(11))}.` : "It looks each half hour from 9:45."} It can close this trade, raise its stop or let it run.</div></div></div>`;
+    }
     if (!a) return "";
     return `<div class="advice">${ico(BRAIN)}<div><div class="eyebrow">Trade manager, watching only</div><b>${esc(a.says)}</b><div class="note">Seen at ${esc(String(a.at).slice(11))}. The book's own rules decide.</div></div></div>`;
   };
@@ -559,8 +563,8 @@
     const c = manager.closed || {}, box = byId("mm-card");
     const stat = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v ${cls(v)}">${sg(v, 1, "R")}</div></div>`;
     box.innerHTML = `<div class="h2">Would the trade manager have helped?</div>${c.trades ? `<div class="stat-row">${stat("As traded", c.today_r)}${stat("With advice", c.manager_r)}<div class="stat"><div class="k">Closed trades</div><div class="v">${n(c.trades)}</div></div></div>
-      <div class="note">1R is what a trade risks at its stop. Its advice was better on ${n(c.better)} and worse on ${n(c.worse)}. ${c.trades < 30 ? "That is too few to judge. " : ""}It changes no trade.</div>`
-      : empty("Nothing to compare yet", manager.failed ? esc(manager.failed) : "Each closed algo trade adds to this. It stays on watch for its first 4 to 6 weeks and changes no trade.")}`;
+      <div class="note">1R is what a trade risks at its stop. Its advice was better on ${n(c.better)} and worse on ${n(c.worse)}. ${c.trades < 30 ? "That is too few to judge. " : ""}Counted on every profile but Profile 6, where it acts.</div>`
+      : empty("Nothing to compare yet", manager.failed ? esc(manager.failed) : "Each closed algo trade adds to this. On Profile 6 it acts; on the others it only watches.")}`;
     if (window.deskAlgo) window.deskAlgo.redraw();
   }
 

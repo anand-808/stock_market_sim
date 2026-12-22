@@ -326,9 +326,10 @@
     "mode": "all",
     "bar": 0.25
    },
-   "chart_filter": true
+   "chart_filter": true,
+   "manager": true
   },
-  "summary": "Profile 4's trades with the chart model as a trade filter: it skips the trades it rates worst. The reviewer failed this filter; it runs by your choice of 21 Dec 2026, to watch it live.",
+  "summary": "The testing ground: Profile 4's trades, with two models on top. The chart model skips the trades it rates worst (your choice of 21 Dec 2026). On Nifty the trade manager looks after the multi-day trades: it can close early, raise the stop or let a winner run (your choice of 22 Dec 2026), and a copy of each trade keeps today's exits to compare. The reviewer failed both models.",
   "capital": 250000,
   "pieces": {
    "multiday": {
@@ -354,6 +355,11 @@
     "model": "the shared chart model (pretrained on 267 markets, heads fine-tuned on this index), 5 seeds averaged",
     "what": "directional trades: skipped when the predicted chance of the standard trade's stop is above the 2024 line (the run's 60% skip share); sold non-directional positions: skipped when the widest predicted 5-day move is above the 2024 line (30%); bought non-directional positions: no rule",
     "review": "failed on both books (trend: loses to random skips; short_vol: the deepest-fall bootstrap and the look-ahead check fail)"
+   },
+   "manager": {
+    "model": "the trade manager: LightGBM heads for a big loss, the stop within 30 minutes and the target",
+    "what": "Nifty multi-day trades only, looked at each half hour from 09:45 and at 15:20: close when the chance of a big loss is above 10% (8% before a night), let it run one risk past the target when the target is 90% likely, with a locked profit",
+    "review": "failed (2025 and 2026, estimated prices: Profile 5's multi-day trades lost Rs 23,013 with it against Rs 38,609 without)"
    }
   },
   "limits": {

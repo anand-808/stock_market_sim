@@ -165,7 +165,7 @@ const IX = () => window.IXL || "Nifty";
 const PN = {btst: "BTST", multiday: "Multi-day", intraday: "Intraday"};
 const STYLE = {intraday: "Intraday", btst: "Next-day hold", swing: "Multi-day hold", neutral: "Condor / butterfly", multiday: "Multi-day"};
 const EXIT = {stop: "Stop hit", target: "Target hit", trail: "Trailing stop", time: "Time exit", breakeven: "Stop at cost",
-  expiry: "Expiry day", premium_stop: "Premium stop", one_rupee: "Out at ₹1"};
+  expiry: "Expiry day", premium_stop: "Premium stop", one_rupee: "Out at ₹1", manager: "Closed by the trade manager", manager_night: "Closed by the trade manager before the night"};
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const fd = (d) => { if (!d) return "—"; const [, m, dd] = d.slice(0, 10).split("-"); return `${+dd} ${MON[+m - 1]}${d.length > 10 ? " " + d.slice(11, 16) : ""}`; };
 const SIM = new URLSearchParams(location.search).get("sim") || "p1";

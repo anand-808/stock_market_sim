@@ -118,6 +118,8 @@ pub fn reason_words(r: &str) -> String {
         "one_rupee" => "premium down to ₹1".into(),
         "trail" | "trailing" => "trailing stop".into(),
         "manual" | "by hand" => "closed by hand".into(),
+        "manager" => "closed by the trade manager".into(),
+        "manager_night" => "closed by the trade manager before the night".into(),
         "" => "no reason given".into(),
         other => other.replace('_', " "),
     };

@@ -492,7 +492,7 @@ pub fn trades(d: &Desk, c: &Connection) -> Res<Tally> {
     let last = next_id(c, d, "trade_r")?;
     let mut st = d
         .conn
-        .prepare("SELECT id, sim, piece, style, side, name, signal, entry_ts, pred, lots, spot_in, vix_in FROM live_trades WHERE id > ? ORDER BY id")
+        .prepare("SELECT id, sim, piece, style, side, name, signal, entry_ts, pred, lots, spot_in, vix_in FROM live_trades WHERE id > ? AND sim NOT LIKE '%~plain' ORDER BY id")
         .map_err(text)?;
     let mut rows = st.query([last]).map_err(text)?;
     while let Some(r) = rows.next().map_err(text)? {

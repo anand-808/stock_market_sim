@@ -49,19 +49,31 @@ each half hour: a loss past 2R, the stop within 30 minutes, the target. Every ye
 * In use: close at a chance of a big loss over 10%, close for the night over 8%, let it run when the target is over 90%
   likely. Tightening the stop early and taking a nearer target lost money to 2024, so both are off.
 
-## Watch-only mode (`rust/crates/master`)
+## On the desk: it acts on Profile 6 and watches the others (`rust/crates/master`)
+
+Since 22 Dec 2026 (Anand's choice: Profile 6 is the testing ground) its advice is carried out on Profile 6's Nifty
+multi-day trades (`LiveSims::act`, books `p6` and `p6v2`), while Profiles 1 to 5 are only watched:
+
+* A close is asked for and filled at the next check (at most a minute later), at that moment's prices, with the reason
+  `manager` or `manager_night`. A request that found no price on its own day is dropped.
+* A stop only moves up. A target only moves away together with a stop that locks a profit. Both limits are checked again on
+  the row when the advice is carried out.
+* Each managed trade gets a copy at its entry (`live_trades.sim` = `p6~plain`, `twin` = the trade's id) that keeps today's
+  exits. The copy has no fills, no messages and no place in a book; the Algo page shows its result beside the trade, and the
+  book's totals for the pairs that are over both ways.
+
 
 After the profile books finish a minute's step, `opening::master_watch` looks at their open multi-day trades once per
-five-minute bar and appends the manager's advice to `master_watch.tsv` in the desks' shared folder. It reads copies and has
-no way to change a trade. When a trade closes, its result is written too, and `Log::outcomes` works out what the advice
+five-minute bar and appends the manager's advice to `master_watch.tsv` in the desks' shared folder. It reads copies and changes
+no trade of Profiles 1 to 5. When a trade closes, its result is written too, and `Log::outcomes` works out what the advice
 would have made of it on the live P and L.
 
 * **Switch:** `OPTIONDESK_MASTER_WATCH=1`, Nifty's desk only; without it nothing runs. `deploy/server_side.sh` sets it for the
   Nifty service, so the combined deploy starts the watch. To stop it, delete `70-master-watch.conf` and restart.
 * **Data route:** `GET /data/master_manager`: its last word on every open trade, and today's exits against the manager's for
-  the closed ones, by book. No screen yet.
-* **Checked:** the same day run through the desk's minute step with the switch off and on leaves every table of the books the
-  same (`app/tests/test_master_watch.rs`); the Rust model answers like the Python one on 40 recorded cases.
+  the closed ones, by book, Profile 6 left out (its copies answer that).
+* **Checked:** the same day run through the desk's minute step with the switch off and on leaves every trade of Profiles 1 to 5 the
+  same (`app/tests/test_master_watch.rs`, `test_algo_live.rs`); the Rust model answers like the Python one on 40 recorded cases.
 * **Cost, measured with the desk's own estimator and history** (12 open trades, one day): 0.9 MB of memory, 0.35 s of CPU,
   6 ms for the longest look, 60 KB of log, so about 2 MB in six weeks. It runs where the Nifty desk runs (server 1).
 

@@ -28,6 +28,7 @@ dependencies = [
  "indexmap",
  "libc",
  "log",
+ "master",
  "misc",
  "once_cell",
  "opening",

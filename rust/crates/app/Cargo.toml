@@ -16,6 +16,7 @@ misc = { path = "../misc" }
 strat = { path = "../strat" }
 feeds = { path = "../feeds" }
 opening = { path = "../opening" }
+master = { path = "../master" }
 sim = { path = "../sim" }
 decide = { path = "../decide" }
 rank = { path = "../rank" }

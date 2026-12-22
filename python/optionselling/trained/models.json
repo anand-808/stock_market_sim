@@ -546,9 +546,9 @@
    "name": "Master trade manager",
    "group": "Trades",
    "indices": ["NIFTY"],
-   "mark": "Watching only",
+   "mark": "Acts on Profile 6",
    "question": "Should this open trade be closed, held or left to run?",
-   "plain": "It looks at every open algo trade through the day and writes down what it would do. It changes no trade: the books' own rules decide.",
+   "plain": "It looks at every open Nifty multi-day trade through the day. On Profile 6 it acts: it can close early, raise the stop or let a winner run. On the other profiles it only writes down what it would do.",
    "architecture": "Boosted decision trees with three chances: a loss past twice the risk, the stop in the next half hour, and the target",
    "inputs": "34 numbers: the trade's result so far, its stop and target, time left, and how the index and India VIX are moving",
    "built": [
@@ -558,10 +558,10 @@
     {"part": "Data", "text": "189,374 half-hourly looks at replayed sold option trades on Nifty since 2019, on estimated option prices. World model: daily bars of 264 markets, 1.3 million days. How many of those rows each fit used is not recorded."},
     {"part": "Unseen test", "text": "Walk-forward by year, 2020 to 2026. AUC in 2025 and 2026: big loss 0.56 and 0.58, stop 0.93 and 0.92, target 0.74 and 0.71. The strategy reviewer failed it."},
     {"part": "Settings", "text": "Learning rate 0.05 (stop 0.06), 70% of rows, L2 5, 32 bins, no early stopping. Settings and lines were chosen on 2020 to 2024."},
-    {"part": "Score to trade", "text": "Close when the chance of a big loss is over 10%, or over 8% before a night. Let it run with a locked-in stop when the target is over 90% likely. It only writes this down and changes no trade."},
+    {"part": "Score to trade", "text": "Close when the chance of a big loss is over 10%, or over 8% before a night. Let it run with a locked-in stop when the target is over 90% likely. It does this on Profile 6 and only writes it down on the others."},
     {"part": "Live", "text": "Plain text file master_manager.txt (377 KB), read by Rust with no extra library. It looks at Nifty's open multi-day trades once every five-minute bar. Speed is not recorded."}
    ],
-   "used_in": ["Algo: advice under open trades"],
+   "used_in": ["Algo: Profile 6's multi-day trades, advice on the others"],
    "training": {
     "none": "189,374 looks at replayed trades of the desk's own books, since 2019",
     "how": "Tested on the trades of 2025 and 2026, on estimated option prices",

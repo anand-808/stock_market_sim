@@ -1,6 +1,6 @@
-//! The master manager in watch-only mode through the desk's own minute step (opening::master_watch): the same day is run
-//! twice, with the switch off and on. Every table of the desk's database must come out the same; only its own file and
-//! GET /data/master_manager differ.
+//! The trade manager through the desk's own minute step (opening::master_watch): the same day is run twice, with the
+//! switch off and on. Every trade of Profiles 1 to 5 must come out the same: only its own file and
+//! GET /data/master_manager differ. What it does on Profile 6 is in test_algo_live.rs.
 
 mod common;
 
@@ -117,13 +117,13 @@ fn the_books_trade_the_same_with_the_manager_watching() {
 
     std::env::set_var(SWITCH, "1");
     let (d, watched) = run_day(&on);
-    std::env::remove_var(SWITCH);
     assert_eq!(plain, watched);
     let closed = watched.iter().filter(|r| r.starts_with("live_trades|") && r.contains("closed")).count();
     assert!(closed >= 2, "the day holds a stop and a target: {closed}");
 
     let v = get(&d, "/data/master_manager");
-    assert_eq!(v["changes_trades"], false);
+    std::env::remove_var(SWITCH);
+    assert_eq!((v["changes_trades"].as_bool(), v["mode"].as_str()), (Some(true), Some("acts on Profile 6, watches the others")));
     assert!(v["looks"].as_u64().unwrap() > 100, "{v}");
     assert_eq!(v["open"].as_array().unwrap().len(), 1, "{v}");
     assert_eq!(v["closed"]["trades"], 2, "{v}");

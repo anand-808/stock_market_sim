@@ -1016,3 +1016,158 @@ fn test_master_manager_leaves_out_what_it_was_not_trained_on() {
     assert!(!opening::master_watch::wanted());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// ---- the trade manager acting on Profile 6 -----------------------------------------------------------------------
+
+/// The strangle of `open_strangle` in Profile 6's book, with the copy that keeps today's exits: (trade, copy).
+fn managed_strangle(mk: &Market, sims: &LiveSims) -> (i64, i64) {
+    let id = open_strangle(mk, sims)["id"].as_i64().unwrap();
+    let c = sims.conn.lock();
+    c.execute("UPDATE live_trades SET sim = 'p6' WHERE id = ?", [id]).unwrap();
+    c.execute(
+        "INSERT INTO live_trades (sim, twin, piece, style, kind, side, name, signal, legs, lots, entry_ts, spot_in, risk, margin, pred, \
+         target_r, trail, expiry, last_ts, checked_ts, mark, status, best, atr, mfe, mae, vix_in, pnl_target, pnl_stop, costs_in) \
+         SELECT 'p6~plain', id, piece, style, kind, side, name, signal, legs, lots, entry_ts, spot_in, risk, margin, pred, target_r, \
+         trail, expiry, last_ts, checked_ts, mark, status, best, atr, mfe, mae, vix_in, pnl_target, pnl_stop, costs_in FROM live_trades WHERE id = ?",
+        [id],
+    )
+    .unwrap();
+    (id, c.last_insert_rowid())
+}
+
+fn look_at(trade: i64, act: master::Act) -> master::watch::Look {
+    master::watch::Look { trade, book: "p6".into(), minute: 0, pnl: 1700.0, floor: -1625.0, goal: 3250.0, risk: 1625.0, chances: [0.2, 0.1, 0.5], act }
+}
+
+fn one(sims: &LiveSims, id: i64) -> serde_json::Map<String, Value> {
+    sims.rows("id = ?", &[json!(id)]).unwrap().remove(0)
+}
+
+#[test]
+fn test_the_manager_moves_profile_6s_levels_and_never_widens_a_stop() {
+    use master::Act;
+    let mk = &*MARKET;
+    let mut sims = new_sims();
+    let (id, copy) = managed_strangle(mk, &sims);
+    let now = localize_naive(day().and_time(t(11, 0)), &Settings::default());
+    let levels = |s: &LiveSims, id: i64| (one(s, id)["pnl_stop"].as_f64().unwrap(), one(s, id)["pnl_target"].as_f64().unwrap());
+    // the desk has the manager off: nothing is done
+    assert!(!sims.act(&look_at(id, Act::Stop(0.0)), &now).unwrap());
+    sims.manager = true;
+    // another profile's trade is only watched
+    let mut other = look_at(id, Act::Stop(0.0));
+    other.book = "p4".into();
+    assert!(!sims.act(&other, &now).unwrap());
+    assert!(!sims.act(&look_at(copy, Act::Exit), &now).unwrap(), "a copy is never managed");
+    assert_eq!(levels(&sims, id), (-1625.0, 3250.0));
+
+    assert!(sims.act(&look_at(id, Act::Stop(-812.0)), &now).unwrap());
+    assert_eq!(levels(&sims, id), (-812.0, 3250.0));
+    assert!(!sims.act(&look_at(id, Act::Stop(-1000.0)), &now).unwrap(), "a stop never moves down");
+    assert!(!sims.act(&look_at(id, Act::Target(5000.0)), &now).unwrap(), "a target never moves away on its own");
+    // let it run: the target one risk further, the stop at a locked profit
+    assert!(sims.act(&look_at(id, Act::Run(2000.0)), &now).unwrap());
+    assert_eq!(levels(&sims, id), (2000.0, 4875.0));
+    assert_eq!(levels(&sims, copy), (-1625.0, 3250.0), "the copy keeps today's levels");
+
+    // premiums fall: the copy takes today's target (3,250), the managed trade runs on, then leaves at its locked stop
+    let closed = |s: &LiveSims| check_at(mk, s, day().and_time(t(11, 1)), 8.0, 9.0, false);
+    assert!(closed(&sims).is_none(), "a copy's exit is not reported as a trade");
+    assert_eq!((one(&sims, copy)["status"].as_str(), one(&sims, copy)["reason"].as_str()), (Some("closed"), Some("target")));
+    assert_eq!(one(&sims, id)["status"], "open");
+    let got = check_at(mk, &sims, day().and_time(t(11, 2)), 18.0, 20.0, false).expect("closed at the locked stop");
+    assert_eq!((got["id"].as_i64(), got["reason"].as_str()), (Some(id), Some("stop")));
+    assert!(got["net"].as_f64().unwrap() > 1500.0);
+
+    // the page: no book lists the copy, the card says how the trade would have gone without the manager
+    let v = sims.view(day()).unwrap();
+    let books = v["sims"].as_array().unwrap();
+    assert!(books.iter().all(|b| !b["id"].as_str().unwrap().contains('~')));
+    let p6 = books.iter().find(|b| b["id"] == "p6").unwrap();
+    assert_eq!((p6["trades"].as_i64(), p6["closed"].as_array().unwrap().len()), (Some(1), 1));
+    assert_eq!((p6["closed"][0]["plain"]["reason"].as_str(), p6["closed"][0]["manager"].as_array().unwrap().len()), (Some("target"), 2));
+    assert_eq!((p6["manager"]["trades"].as_i64(), p6["manager"]["changed"].as_i64()), (Some(1), Some(1)));
+    assert!(p6["manager"]["without"].as_f64().unwrap() > p6["manager"]["with"].as_f64().unwrap());
+    let rep = sims.report("p6", &serde_json::Map::new(), day()).unwrap();
+    assert_eq!((rep["trades"].as_array().unwrap().len(), rep["trades"][0]["plain"]["status"].as_str()), (1, Some("closed")));
+    // a copy has no orders
+    let n: i64 = sims.conn.lock().query_row("SELECT COUNT(*) FROM fills WHERE book LIKE '%~plain'", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn test_the_managers_close_is_filled_at_the_next_check_of_the_same_day() {
+    use master::Act;
+    let mk = &*MARKET;
+    let mut sims = new_sims();
+    sims.manager = true;
+    let (id, copy) = managed_strangle(mk, &sims);
+    let now = |d: NaiveDate, h, m| localize_naive(d.and_time(t(h, m)), &Settings::default());
+    assert!(sims.act(&look_at(id, Act::Exit), &now(day(), 11, 0)).unwrap());
+    assert_eq!(one(&sims, id)["status"], "open", "it closes at the next check, at that moment's prices");
+    let got = check_at(mk, &sims, day().and_time(t(11, 1)), 30.0, 31.0, false).expect("closed");
+    assert_eq!((got["id"].as_i64(), got["reason"].as_str()), (Some(id), Some("manager")));
+    assert!(one(&sims, id)["why_out"].as_str().unwrap().contains("The trade manager closed it at a P and L of Rs 455"), "{}", one(&sims, id)["why_out"]);
+    assert_eq!(one(&sims, copy)["status"], "open");
+
+    // before a night, through the minute step; a request from an earlier day is dropped
+    let mut sims = new_sims();
+    sims.manager = true;
+    let (id, copy) = managed_strangle(mk, &sims);
+    sims.conn.lock().execute("UPDATE live_trades SET status = 'closed' WHERE id = ?", [copy]).unwrap();
+    assert!(sims.act(&look_at(id, Act::ExitForTheNight), &now(day() - Duration::days(3), 15, 20)).unwrap());
+    assert!(check_at(mk, &sims, day().and_time(t(9, 20)), 30.0, 31.0, true).is_none(), "Friday's request does not close Monday's open");
+    assert!(sims.act(&look_at(id, Act::ExitForTheNight), &now(day(), 15, 20)).unwrap());
+    let got = check_at(mk, &sims, day().and_time(t(15, 21)), 30.0, 31.0, true).expect("closed before the night");
+    assert_eq!(got["reason"], "manager_night");
+    assert_eq!(dcore::tgfmt::reason_words("manager_night"), "Closed by the trade manager before the night");
+}
+
+#[test]
+fn test_the_managers_locked_stop_stays_above_cost_after_a_close_at_one_and_a_half_r() {
+    let mk = &*MARKET;
+    let sims = new_sims();
+    let (id, copy) = managed_strangle(mk, &sims);
+    sims.conn.lock().execute("UPDATE live_trades SET status = 'closed' WHERE id = ?", [copy]).unwrap();
+    // armed at +1.5R with the manager's stop at a profit of 1,000: it leaves there, not at cost
+    sims.conn.lock().execute("UPDATE live_trades SET armed = 1, moved = 1, pnl_stop = 1000 WHERE id = ?", [id]).unwrap();
+    let got = check_at(mk, &sims, day().and_time(t(11, 1)), 26.0, 27.0, true).expect("closed");
+    assert_eq!(got["reason"], "stop");
+    assert!(one(&sims, id)["why_out"].as_str().unwrap().contains("where the trade manager had moved it"));
+}
+
+#[test]
+fn test_profiles_1_to_5_trade_the_same_with_the_manager_on_profile_6() {
+    let mk = &*MARKET;
+    let run = |manager: bool| {
+        let mut sims = new_sims();
+        sims.manager = manager;
+        for now in [day().and_time(t(9, 21)), day().and_time(t(11, 1)), day().and_time(t(13, 1)), day().and_time(t(15, 21)), day().and_time(t(15, 28))] {
+            step(mk, &mut sims, now);
+        }
+        let rows = sims.rows("1=1", &[]).unwrap();
+        let of = |keep: fn(&str) -> bool| -> Vec<String> {
+            rows.iter()
+                .filter(|r| keep(r["sim"].as_str().unwrap()))
+                .map(|r| {
+                    let mut r = r.clone();
+                    r.remove("id");
+                    Value::Object(r).to_string()
+                })
+                .collect()
+        };
+        let copies: Vec<_> = rows.iter().filter(|r| r["sim"].as_str().unwrap().ends_with(al::TWIN)).cloned().collect();
+        let multi: Vec<_> = rows.iter().filter(|r| r["kind"] == "strategy" && matches!(r["sim"].as_str(), Some("p6" | "p6v2"))).cloned().collect();
+        (of(|s| !s.starts_with("p6")), of(|s| s.starts_with("p6") && !s.ends_with('n')), copies, multi)
+    };
+    let (off, on) = (run(false), run(true));
+    assert!(!off.0.is_empty());
+    assert_eq!(off.0, on.0, "Profiles 1 to 5");
+    assert_eq!(off.1, on.1, "Profile 6 opens the same trades");
+    assert!(off.2.is_empty());
+    assert_eq!(on.2.len(), on.3.len(), "one copy for each multi-day trade of Profile 6");
+    for (c, m) in on.2.iter().zip(&on.3) {
+        assert_eq!((&c["twin"], &c["legs"], &c["pnl_stop"], &c["pnl_target"]), (&m["id"], &m["legs"], &m["pnl_stop"], &m["pnl_target"]));
+    }
+    eprintln!("Profile 6 multi-day trades with a copy: {}", on.3.len());
+}

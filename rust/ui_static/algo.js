@@ -37,7 +37,9 @@
   };
   const PIECE = { intraday: "Intraday", btst: "BTST", multiday: "Multi-day" };
   const EXIT = { stop: "Stop hit", target: "Target hit", trail: "Trailing stop", time: "Time exit", breakeven: "Stop at cost",
-    expiry: "Expiry day", premium_stop: "Premium stop", one_rupee: "Out at ₹1" };
+    expiry: "Expiry day", premium_stop: "Premium stop", one_rupee: "Out at ₹1", manager: "Closed by the trade manager", manager_night: "Closed by the trade manager before the night" };
+  // a managed trade (Profile 6) has a copy run by today's exits
+  const plain = (r) => (!r.plain ? "" : `<div class="note">Without the trade manager: <b class="${cls(r.plain.net)}">${signed(r.plain.net)}</b>${r.plain.status === "closed" ? "" : ", still open"}</div>`);
   const ix = () => window.IXL || "Nifty";
 
   async function call(method, body) {
@@ -131,7 +133,7 @@
         <div class="note">${esc(PIECE[r.piece] || r.piece || "")} · ${num(r.lots)} lot${r.lots === 1 ? "" : "s"}</div></div>
       <div class="apos-pnl ${cls(r.mark)}">${signed(r.mark)}</div></div>
       ${lv.bar}${lv.line ? `<div class="apos-dist">${lv.line}</div>` : ""}
-      ${window.deskAreas ? window.deskAreas.advice(r.id) : ""}
+      ${window.deskAreas ? window.deskAreas.advice(r) : ""}${plain(r)}
       <div class="apos-when">Exits by itself · closes by ${esc(when(r.last_ts))}</div>
       <details class="apos-more"><summary>Details</summary>
         <div class="apos-legs">${(r.legs || []).map((g) => legRow(g, undefined, g.now, true)).join("")}</div>
@@ -152,7 +154,7 @@
 
   function closedRow(r) {
     const sub = [PIECE[r.piece] || r.piece, `${when(r.entry_ts)} → ${when(r.exit_ts)}`, EXIT[r.reason] || r.reason].filter(Boolean).map(esc).join(" · ");
-    return `<div class="aclosed-row"><div class="aclosed-main"><b>${esc(r.name)}</b> ${dir(r.side)}<div class="note">${sub}</div></div>
+    return `<div class="aclosed-row"><div class="aclosed-main"><b>${esc(r.name)}</b> ${dir(r.side)}<div class="note">${sub}</div>${plain(r)}</div>
       <div class="aclosed-net"><b class="${cls(r.net)}">${signed(r.net)}</b><div class="note">${has(r.r) ? num(r.r, 2) + "R" : ""}</div></div></div>`;
   }
 
@@ -200,6 +202,7 @@
       stat("Total, closed", signed(x.net), cls(x.net)),
       stat("Won", pct(x.won)),
       stat("Worst fall", signed(x.dd), cls(x.dd)),
+      ...(x.manager && x.manager.trades ? [stat("Managed trades", signed(x.manager.with), cls(x.manager.with)), stat("Same trades, no manager", signed(x.manager.without), cls(x.manager.without))] : []),
     ].join("");
 
     byId("ab-open-n").textContent = openNow.length ? `· ${openNow.length}` : "";

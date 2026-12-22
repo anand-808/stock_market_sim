@@ -101,10 +101,17 @@ pub fn close_step() -> NaiveTime {
 /// the multi-day slots inside the day
 pub const MD_SLOTS: [(&str, &str); 3] = [("0920", "09:20"), ("1100", "11:00"), ("1300", "13:00")];
 
-pub const REPORT_COLUMNS: [(&str, &str); 8] = [
+pub const REPORT_COLUMNS: [(&str, &str); 10] = [
     ("mfe", "REAL"), ("mae", "REAL"), ("why_in", "TEXT"), ("why_out", "TEXT"), ("choices", "INTEGER"),
     ("vix_in", "REAL"), ("gross_at_best", "REAL"), ("advice", "TEXT"),
+    // Profile 6 only: what the trade manager did (JSON), and on a copy run by today's exits the id of the real trade
+    ("manager", "TEXT"), ("twin", "INTEGER"),
 ];
+
+/// A copy of a managed trade belongs to its book's id with this ending: no book lists it.
+pub const TWIN: &str = "~plain";
+/// The rows that are trades of a book, not copies.
+pub const REAL: &str = "sim NOT LIKE '%~plain'";
 
 pub const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS live_trades (
@@ -310,6 +317,17 @@ pub fn has_chart_filter(s: &Sim) -> bool {
     chart_filter_profile(s.profile)
 }
 
+/// Whether the trade manager acts on this profile's multi-day trades (Profile 6, the user's choice of 22 Dec 2026). On
+/// every other profile it only writes down what it would do.
+pub fn manager_profile(n: i64) -> bool {
+    PROFILES.get(&n).and_then(|p| p.get("live")).and_then(|l| l.get("manager")).map(truthy).unwrap_or(false)
+}
+
+/// The profile of a book id ("p6v2": 6).
+pub fn profile_of(sim: &str) -> i64 {
+    sim.trim_start_matches('p').chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)
+}
+
 /// A chart-filter profile runs only where the index has a chart model (Nifty and Bank Nifty), and never in the
 /// recorded Python sessions the golden tests replay.
 fn profile_runs_here(n: i64) -> bool {
@@ -490,6 +508,9 @@ pub fn rules_text(s: &Sim) -> String {
             .map(|m| format!(" (stop chance above {:.0}%, or a widest 5-day move above {:.2} sigma)", m.thr_trend * 100.0, m.thr_short_vol))
             .unwrap_or_default();
         parts.push(format!("the chart model skips the trades it rates worst{lines}; the reviewer failed this filter, kept on by your choice"));
+    }
+    if manager_profile(s.profile) && s.pieces.contains_key("multiday") && dcore::underlyings::active().is_nifty() {
+        parts.push("the trade manager can close a multi-day trade early, raise its stop or let it run past its target; a copy of each trade keeps today's exits to compare; the reviewer failed the manager, tested here by your choice".into());
     }
     parts.join("; ")
 }
@@ -1713,6 +1734,60 @@ fn rt(r: &Row, k: &str) -> bool {
     r.get(k).map(truthy).unwrap_or(false)
 }
 
+/// A copy of a managed trade, run by today's exits to compare.
+fn is_twin(r: &Row) -> bool {
+    rs(r, "sim").ends_with(TWIN)
+}
+
+/// The P and L a multi-day trade is closed at or under: its stop, or its cost once it has closed at +1.5R. The trade
+/// manager can put a stop above cost.
+pub(crate) fn floor_of(r: &Row) -> f64 {
+    let stop = rf(r, "pnl_stop").unwrap_or(f64::NAN);
+    if !rt(r, "armed") {
+        stop
+    } else if stop > 0.0 {
+        stop
+    } else {
+        0.0
+    }
+}
+
+/// Whether the trade manager has moved this trade's stop.
+fn floor_words(r: &Row, floor: f64) -> String {
+    if rt(r, "moved") && floor != 0.0 {
+        format!("stop of Rs {}, where the trade manager had moved it", fmt(floor, ",.0f"))
+    } else if rt(r, "armed") {
+        "stop at cost (moved there after a close at +1.5R)".to_string()
+    } else {
+        format!("stop of Rs {}", fmt(floor, ",.0f"))
+    }
+}
+
+fn leave_words(r: &Row, reason: &str, v: f64) -> String {
+    let said = managed(r).and_then(|m| Some(m["acts"].as_array()?.last()?["text"].as_str()?.to_string())).unwrap_or_default();
+    format!(
+        "The trade manager closed it{} at a P and L of Rs {}. It said: {said}",
+        if reason == "manager_night" { " before the night" } else { "" },
+        fmt(v, ",.0f")
+    )
+}
+
+/// The trade manager's record on a row: {"acts": [{"at", "text"}], "leave": {"reason", "ts"}}.
+fn managed(r: &Row) -> Option<Value> {
+    serde_json::from_str::<Value>(rs(r, "manager")).ok().filter(Value::is_object)
+}
+
+/// The manager asked to close this trade today: the reason to book. A request the desk could not fill on its own day
+/// (no prices until the close) is dropped.
+fn leave_of(r: &Row, today: NaiveDate) -> Option<&'static str> {
+    let m = managed(r)?;
+    let l = m.get("leave")?;
+    if ist(l.get("ts")?.as_i64()?).date() != today {
+        return None;
+    }
+    Some(if l.get("reason")?.as_str()? == "manager_night" { "manager_night" } else { "manager" })
+}
+
 /// Naive India time of an epoch, whatever the computer's own time zone.
 pub fn ist(epoch: i64) -> NaiveDateTime {
     from_minutes(0) + Duration::seconds(epoch + IST)
@@ -1749,6 +1824,8 @@ pub struct LiveSims {
     chart_pred: Mutex<Option<(String, Option<(Vec<f64>, NaiveDate)>)>>,
     /// a chart model to use instead of the index's own (tests)
     pub chart_model: Option<Arc<crate::chart_live::ChartModel>>,
+    /// the trade manager acts on the profiles that have it (Nifty, when the desk switched the manager on)
+    pub manager: bool,
 }
 
 impl LiveSims {
@@ -1779,6 +1856,7 @@ impl LiveSims {
             shared_dir: None,
             chart_pred: Mutex::new(None),
             chart_model: None,
+            manager: crate::master_watch::wanted(),
         })
     }
 
@@ -1949,7 +2027,7 @@ impl LiveSims {
         self.ensure_models();
         let mut out = LiveStepOut::default();
         for pos in self.rows("status = 'open'", &[])? {
-            if let Some(got) = self.manage(&pos, ctx)? {
+            if let Some(got) = self.manage(&pos, ctx)?.filter(|r| !is_twin(r)) {
                 out.closed.push(got);
             }
         }
@@ -2572,18 +2650,64 @@ impl LiveSims {
             put("pnl_stop", fnum(-v.risk * lf));
             put("costs_in", fnum(v.costs * lf));
         }
-        let cols: Vec<&str> = row.keys().map(|k| k.as_str()).collect();
-        let sql = format!("INSERT INTO live_trades ({}) VALUES ({})", cols.join(", "), vec!["?"; cols.len()].join(", "));
-        let params: Vec<rusqlite::types::Value> = row.values().map(json_sql).collect();
-        let id = {
-            let conn = self.conn.lock();
-            conn.execute(&sql, rusqlite::params_from_iter(params))?;
-            conn.last_insert_rowid()
-        };
+        let id = self.insert(&row)?;
+        if kind == "strategy" && self.manager && manager_profile(s.profile) {
+            let mut twin = row.clone();
+            twin.insert("sim".into(), json!(format!("{}{TWIN}", s.id)));
+            twin.insert("twin".into(), json!(id));
+            self.insert(&twin)?;
+        }
         row.insert("id".into(), json!(id));
         let stored: Vec<Map<String, Value>> = v.legs.iter().filter_map(|g| g.stored(lots).as_object().cloned()).collect();
         self.record_fills(&s.id, id, "entry", c.piece, &stored, "mid0", "in", false, ctx);
         Ok(row)
+    }
+
+    fn insert(&self, row: &Row) -> PyResult<i64> {
+        let cols: Vec<&str> = row.keys().map(|k| k.as_str()).collect();
+        let sql = format!("INSERT INTO live_trades ({}) VALUES ({})", cols.join(", "), vec!["?"; cols.len()].join(", "));
+        let params: Vec<rusqlite::types::Value> = row.values().map(json_sql).collect();
+        let conn = self.conn.lock();
+        conn.execute(&sql, rusqlite::params_from_iter(params))?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    /// Carries out what the trade manager decided at a look, on a multi-day trade of a profile that has it. A close is
+    /// asked for and filled by the next exit check, at the prices of that moment. A stop only moves up, a target only
+    /// moves away when a profit is locked. Returns whether anything changed.
+    pub fn act(&self, look: &master::watch::Look, now: &Dt) -> PyResult<bool> {
+        use master::Act;
+        if !self.manager || look.act == Act::Hold || !manager_profile(profile_of(&look.book)) {
+            return Ok(false);
+        }
+        let rows = self.rows(&format!("id = ? AND status = 'open' AND kind = 'strategy' AND {REAL}"), &[json!(look.trade)])?;
+        let Some(r) = rows.first() else { return Ok(false) };
+        let (floor, goal, risk) = (floor_of(r), rf(r, "pnl_target").unwrap_or(f64::NAN), rf(r, "risk").unwrap_or(f64::NAN));
+        // the row may have moved since the look was taken: the limits are checked against it again
+        let act = master::allowed(look.act, floor, goal);
+        let mut m = managed(r).unwrap_or_else(|| json!({"acts": []}));
+        let mut upd: Vec<(&str, Value)> = vec![];
+        match act {
+            Act::Hold => return Ok(false),
+            Act::Exit | Act::ExitForTheNight => {
+                m["leave"] = json!({"reason": if act == Act::Exit { "manager" } else { "manager_night" }, "ts": now.timestamp()});
+            }
+            Act::Stop(x) => upd.extend([("pnl_stop", fnum(x)), ("moved", json!(1))]),
+            Act::Target(x) => upd.push(("pnl_target", fnum(x))),
+            Act::Run(x) if risk > 0.0 => upd.extend([("pnl_stop", fnum(x)), ("moved", json!(1)), ("pnl_target", fnum(goal + risk))]),
+            Act::Run(_) => return Ok(false),
+        }
+        let text = master::Advice { act, chances: look.chances }.text();
+        if let Some(a) = m["acts"].as_array_mut() {
+            a.push(json!({"at": now.format("%Y-%m-%d %H:%M").to_string(), "text": text, "pnl": look.pnl.round()}));
+        }
+        upd.push(("manager", json!(m.to_string())));
+        self.update(&r["id"], &upd)?;
+        self.conn.lock().execute(
+            "INSERT INTO live_decisions (ts, sim, piece, text) VALUES (?, ?, ?, ?)",
+            rusqlite::params![now.timestamp(), look.book, "manager", format!("trade manager, trade {}: {text}", look.trade)],
+        )?;
+        Ok(true)
     }
 
     /// Fill tracking (`dcore::fills`): one record per leg, the price the decision used (`expected_key`) against the
@@ -2602,6 +2726,9 @@ impl LiveSims {
         stop: bool,
         ctx: &Ctx,
     ) {
+        if book.ends_with(TWIN) {
+            return; // a copy of a trade has no orders of its own
+        }
         let underlying = dcore::underlyings::active().key.to_string();
         let mut fills = Vec::with_capacity(legs.len());
         for g in legs {
@@ -2809,14 +2936,10 @@ impl LiveSims {
         } else if kind == "strategy" {
             if let Some(v) = v {
                 let armed = rt(pos, "armed");
-                let floor = if armed { 0.0 } else { rf(pos, "pnl_stop").unwrap_or(f64::NAN) };
+                let floor = floor_of(pos);
                 if v <= floor {
-                    reason = Some(if armed { "breakeven" } else { "stop" });
-                    why = format!(
-                        "The position's P and L at the mid, Rs {}, fell to its {}.",
-                        fmt0(v),
-                        if armed { "stop at cost (moved there after a close at +1.5R)".to_string() } else { format!("stop of Rs {}", fmt0(floor)) }
-                    );
+                    reason = Some(if armed && floor == 0.0 { "breakeven" } else { "stop" });
+                    why = format!("The position's P and L at the mid, Rs {}, fell to its {}.", fmt0(v), floor_words(pos, floor));
                 } else if !python_rules() && v >= rf(pos, "pnl_target").unwrap_or(f64::NAN) {
                     reason = Some("target");
                     why = format!(
@@ -2824,6 +2947,9 @@ impl LiveSims {
                         fmt0(v),
                         fmt0(rf(pos, "pnl_target").unwrap_or(f64::NAN))
                     );
+                } else if let Some(l) = leave_of(pos, ctx.today) {
+                    reason = Some(l);
+                    why = leave_words(pos, l, v);
                 } else if ctx.now.time() >= close_step() && ri(pos, "entry_ts").unwrap_or(0) < ctx.at(ctx.today, close_step()) {
                     let expiry = dcore::clock::parse_date(rs(pos, "expiry")).ok_or_else(|| PyErr::value(format!("Invalid isoformat string: {}", py_repr_str(rs(pos, "expiry")))))?;
                     let pt = rf(pos, "pnl_target").unwrap_or(f64::NAN);
@@ -2957,8 +3083,8 @@ impl LiveSims {
         let mut closed = vec![];
         for pos in self.rows("status = 'open'", &[])? {
             match self.quick(&pos, ctx) {
-                Ok(Some(got)) => closed.push(got),
-                Ok(None) => {}
+                Ok(Some(got)) if !is_twin(&got) => closed.push(got),
+                Ok(_) => {}
                 Err(err) => log::error!("live sims: half-minute exit check failed for trade {}: {}", pos["id"], err.described()),
             }
         }
@@ -3003,14 +3129,17 @@ impl LiveSims {
         } else if kind == "strategy" {
             // the stop and the target; the time exit and the move to cost wait for the close
             let armed = rt(pos, "armed");
-            let floor = if armed { 0.0 } else { rf(pos, "pnl_stop").unwrap_or(f64::NAN) };
+            let floor = floor_of(pos);
             if v <= floor {
-                reason = Some(if armed { "breakeven" } else { "stop" });
+                reason = Some(if armed && floor == 0.0 { "breakeven" } else { "stop" });
                 why = format!("The position's P and L at the mid, Rs {}, at {hms} fell to its stop of Rs {}.", fmt0(v), fmt0(floor));
             } else if !python_rules() && v >= rf(pos, "pnl_target").unwrap_or(f64::NAN) {
                 reason = Some("target");
                 let pt = rf(pos, "pnl_target").unwrap_or(f64::NAN);
                 why = format!("The position's P and L at the mid, Rs {}, at {hms} reached its target of Rs {}.", fmt0(v), fmt0(pt));
+            } else if let Some(l) = leave_of(pos, ctx.today) {
+                reason = Some(l);
+                why = leave_words(pos, l, v);
             }
         }
         if reason.is_none() && all_at_one_rupee(&legs) {
@@ -3035,7 +3164,19 @@ impl LiveSims {
     // -- the book's full report (the Algo page's report view)
     pub fn report(&self, sim_id: &str, events: &Map<String, Value>, today: NaiveDate) -> PyResult<Value> {
         let s = self.sim(sim_id).ok_or_else(|| PyErr::value(format!("no simulator {}", py_repr_str(sim_id))))?;
-        let trades: Vec<Value> = self.rows("sim = ?", &[json!(sim_id)])?.iter().map(report_trade).collect::<PyResult<_>>()?;
+        let copies = self.rows("sim = ?", &[json!(format!("{sim_id}{TWIN}"))])?;
+        let twins: HashMap<i64, &Row> = copies.iter().filter_map(|r| Some((ri(r, "twin")?, r))).collect();
+        let trades: Vec<Value> = self
+            .rows("sim = ?", &[json!(sim_id)])?
+            .iter()
+            .map(|r| {
+                let mut t = report_trade(r)?;
+                if let Some(p) = ri(r, "id").and_then(|id| twins.get(&id)) {
+                    t["plain"] = plain_json(p);
+                }
+                Ok(t)
+            })
+            .collect::<PyResult<_>>()?;
         let (days, dec) = {
             let conn = self.conn.lock();
             let mut st = conn.prepare("SELECT day FROM live_days ORDER BY day")?;
@@ -3088,6 +3229,7 @@ impl LiveSims {
             let got = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
             got
         };
+        let twins: HashMap<i64, &Row> = all_rows.iter().filter_map(|r| Some((ri(r, "twin")?, r))).collect();
         let mut out = vec![];
         for s in &self.sims {
             let mine: Vec<&Row> = all_rows.iter().filter(|r| rs(r, "sim") == s.id).collect();
@@ -3114,17 +3256,28 @@ impl LiveSims {
                 fnum(py_round(100.0 * nets.iter().filter(|n| **n > 0.0).count() as f64 / nets.len() as f64, 1))
             };
             let start = closed.len().saturating_sub(60);
-            out.push(json!({
+            let mut card_of = |r: &&Row| -> PyResult<Value> {
+                let mut c = card(r)?;
+                if let Some(t) = r.get("id").and_then(Value::as_i64).and_then(|id| twins.get(&id)) {
+                    c["plain"] = plain_json(t);
+                }
+                Ok(c)
+            };
+            let mut book = json!({
                 "id": s.id, "profile": s.profile, "name": s.name, "rules": rules_text(s),
                 "capital": capital(), "net": py_round_int(py_sum(nets.iter().copied())),
                 "open_pnl": py_round_int(py_sum(open_.iter().map(|r| rf0(r, "mark")))),
                 "today": py_round_int(day_net), "trades": closed.len(), "open": open_.len(),
                 "won": won, "dd": py_round_int(dd),
-                "positions": open_.iter().map(|r| card(r)).collect::<PyResult<Vec<_>>>()?,
-                "closed": closed[start..].iter().rev().map(|r| card(r)).collect::<PyResult<Vec<_>>>()?,
+                "positions": open_.iter().map(&mut card_of).collect::<PyResult<Vec<_>>>()?,
+                "closed": closed[start..].iter().rev().map(&mut card_of).collect::<PyResult<Vec<_>>>()?,
                 "decisions": dec.iter().filter(|d| d.1.as_deref() == Some(s.id.as_str())).take(40)
                     .map(|d| json!({"ts": d.0, "piece": d.2, "text": d.3})).collect::<Vec<_>>(),
-            }));
+            });
+            if self.manager && manager_profile(s.profile) {
+                book["manager"] = compare(&closed, &twins);
+            }
+            out.push(book);
         }
         let models = match &self.models {
             Some(m) => json!({"intraday": m.intraday.is_some(), "btst": m.btst.is_some(), "multiday": m.multiday.is_some(),
@@ -3140,6 +3293,25 @@ fn rnd(v: Option<&Value>, d: i32) -> Value {
         Some(x) => fnum(py_round(x, d)),
         None => Value::Null,
     }
+}
+
+/// How the copy of a managed trade stands with today's exits.
+fn plain_json(t: &Row) -> Value {
+    let closed = rs(t, "status") == "closed";
+    json!({"status": t.get("status"), "net": rnd(t.get(if closed { "net" } else { "mark" }), 0), "reason": t.get("reason"), "exit_ts": t.get("exit_ts")})
+}
+
+/// The book's managed trades that are over both ways: their total with the trade manager and with today's exits.
+fn compare(closed: &[&Row], twins: &HashMap<i64, &Row>) -> Value {
+    let (mut n, mut with, mut without, mut changed) = (0, 0.0, 0.0, 0);
+    for r in closed {
+        let Some(t) = ri(r, "id").and_then(|id| twins.get(&id)).filter(|t| rs(t, "status") == "closed") else { continue };
+        n += 1;
+        with += rf0(r, "net");
+        without += rf0(t, "net");
+        changed += i64::from(managed(r).is_some());
+    }
+    json!({"trades": n, "changed": changed, "with": py_round_int(with), "without": py_round_int(without)})
 }
 
 fn report_trade(r: &Row) -> PyResult<Value> {
@@ -3184,6 +3356,9 @@ fn report_trade(r: &Row) -> PyResult<Value> {
         if let Some(a) = r.get("advice").filter(|a| truthy(a)) {
             v["advice"] = a.clone();
         }
+        if let Some(m) = managed(r) {
+            v["manager"] = m["acts"].clone();
+        }
         v
     })
 }
@@ -3215,6 +3390,12 @@ fn card(r: &Row) -> PyResult<Value> {
               "mark": round_int("mark"), "status": r.get("status"), "exit_ts": r.get("exit_ts"), "spot_out": r.get("spot_out"),
               "reason": r.get("reason"), "net": rf(r, "net").map(|x| json!(py_round_int(x))).unwrap_or(Value::Null),
               "r": rf(r, "r").map(|x| fnum(py_round(x, 2))).unwrap_or(Value::Null)}))
+    .map(|mut v: Value| {
+        if let Some(m) = managed(r) {
+            v["manager"] = m["acts"].clone();
+        }
+        v
+    })
 }
 
 /// One minute: bars cut to the last complete one (as AlgoEngine.step), the panel, then the simulators.
