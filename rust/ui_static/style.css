@@ -1176,8 +1176,8 @@ html { overflow-anchor: none; }
 .algo-live-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 6px; }
 .algo-live-tabs button { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary); cursor: pointer; }
 .algo-live-tabs button[aria-selected="true"] { background: var(--accent-wash); color: var(--accent-text); border-color: var(--accent-text); font-weight: 600; }
-#algo-live-summary tr.sel td { background: var(--accent-wash); }
-#algo-live-summary tr[data-sim] { cursor: pointer; }
+#algo-live-summary tr.sel td, #sa-table tr.sel td { background: var(--accent-wash); }
+#algo-live-summary tr[data-sim], #sa-table tr[data-sim] { cursor: pointer; }
 .h3 { font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
 .algo-legs { font-size: 12px; color: var(--text-secondary); }
 .algo-list { margin: 6px 0; padding-left: 18px; font-size: 13px; }
@@ -1529,9 +1529,9 @@ label.inp-check { flex-direction: row; align-items: center; gap: 8px; }
 .apos-more > summary::-webkit-details-marker { display: none; }
 .apos-more[open] { display: flex; flex-direction: column; gap: 8px; }
 .apos-more[open] > summary { margin-bottom: 2px; }
-#algo-live-summary tr[data-sim] { cursor: pointer; }
-#algo-live-summary tr.sel td { background: var(--accent-wash); }
-#algo-live-summary td .note { font-weight: 400; }
+#algo-live-summary tr[data-sim], #sa-table tr[data-sim] { cursor: pointer; }
+#algo-live-summary tr.sel td, #sa-table tr.sel td { background: var(--accent-wash); }
+#algo-live-summary td .note, #sa-table td .note { font-weight: 400; }
 #algo-board td .note, #algo-credit-board td .note { font-weight: 400; }
 
 /* ---- phone: one column, large touch targets */
@@ -1543,7 +1543,7 @@ label.inp-check { flex-direction: row; align-items: center; gap: 8px; }
   .about-btn { width: 24px; height: 24px; min-width: 24px; line-height: 22px; }
 }
 @media (max-width: 700px) { .stat-row:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 420px) { #algo-live-summary th:nth-child(5), #algo-live-summary td:nth-child(5) { display: none; } }
+@media (max-width: 420px) { #algo-live-summary th:nth-child(5), #algo-live-summary td:nth-child(5), #sa-table th:nth-child(5), #sa-table td:nth-child(5) { display: none; } }
 
 /* stock option chain (Market page) */
 .sc-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; margin: 0 0 10px; }
@@ -2043,3 +2043,6 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 #sc-symbol { font: inherit; font-size: 16px; width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); color: var(--text-primary); }
 #sc-symbol::placeholder { color: var(--text-muted); }
 @media (max-width: 720px) { .idx .idx-name { white-space: normal; overflow-wrap: anywhere; } }
+#sa-page.page-on { display: flex; flex-direction: column; gap: 12px; }
+#sa-tabs { position: relative; }
+#sa-page [hidden] { display: none; }

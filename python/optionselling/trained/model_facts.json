@@ -7453,6 +7453,48 @@
     "benchmarks": {}
    }
   },
+  "stock_algo": {
+   "STOCKS": {
+    "trained": true,
+    "file": "optionselling/trained/stocks/algo_multiday.json",
+    "at": "2026-12-22",
+    "from": null,
+    "to": "2026-12-18",
+    "rows": 554761,
+    "scores": [
+     {
+      "label": "BTST, a trade",
+      "value": 0.245,
+      "unit": "R",
+      "digits": 3,
+      "period": "2019 to 2026, unseen"
+     },
+     {
+      "label": "BTST v2, a trade",
+      "value": 0.214,
+      "unit": "R",
+      "digits": 3,
+      "period": "2019 to 2026, unseen"
+     },
+     {
+      "label": "Multi-day, a trade",
+      "value": 0.153,
+      "unit": "R",
+      "digits": 3,
+      "period": "2019 to 2026, unseen"
+     },
+     {
+      "label": "Profile 6, a trade",
+      "value": 0.172,
+      "unit": "R",
+      "digits": 3,
+      "period": "2019 to 2026, unseen"
+     }
+    ],
+    "used": true,
+    "benchmarks": {}
+   }
+  },
   "master_manager": {
    "NIFTY": {
     "trained": false,

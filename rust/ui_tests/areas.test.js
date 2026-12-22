@@ -7,7 +7,7 @@ const URL = process.env.PAGE_URL || "http://127.0.0.1:8801/";
 const set = (p) => fetch(URL + "__test", { method: "POST", body: JSON.stringify(p) });
 const state = () => fetch(URL + "__test").then((r) => r.json());
 const ok = (x, what) => { if (!x) throw new Error(what); };
-const EVERY = ["today", "breakouts", "optiontrades", "stockchain", "market", "strategies", "algo", "opening", "footprint", "simulation", "positions", "charts", "models", "news", "orders", "settings"];
+const EVERY = ["today", "breakouts", "optiontrades", "stockalgo", "stockchain", "market", "strategies", "algo", "opening", "footprint", "simulation", "positions", "charts", "models", "news", "orders", "settings"];
 
 async function page(o, s) {
   await set(Object.assign({ reset: true }, s));
@@ -54,6 +54,23 @@ run([
     await click(p, "#find-toggle"); await sleep(100);
     ok(await p.js(`return document.activeElement.id==="gs-input" && document.activeElement.getClientRects().length>0`), "the search opens from its button");
     p.close();
+  }],
+  ["the stock algo has its own books, the trade manager and its test results", async () => {
+    const p = await page(PC); await go(p, "stockalgo");
+    await p.until(`/Profile 6/.test(document.querySelector("#sa-name").innerText)`, "Profile 6 first");
+    ok(await p.js(`return ${visible("#sa-tabs [data-sim]")}.length===7`), "seven books");
+    const all = await text(p, "#sa-page");
+    ok(/Trade manager, in charge[\s\S]*Kept at the 15:20 look/i.test(all) && /3:20 PM each day/.test(all), "the manager's last look");
+    ok(/Without the trade manager/.test(all) && /Same trades, no manager/i.test(all), "what it is worth");
+    ok(/nothing is shared with the F&O algo/.test(all) && /reviewer did not pass it/.test(all), all.slice(0, 600));
+    ok(!/undefined|NaN|null|order gateway/.test(all), "no hole, no gateway");
+    await click(p, "#sa-tabs [data-sim=s5_btst]");
+    ok(/P5 BTST/.test(await text(p, "#sa-name")) && /₹[\d.,]+ to stop/.test(await text(p, "#sa-open")), await text(p, "#sa-open"));
+    await go(p, "algo"); await sleep(400);
+    ok(!/PERSISTENT|TRENT/.test(await text(p, "#ab-card")), "the F&O books do not show stock trades"); ok(!p.errors.length, p.errors.join()); p.close();
+    await set({ reset: true, routes: { "/data/recorder/stock_algo": { ready: false } } });
+    const q = await open(URL, PHONE); await q.until("window.deskAreas", "scripts"); await go(q, "stockalgo");
+    await q.until(`/has not run yet/.test(document.querySelector("#sa-page").innerText)`, "not yet"); q.close();
   }],
   ["no page is wider than the phone", async () => {
     const p = await page(PHONE, { picks: "live", books: true });

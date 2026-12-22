@@ -110,4 +110,50 @@ for sym, k in (("COFORGE", 2), ("LTIM", 6), ("HAL", 9)):
 for job in ("quotes", "flow", "cues", "calendar", "predictions", "stocks", "benchmarks"):
     put(r, "job_runs", job=job, started_at=at(today, "08:45:00"), ended_at=at(today, "08:45:09"), status="ok", detail="sample", calls=12, bytes=100000, peak_mb=30, cpu_s=0.4)
 r.commit()
+
+# the stock algo's books: two open trades and a few closed ones in each, the same shape the job writes
+b = make("stock_algo.db", "stock_algo/book.rs")
+ist = lambda day, h, m: int(datetime.fromisoformat(f"{day}T{h:02}:{m:02}:00+05:30").timestamp())
+last = (now.date() + timedelta(days=6)).isoformat()
+LEGS = {"buy": [(1, 0, "CE")], "sell": [(-1, 0, "PE")], "debit_spread": [(1, 0, "CE"), (-1, 2, "CE")], "iron_condor": [(1, -4, "PE"), (-1, -2, "PE"), (-1, 2, "CE"), (1, 4, "CE")]}
+NAMES = {"buy": "bought option", "sell": "sold option", "debit_spread": "debit spread", "iron_condor": "iron condor"}
+
+
+def paper(sim, style, inst, sym, px, day, t, out=None, reason=None, net=None, says=None, manager=None, twin=None, mark=0, lot=500, risk=4200):
+    step = max(1, round(px * 0.01 / 5) * 5)
+    k0 = round(px / step) * step
+    prem = lambda n: max(1.0, px * 0.022 - abs(n) * step * 0.3)
+    legs = [{"q": q, "x": k0 + n * step, "k": k, "e": "2026-12-29", "code": "NFO_1", "in": round(prem(n), 2), "now": round(prem(n) * (1.12 if q > 0 else 0.93), 2), "out": round(prem(n) * 1.1, 2) if out else None} for q, n, k in LEGS[inst]]
+    pnl = style in ("multiday", "neutral")
+    side = 1
+    body = dict(style=style, inst=inst, code="NSE_1", side=side, lots=1, lot=lot, legs=legs, entry_day=day, slot=0.2, spot_in=px, spot=round(px * 1.006, 2), atr=px * 0.024, nd=0.017, vix_in=13.1,
+                stop=None if pnl or style == "btst_am" else round(px * 0.989, 2), target=None if pnl or style == "btst_am" else round(px * 1.03, 2), pnl_stop=-risk if pnl else None, pnl_target=2 * risk if pnl else None,
+                risk=risk, margin=round(px * lot * (0.21 if inst == "sell" else 0.03)), pred=0.24, target_r=2.0, risk_pct=1.2, signal="through its 20-day high, up more than an average day", expiry="2026-12-29", last_day=last if pnl else today,
+                mark=mark if net is None else net, best=max(mark, 0), worst=min(mark, 0), looked=None, says=says, reason=reason, gross=None if net is None else net + 180, costs=None if net is None else 180, r=None if net is None else round(net / risk, 2), manager=manager)
+    put(b, "trades", sim=sim, symbol=sym, status="closed" if out else "open", entry_ts=ist(day, *t), exit_ts=out, net=net, twin=twin, body=json.dumps(body))
+    return b.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+d0, d1, d2 = days[0], days[1], days[2]
+for sim, style, insts in (("s5_intraday", "intraday", ("buy", "debit_spread")), ("s5_btst", "btst", ("debit_spread", "buy")), ("s5_btst2", "btst_am", ("buy", "sell")), ("s5_multiday", "multiday", ("debit_spread", "buy")), ("s5_sell", "multiday", ("sell", "sell")), ("s5_buy", "multiday", ("buy", "buy"))):
+    for i, (sym, _, px) in enumerate(random.sample(UP, 5)):
+        if i < 2:
+            paper(sim, style, insts[i], sym, px, today if style == "intraday" else d1, (11, 5), mark=round(random.uniform(-1800, 3900)))
+        else:
+            net = round(random.uniform(-4200, 6400))
+            day = [d0, d1, d2][i - 2]
+            paper(sim, style, insts[i % 2], sym, px, day, (10, 35), out=ist(day, 14, 20), reason="target" if net > 3000 else "stop" if net < -3000 else "time", net=net)
+    put(b, "decisions", ts=ist(today, 10, 15), sim=sim, piece=style, text="14 signals looked at, no trade: the best, SAIL bought option (up), is expected to make +0.06R and the bar is 0.10R.")
+for sym, px, inst, mark, says in (("PERSISTENT", 6420, "debit_spread", 2610, "Kept at the 15:20 look: it stood at +0.41R and was expected to make +0.18R from here."), ("HAL", 4872, "buy", -940, None)):
+    i = paper("s6", "multiday", inst, sym, px, d1, (11, 25), mark=mark, says=says)
+    paper("s6~plain", "multiday", inst, sym, px, d1, (11, 25), mark=mark, twin=i)
+paper("s6", "neutral", "iron_condor", "ITC", 402, d1, (15, 20), mark=520, lot=1600)
+i = paper("s6", "multiday", "buy", "TRENT", 5310, d2, (10, 45), out=ist(d0, 15, 20), reason="manager", net=-1380, manager=[{"ts": ist(d0, 15, 20), "act": "exit", "text": "Closed at the 15:20 look: it stood at -0.33R and was expected to make -0.21R from here."}])
+paper("s6~plain", "multiday", "buy", "TRENT", 5310, d2, (10, 45), out=ist(d0, 15, 26), reason="stop", net=-4350, twin=i)
+paper("s6", "btst_am", "debit_spread", "MCX", 10240, d1, (15, 20), out=ist(d0, 9, 20), reason="morning", net=3120)
+for t, x in ((15, "Opened ITC iron condor: expected +0.27R, risk Rs 4200, margin Rs 19296. It is up more than an average day."), (11, "BEL bought option (up) was worth +0.13R but 3 multi-day trades are open already.")):
+    put(b, "decisions", ts=ist(today, t, 20), sim="s6", piece="multiday", text=x)
+put(b, "state", key="status", value=json.dumps({"state": "running", "message": "", "ts": ist(today, 11, 25), "models": "2026-12-18"}))
+put(b, "state", key="scan", value=json.dumps({"ts": ist(today, 11, 25), "stocks": 204, "signals": 6, "decided": 6, "opened": 1}))
+b.commit()
 print("wrote", out)

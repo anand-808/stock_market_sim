@@ -17,9 +17,9 @@ use crate::flow::{self, Chain};
 use crate::harvest::{self, Desk};
 use crate::net::{Fetch, Http};
 use crate::quotes::{self, Refused, PACE};
-use crate::{calendar, cues, db, master, models, predlog, stocks, text, Res};
+use crate::{calendar, cues, db, master, models, predlog, stock_algo, stocks, text, Res};
 
-pub const JOBS: [&str; 9] = ["quotes", "flow", "cues", "calendar", "predictions", "stocks", "benchmarks", "check", "log"];
+pub const JOBS: [&str; 10] = ["quotes", "flow", "cues", "calendar", "predictions", "stocks", "stock_algo", "benchmarks", "check", "log"];
 
 /// The recorders stop adding to the disk below this: the desk needs the room more.
 pub const MIN_FREE_MB: u64 = 700;
@@ -99,6 +99,7 @@ pub fn run(job: &str, c: &Ctx) -> Res<String> {
         "calendar" => calendar_job(c, &mut d),
         "predictions" => predictions_job(c, &d),
         "stocks" => stocks_job(c, &row, &d),
+        "stock_algo" => stock_algo_job(c, &row, &d),
         "benchmarks" => benchmarks_job(c),
         "log" => log_job(c),
         _ => Err(format!("no job called {job:?}; there are {}", JOBS.join(", "))),
@@ -562,6 +563,107 @@ fn stocks_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
         Err(e) => missing.push(e),
     }
     finish(said, missing, "")
+}
+
+/// The stock algo's day: candles before the open, then a look every minute or five until the close.
+fn stock_algo_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
+    let today = c.now().date_naive();
+    let h = c.holidays();
+    if !is_operating_day(today, &h) {
+        return Ok(End::Idle("no session today".into()));
+    }
+    let dir = c.dir();
+    let mut own = stock_algo::book::open(&dir)?;
+    let (_, close) = session_bounds(today, c.cfg);
+    let models = stock_algo::maths::Models::built_in()?;
+    let status = |own: &Connection, state: &str, message: &str| {
+        stock_algo::book::set(own, "status", &serde_json::json!({"state": state, "message": message, "ts": c.now().timestamp(), "models": models.made()}))
+    };
+    status(&own, "waiting", "Reading the stocks' candles.")?;
+    let mut morning: Option<stock_algo::Morning> = None;
+    let (mut looks, mut missed, mut last_error) = (0usize, 0usize, String::new());
+    loop {
+        if c.now() >= close {
+            break;
+        }
+        if morning.is_none() {
+            let made = (|| {
+                let token = c.token()?;
+                let m = master::load(c.f, &token, today, &c.desk_dir(), &dir)?;
+                let (codes, nifty) = stock_algo::candle_codes(&m);
+                row.note(d, &format!("reading {} stocks' candles", m.stocks.len()));
+                let (bars, _) = stocks::fetch(c.f, &token, &codes, &c.now(), c.cfg, c.sleep)?;
+                let mut m = stock_algo::Morning::new(today, m, nifty, bars, stock_algo::last_evening(&dir, today), h.clone())?;
+                m.banned = calendar::banned(d, today).unwrap_or_default().into_iter().collect();
+                Ok::<_, String>(m)
+            })();
+            match made {
+                Ok(m) => {
+                    let without = if m.evening.is_empty() { " Last evening's forecasts are missing, so it decides nothing today." } else { "" };
+                    status(&own, "running", &format!("Watching {} stocks.{without}", m.before.len()))?;
+                    morning = Some(m);
+                }
+                Err(e) => {
+                    status(&own, "no data", &e)?;
+                    if c.o.now || c.now() + Duration::minutes(10) >= close {
+                        return Err(e);
+                    }
+                    (c.sleep)(300.0);
+                    continue;
+                }
+            }
+        }
+        let open = !stock_algo::book::trades(&own, "status = 'open'")?.is_empty();
+        let mut decides = true;
+        if !c.o.now {
+            let Some((t, dec)) = stock_algo::next_look(&c.now(), open, c.cfg) else { break };
+            decides = dec;
+            c.until(t);
+        }
+        let m = morning.as_ref().expect("made above");
+        let made = c.token().and_then(|token| {
+            let calls = std::cell::Cell::new(0);
+            let ask = |codes: &[&str]| {
+                if calls.replace(calls.get() + 1) > 0 {
+                    (c.sleep)(PACE);
+                }
+                quotes::fetch(c.f, &token, "full", codes)
+            };
+            stock_algo::Algo { m, models: &models, db: &mut own, ask: &ask }.step(&c.now(), decides).map_err(|e| {
+                if let Refused::Busy(s) = &e {
+                    (c.sleep)(*s);
+                }
+                e.to_string()
+            })
+        });
+        match made {
+            Ok(t) => {
+                looks += 1;
+                status(&own, "running", "")?;
+                if decides {
+                    row.note(d, &format!("{looks} looks; last: {t}"));
+                }
+            }
+            Err(e) => {
+                missed += 1;
+                if e != last_error {
+                    log::warn!("stock_algo: {e}");
+                    status(&own, "error", &e)?;
+                }
+                last_error = e;
+            }
+        }
+        if c.o.now {
+            break;
+        }
+    }
+    status(&own, "waiting", "")?;
+    let t = format!("{looks} looks at the stocks");
+    match (looks, missed) {
+        (0, _) => Err(if last_error.is_empty() { "the session was over before it could start".into() } else { last_error }),
+        (_, 0) => Ok(End::Ok(t)),
+        _ => Ok(End::Partly(format!("{t}, {missed} missed: {last_error}"))),
+    }
 }
 
 /// The weekly check of the models whose predictions this machine holds.

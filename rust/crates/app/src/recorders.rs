@@ -99,6 +99,7 @@ impl DeskState {
                 views::dates(&dir, &self.cfg, &holidays, &now, ahead)
             }
             "picker" => recorder::stocks::view(&dir),
+            "stock_algo" => recorder::stock_algo::view(&dir, &now),
             "predictions" | "prediction_rows" => return self.predictions(what, query),
             _ => return Err(DeskError::bad("no such recorder data")),
         };

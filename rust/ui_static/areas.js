@@ -551,6 +551,9 @@
   let manager = null;
   me.advice = function (r) {   // algo.js puts it under the open trade
     const a = manager && (manager.open || []).find((x) => x.trade === r.id);
+    if (r.symbol) {   // a stock algo's trade: its manager looks once a day
+      return !r.plain ? "" : `<div class="advice">${ico(BRAIN)}<div><div class="eyebrow">Trade manager, in charge</div><b>${esc(r.says || "No look yet")}</b><div class="note">It looks at 3:20 PM each day and can close this trade early.</div></div></div>`;
+    }
     if (r.plain || r.manager) {   // Profile 6: the manager acts
       const did = r.manager || [], last = did[did.length - 1];
       return `<div class="advice">${ico(BRAIN)}<div><div class="eyebrow">Trade manager, in charge</div><b>${esc(last ? last.text : a ? a.says : "No look yet")}</b><div class="note">${last ? `Done at ${esc(String(last.at).slice(11))}.` : a ? `Seen at ${esc(String(a.at).slice(11))}.` : "It looks each half hour from 9:45."} It can close this trade, raise its stop or let it run.</div></div></div>`;

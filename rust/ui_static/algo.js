@@ -35,9 +35,9 @@
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
     return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : esc(iso || "");
   };
-  const PIECE = { intraday: "Intraday", btst: "BTST", multiday: "Multi-day" };
+  const PIECE = { intraday: "Intraday", btst: "BTST", btst_am: "BTST v2", multiday: "Multi-day", neutral: "Neutral" };
   const EXIT = { stop: "Stop hit", target: "Target hit", trail: "Trailing stop", time: "Time exit", breakeven: "Stop at cost",
-    expiry: "Expiry day", premium_stop: "Premium stop", one_rupee: "Out at ₹1", manager: "Closed by the trade manager", manager_night: "Closed by the trade manager before the night" };
+    expiry: "Expiry day", premium_stop: "Premium stop", one_rupee: "Out at ₹1", manager: "Closed by the trade manager", manager_night: "Closed by the trade manager before the night", morning: "Sold next morning" };
   // a managed trade (Profile 6) has a copy run by today's exits
   const plain = (r) => (!r.plain ? "" : `<div class="note">Without the trade manager: <b class="${cls(r.plain.net)}">${signed(r.plain.net)}</b>${r.plain.status === "closed" ? "" : ", still open"}</div>`);
   const ix = () => window.IXL || "Nifty";
@@ -85,15 +85,17 @@
   // ---- where a trade stands between its stop and its target, in plain words
   function levels(r) {
     if (has(r.stop)) {
-      const s = liveSpot(), side = r.side || 0;
+      // a stock's trade brings its own price; an index trade is read against the desk's
+      const own = !!r.symbol, s = own ? (has(r.spot_now) ? Number(r.spot_now) : null) : liveSpot(), side = r.side || 0;
+      const at = own ? r.symbol : ix(), gap = (v) => (own ? "₹" + num(Math.max(0, v), 2) : `${num(Math.max(0, v))}`), unit = own ? "" : " pts";
       const bar = meter(r.stop, r.target, s);
       if (s === null || !side) {
-        return { bar, line: `Stop ${ix()} ${num(r.stop)}${r.moved ? " (trailed)" : ""} · target ${has(r.target) ? num(r.target) : "—"}` };
+        return { bar, line: `Stop ${at} ${num(r.stop)}${r.moved ? " (trailed)" : ""} · target ${has(r.target) ? num(r.target) : "—"}` };
       }
       const toStop = side > 0 ? s - r.stop : r.stop - s;
       const toTgt = has(r.target) ? (side > 0 ? r.target - s : s - r.target) : null;
-      return { bar, line: `<b>${num(Math.max(0, toStop))}</b> pts to stop${r.moved ? " (trailed)" : ""} · ${toTgt === null ? "no target"
-        : `<b>${num(Math.max(0, toTgt))}</b> pts to target`}` };
+      return { bar, line: `<b>${gap(toStop)}</b>${unit} to stop${r.moved ? " (trailed)" : ""} · ${toTgt === null ? "no target"
+        : `<b>${gap(toTgt)}</b>${unit} to target`}` };
     }
     if (has(r.pnl_stop)) {
       const m = has(r.mark) ? Number(r.mark) : 0;
@@ -137,9 +139,10 @@
       <div class="apos-when">Exits by itself · closes by ${esc(when(r.last_ts))}</div>
       <details class="apos-more"><summary>Details</summary>
         <div class="apos-legs">${(r.legs || []).map((g) => legRow(g, undefined, g.now, true)).join("")}</div>
-        <div class="apos-facts">${fact("Opened", when(r.entry_ts))}${fact("Risk", rs(r.risk))}${fact("Margin", rs(r.margin))}${fact("Expected", has(r.pred) ? num(r.pred, 2) + "R" : "—")}${has(r.spot_in) ? fact(`${ix()} at entry`, num(r.spot_in)) : ""}</div>
+        <div class="apos-facts">${fact("Opened", when(r.entry_ts))}${fact("Risk", rs(r.risk))}${fact("Margin", rs(r.margin))}${fact("Expected", has(r.pred) ? num(r.pred, 2) + "R" : "—")}${has(r.spot_in) ? fact(`${r.symbol || ix()} at entry`, num(r.spot_in, r.symbol ? 2 : 0)) : ""}</div>
         ${r.signal ? `<div class="note">Signal: ${esc(r.signal)}</div>` : ""}
       </details>`;
+    if (r.symbol) return box;       // the order gateway takes the desk's index options only
     const legs = gatewayLegs(r);
     const btn = document.createElement("button");
     btn.type = "button";
@@ -414,4 +417,7 @@
   if (onPage()) { load(); schedule(); }
   window.deskAlgo = { redraw() { if (data) drawLive(data.live); } };   // areas.js: the trade manager's advice came in
   window.deskAlgoDraw = draw;   // for page checks with saved data
+
+  // the Stock algo page draws its trades the same way
+  window.deskAlgoCards = { openCard, closedRow, stat, when, istDay, today, PIECE, EXIT, esc, has, num, rs, signed, cls, pct };
 })();

@@ -542,6 +542,34 @@
    "says_where": "Its picks are on Option trades, beside today's rule."
   },
   {
+    "key": "stock_algo",
+    "name": "Stock algo and its trade manager",
+    "group": "Stocks",
+    "pool": true,
+    "mark": "On trial",
+    "question": "Which breakout is worth an option trade now, and how?",
+    "plain": "It picks stocks by itself through the day and trades their options on paper: intraday, BTST, BTST v2, multi-day, bought or sold. On its Profile 6 a trade manager can close a multi-day trade early.",
+    "architecture": "Boosted decision trees: one set for each kind of trade, and one for the manager",
+    "inputs": "The stock's move, trend, range and volume, Nifty, India VIX, last evening's forecasts, and the option trade itself",
+    "built": [
+      {"part": "Type", "text": "LightGBM regression, 250 trees for each of five trade models (intraday, BTST, BTST v2, multi-day, neutral) and 200 for the manager."},
+      {"part": "Inputs", "text": "49 numbers for a trade: 41 on the stock, the market and the signal, then its target, reward to risk, premium and kind. The manager sees 18: the result so far, best and worst, days held and left, the stock against the trade, VIX."},
+      {"part": "Target and loss", "text": "What the trade makes after costs in R, cut to -3 and +6, squared error. The manager: what holding on makes beyond leaving now."},
+      {"part": "Data", "text": "About 2.4 million possible trades on 218 F&O stocks from 2014 to 18 Dec 2026; intraday ones from 2024. Option prices are estimates, checked on 385 real closes of 17 stocks: about 13% dear."},
+      {"part": "Unseen test", "text": "Walk-forward by year, 2019 to 2026, 8 sessions left out. BTST +0.245R a trade, BTST v2 +0.214R, multi-day +0.153R. Intraday (2025 and 2026) +0.041R is not proven. Naked selling loses if options are cheaper."},
+      {"part": "Settings", "text": "Older rows count less (about 6 years to a third). No early stopping. The bar and the limit of 3 a day were the only two settings chosen."},
+      {"part": "Score to trade", "text": "Opens the best 3 a day that are expected to make 0.10R or more, one a stock. The manager looks at 15:20 and leaves when it expects to lose 0.15R more. No real orders."},
+      {"part": "Live", "text": "Six tree files, 650 KB, walked in Rust every five minutes from 10:15 to 14:20 and at 15:20. The program needs about 15 MB in a test with 24 stocks."}
+    ],
+    "used_in": ["Stock algo, paper only"],
+    "training": {"file": "stocks/algo_multiday.json", "at": "made", "to": "trained_to", "rows": "rows", "row_word": "possible multi-day trades", "how": "Each followed to its stop, target or time on estimated option prices, after costs. Tested on 2019 to 2026, each year by a model fitted only on the years before it", "fixed": {"STOCKS": [{"label": "BTST, a trade", "value": 0.245, "unit": "R", "digits": 3, "period": "2019 to 2026, unseen"}, {"label": "BTST v2, a trade", "value": 0.214, "unit": "R", "digits": 3, "period": "2019 to 2026, unseen"}, {"label": "Multi-day, a trade", "value": 0.153, "unit": "R", "digits": 3, "period": "2019 to 2026, unseen"}, {"label": "Profile 6, a trade", "value": 0.172, "unit": "R", "digits": 3, "period": "2019 to 2026, unseen"}]}},
+    "review": {"verdict": "failed", "why": "Every book fell by more than Rs 25,000 at its worst. BTST and naked buying passed every other check; Profile 6 lost in 2026.", "report": "reports/stock_algo/README.md"},
+    "benchmarks": [],
+    "no_benchmark": "Its own books on Stock algo are its record: every trade, and for Profile 6 what it would have made without the manager.",
+    "says": null,
+    "says_where": "Its decisions are on Stock algo."
+  },
+  {
    "key": "master_manager",
    "name": "Master trade manager",
    "group": "Trades",

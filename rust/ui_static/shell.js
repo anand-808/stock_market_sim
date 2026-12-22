@@ -11,10 +11,10 @@
     today: "Today", market: "Market", strategies: "Strategies", positions: "Journal", simulation: "Simulation",
     models: "Models", charts: "Charts", algo: "Algo",
     orders: "Groww orders", footprint: "Footprint", opening: "Opening prices", news: "News", settings: "Settings",
-    breakouts: "Breakouts", optiontrades: "Option trades", stockchain: "Option chain",
+    breakouts: "Breakouts", optiontrades: "Option trades", stockalgo: "Stock algo", stockchain: "Option chain",
   };
   // The two areas of the desk. Every other page belongs to both, so the switch leaves it alone.
-  const AREAS = { stocks: ["breakouts", "optiontrades", "stockchain"], fno: ["market", "strategies", "algo", "opening", "footprint"] };
+  const AREAS = { stocks: ["breakouts", "optiontrades", "stockalgo", "stockchain"], fno: ["market", "strategies", "algo", "opening", "footprint"] };
   const AREA_KEY = "desk-area";
   const PAGE_MODE = { simulation: "simlab", orders: "groww" };
   const MARKET_MODES = ["synthetic", "live", "stored"];

@@ -13,6 +13,7 @@ only shows what they saved.
 | `calendar` | 08:10, 20:00 | NSE's F&O ban list; results dates from BSE, NSE's event calendar and NSE's daily archive | NSE 4, BSE 1 |
 | `predictions` | 16:10 | Every model's predictions, and the scores of the earlier ones | none |
 | `stocks` | 16:25, 18:40 if that failed | The stock models' forecast of every F&O stock, the top 10 of the picker's rule and of the learned ranking, and the scores of the earlier ones | INDstocks candles: about 90 (5 stocks and a year a call) |
+| `stock_algo` | 08:50 to 15:31 | The stock algo's paper books: trades, decisions and signals (STOCK_ALGO.md) | INDstocks candles about 90; quotes 1 to 5 a look, a look every minute with a trade open and every five otherwise |
 | `benchmarks` | Saturday 07:30 | How good every model is now, and whether it has drifted (MODELS.md) | none |
 
 The code is `rust/crates/recorder`; each job is `optionselling-rs [--underlying INDEX] record JOB --db DATABASE`. A job is
@@ -64,6 +65,7 @@ number of `sessions` are scored by themselves, for an index or any F&O stock; th
 - `/data/recorder/flow?symbol=&days=30`: the last day of every underlying with its IV rank, or one underlying's days
 - `/data/recorder/participants?days=20`, `/data/recorder/cues`
 - `/data/recorder/calendar?days=14`: also gives `banned` and `results_soon`, the two lists the stock options picker takes
+- `/data/recorder/stock_algo`: the stock algo's books, open and closed trades and decisions
 - `/data/recorder/picker`: last evening's picks of the rule and of the learned ranking, and how each has done so far
 - `/data/recorder/predictions?model=&instrument=&target=&source=&from=&to=`: how good each model is: error, bias,
   against the simple rule, share inside the range, the last 20 days against the days before

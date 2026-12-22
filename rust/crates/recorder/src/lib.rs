@@ -16,10 +16,11 @@
 //! | `calendar`    | 08:10 and 20:00               | F&O ban list, results dates                                   |
 //! | `predictions` | 16:10                         | every model's predictions, scored against what happened       |
 //! | `stocks`      | 16:25, again 18:40            | the stock models' forecasts and both pickers, scored later    |
+//! | `stock_algo`  | 08:50 to 15:31                | the stock algo's paper books ([`stock_algo`])                 |
 //! | `benchmarks`  | Saturday 07:30                | how good every model is now, and whether it has drifted       |
 //! | `check`       | by hand                       | which sources answer from this machine                        |
 //!
-//! **Nothing here changes a trade.** The jobs write only their own files in `<database folder>/recorder/` and open
+//! **Nothing here changes a trade of the desk's.** The stock algo keeps paper books of its own; the jobs write only their own files in `<database folder>/recorder/` and open
 //! the desk's database read-only. In particular the cues do not go into the desk's `global_cues` table: the
 //! overnight module reads that one, so filling it would change its lean.
 
@@ -35,6 +36,7 @@ pub mod models;
 pub mod net;
 pub mod predlog;
 pub mod quotes;
+pub mod stock_algo;
 pub mod stocks;
 pub mod views;
 

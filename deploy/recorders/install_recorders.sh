@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # On a server, as root: sets up or switches off the recorders' systemd timers. deploy_recorders.sh runs it over ssh.
 #
-#   sudo bash install_recorders.sh quotes flow cues calendar predictions stocks benchmarks   # these jobs here, any other one off
+#   sudo bash install_recorders.sh quotes flow cues calendar predictions stocks stock_algo benchmarks   # these jobs here, any other one off
 #   sudo bash install_recorders.sh none                                    # all off (the recorded files stay)
 #
 # Afterwards on the server: sudo recorders check | status | off
@@ -18,7 +18,7 @@ S2_ROOT="${S2_ROOT:-/opt/engines}"
 TOOL="${TOOL:-/usr/local/sbin/recorders}"
 say() { printf -- '-- %s\n' "$*"; }
 die() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
-ALL="quotes flow cues calendar predictions stocks benchmarks"
+ALL="quotes flow cues calendar predictions stocks stock_algo benchmarks"
 [ $# -gt 0 ] || die "name the jobs: $ALL, or none"
 for j in "$@"; do case " $ALL none " in *" $j "*) ;; *) die "no job called $j; there are $ALL" ;; esac; done
 
@@ -80,6 +80,8 @@ when() {
     predictions) echo "OnCalendar=$d 16:10:00 $z"; echo "Persistent=true" ;;
     # the second time is for a day whose candles came late; it does nothing when the first one worked
     stocks) for h in 16:25 18:40; do echo "OnCalendar=$d $h:00 $z"; done ;;
+    # all session; the later times start it again if it stopped, and it goes on with the trades it has open
+    stock_algo) for h in 08:50 09:50 10:50 11:50 12:50 13:50 14:50; do echo "OnCalendar=$d $h:00 $z"; done ;;
     # once a week, when nothing trades
     benchmarks) echo "OnCalendar=Sat *-*-* 07:30:00 $z"; echo "Persistent=true" ;;
   esac
@@ -107,7 +109,7 @@ for j in $ALL; do
       echo "TimeoutStartSec=30min"
     else
       echo "ExecStart=$BIN record $j --db $DB"
-      if [ "$j" = quotes ]; then echo "TimeoutStartSec=8h"; else echo "TimeoutStartSec=90min"; fi
+      if [ "$j" = quotes ] || [ "$j" = stock_algo ]; then echo "TimeoutStartSec=8h"; else echo "TimeoutStartSec=90min"; fi
     fi
     cat <<UNIT
 Nice=15
@@ -140,7 +142,7 @@ if [ "$JOBS" = none ]; then say "all recorders off"; exit 0; fi
   printf 'run=(sudo -H -u %q env' "$RUN_AS"
   printf ' %q' "${ENVS[@]}" "$BIN"
   printf ')\ncase "${1:-check}" in\n'
-  echo "  status) systemctl list-timers 'optiondesk-record-*' --no-pager; journalctl -u 'optiondesk-record-*' --since '-3 days' -o short --no-pager | grep -E ' (quotes|flow|cues|calendar|benchmarks|predictions [a-z0-9]+): ' | tail -n 40 ;;"
+  echo "  status) systemctl list-timers 'optiondesk-record-*' --no-pager; journalctl -u 'optiondesk-record-*' --since '-3 days' -o short --no-pager | grep -E ' (quotes|flow|cues|calendar|benchmarks|stock_algo|predictions [a-z0-9]+): ' | tail -n 40 ;;"
   printf '  off) exec bash %q none ;;\n' "$TOOL-install"
   for e in $INDEX_DBS; do printf '  %s) shift; exec "${run[@]}" --underlying %s record "$1" --db %q "${@:2}" ;;\n' "${e%%:*}" "${e%%:*}" "${e#*:}"; done
   printf '  *) exec "${run[@]}" record "${1:-check}" --db %q "${@:2}" ;;\nesac\n' "$DB"

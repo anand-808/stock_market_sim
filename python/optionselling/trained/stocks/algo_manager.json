@@ -1,0 +1,32 @@
+{
+ "made": "2026-12-22",
+ "trained_to": "2026-12-18",
+ "stocks": 218,
+ "bar": 0.1,
+ "per_day": 3,
+ "head": "algo_manager",
+ "rows": 189039,
+ "leave": 0.15,
+ "kind": "tree",
+ "features": [
+  "r_now",
+  "best",
+  "worst",
+  "held",
+  "left",
+  "move",
+  "day",
+  "loc",
+  "hi20",
+  "mkt",
+  "vix",
+  "side",
+  "risk_pct",
+  "pred",
+  "inst_buy",
+  "inst_sell",
+  "inst_debit_spread",
+  "inst_credit_spread"
+ ],
+ "trees": 200
+}
