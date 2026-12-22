@@ -12,11 +12,8 @@ only shows what they saved.
 | `cues` | 08:00, 08:30, 08:45, 09:00, 09:07, 15:31, 15:35 | GIFT Nifty, S&P 500, Nasdaq 100, Dow, US VIX, S&P future, Brent, WTI, USD/INR, Nikkei, Hang Seng | NSE 2, Yahoo 10 |
 | `calendar` | 08:10, 20:00 | NSE's F&O ban list; results dates from BSE, NSE's event calendar and NSE's daily archive | NSE 4, BSE 1 |
 | `predictions` | 16:10 | Every model's predictions, and the scores of the earlier ones | none |
-<<<<<<< HEAD
 | `stocks` | 16:25, 18:40 if that failed | The stock models' forecast of every F&O stock, the top 10 of the picker's rule and of the learned ranking, and the scores of the earlier ones | INDstocks candles: about 90 (5 stocks and a year a call) |
-=======
 | `benchmarks` | Saturday 07:30 | How good every model is now, and whether it has drifted (MODELS.md) | none |
->>>>>>> origin/feature/model-benchmarks
 
 The code is `rust/crates/recorder`; each job is `optionselling-rs [--underlying INDEX] record JOB --db DATABASE`. A job is
 a process of its own that ends when it is done, so a fault in it cannot stop the desk and it holds no memory between

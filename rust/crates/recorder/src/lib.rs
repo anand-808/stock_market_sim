@@ -15,11 +15,8 @@
 //! | `cues`        | 08:00 to 09:07, and 15:31     | GIFT Nifty, US close, crude, USD/INR                          |
 //! | `calendar`    | 08:10 and 20:00               | F&O ban list, results dates                                   |
 //! | `predictions` | 16:10                         | every model's predictions, scored against what happened       |
-<<<<<<< HEAD
 //! | `stocks`      | 16:25, again 18:40            | the stock models' forecasts and both pickers, scored later    |
-=======
 //! | `benchmarks`  | Saturday 07:30                | how good every model is now, and whether it has drifted       |
->>>>>>> origin/feature/model-benchmarks
 //! | `check`       | by hand                       | which sources answer from this machine                        |
 //!
 //! **Nothing here changes a trade.** The jobs write only their own files in `<database folder>/recorder/` and open

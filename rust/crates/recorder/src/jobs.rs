@@ -17,15 +17,9 @@ use crate::flow::{self, Chain};
 use crate::harvest::{self, Desk};
 use crate::net::{Fetch, Http};
 use crate::quotes::{self, Refused, PACE};
-<<<<<<< HEAD
-use crate::{calendar, cues, db, master, predlog, stocks, text, Res};
+use crate::{calendar, cues, db, master, models, predlog, stocks, text, Res};
 
-pub const JOBS: [&str; 8] = ["quotes", "flow", "cues", "calendar", "predictions", "stocks", "check", "log"];
-=======
-use crate::{calendar, cues, db, master, models, predlog, text, Res};
-
-pub const JOBS: [&str; 8] = ["quotes", "flow", "cues", "calendar", "predictions", "benchmarks", "check", "log"];
->>>>>>> origin/feature/model-benchmarks
+pub const JOBS: [&str; 9] = ["quotes", "flow", "cues", "calendar", "predictions", "stocks", "benchmarks", "check", "log"];
 
 /// The recorders stop adding to the disk below this: the desk needs the room more.
 pub const MIN_FREE_MB: u64 = 700;
@@ -104,11 +98,8 @@ pub fn run(job: &str, c: &Ctx) -> Res<String> {
         "cues" => cues_job(c, &d),
         "calendar" => calendar_job(c, &mut d),
         "predictions" => predictions_job(c, &d),
-<<<<<<< HEAD
         "stocks" => stocks_job(c, &row, &d),
-=======
         "benchmarks" => benchmarks_job(c),
->>>>>>> origin/feature/model-benchmarks
         "log" => log_job(c),
         _ => Err(format!("no job called {job:?}; there are {}", JOBS.join(", "))),
     };
@@ -532,7 +523,6 @@ fn predictions_job(c: &Ctx, recorder: &Connection) -> Res<End> {
     finish(vec![said], bad, "")
 }
 
-<<<<<<< HEAD
 /// Runs the stock models on the last finished session, logs what they say and scores what they said before.
 fn stocks_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
     let (now, h) = (c.now(), c.holidays());
@@ -572,7 +562,8 @@ fn stocks_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
         Err(e) => missing.push(e),
     }
     finish(said, missing, "")
-=======
+}
+
 /// The weekly check of the models whose predictions this machine holds.
 fn benchmarks_job(c: &Ctx) -> Res<End> {
     match models::check_all(&c.dir(), &c.now())? {
@@ -580,7 +571,6 @@ fn benchmarks_job(c: &Ctx) -> Res<End> {
         Some(d) if d.checks == 0 => Ok(End::Idle("no scored predictions yet".into())),
         Some(d) => Ok(End::Ok(models::done_text(&d))),
     }
->>>>>>> origin/feature/model-benchmarks
 }
 
 /// Adds predictions made outside the desk: one JSON object a line (see `Prediction::from_json`).
