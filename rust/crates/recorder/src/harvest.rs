@@ -8,6 +8,7 @@
 //! | chart                            | worked out here from the daily bars      | the daily bars of the next 5 days    |
 //! | chart (its word on trades)       | `live_advice`                            | the trade's result                   |
 //! | intraday, btst, btst_v2, multiday| `live_candidates` (every signal, taken or not) and `live_trades` | the signal followed to its stop, target or time on the index's minutes and the recorded chain; the trade's own result |
+//! | ranker                           | `algo_credit`, its six trades a day      | each trade's result at its stop, target or expiry, valued by the desk at each close |
 
 use std::collections::BTreeMap;
 
@@ -132,6 +133,7 @@ pub fn all(d: &Desk, logdb: &mut Connection, chart: Option<&ChartModel>, chart_r
     part("chart filter", run(&|c| filter(d, c)));
     part("trades", run(&|c| trades(d, c)));
     part("signals", run(&|c| signals(d, c)));
+    part("ranker", run(&|c| credit(d, c)));
     part("moves", run(&|c| index_moves(d, c)));
     (t, why)
 }
@@ -520,6 +522,42 @@ pub fn trades(d: &Desk, c: &Connection) -> Res<Tally> {
                 t.lost += 1;
             }
             None => {}
+        }
+    }
+    Ok(t)
+}
+
+/// What the strategy ranker expected of each of its six credit trades, against what the desk's shadow book made of it.
+/// Both are in percent of the capital the trade ties up. The desk keeps those trades itself; nothing is placed.
+pub fn credit(d: &Desk, c: &Connection) -> Res<Tally> {
+    let mut t = Tally::default();
+    if !has_table(d.conn, "algo_credit") {
+        return Ok(t);
+    }
+    let last = next_id(c, d, "credit_pct")?.max(next_id(c, d, "credit_pick_pct")?);
+    let trained = crate::models::trained_day("ranker", d.instrument).unwrap_or_default();
+    let mut st = d
+        .conn
+        .prepare("SELECT id, day, key, pick, expected, expiry FROM algo_credit WHERE id > ? AND expected IS NOT NULL AND capital > 0 ORDER BY id")
+        .map_err(text)?;
+    let mut rows = st.query([last]).map_err(text)?;
+    while let Some(r) = rows.next().map_err(text)? {
+        let (id, day, key): (i64, String, String) = (r.get(0).map_err(text)?, r.get(1).map_err(text)?, r.get(2).map_err(text)?);
+        let pick = r.get::<_, i64>(3).map_err(text)? != 0;
+        let mut p = d.new(&day, "ranker", if pick { "credit_pick_pct" } else { "credit_pct" }, Is::Number, 100.0 * r.get::<_, f64>(4).map_err(text)?);
+        // trades from before the model was last trained were another version's
+        p.version = if day >= trained { trained.clone() } else { format!("before {trained}") };
+        (p.reference, p.label, p.unit) = (format!("{key} {day}"), Some(key), "%".into());
+        (p.horizon, p.due) = ("to its stop, target or expiry".into(), Some(r.get(5).map_err(text)?));
+        p.extra = json!({"id": id});
+        t.logged += log(c, &p)? as usize;
+    }
+    let mut done = d.conn.prepare("SELECT 100.0 * pnl / capital, reason FROM algo_credit WHERE id = ? AND status = 'closed'").map_err(text)?;
+    for o in open_ones(c, "target IN ('credit_pct', 'credit_pick_pct') AND instrument = ?", &[&d.instrument])? {
+        let got: Option<(Option<f64>, Option<String>)> = done.query_row([o.extra["id"].as_i64().unwrap_or(-1)], |r| Ok((r.get(0)?, r.get(1)?))).ok();
+        if let Some((Some(pct), why)) = got {
+            score(c, &o, pct, why.as_deref(), &d.at())?;
+            t.scored += 1;
         }
     }
     Ok(t)

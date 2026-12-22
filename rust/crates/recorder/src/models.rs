@@ -62,6 +62,11 @@ pub fn facts() -> Value {
     shipped("model_facts.json", FACTS)["models"].take()
 }
 
+/// The day a model in use was last trained on, as its file says ("2026-12-11").
+pub fn trained_day(model: &str, instrument: &str) -> Option<String> {
+    facts()[model][instrument]["at"].as_str().map(str::to_string)
+}
+
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
@@ -365,13 +370,15 @@ pub fn past_checks(dir: &Path, model: &str) -> Vec<Value> {
         .collect()
 }
 
-/// "85%", "1.7x", "+0.07R"
+/// "85%", "1.7x", "+0.07R", "+0.31%"
 pub fn shown(value: &Value, unit: &str) -> Value {
     let Some(x) = value.as_f64() else { return Value::Null };
     json!(match unit {
         "%" => format!("{}%", fmt_f(x * 100.0, 0, false, false)),
         "x" => format!("{}x", fmt_f(x, 1, false, false)),
         "R" => format!("{}R", fmt_f(x, 2, true, false)),
+        // already in percent, not a share
+        "pct" => format!("{}%", fmt_f(x, 2, true, false)),
         _ => fmt_f(x, 2, false, false),
     })
 }

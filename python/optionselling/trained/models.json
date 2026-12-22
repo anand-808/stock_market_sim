@@ -258,8 +258,10 @@
     ]
    },
    "review": {"by_index": {"NIFTY": {"verdict": "not reviewed", "why": "Not put through the strategy reviewer for Nifty yet."}, "SENSEX": {"verdict": "failed", "why": "Failed the strategy reviewer on 21 Dec 2026.", "report": "reports/reviews/sensex_ranker.md"}, "FINNIFTY": {"verdict": "failed", "why": "Failed the strategy reviewer on 20 Dec 2026, on real prices.", "report": "reports/reviews/finnifty_ranker.md"}, "NIFTYNXT50": {"verdict": "failed", "why": "Failed the strategy reviewer on 20 Dec 2026.", "report": "reports/reviews/niftynxt50_ranker.md"}}},
-   "benchmarks": [],
-   "no_benchmark": "Its picks are not in the prediction log yet, so there is no current score.",
+   "benchmarks": [
+    {"id": "picks", "label": "Average result of its picks", "help": "In percent of the capital the trade ties up. The desk follows each pick on paper to its stop, target or expiry.", "targets": ["credit_pick_pct"], "metric": "mean_r", "unit": "pct", "window": 40, "count": "results", "least": 15, "main": true, "reference": {"kind": "own"}},
+    {"id": "ranking", "label": "Telling winners from losers", "help": "Over the six trades it weighs each day: how often one that made money had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["credit_pct", "credit_pick_pct"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}
+   ],
    "says": null,
    "says_where": "Best for now shows its pick."
   },

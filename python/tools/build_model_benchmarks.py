@@ -343,7 +343,7 @@ def main(argv=None) -> int:
 def shown(x, b: dict) -> str:
     if x is None:
         return "none"
-    return {"%": f"{x * 100:.0f}%", "x": f"{x:.2f}x", "R": f"{x:+.2f}R"}[b["unit"]]
+    return {"%": f"{x * 100:.0f}%", "x": f"{x:.2f}x", "R": f"{x:+.2f}R", "pct": f"{x:+.2f}%"}[b["unit"]]
 
 
 def report(folder: Path, entries: list[dict], out: dict, alarms: dict) -> None:

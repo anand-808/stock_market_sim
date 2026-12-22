@@ -7,7 +7,7 @@ The Models tab reads all of this from three data routes; no page uses them yet. 
 | File | What | Who writes it |
 |---|---|---|
 | `python/optionselling/trained/models.json` | One entry a model: what it is in plain words, its architecture, where it is used, its training scores, its benchmarks | by hand |
-| `python/optionselling/trained/model_facts.json` | Built from the entries and the model files: training set, scores, what is usual, the last check on past data | `python tools/build_model_benchmarks.py` (about a minute) |
+| `python/optionselling/trained/model_facts.json` | Built from the entries and the model files: training set, scores, what is usual, the last check on past data | `python tools/build_model_benchmarks.py` (one to three minutes) |
 | `<database folder>/recorder/benchmarks.db` | Every weekly check | the `benchmarks` job |
 | `python/reports/model_benchmarks/summary.md` | The checks on past data as a table, and how often a mark would have been a false alarm | the same tool |
 
@@ -24,12 +24,17 @@ predictions it holds (deploy/recorders). For every benchmark of every model it t
 
 What is usual comes from the model's own run over 2015 to 2025 (the chart model: 2024 and 2025, which it was not fitted
 on), or from the trades of its backtest to the end of 2025. The run uses today's settings on past days, so it flatters
-the models a little. The opening model has no such history: it is held against its own earlier weeks once there are enough.
+the models a little. The opening model
+and the strategy ranker have no such history: they are held against their own earlier weeks once there are enough.
 
 Only the current version's predictions count, live ones before replayed ones. After a retrain, run the build tool; until
 then the card says that its usual score belongs to the older version (`usual_is_older`).
 
 Until the log has enough scored days, the card shows the check on past data and says so (`basis`: `past` or `live`).
+
+Measured on a made-up log far larger than a real year (2.95 million scored predictions, 282 days, six indices, 1.07 GB):
+44 MB of memory at its peak, 8 seconds, 6 of them processor time, and 40 KB written a week (about 2 MB a year). A model
+that speaks about 207 stocks: 35 MB. Between runs it holds nothing. The four routes below answer in 6 to 20 ms there.
 
 ## Adding a model
 
@@ -65,5 +70,7 @@ The older `/data/models` is unchanged.
 
 ## What has no current score
 
-- **Strategy ranker** and **option price estimator** run, but do not log predictions yet.
+- **Option price estimator** runs, but does not log its prices.
+- **Strategy ranker** gets its first score with the first check after the recorders are on: the desk already follows its six
+  trades a day on paper, and the log now reads them.
 - **Premium change** and **next-day direction** are switched off: neither beat its simple rule.

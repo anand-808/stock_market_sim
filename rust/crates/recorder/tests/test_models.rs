@@ -7,6 +7,7 @@ use chrono::{Duration, NaiveDate};
 use dcore::clock::{date_iso, localize_naive, Dt};
 use dcore::Settings;
 use recorder::bench::{self, Bench, Metric, Row, Usual};
+use recorder::harvest::{self, Desk};
 use recorder::predlog::{self, Is, Prediction};
 use recorder::{jobs, models};
 use rusqlite::Connection;
@@ -182,7 +183,7 @@ fn the_cards_hold_every_model_before_anything_is_logged() {
     assert!(get("premium")["why"].as_str().unwrap().len() > 10);
     assert_eq!(get("chart")["review"], "failed");
     assert_eq!((get("option_estimator")["state"].as_str(), get("option_estimator")["score"].is_null()), (Some("none"), true));
-    assert_eq!(get("opening")["state"], "few");
+    assert_eq!((get("opening")["state"].as_str(), get("ranker")["state"].as_str()), (Some("few"), Some("few")));
     // the ranker leads on Nifty only
     let on: Vec<&str> = get("ranker")["indices"].as_array().unwrap().iter().filter(|i| i["used"] == true).map(|i| i["label"].as_str().unwrap()).collect();
     assert_eq!(on, ["Nifty 50"]);
@@ -247,4 +248,51 @@ fn a_benchmark_reads_only_its_own_rows() {
     assert_eq!(bench::measure(&bench::usable(rows.clone()), &b), Some(1.0));
     assert_eq!(bench::measure(&rows[..20], &b), None);
     assert!(jobs::JOBS.contains(&"benchmarks"));
+}
+
+/// The ranker's six trades a day, as the desk's shadow book keeps them, become its predictions and their scores.
+#[test]
+fn the_rankers_shadow_trades_give_it_a_score() {
+    let t = Tmp::new("ranker");
+    let desk = Connection::open_in_memory().unwrap();
+    // the table as rank::algo_credit makes it
+    desk.execute_batch(
+        "CREATE TABLE algo_credit (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT, key TEXT, pick INTEGER, expected REAL, min_edge REAL, expiry TEXT, \
+         legs TEXT, multiple INTEGER, capital REAL, costs REAL, sl_gd REAL, target_gd REAL, status TEXT DEFAULT 'open', last_day TEXT, last_gd REAL, \
+         exit_day TEXT, pnl REAL, reason TEXT, UNIQUE (day, key))",
+    )
+    .unwrap();
+    let keys = ["short_straddle", "short_strangle", "iron_condor", "iron_butterfly", "bull_put_spread", "bear_call_spread"];
+    let trained = models::trained_day("ranker", "NIFTY").unwrap();
+    let mut days = weekdays(3, d(2026, 12, 10)); // before it was last trained: another version's
+    days.extend(weekdays(20, d(2027, 1, 8)));
+    for day in &days {
+        for (k, key) in keys.iter().enumerate() {
+            // the pick makes 2%, the last one is still open
+            let (open, pnl) = (k == 5, if k < 2 { 2_000.0 } else { -500.0 });
+            desk.execute(
+                "INSERT INTO algo_credit (day, key, pick, expected, expiry, legs, multiple, capital, costs, sl_gd, target_gd, status, pnl, reason) \
+                 VALUES (?, ?, ?, ?, '2027-01-12', '[]', 1, 100000, 0, 0, 0, ?, ?, 'target')",
+                rusqlite::params![date_iso(*day), key, (k == 0) as i64, 0.02 - 0.01 * k as f64, if open { "open" } else { "closed" }, (!open).then_some(pnl)],
+            )
+            .unwrap();
+        }
+    }
+    let cfg = Settings::default();
+    let log = predlog::open(&t.0).unwrap();
+    let run = || harvest::credit(&Desk::read(&desk, &cfg, "NIFTY", at(d(2027, 1, 9))).unwrap(), &log).unwrap();
+    assert_eq!(run(), harvest::Tally { logged: 23 * 6, scored: 23 * 5, lost: 0 });
+    assert_eq!(run(), harvest::Tally::default(), "a second run finds nothing new");
+    let versions: Vec<(String, i64)> = {
+        let mut st = log.prepare("SELECT version, COUNT(*) FROM predictions GROUP BY version ORDER BY version").unwrap();
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        v
+    };
+    assert_eq!(versions, [(trained.clone(), 120), (format!("before {trained}"), 18)]);
+    models::check_all(&t.0, &at(d(2027, 1, 9))).unwrap().unwrap();
+    let list = models::list(&[models::local(&t.0)]);
+    let ranker = list["models"].as_array().unwrap().iter().find(|m| m["key"] == "ranker").unwrap().clone();
+    assert_eq!((ranker["state"].as_str(), ranker["score"]["text"].as_str(), ranker["score"]["basis"].as_str()), (Some("no_reference"), Some("+2.00%"), Some("live")));
+    let one = models::one("ranker", &[models::local(&t.0)], vec![]).unwrap();
+    assert!(one["indices"][0]["benchmarks"].as_array().unwrap().iter().any(|b| b["label"] == "Telling winners from losers"), "{one}");
 }

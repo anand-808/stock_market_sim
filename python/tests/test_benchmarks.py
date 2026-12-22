@@ -34,7 +34,7 @@ def test_every_entry_is_whole():
         assert len(set(ids)) == len(ids)
         assert not e["benchmarks"] or any(b["main"] for b in e["benchmarks"]), e["key"]
         for b in e["benchmarks"]:
-            assert b["unit"] in ("%", "x", "R") and 0 < b["least"] <= b["window"]
+            assert b["unit"] in ("%", "x", "R", "pct") and 0 < b["least"] <= b["window"]
             bm.measure([{"value": 1.0, "actual": 1.0, "baseline": 1.0, "inside": 1, "label": ""}], b["metric"], b.get("group"))
 
 

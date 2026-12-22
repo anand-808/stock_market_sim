@@ -45,6 +45,7 @@ is about, `replay` when a model was run on past days.
 | opening | each option's first price | its first trade | yesterday's close |
 | chart | next close, open, high, low, 5-day extremes, chances of the standard trade's stop and target; "take" or "skip" on trades | the next 5 days; the trade's result | the usual outcome in that day's volatility |
 | intraday, btst, btst_v2, multiday | the expected R of **every signal**, taken or not, and of each trade | the signal followed to its stop, target, trail or time on the index's minutes and the 5-minute chain; the trade's result | 0 R |
+| ranker | the result of each of its six credit trades a day, in % of the capital tied up | the desk's own paper record of them (`algo_credit`), closed at the stop, target or expiry | |
 
 The signals come from a table the live simulator fills after the books have decided (`live_candidates`), kept 45 days.
 
