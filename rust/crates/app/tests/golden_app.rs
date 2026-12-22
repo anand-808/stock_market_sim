@@ -287,6 +287,12 @@ fn exclusions(method: &str, path: &str) -> Vec<&'static str> {
     if method == "GET" && path.starts_with("/data/opening") {
         out.extend(["auto.next_run", "auto.no_fetch", "auto.fetch_left", "auto.score_from", "auto.now", "auto.at_time"]);
     }
+    // The Algo page says when an index or a book has no trade model (algo_live::mark_gaps).
+    if path.starts_with("/data/algo/report") {
+        out.push("no_model");
+    } else if path.starts_with("/data/algo") {
+        out.extend(["live.missing", "live.no_model", "live.sims.*.gap"]);
+    }
     out
 }
 
