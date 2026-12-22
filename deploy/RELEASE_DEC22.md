@@ -14,6 +14,13 @@ cd ../stock_market_sim_release
 bash deploy/run_preview_windows.sh
 ```
 
+When the branch has a newer build, run this in `stock_market_sim_release`. It stops the running preview, starts the new one and keeps
+its data; then reload the page:
+
+```bash
+git fetch origin release/expansion-dec22 && git checkout --detach origin/release/expansion-dec22 && bash deploy/run_preview_windows.sh
+```
+
 Open http://localhost:8771. In Settings, enter the day's INDstocks token (Anand types it; it is the same one the live desk uses).
 The preview has its own database and sends no Telegram messages. A Linux laptop runs the same thing with
 `gunzip -c deploy/bin/optionselling-rs-x86_64.gz > /tmp/desk && chmod +x /tmp/desk && mkdir -p ~/optiondesk_preview/data && OPTIONSELLING_TRAINED_DIR=$PWD/python/optionselling/trained OPTIONSELLING_SECRETS_DIR=~/optiondesk_preview/home/.config/optionselling /tmp/desk ui --port 8771 --no-login --no-telegram --db ~/optiondesk_preview/data/preview.db --indices sensex,finnifty,midcpnifty,niftynxt50`.

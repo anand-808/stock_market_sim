@@ -183,7 +183,7 @@
    "used_in": ["Profile 6: skips trades it finds too risky", "Advice written beside every trade of Profiles 1 to 5, which never act on it"],
    "indices": ["NIFTY", "BANKNIFTY"],
    "training": {
-    "file": "algo_models/chart.json", "at": "made_from", "rows_fixed": 1341154, "row_word": "daily bars of 267 markets", "from_fixed": "1990-04-25", "to_fixed": "2021-12-21",
+    "file": "algo_models/chart.json", "at": "made_from", "rows_fixed": 1341154, "row_word": "daily bars of 267 markets", "from_fixed": "1990-04-25", "to_fixed": "2026-12-18",
     "how": "Fitted to 2021, stopped on 2022 and 2023, chosen on 2024, then read once on 2025 and 2026",
     "fixed": {
      "NIFTY": [{"label": "Closer than the past rates, 2025", "value": 1.0, "unit": "%", "digits": 1, "period": "2025, unseen", "source": "reports/chart_model/chart_model.md"}, {"label": "Closer than the past rates, 2026", "value": 3.1, "unit": "%", "digits": 1, "period": "2026", "source": "reports/chart_model/chart_model.md"}],

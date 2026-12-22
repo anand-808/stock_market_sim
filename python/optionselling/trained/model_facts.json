@@ -5598,7 +5598,7 @@
     "file": "optionselling/trained/algo_models/chart.json",
     "at": "2026-12-20",
     "from": "1990-04-25",
-    "to": "2021-12-21",
+    "to": "2026-12-18",
     "rows": 1341154,
     "scores": [
      {
@@ -5990,7 +5990,7 @@
     "file": "optionselling/trained/banknifty/algo_models/chart.json",
     "at": "2026-12-20",
     "from": "1990-04-25",
-    "to": "2021-12-21",
+    "to": "2026-12-18",
     "rows": 1341154,
     "scores": [
      {
