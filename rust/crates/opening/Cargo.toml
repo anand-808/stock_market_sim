@@ -6,6 +6,7 @@ description = "Opening-price model, its 9:10 auto run, the option price estimato
 
 [dependencies]
 dcore = { path = "../core" }
+master = { path = "../master" }
 quant = { path = "../quant" }
 store = { path = "../store" }
 misc = { path = "../misc" }

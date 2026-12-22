@@ -1,7 +1,7 @@
 # Trade management: exits, adjustments, a trade filter and the master manager (22 Dec 2026)
 
-Points 15, 16 and 17 of the plan. Nothing here is in use: Profiles 1 to 5 trade as before, and the manager's Rust part
-is not connected to the desk yet.
+Points 15, 16 and 17 of the plan. Today's exits stay (Anand, 22 Dec 2026): Profiles 1 to 5 trade as before, and the
+manager only watches.
 
 **No idea passes the strategy reviewer.** The master manager comes closest: a small gain on every book in both periods.
 
@@ -51,16 +51,21 @@ each half hour: a loss past 2R, the stop within 30 minutes, the target. Every ye
 
 ## Watch-only mode (`rust/crates/master`)
 
-It looks at each open multi-day trade once per five-minute bar and appends its advice to its own text file; it returns
-nothing to the trader. `Log::outcomes` compares each closed trade with what its advice would have made of it, on the live
-P and L. It answers like the Python version on 40 recorded cases (`rustc --edition 2021 -O --test src/lib.rs`).
+After the profile books finish a minute's step, `opening::master_watch` looks at their open multi-day trades once per
+five-minute bar and appends the manager's advice to `master_watch.tsv` in the desks' shared folder. It reads copies and has
+no way to change a trade. When a trade closes, its result is written too, and `Log::outcomes` works out what the advice
+would have made of it on the live P and L.
 
-Measured on the build computer: under 2 MB of memory, about 0.04 s of CPU a day for 12 open trades (a simple price formula;
-the desk's estimator is slower, allow a few times that), 67 KB of log a day, so about 2 MB in six weeks. The model file is
-368 KB. Either server can hold it; it has to run where the Nifty desk keeps its trades.
+* **Switch:** `OPTIONDESK_MASTER_WATCH=1`, Nifty's desk only; without it nothing runs. `deploy/server_side.sh` sets it for the
+  Nifty service, so the combined deploy starts the watch. To stop it, delete `70-master-watch.conf` and restart.
+* **Data route:** `GET /data/master_manager`: its last word on every open trade, and today's exits against the manager's for
+  the closed ones, by book. No screen yet.
+* **Checked:** the same day run through the desk's minute step with the switch off and on leaves every table of the books the
+  same (`app/tests/test_master_watch.rs`); the Rust model answers like the Python one on 40 recorded cases.
+* **Cost, measured with the desk's own estimator and history** (12 open trades, one day): 0.9 MB of memory, 0.35 s of CPU,
+  6 ms for the longest look, 60 KB of log, so about 2 MB in six weeks. It runs where the Nifty desk runs (server 1).
 
-**Still to do:** connect it to the desk (one call after the minute's step, a data route `/data/master_manager`), which needs
-the desk's Rust libraries to compile and test. It should be behind a switch that is off by default.
+After 4 to 6 weeks, compare `closed` and `books` on the data route. That record uses live prices, which these tests did not.
 
 ## Run it again
 

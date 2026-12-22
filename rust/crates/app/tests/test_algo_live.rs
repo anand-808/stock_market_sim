@@ -928,3 +928,91 @@ fn test_profile_6_skips_what_its_filter_rates_worst_and_profile_4_still_trades()
     };
     assert!(!dec.is_empty());
 }
+
+// ---- the master manager, watch only (opening::master_watch) -----------------------------------------------------
+
+/// Everything in every table of a book's database.
+fn dump(sims: &LiveSims) -> String {
+    let c = sims.conn.lock();
+    let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").unwrap();
+    let tables: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    let mut out = String::new();
+    for t in tables {
+        let mut st = c.prepare(&format!("SELECT * FROM \"{t}\"")).unwrap();
+        let n = st.column_count();
+        let mut rows = st.query([]).unwrap();
+        while let Some(r) = rows.next().unwrap() {
+            let cells: Vec<String> = (0..n).map(|i| format!("{:?}", r.get::<_, rusqlite::types::Value>(i).unwrap())).collect();
+            out.push_str(&format!("{t}|{}\n", cells.join("|")));
+        }
+    }
+    out
+}
+
+fn watch_dir(name: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("master-watch-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn test_master_manager_watches_and_changes_nothing() {
+    use opening::master_watch::{log_path, view, MasterWatch};
+    let mk = &*MARKET;
+    let cfg = Settings::default();
+    let sims = new_sims();
+    let pos = open_strangle(mk, &sims);
+    let dir = watch_dir("day");
+    let mut w = MasterWatch::load(&log_path(&dir)).unwrap();
+    let look = |w: &mut MasterWatch, h, m| {
+        let now = day().and_time(t(h, m));
+        w.step(&sims, &localize_naive(now, &cfg), &cut(&mk.m1, now), Some(&mk.vix), &mk.rows, &mk.clock, &Holidays::default()).unwrap()
+    };
+    let before = dump(&sims);
+    // every minute from the entry to the close: one look a finished five-minute bar, none after 15:25
+    let n: usize = (0..330).map(|k| look(&mut w, 10 + k / 60, k % 60)).sum();
+    assert_eq!(n, 65, "10:05 to 15:25");
+    assert_eq!(dump(&sims), before, "a look must leave every table as it was");
+    let v = view(&dir);
+    assert_eq!((v["changes_trades"].as_bool(), v["looks"].as_u64(), v["open"].as_array().unwrap().len()), (Some(false), Some(65), 1));
+    let o = &v["open"][0];
+    assert_eq!((o["trade"].as_i64(), o["at"].as_str(), o["stop"].as_f64()), (pos["id"].as_i64(), Some("2026-12-14 15:25"), Some(-1625.0)));
+    for k in ["chance_big_loss", "chance_stop_30_min", "chance_target"] {
+        assert!((-0.2..=1.2).contains(&o[k].as_f64().unwrap()), "{k}: {o}");
+    }
+    // the trade closes: its end is written once, and the route compares it with the advice
+    let exit = localize_naive(day().and_time(t(15, 26)), &cfg).timestamp();
+    sims.conn
+        .lock()
+        .execute("UPDATE live_trades SET status = 'closed', net = -1700, exit_ts = ?, reason = 'stop' WHERE id = ?", rusqlite::params![exit, pos["id"].as_i64()])
+        .unwrap();
+    look(&mut w, 15, 27);
+    look(&mut w, 15, 28);
+    let v = view(&dir);
+    assert_eq!((v["open"].as_array().unwrap().len(), v["closed"]["trades"].as_u64()), (0, Some(1)));
+    assert!((v["closed"]["today_r"].as_f64().unwrap() + 1700.0 / 1625.0).abs() < 1e-3);
+    assert_eq!(std::fs::read_to_string(log_path(&dir)).unwrap().matches("\nend\t").count(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn test_master_manager_leaves_out_what_it_was_not_trained_on() {
+    use opening::master_watch::{log_path, view, MasterWatch};
+    let mk = &*MARKET;
+    let cfg = Settings::default();
+    let sims = new_sims();
+    open_test_call(mk, &sims); // an intraday call
+    let two = open_strangle(mk, &sims);
+    let legs = two["legs"].as_str().unwrap().replacen("2026-12-15", "2026-12-22", 1); // legs of two expiries
+    sims.conn.lock().execute("UPDATE live_trades SET legs = ? WHERE id = ?", rusqlite::params![legs, two["id"].as_i64()]).unwrap();
+    let dir = watch_dir("others");
+    let mut w = MasterWatch::load(&log_path(&dir)).unwrap();
+    let now = day().and_time(t(11, 5));
+    let got = w.step(&sims, &localize_naive(now, &cfg), &cut(&mk.m1, now), Some(&mk.vix), &mk.rows, &mk.clock, &Holidays::default());
+    assert_eq!(got.unwrap(), 0);
+    assert_eq!(view(&dir)["looks"], 0);
+    // and it is off unless it is switched on
+    assert!(!opening::master_watch::wanted());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

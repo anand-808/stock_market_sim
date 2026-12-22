@@ -243,6 +243,10 @@ impl Watch {
         if day * 1440 + OPEN + (bar as i64 + 1) * 5 != end || vday != day || bar > LAST {
             return Ok(vec![]);
         }
+        // its last minute may still be on its way: wait one more minute for it
+        if now.nifty.last().is_some_and(|m| m.0 < end - 1) && now.minute < end + 1 {
+            return Ok(vec![]);
+        }
         let first = nifty.iter().rposition(|b| b.0 != day).map_or(0, |i| i + 1);
         let vix_open = vix.iter().find(|b| b.0 == day).map_or(f64::NAN, |b| b.2[0]);
         let bars: Vec<Bar> = nifty.iter().map(|b| [b.2[1], b.2[2], b.2[3]]).collect();

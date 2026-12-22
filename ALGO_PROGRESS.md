@@ -575,12 +575,13 @@ the bhavcopy, then last Tuesday of the month), lab folder (`data/lab/banknifty`)
 - Datasets: Downloads\optionselling_training_data\banknifty\ (daily models, premium chains, minute bars, model
   inputs, every lab's cases and predictions, profiles, live models; about 0.7 GB for the algo part).
 
-## Trade management: exits, adjustments, a filter and the master manager (22 Dec 2026, not in use)
+## Trade management: exits, adjustments, a filter and the master manager (22 Dec 2026, watch only)
 
 - 28 exits and adjustments on the replayed books and 8,189 replayed sold trades: none passes the reviewer. Rolling the
   tested side 4 strikes at -0.4R and moving the stop to cost at +1.25R look best on the replays, not on the real books.
 - Trade filter on the overnight gap risk at entry: fails, and makes both real books worse in 2025-26.
 - Master manager (stage 1 on 264 markets, stage 2 three chances for an open trade): a small gain on every book in both
   periods, fails the reviewer. The 264 markets did not help the trade model. It does not cut the worst overnight losses.
-- Rust crate `master` (std only) gives the same answers and keeps a watch-only log; not connected to the desk yet.
+- Today's exits stay. The desk runs the manager in watch-only mode (crate `master`, `opening::master_watch`, switch
+  `OPTIONDESK_MASTER_WATCH=1`, GET /data/master_manager): 0.9 MB of memory; the books trade the same with it on or off.
 - Report and how to run it again: python/reports/manage/README.md.
