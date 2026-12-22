@@ -251,6 +251,9 @@ pub struct DeskState {
     pub(crate) history_auto: AtomicBool,
     pub(crate) history_fetching: AtomicBool,
     pub(crate) closed: AtomicBool,
+    /// the server's own check of trades on other instruments: when it last ran, and whether one runs now
+    pub(crate) outright_last_wall: Mutex<f64>,
+    pub(crate) outright_checking: AtomicBool,
     pub(crate) session_path: Mutex<Option<PathBuf>>,
     pub(crate) chart_bars: Mutex<Option<Arc<ChartBars>>>,
     /// Stands in for the logged-in INDstocks feed's candles (Python's `state._history_feed = ...`; tests).
@@ -393,6 +396,8 @@ impl DeskState {
             history_auto: AtomicBool::new(false),
             history_fetching: AtomicBool::new(false),
             closed: AtomicBool::new(false),
+            outright_last_wall: Mutex::new(0.0),
+            outright_checking: AtomicBool::new(false),
             session_path: Mutex::new(None),
             chart_bars: Mutex::new(None),
             history_feed_override: Mutex::new(None),

@@ -40,7 +40,7 @@ impl Desk for DeskState {
         self.simlab_index_strip_impl()
     }
     fn lookup_quote(&self, code: &str) -> DeskResult {
-        self.lookup_quote_impl(&json!(code))
+        self.order_quote(code)
     }
     fn seed(&self) -> i64 {
         self.inner.lock().seed

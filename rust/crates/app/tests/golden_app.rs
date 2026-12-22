@@ -279,6 +279,14 @@ fn exclusions(method: &str, path: &str) -> Vec<&'static str> {
         // machine (desk_merge stamps the export with the real local time in both versions).
         out.extend(["db", "sims", "code", "exported_at"]);
     }
+    // Added in the Rust desk, not in Python: the order box gets the server's time and whether the market is open, and
+    // the Opening page the next run and whether trying again makes sense. Everything else in these answers is compared.
+    if method == "GET" && path.starts_with("/data/quote") {
+        out.extend(["now", "market_open"]);
+    }
+    if method == "GET" && path.starts_with("/data/opening") {
+        out.extend(["auto.next_run", "auto.can_retry", "auto.at_time"]);
+    }
     out
 }
 

@@ -174,6 +174,20 @@ impl DeskState {
             Value::Object(m) => m,
             _ => Map::new(),
         };
+        // when the last job ran: "at" below is the daily run's own time
+        if let Some(t) = auto.get("at").cloned() {
+            auto.insert("at_time".into(), t);
+        }
+        // the page has nothing to fill in, so it says when the next run is and whether trying again still makes sense
+        let now = self.now();
+        let wall = now.naive_local();
+        let holidays = self.store.holidays().map_err(db_err)?;
+        let today = dcore::clock::date_iso(wall.date());
+        let ran = grouped.iter().any(|b| b["source"] == "auto" && b["open_time"].as_str().is_some_and(|t| t.starts_with(&today)));
+        let trading = dcore::clock::is_operating_day(wall.date(), &holidays);
+        let day = if trading && !ran && wall.time() <= oa::auto_last() { wall.date() } else { dcore::clock::next_operating_day(wall.date(), &holidays) };
+        auto.insert("next_run".into(), json!(day.and_time(oa::auto_at()).format("%Y-%m-%dT%H:%M:%S").to_string()));
+        auto.insert("can_retry".into(), json!(trading && !ran && wall.time() >= oa::auto_at() && wall.time() < self.cfg.market_open));
         auto.insert("enabled".into(), json!(*self.opening_auto.enabled.lock() && self.is_background()));
         auto.insert("at".into(), json!(oa::auto_at().format("%H:%M").to_string()));
         auto.insert("live".into(), json!(self.inner.lock().live_feed.is_some()));

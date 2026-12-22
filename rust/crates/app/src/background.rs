@@ -282,6 +282,7 @@ impl DeskState {
             self.bump_tick();
         }
         self.simlab_background_check(now_wall);
+        self.outright_background_check(now_wall);
         // a token entered on the other desk reaches this one; a day with no token is said once, not silently
         self.sync_shared_broker_files();
         self.warn_if_no_token();

@@ -193,7 +193,21 @@ impl DeskFeed for IndDesk {
         self.feed.status_json()
     }
     fn search_instruments(&self, query: &str, limit: usize) -> FeedResult<Vec<Value>> {
-        BrokerFeed::search_instruments(&self.feed, query, limit)
+        // with the lot size, which the order box needs for a stock's or another index's option
+        Ok(self
+            .feed
+            .search(query, limit)?
+            .iter()
+            .map(|i| {
+                let mut row = i.to_json();
+                if let feeds::feeds::Instrument::Master(m) = &**i {
+                    if let Some(lot) = m.lot_size {
+                        row.insert("lot_size".into(), serde_json::json!(lot));
+                    }
+                }
+                Value::Object(row)
+            })
+            .collect())
     }
     fn fetch_quote(&self, instrument: &Value) -> FeedResult<Value> {
         self.feed.quote(&InstrumentRef::from_value(instrument))

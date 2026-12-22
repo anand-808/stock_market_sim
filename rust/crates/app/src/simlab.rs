@@ -139,12 +139,15 @@ impl DeskState {
             .iter()
             .map(|r| {
                 let row = leg_contract(r).and_then(|(e, k, kind)| frame.lookup(e, k, kind));
-                let price = row.map(|x| x.mid()).filter(|p| p.is_finite() && *p > 0.0);
+                let good = |x: Option<f64>| x.filter(|p| p.is_finite() && *p > 0.0).map(|p| (p * 100.0).round() / 100.0);
                 let iv = row.map(|x| x.iv).filter(|v| v.is_finite() && *v > 0.0);
-                json!({"price": price.map(|p| (p * 100.0).round() / 100.0), "iv": iv})
+                json!({"price": good(row.map(|x| x.mid())), "iv": iv, "bid": good(row.map(|x| x.bid)), "ask": good(row.map(|x| x.ask)),
+                       "last": good(row.map(|x| x.ltp))})
             })
             .collect();
-        Ok(json!({"legs": legs, "mode": mode, "spot": fnum(frame.spot), "ts": dcore::clock::dt_iso_seconds(&frame.ts)}))
+        let now = self.now();
+        Ok(json!({"legs": legs, "mode": mode, "spot": fnum(frame.spot), "ts": dcore::clock::dt_iso_seconds(&frame.ts),
+                  "now": dcore::clock::dt_iso_seconds(&now), "market_open": self.market_open_at(&now)}))
     }
 
     // The simulator (SimLab) follows no day rules (Anand, 21 Dec 2026): no daily or monthly loss limit, no profit
@@ -396,11 +399,138 @@ impl DeskState {
     }
 }
 
+/// The price a quote trades at: the middle of the best buying and selling price, as the order gateway prices the
+/// desk's own legs, or the last trade when there is no such pair. The flag is false for a price that is only the
+/// previous close (nothing traded today), which may show but closes no trade.
+pub fn quote_price(q: &Value) -> Option<(f64, bool)> {
+    let get = |k: &str| q.get(k).and_then(Value::as_f64).filter(|x| x.is_finite() && *x > 0.0);
+    let fresh = q.get("stream").and_then(Value::as_str) != Some("close");
+    if let (true, Some(b), Some(a)) = (fresh, get("bid"), get("ask")) {
+        if a >= b {
+            return Some((((a + b) * 50.0).round() / 100.0, true));
+        }
+    }
+    get("ltp").or_else(|| get("last_price")).map(|x| (x, fresh)).or_else(|| get("close").map(|x| (x, false)))
+}
+
+/// The price of the instrument at which `qty` of it has lost (or made) `rupees`; None when the price would have to
+/// go to zero or below.
+fn level_from_rupees(entry: f64, qty: f64, buy: bool, rupees: Option<f64>, loss: bool) -> Option<f64> {
+    let r = rupees.map(f64::abs).filter(|x| x.is_finite() && *x > 0.0)?;
+    if !(qty.is_finite() && qty > 0.0) {
+        return None;
+    }
+    let away = r / qty;
+    let x = if buy == loss { entry - away } else { entry + away };
+    (x > 0.0).then_some((x * 100.0).round() / 100.0)
+}
+
+/// How often the server itself prices the open trades on other instruments, in seconds.
+pub const OUTRIGHT_CHECK_SECONDS: f64 = 15.0;
+/// How many instruments one check asks the broker for; the ones not read for the longest go first.
+const OUTRIGHT_CHECK_MOST: usize = 8;
+
 impl DeskState {
-    /// A live last price for a search result (None with no broker feed or no price).
-    fn outright_quote(&self, instrument: &Value) -> Option<f64> {
-        let q = self.lookup_quote_impl(instrument).ok()?;
-        ["ltp", "last_price", "close"].iter().find_map(|k| q.get(*k).and_then(Value::as_f64)).filter(|x| x.is_finite() && *x > 0.0)
+    pub(crate) fn market_open_at(&self, now: &dcore::clock::Dt) -> bool {
+        let (open, close) = dcore::clock::session_bounds(now.date_naive(), &self.cfg);
+        dcore::clock::is_operating_day(now.date_naive(), &self.store.holidays().unwrap_or_default()) && open <= *now && *now <= close
+    }
+
+    /// A quote for the order box: the broker's answer with the server's time and whether the market is open, so the
+    /// page can say how old the price is without trusting the viewer's clock.
+    pub fn order_quote(&self, code: &str) -> Result<Value, DeskError> {
+        let mut q = self.lookup_quote_impl(&Value::String(code.to_string()))?;
+        let now = self.now();
+        if let Some(m) = q.as_object_mut() {
+            m.insert("now".into(), json!(dcore::clock::dt_iso_seconds(&now)));
+            m.insert("market_open".into(), json!(self.market_open_at(&now)));
+        }
+        Ok(q)
+    }
+
+    /// A price now for a search result, and whether it is today's (None with no broker feed or no price).
+    fn outright_quote(&self, instrument: &Value) -> Option<(f64, bool)> {
+        quote_price(&self.lookup_quote_impl(instrument).ok()?)
+    }
+
+    /// Prices the open trades on other instruments and closes those whose stop or target is crossed. Quotes are read
+    /// without the desk's lock held. Returns a line for each trade it closed, with its result.
+    pub(crate) fn refresh_outrights(&self, most: usize) -> Vec<(String, f64)> {
+        let (insts, open_before) = {
+            let g = self.inner.lock();
+            let open: Vec<String> = g.simlab.outrights.iter().filter(|p| p.status == "open").map(|p| p.trade_id.clone()).collect();
+            (g.simlab.open_outright_instruments(), open)
+        };
+        let quotes: Vec<(Vec<String>, f64, &str)> = insts
+            .iter()
+            .take(most)
+            .filter_map(|i| self.outright_quote(i).filter(|q| q.1).map(|q| (sim::simlab::outright_codes(i), q.0, outright_source(i))))
+            .collect();
+        let mut g = self.inner.lock();
+        for (codes, px, source) in quotes {
+            if let Some(c) = codes.first() {
+                g.simlab.mark_outright(c, px, source);
+            }
+        }
+        g.simlab
+            .outrights
+            .iter()
+            .filter(|p| p.status == "closed" && open_before.contains(&p.trade_id))
+            .map(|p| (format!("SimLab {} ({}) closed at its {}, {:.2}.", p.trade_id, p.title, p.exit_reason, p.exit_price.unwrap_or(p.last)), p.pnl()))
+            .collect()
+    }
+
+    /// The trades with whether the market is open, which the page needs to call a price live or the session's last.
+    fn outrights_now(&self) -> Value {
+        let open = self.market_open_at(&self.now());
+        let mut v = self.inner.lock().simlab.outrights_view();
+        v["market_open"] = json!(open);
+        v
+    }
+
+    /// Whether no check of those trades is running now.
+    pub fn outright_check_idle(&self) -> bool {
+        !self.outright_checking.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The stops and targets of trades on stocks and other options, watched by the server in market hours, so they
+    /// work with no page open. It runs on a thread of its own: a slow broker must not hold the desk's beat.
+    pub(crate) fn outright_background_check(&self, now_wall: f64) {
+        use std::sync::atomic::Ordering;
+        let now = self.now();
+        {
+            let g = self.inner.lock();
+            let live = g.live_feed.is_some();
+            let any = g.simlab.outrights.iter().any(|p| p.status == "open" && (live || p.price_source == "sim"));
+            if !any {
+                return;
+            }
+        }
+        if !self.market_open_at(&now) {
+            return;
+        }
+        {
+            let mut last = self.outright_last_wall.lock();
+            if now_wall - *last < OUTRIGHT_CHECK_SECONDS {
+                return;
+            }
+            *last = now_wall;
+        }
+        if self.outright_checking.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.arc();
+        let run = move || {
+            for (text, gd) in me.refresh_outrights(OUTRIGHT_CHECK_MOST) {
+                me.inner.lock().note(&now, "simlab", &text, vec![("gd", fnum(gd))]);
+                me.notify_text("trades", &text, None, None);
+            }
+            me.mark_dirty();
+            me.outright_checking.store(false, Ordering::SeqCst);
+        };
+        if std::thread::Builder::new().name("outright-check".into()).spawn(run).is_err() {
+            self.outright_checking.store(false, Ordering::SeqCst);
+        }
     }
 
     /// Simulator trades on other instruments (stocks, stock options, other indices' options): they are priced
@@ -412,41 +542,47 @@ impl DeskState {
         match action {
             "outright_execute" => {
                 let inst = body.get("instrument").filter(|v| v.is_object()).ok_or_else(|| DeskError::bad("instrument is required"))?;
-                // the live price wins over a typed one; with no feed the typed price is the entry
-                let (px, source) = match self.outright_quote(inst) {
-                    Some(x) => (x, outright_source(inst)),
-                    None => (price.unwrap_or(0.0), "manual"),
+                // A price you typed is the entry. Otherwise it is the price now, and with no feed the price sent.
+                let typed = body.get("price_typed").map(dcore::pyjson::truthy).unwrap_or(false);
+                let (px, source) = match (typed, price) {
+                    (true, Some(p)) => (p, if self.outright_quote(inst).is_some() { outright_source(inst) } else { "manual" }),
+                    _ => match self.outright_quote(inst) {
+                        Some((x, _)) => (x, outright_source(inst)),
+                        None => (price.unwrap_or(0.0), "manual"),
+                    },
                 };
                 let advice = body.get("advice").map(clean_advice);
-                self.inner
+                // a stop or target given in rupees is worked out on the price the trade really opens at
+                let qty = opt_float(body.get("qty"))?.unwrap_or(0.0);
+                let buy = matches!(str_or(body, "side", "buy").trim().to_lowercase().as_str(), "buy" | "direct" | "long");
+                let level = |rs: &str, price_key: &str, loss: bool| -> Result<Option<f64>, DeskError> {
+                    match opt_float(body.get(rs))? {
+                        Some(r) => Ok(level_from_rupees(px, qty, buy, Some(r), loss)),
+                        None => opt_float(body.get(price_key)),
+                    }
+                };
+                let (sl_price, target_price) = (level("sl_rs", "sl_price", true)?, level("target_rs", "target_price", false)?);
+                let id = self
+                    .inner
                     .lock()
                     .simlab
                     .execute_outright(
                         &str_or(body, "title", ""),
                         inst,
                         &str_or(body, "side", "buy"),
-                        opt_float(body.get("qty"))?.unwrap_or(0.0),
+                        qty,
                         px,
                         source,
-                        opt_float(body.get("sl_price"))?,
-                        opt_float(body.get("target_price"))?,
+                        sl_price,
+                        target_price,
                         advice,
                     )
                     .map_err(lab_err)?;
+                self.mark_dirty();
+                return Ok(json!({"trade_id": id, "outrights": self.outrights_now()}));
             }
             "outright_refresh" => {
-                let insts = self.inner.lock().simlab.open_outright_instruments();
-                // quotes are read without the desk's lock held
-                let quotes: Vec<(Vec<String>, f64, &str)> = insts
-                    .iter()
-                    .filter_map(|i| self.outright_quote(i).map(|px| (sim::simlab::outright_codes(i), px, outright_source(i))))
-                    .collect();
-                let mut g = self.inner.lock();
-                for (codes, px, source) in quotes {
-                    if let Some(c) = codes.first() {
-                        g.simlab.mark_outright(c, px, source);
-                    }
-                }
+                self.refresh_outrights(usize::MAX);
             }
             "outright_price" => {
                 let px = price.ok_or_else(|| DeskError::bad("price is required"))?;
@@ -461,7 +597,7 @@ impl DeskState {
             }
             "outright_exit" => {
                 let inst = self.inner.lock().simlab.outrights.iter().find(|p| p.trade_id == tid).map(|p| p.instrument.clone());
-                let live = if price.is_none() { inst.and_then(|i| self.outright_quote(&i)) } else { None };
+                let live = if price.is_none() { inst.and_then(|i| self.outright_quote(&i)).map(|q| q.0) } else { None };
                 self.inner.lock().simlab.exit_outright(&tid, price.or(live)).map_err(lab_err)?;
             }
             "outright_remove" => {
@@ -470,7 +606,7 @@ impl DeskState {
             other => return Err(DeskError::bad(format!("unknown simlab action {}", misc::util::py_repr_str(other)))),
         }
         self.mark_dirty();
-        Ok(json!({"outrights": self.inner.lock().simlab.outrights_view()}))
+        Ok(json!({"outrights": self.outrights_now()}))
     }
 }
 

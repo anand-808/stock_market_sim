@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use app::background::OpeningAdapter;
 use app::feed::DeskFeed;
+use app::state::DeskOptions;
 use chrono::NaiveDate;
 use common::*;
 use dcore::clock::Dt;
@@ -92,5 +93,21 @@ fn the_desk_predicts_at_910_and_scores_after_the_open() {
     assert!(shown["runs"].as_array().unwrap().len() == 4 && f(&shown["runs"][0]["summary"]["scored"]) > 0.0, "{shown}");
     assert_eq!(get(&state, "/data/opening")["batches"][0]["source"], "auto");
     state.with_inner(|g| g.live_feed = None);
+    state.close();
+}
+
+#[test]
+fn the_page_knows_the_next_run_and_when_trying_again_makes_sense() {
+    let dir = TmpDir::new("opening-next");
+    let clock = TestClock::new(at(2026, 12, 22, 8, 0));
+    let state = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
+    let auto = |s: &app::state::DeskState| get(s, "/data/opening")["auto"].clone();
+    let a = auto(&state);
+    assert_eq!((a["next_run"].as_str(), a["can_retry"].as_bool(), a["at"].as_str()), (Some("2026-12-22T09:10:00"), Some(false), Some("09:10")), "{a}");
+    clock.advance_minutes(71); // 9:11, still nothing made: trying again is a forecast
+    assert_eq!(auto(&state)["can_retry"], true);
+    clock.advance_minutes(10); // after the open it would not be one
+    let a = auto(&state);
+    assert_eq!((a["next_run"].as_str(), a["can_retry"].as_bool()), (Some("2026-12-23T09:10:00"), Some(false)), "{a}");
     state.close();
 }

@@ -242,16 +242,16 @@
       <div id="simlab-positions" class="simlab-positions"></div>
     </section>
 
-    <section class="card" data-fold="sim-other" id="ox-card" hidden>
+    <section class="card" id="ox-card" hidden>
       <div class="card-head">
         <div>
-          <div class="h2" role="heading" aria-level="2">Stocks &amp; other instruments</div>
-          <div class="note" id="ox-note">Simulated trades on stocks and other options bought from search. Each one is valued at its own last price, and its stop and target are prices of that instrument.</div>
+          <div class="h2" role="heading" aria-level="2">Stocks and other options</div>
+          <div class="note" id="ox-note">Practice trades on stocks, stock options and other indices. Each follows its own price.</div>
         </div>
         <button type="button" id="ox-refresh" class="quiet">Refresh prices</button>
       </div>
       <div id="ox-tiles" class="tiles"></div>
-      <div class="table-wrap"><table id="ox-table" class="num"></table></div>
+      <div id="ox-list" class="ox-list"></div>
     </section>
 
 
@@ -1097,77 +1097,52 @@
         <div class="table-wrap"><table id="mdl-runtime"></table></div>
       </section>
 
-      <section class="card" data-page="opening">
-        <div class="card-head">
+      <section class="card op-answer" data-page="opening" id="op-answer">
+        <div class="op-head">
           <div>
-            <div class="h2" role="heading" aria-level="2">Opening price model</div>
-            <div class="note">Where every Nifty option should open at 9:15, for every expiry. The desk runs it by itself at
-              <b>09:10</b> on trading days, once the futures pre-open price has settled, and scores it against the first trades.</div>
+            <div class="group-title" id="op-for"></div>
+            <div class="op-say" id="op-say" role="heading" aria-level="2">Reading the last run…</div>
+            <div class="note" id="op-why"></div>
           </div>
-          <span id="op-auto" class="status-pill">Automatic run</span>
+          <span id="op-auto" class="gw-state" hidden></span>
         </div>
-        <div id="op-auto-note" class="note"></div>
-      </section>
-
-      <section class="card" data-page="opening">
-        <div class="card-head">
-          <div>
-            <div class="h2" role="heading" aria-level="2">Inputs</div>
-            <div class="note">Fetched for you: previous closes from the desk's last snapshot, the futures pre-open price from the live broker. Type a value only to override it.</div>
-          </div>
-          <button id="op-fetch" type="button" class="quiet">Fetch again</button>
+        <div id="op-fail" class="op-fail" hidden>
+          <div id="op-fail-text"></div>
+          <button id="op-retry" type="button" class="primary">Try again now</button>
         </div>
-        <div class="fields opening-form">
-          <label class="inp"><span>Open date</span><input id="op-date" type="date"></label>
-          <label class="inp"><span>Futures pre-open</span><input id="op-fut" type="number" step="0.05" placeholder="from the broker"></label>
-          <label class="inp"><span>Futures last close</span><input id="op-close" type="number" step="0.05" placeholder="from history"></label>
-          <label class="inp"><span>India VIX now (optional)</span><input id="op-vix" type="number" step="0.05" placeholder="starts at 9:15"></label>
-        </div>
-        <div id="op-inputs" class="op-inputs"></div>
-        <div class="actions-row">
-          <button id="op-predict" type="button" class="primary">Predict whole chain now</button>
-          <button id="op-example" type="button" class="quiet">Show worked example</button>
-        </div>
-        <div id="op-msg" class="note"></div>
+        <div id="op-key" class="op-key" hidden></div>
       </section>
 
       <section class="card" data-page="opening" id="op-result-card" hidden>
         <div class="card-head">
           <div>
-            <div class="h2" role="heading" aria-level="2" id="op-result-title">Predicted opening prices</div>
+            <div class="h2" role="heading" aria-level="2" id="op-result-title">Every strike</div>
             <div class="note" id="op-result-note"></div>
           </div>
-          <button id="op-score" type="button" class="quiet" hidden>Score &amp; save errors</button>
         </div>
         <div class="tabs-scroll"><div class="seg" id="op-expiries" role="tablist" aria-label="Expiry"></div></div>
-        <div id="op-summary" class="tiles" hidden></div>
-        <div class="table-wrap"><table id="op-table" class="num op-chain"></table></div>
+        <div id="op-table" class="op-strikes"></div>
+        <button id="op-more" type="button" class="quiet op-more" hidden>Show every strike</button>
       </section>
 
-      <section class="card" data-fold="opening-past" data-page="opening">
+      <section class="card" data-page="opening" id="op-past-card">
         <div class="card-head">
           <div>
-            <div class="h2" role="heading" aria-level="2">Past predictions</div>
-            <div class="note">Every run is kept with its inputs and the time it was made, so the score is honest.</div>
+            <div class="h2" role="heading" aria-level="2">How far off has it been?</div>
+            <div class="note" id="op-past-say">No open has been scored yet. The first score comes a few minutes after 9:15 on the day it runs.</div>
           </div>
-          <button id="op-runs-refresh" type="button" class="quiet">Refresh</button>
         </div>
-        <div class="table-wrap"><table id="op-runs" class="num"></table></div>
-      </section>
-
-      <section class="card" data-fold="opening-errors" data-page="opening">
-        <div class="card-head">
-          <div>
-            <div class="h2" role="heading" aria-level="2">Error history</div>
-            <div class="note">Saved every day after the open is scored: how far off the model was, per expiry, next to the previous close it has to beat.
-              Errors are in % of the price: all the misses added up over all the first trades (so a ₹1 miss on a ₹5 option does not count as 20%);
-              "typical contract" is the median miss. The first trades are the opens of the 09:15 one-minute candles.
-              The download has every contract with its inputs (gap, moneyness, days to expiry, IV, delta…) for improving the model later.</div>
-          </div>
-          <button id="op-errors-csv" type="button">Download errors (CSV)</button>
-        </div>
-        <div id="op-score-tiles" class="tiles" hidden></div>
-        <div class="table-wrap"><table id="op-scores" class="num"></table></div>
+        <div id="op-days" class="op-days"></div>
+        <details class="gw-more"><summary>Past runs and every score</summary>
+          <div id="op-runs" class="op-runs"></div>
+          <div class="table-wrap" id="op-scores-wrap"><table id="op-scores" class="num"></table></div>
+          <button id="op-errors-csv" type="button" class="quiet">Download every contract (CSV)</button>
+        </details>
+        <details class="gw-more"><summary>How it works</summary>
+          <div class="note op-how">At 9:08 the exchange settles a price for Nifty futures, seven minutes before options trade. At 9:10 the desk
+            takes that price and yesterday's option closes, and works out what each option should open at. After 9:15 it reads the first real trades and scores itself.
+            There is nothing to run or fill in. Today's page shows the range for the night; this one is sharper because it has the 9:08 price.</div>
+        </details>
       </section>
 
       <div class="settings-stack" data-page="settings">
@@ -1379,88 +1354,78 @@
     </div>
   </div>
 
-  <div id="ox-backdrop" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="ox-title">
-    <div class="modal-card">
-      <div class="modal-head">
-        <div>
-          <div class="h2" id="ox-title" role="heading" aria-level="2">Simulated order</div>
-          <div class="note" id="ox-sub">A practice trade in the simulator. Nothing is sent to the broker.</div>
-        </div>
-        <button type="button" id="ox-close" class="modal-x quiet" aria-label="Close">×</button>
-      </div>
-      <div id="ox-alert" class="notice modal-alert" hidden></div>
-      <div class="seg small" id="ox-side" role="tablist" aria-label="Side">
-        <button type="button" role="tab" data-side="buy" aria-selected="true">Buy</button>
-        <button type="button" role="tab" data-side="sell" aria-selected="false">Sell</button>
-      </div>
-      <div class="ox-grid">
-        <label>Quantity <input id="ox-qty" type="number" min="1" step="1" value="1"></label>
-        <label>Price <input id="ox-price" type="number" min="0" step="0.05"></label>
-        <label>Stop price <input id="ox-sl" type="number" min="0" step="0.05" placeholder="none"></label>
-        <label>Target price <input id="ox-target" type="number" min="0" step="0.05" placeholder="none"></label>
-      </div>
-      <div class="note" id="ox-price-note"></div>
-      <div class="modal-foot">
-        <button type="button" id="ox-cancel" class="quiet">Cancel</button>
-        <button type="button" id="ox-place" class="exec-sim">Place in simulator</button>
-      </div>
-    </div>
-  </div>
   <div id="gw-backdrop" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="gw-title">
     <div class="modal-card gw-card">
-      <div class="modal-head">
+      <div class="modal-head gw-head">
         <div>
-          <div class="h2" id="gw-title" role="heading" aria-level="2">Order gateway</div>
-          <div class="note">Every order goes through here: the evaluator says whether to take it, the SL and target are suggested, then you send it to the simulator or to Groww.</div>
+          <div class="h2" id="gw-title" role="heading" aria-level="2">Order</div>
+          <div class="note" id="gw-sub"></div>
         </div>
         <button type="button" id="gw-close" class="modal-x quiet" aria-label="Close">×</button>
       </div>
-      <div id="gw-alert" class="notice modal-alert" hidden></div>
-      <div class="table-wrap"><table id="gw-legs" class="num gw-legs"></table></div>
-      <div class="note gw-price-note" id="gw-price-note"></div>
-      <div>
-        <div class="group-title">Should you take it?</div>
-        <div id="gw-verdict" class="gw-verdict"></div>
+      <div class="gw-body">
+        <div id="gw-alert" class="notice modal-alert" hidden role="alert"></div>
+        <div id="gw-quote" class="gw-quote" aria-live="off"></div>
+        <div id="gw-legs" class="gw-legs"></div>
+        <div id="gw-risk" class="gw-risk"></div>
+        <section class="gw-block">
+          <div class="gw-block-head"><span class="group-title">When to get out, in ₹ on the whole order</span>
+            <label class="gw-hold" id="gw-hold-wrap"><span>Holding for</span>
+              <select id="gw-hold" title="Sets the SL and target and how far ahead the order is judged. It does not close the trade by itself.">
+                <option value="intraday">Today only</option>
+                <option value="btst">Till tomorrow</option>
+                <option value="swing">Up to 3 days</option>
+                <option value="expiry">Until expiry</option>
+              </select>
+            </label>
+          </div>
+          <div class="gw-levels">
+            <div class="gw-level">
+              <label for="gw-sl">Stop loss</label>
+              <input id="gw-sl" type="number" step="50" inputmode="decimal" placeholder="none">
+              <div class="gw-chips" id="gw-sl-chips"></div>
+              <div class="note" id="gw-sl-at"></div>
+            </div>
+            <div class="gw-level">
+              <label for="gw-target">Target</label>
+              <input id="gw-target" type="number" step="50" min="0" inputmode="decimal" placeholder="none">
+              <div class="gw-chips" id="gw-target-chips"></div>
+              <div class="note" id="gw-target-at"></div>
+            </div>
+          </div>
+          <label class="check" id="gw-trail-wrap"><input id="gw-trail" type="checkbox" checked> Move the stop up as the trade gains</label>
+          <details class="gw-more" id="gw-levels-more"><summary>Where these numbers come from</summary><div class="note" id="gw-levels-note"></div></details>
+        </section>
+        <section class="gw-block">
+          <div class="group-title">Should you take it?</div>
+          <div id="gw-verdict" class="gw-verdict"></div>
+        </section>
+        <details class="gw-more" id="gw-options"><summary id="gw-options-label">More options</summary>
+          <div class="gw-block" id="gw-gtt-wrap">
+            <label class="check"><input id="gw-use-gtt" type="checkbox"> Open it later, when a price is reached (GTT, simulator only)</label>
+            <div class="modal-controls" id="gw-gtt-row" hidden>
+              <label class="inp"><span>When</span>
+                <select id="gw-gtt-type">
+                  <option value="spot_above">Nifty spot ≥</option>
+                  <option value="spot_below">Nifty spot ≤</option>
+                  <option value="ltp_above">Premium ≥</option>
+                  <option value="ltp_below">Premium ≤</option>
+                </select>
+              </label>
+              <label class="inp"><span>Price</span><input id="gw-gtt-value" type="number" step="0.05" min="0.05"></label>
+            </div>
+          </div>
+          <label class="inp gw-why"><span>Why are you taking it? Kept in the trade journal.</span>
+            <input id="gw-why" type="text" maxlength="300" placeholder="e.g. range day, IV high, support at 24,800"></label>
+        </details>
       </div>
-      <div>
-        <div class="group-title">Risk, SL and target</div>
-        <div id="gw-risk"></div>
-        <div class="modal-controls">
-          <label class="inp"><span>Holding for</span>
-            <select id="gw-hold" title="Sets the SL and target and how far ahead the order is judged. It does not close the trade by itself.">
-              <option value="intraday">Today only</option>
-              <option value="btst">Till tomorrow</option>
-              <option value="swing">Up to 3 days</option>
-              <option value="expiry">Until expiry</option>
-            </select>
-          </label>
-          <label class="inp"><span>SL (₹ on the whole order)</span><input id="gw-sl" type="number" step="100"></label>
-          <label class="inp"><span>Target (₹)</span><input id="gw-target" type="number" step="100" min="1"></label>
-          <label class="check"><input id="gw-trail" type="checkbox" checked> Trail the SL</label>
+      <div class="gw-foot">
+        <div class="gw-foot-sum" id="gw-foot-sum"></div>
+        <div class="gw-foot-acts">
+          <button type="button" id="gw-basket" class="quiet">Add to basket</button>
+          <button type="button" id="gw-groww" class="exec-real">Send to Groww</button>
+          <button type="button" id="gw-sim" class="exec-sim">Buy in simulator</button>
         </div>
-        <div class="note" id="gw-levels-note"></div>
-      </div>
-      <div>
-        <label class="check"><input id="gw-use-gtt" type="checkbox"> Open it later with a GTT entry (simulator)</label>
-        <div class="modal-controls" id="gw-gtt-row" hidden>
-          <label class="inp"><span>When</span>
-            <select id="gw-gtt-type">
-              <option value="spot_above">Nifty spot ≥</option>
-              <option value="spot_below">Nifty spot ≤</option>
-              <option value="ltp_above">Premium ≥</option>
-              <option value="ltp_below">Premium ≤</option>
-            </select>
-          </label>
-          <label class="inp"><span>Price</span><input id="gw-gtt-value" type="number" step="0.05" min="0.05"></label>
-        </div>
-      </div>
-      <label class="inp gw-why"><span>Why are you taking it? (kept in the trade journal)</span>
-        <input id="gw-why" type="text" maxlength="300" placeholder="e.g. range day, IV high, support at 24,800"></label>
-      <div class="modal-foot">
-        <button type="button" id="gw-cancel" class="quiet">Cancel</button>
-        <button type="button" id="gw-basket" class="quiet">Add to basket</button>
-        <button type="button" id="gw-groww" class="exec-real">Execute in Groww</button>
-        <button type="button" id="gw-sim" class="exec-sim">Execute in simulator</button>
       </div>
     </div>
   </div>

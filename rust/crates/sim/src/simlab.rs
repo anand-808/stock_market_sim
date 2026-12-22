@@ -2207,7 +2207,7 @@ impl SimulationSession {
                 return Err(LabError::Value(format!("the target must be {} the entry price for a {side}", if up { "above" } else { "below" })));
             }
         }
-        let keep = ["id", "symbol", "name", "underlying", "segment", "exchange", "instrument_type", "expiry", "strike", "option_type", "ws_code", "rest_code"];
+        let keep = ["id", "symbol", "name", "underlying", "segment", "exchange", "instrument_type", "expiry", "strike", "option_type", "ws_code", "rest_code", "lot_size"];
         let mut inst = Map::new();
         if let Value::Object(o) = instrument {
             for k in keep {
@@ -2335,7 +2335,10 @@ impl SimulationSession {
     /// The instruments of the open trades (for the live feed to watch and price).
     pub fn open_outright_instruments(&self) -> Vec<Value> {
         let mut out: Vec<Value> = vec![];
-        for p in self.outrights.iter().filter(|p| p.status == "open") {
+        // the ones priced longest ago first, so a check that reads only a few gets round to all of them
+        let mut open: Vec<&OutrightPos> = self.outrights.iter().filter(|p| p.status == "open").collect();
+        open.sort_by_key(|p| p.last_ts);
+        for p in open {
             if !out.iter().any(|v| v == &p.instrument) {
                 out.push(p.instrument.clone());
             }

@@ -548,7 +548,9 @@
     for (const key of Object.keys(ui.edits)) {
       templates[key] = Object.assign({}, ui.edits[key].template, { units: ui.edits[key].units });
     }
-    const body = { settings: ui.settings, templates, custom: ui.custom, after_days: ui.afterDays,
+    // the lot size is the exchange's (from the server) unless you set your own in Settings
+    const lot = window.deskTrade && window.deskTrade.desk && window.deskTrade.desk.lot;
+    const body = { settings: Object.assign(lot ? { unit_multiple: lot } : {}, ui.settings), templates, custom: ui.custom, after_days: ui.afterDays,
       risk_limits: ui.riskLimits, edge_window_days: ui.edgeWindow, carry_sessions: carrySessions(),
       evaluate: { key: ui.strategy, holding: ui.holding }, picker: { rank: ui.pickRank, suggest: ui.suggest },
       generator: Object.assign({}, ui.generator), chain_expiry: ui.chainExpiry || null,

@@ -136,3 +136,142 @@ fn live_chain_through_the_feed_and_simulated_on_its_stock_list() {
     assert_eq!(v["expiries"], json!(["2026-12-29", "2027-01-26"]));
     assert_eq!(v["rows"][0]["ce"]["instrument"]["lot_size"], 500.0);
 }
+
+/// A feed whose one quote the test sets, and which counts how often it is asked.
+struct QuoteFeed {
+    frame: ChainFrame,
+    quote: Arc<parking_lot::Mutex<Value>>,
+    asked: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl DeskFeed for QuoteFeed {
+    fn name(&self) -> String {
+        "indstocks".into()
+    }
+    fn fetch_frame(&self, now: &Dt) -> FeedResult<ChainFrame> {
+        Ok(ChainFrame { ts: *now, ..self.frame.clone() })
+    }
+    fn status(&self) -> Value {
+        json!({})
+    }
+    fn token_status(&self) -> Option<String> {
+        Some("active".into())
+    }
+    fn fetch_quote(&self, instrument: &Value) -> FeedResult<Value> {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let q = self.quote.lock().clone();
+        if q.is_null() {
+            return Err(feeds::feeds::BrokerError::NotImplemented("no quote".into()));
+        }
+        let mut out = if instrument.is_object() { instrument.clone() } else { json!({"ws_code": instrument}) };
+        for (k, v) in q.as_object().unwrap() {
+            out[k] = v.clone();
+        }
+        Ok(out)
+    }
+}
+
+fn reliance_call() -> Value {
+    json!({"id": "80006", "name": "RELIANCE 2960 CE", "segment": "FNO", "exchange": "NSE", "instrument_type": "OPT", "expiry": "2026-12-29",
+           "strike": 2960.0, "option_type": "CE", "ws_code": "NFO:80006", "rest_code": "NFO_80006", "lot_size": 500.0})
+}
+
+type Quoted = (Arc<app::state::DeskState>, Arc<parking_lot::Mutex<Value>>, Arc<std::sync::atomic::AtomicUsize>);
+
+fn quoted_desk(dir: &TmpDir, clock: &TestClock, quote: Value) -> Quoted {
+    let d = desk_with(dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
+    let quote = Arc::new(parking_lot::Mutex::new(quote));
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let feed = QuoteFeed { frame: practice_frame(&d), quote: quote.clone(), asked: asked.clone() };
+    d.with_inner(|g| g.live_feed = Some(Arc::new(feed)));
+    (d, quote, asked)
+}
+
+#[test]
+fn the_order_box_gets_the_servers_time_and_whether_the_market_is_open() {
+    let dir = TmpDir::new("order-quote");
+    let clock = TestClock::new(at(2026, 12, 22, 10, 0));
+    let (d, _, _) = quoted_desk(&dir, &clock, json!({"ltp": 31.5, "bid": 31.2, "ask": 31.8}));
+    let q = get(&d, "/data/quote?code=NFO%3A80006");
+    assert_eq!((q["ltp"].as_f64(), q["market_open"].as_bool()), (Some(31.5), Some(true)), "{q}");
+    assert!(q["now"].as_str().unwrap().starts_with("2026-12-22T10:00"), "{q}");
+    clock.advance_minutes(8 * 60);
+    assert_eq!(get(&d, "/data/quote?code=NFO%3A80006")["market_open"], false);
+}
+
+#[test]
+fn a_trade_opens_at_the_middle_price_or_at_the_price_typed() {
+    let dir = TmpDir::new("order-price");
+    let clock = TestClock::new(at(2026, 12, 22, 10, 0));
+    // the last trade is old and far off: the buying and selling prices are what it trades at
+    let (d, quote, _) = quoted_desk(&dir, &clock, json!({"ltp": 40.0, "bid": 31.2, "ask": 31.8}));
+    let order = |extra: Value| {
+        let mut b = json!({"action": "outright_execute", "instrument": reliance_call(), "side": "buy", "qty": 1000, "price": 30.0});
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let find = |s: &Value| s["outrights"]["positions"].as_array().unwrap().iter().find(|p| p["trade_id"] == s["trade_id"]).unwrap().clone();
+
+    let s = post(&d, "/data/simlab", &order(json!({"sl_rs": 5000, "target_rs": 10000})));
+    let p = find(&s);
+    assert_eq!((f(&p["entry"]), p["price_source"].as_str()), (31.5, Some("live")), "{p}");
+    // rupees on the whole order, worked out on the price it opened at
+    assert_eq!((f(&p["sl_price"]), f(&p["target_price"])), (26.5, 41.5), "{p}");
+    assert_eq!(p["instrument"]["lot_size"], 500.0);
+
+    let p = find(&post(&d, "/data/simlab", &order(json!({"price_typed": true, "sl_rs": 5000}))));
+    assert_eq!((f(&p["entry"]), f(&p["sl_price"])), (30.0, 25.0), "a typed price is kept: {p}");
+    // a stop past a price of zero can never be reached, so there is none
+    let p = find(&post(&d, "/data/simlab", &order(json!({"sl_rs": 40000}))));
+    assert!(p["sl_price"].is_null(), "{p}");
+    // sold: the stop sits above
+    let p = find(&post(&d, "/data/simlab", &order(json!({"side": "sell", "sl_rs": 5000, "target_rs": 10000}))));
+    assert_eq!((f(&p["sl_price"]), f(&p["target_price"])), (36.5, 21.5), "{p}");
+    // no feed answer: the price sent is the entry, and says so
+    *quote.lock() = Value::Null;
+    let p = find(&post(&d, "/data/simlab", &order(json!({}))));
+    assert_eq!((f(&p["entry"]), p["price_source"].as_str()), (30.0, Some("manual")), "{p}");
+}
+
+#[test]
+fn the_server_watches_stops_on_its_own_and_never_on_yesterdays_close() {
+    let dir = TmpDir::new("order-watch");
+    let clock = TestClock::new(at(2026, 12, 22, 10, 0));
+    let (d, quote, asked) = quoted_desk(&dir, &clock, json!({"ltp": 31.5, "bid": 31.2, "ask": 31.8}));
+    post(&d, "/data/simlab", &json!({"action": "outright_execute", "instrument": reliance_call(), "side": "buy", "qty": 500, "price": 31.5, "sl_rs": 2500}));
+    let first = |d: &app::state::DeskState| d.with_inner(|g| g.simlab.outrights[0].clone());
+    let beat = |wall: f64| {
+        d.background_tick_at(Some(wall)).unwrap();
+        for _ in 0..200 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            if d.outright_check_idle() {
+                break;
+            }
+        }
+    };
+    let n = || asked.load(std::sync::atomic::Ordering::SeqCst);
+
+    // only the previous close is known: it is not a price today, so the stop waits
+    *quote.lock() = json!({"ltp": 20.0, "stream": "close"});
+    beat(1000.0);
+    assert_eq!((first(&d).status.as_str(), first(&d).last), ("open", 31.5));
+
+    // not asked again within the 15 seconds
+    let before = n();
+    beat(1005.0);
+    assert_eq!(n(), before);
+
+    *quote.lock() = json!({"ltp": 26.0, "bid": 25.9, "ask": 26.3});
+    beat(1016.0);
+    let p = first(&d);
+    assert_eq!((p.status.as_str(), p.exit_reason.as_str(), p.exit_price), ("closed", "stop", Some(26.1)));
+    let log = get(&d, "/data/simlab");
+    assert_eq!(log["outrights"]["open_count"], 0);
+
+    // nothing open: nothing asked
+    let before = n();
+    beat(1100.0);
+    assert_eq!(n(), before);
+}
