@@ -14,15 +14,14 @@ Jobs, per index (each is logged; a failed one is written in the summary and the 
            data/new-index-minutes (Kite candles 2019-2026) when the store has none
   chains   NSE indices: every F&O bhavcopy since the index's options started (tools/fetch_nse_fo_bhavcopy.py, the
            zips shared with Nifty's in --raw-dir) -> <data-root>/<key>/premium/<key>_fo_eod.csv, then
-           trained/<key>/expiries.csv (tools/build_index_data.py). Sensex options trade on BSE: no fetcher yet, so
-           Sensex gets no chains, no expiries.csv (the desk's Thursday rule is used) and no premium, move or option
-           estimator.
+           trained/<key>/expiries.csv (tools/build_index_data.py). Sensex options trade on BSE: the same from BSE's
+           daily files since weekly options restarted in May 2023 (tools/fetch_bse_fo_bhavcopy.py, kept in --bse-dir).
   train    OPTIONSELLING_UNDERLYING=<key>: volatility, regime, fall, gap and ranker on the daily history, and with
            chains premium, move (python -m optionselling.cli train) and the option estimator
            (tools/fit_option_estimator.py), into optionselling/trained/<key>/
   review   the strategy reviewer on the ranker's walk-forward picks (real NSE prices where the chains exist, else the
            synthetic chain priced from the close and the VIX) -> reports/reviews/<key>_ranker.{json,md}
-  labs     with the option estimator and the minute bars (so not Sensex until its chains exist): the model inputs, the
+  labs     with the option estimator and the minute bars: the model inputs, the
            starter rules (run_lab.py rules), the intraday trade lab (run_trade_lab.py simulate/fit/years), the BTST
            lab (run_btst_lab.py simulate/fit/report), the multi-day lab (run_multiday_lab.py simulate/fit) and the
            four profiles (run_profiles.py), then the strategy reviewer on each profile's book
@@ -61,8 +60,8 @@ YAHOO = {
     "midcpnifty": ["NIFTY_MID_SELECT.NS", "^NSEMDCP50"],
     "niftynxt50": ["^NSMIDCP", "NIFTY_NEXT_50.NS"],
 }
-# the first day of each NSE index's options (the bhavcopy holds nothing before)
-CHAINS_FROM = {"finnifty": "2021-01-11", "midcpnifty": "2022-01-24", "niftynxt50": "2024-04-24"}
+# the first day of each index's options (the exchange's file holds nothing before; Sensex: weekly options restarted)
+CHAINS_FROM = {"finnifty": "2021-01-11", "midcpnifty": "2022-01-24", "niftynxt50": "2024-04-24", "sensex": "2023-05-15"}
 DAILY_MODELS = ("volatility", "regime", "fall", "gap", "ranker")
 CHAIN_MODELS = ("premium", "move")
 CAPITAL = 250_000.0
@@ -201,10 +200,12 @@ def chain_csv(u, a) -> Path:
 
 
 def job_chains(u, a) -> dict:
-    if u.exchange != "NSE":
-        raise RuntimeError("Sensex options trade on BSE, whose daily F&O file this project cannot download yet")
     out = chain_csv(u, a)
-    if not a.offline or not out.exists():
+    if u.exchange == "BSE":
+        run([sys.executable, str(ROOT / "tools" / "fetch_bse_fo_bhavcopy.py"), "--start", CHAINS_FROM[u.key],
+             "--end", date.today().isoformat(), "--raw-dir", str(a.bse_dir), "--out", str(out), "--symbol", u.fo_symbol]
+            + (["--offline"] if a.offline else []))
+    elif not a.offline or not out.exists():
         cmd = [sys.executable, str(ROOT / "tools" / "fetch_nse_fo_bhavcopy.py"), "--start", CHAINS_FROM[u.key],
                "--end", date.today().isoformat(), "--raw-dir", str(a.bhavcopy_dir), "--out", str(out),
                "--symbol", u.fo_symbol]
@@ -242,7 +243,7 @@ def job_train(u, a) -> dict:
         raise RuntimeError(f"no daily history at {u.history_csv}: run the daily job first")
     env = {**os.environ, "OPTIONSELLING_UNDERLYING": u.key}
     chains = chain_csv(u, a)
-    has_chains = u.exchange == "NSE" and chains.exists()
+    has_chains = chains.exists()
     done, failed = [], {}
     for name in DAILY_MODELS + (CHAIN_MODELS if has_chains else ()):
         cmd = [sys.executable, "-m", "optionselling.cli", "train", name]
@@ -490,6 +491,8 @@ def main() -> None:
     ap.add_argument("--raw-dir", type=Path, default=HOME_DATA, help="where the raw Yahoo files are kept")
     ap.add_argument("--bhavcopy-dir", type=Path, default=Path.home() / "Downloads" / "nse_fo_bhavcopy",
                     help="the NSE F&O bhavcopy zips (shared with Nifty's)")
+    ap.add_argument("--bse-dir", type=Path, default=Path.home() / "Downloads" / "bse_fo_bhavcopy",
+                    help="BSE's daily F&O files (Sensex)")
     ap.add_argument("--chart-dir", type=Path, default=Path(os.environ.get("CHART_DIR", HOME_DATA / "chart")),
                     help="the chart data folder (its daily bars are used first when present)")
     ap.add_argument("--offline", action="store_true", help="only the files already downloaded")

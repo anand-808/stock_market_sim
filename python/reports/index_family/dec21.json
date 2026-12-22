@@ -1,0 +1,80 @@
+{
+ "finnifty": {
+  "profile 1": {
+   "test_n": 9,
+   "test_net": 3421,
+   "choose_net": null,
+   "verdict": "fail"
+  },
+  "profile 2": {
+   "test_n": 18,
+   "test_net": 108667,
+   "choose_net": 219890,
+   "verdict": "fail"
+  },
+  "profile 3": {
+   "test_n": 0,
+   "test_net": 0,
+   "choose_net": -7463,
+   "verdict": "fail"
+  },
+  "profile 4": {
+   "test_n": 29,
+   "test_net": 238493,
+   "choose_net": 791931,
+   "verdict": "fail"
+  }
+ },
+ "midcpnifty": {
+  "profile 1": {
+   "test_n": 9,
+   "test_net": -6616,
+   "choose_net": null,
+   "verdict": "fail"
+  },
+  "profile 2": {
+   "test_n": 9,
+   "test_net": -13806,
+   "choose_net": 164028,
+   "verdict": "fail"
+  },
+  "profile 3": {
+   "test_n": 2,
+   "test_net": 5988,
+   "choose_net": 32591,
+   "verdict": "fail"
+  },
+  "profile 4": {
+   "test_n": 13,
+   "test_net": -16165,
+   "choose_net": 136409,
+   "verdict": "fail"
+  }
+ },
+ "niftynxt50": {
+  "profile 1": {
+   "test_n": 24,
+   "test_net": -7265,
+   "choose_net": null,
+   "verdict": "fail"
+  },
+  "profile 2": {
+   "test_n": 19,
+   "test_net": -8093,
+   "choose_net": 344490,
+   "verdict": "fail"
+  },
+  "profile 3": {
+   "test_n": 27,
+   "test_net": -5100,
+   "choose_net": 412009,
+   "verdict": "fail"
+  },
+  "profile 4": {
+   "test_n": 28,
+   "test_net": 5014,
+   "choose_net": 573559,
+   "verdict": "fail"
+  }
+ }
+}
