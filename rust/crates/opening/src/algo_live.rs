@@ -129,6 +129,21 @@ CREATE TABLE IF NOT EXISTS live_advice (
 CREATE INDEX IF NOT EXISTS live_advice_sim ON live_advice (sim, ts);
 ";
 
+/// Every signal the models scored, taken or not, with the best way of each kind to trade it (`rank` 0: the best of
+/// all), for one lot. Written after the books have decided and read by nothing in the desk: the prediction log
+/// (`recorder::harvest`) follows them to see how far the models' expected R were off.
+pub const CANDIDATES_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS live_candidates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, piece TEXT NOT NULL, rule TEXT, side INTEGER, style TEXT,
+    inst TEXT, rank INTEGER NOT NULL, legs TEXT NOT NULL, spot REAL, vix REAL, atr REAL, stop_dist REAL, target_r REAL,
+    trail INTEGER, risk REAL, costs REAL, pnl_target REAL, pred REAL NOT NULL, last_ts INTEGER, expiry TEXT
+);
+";
+/// The prediction log has copied them long before.
+const CANDIDATES_KEPT_DAYS: i64 = 45;
+/// The ways to trade one signal that are kept at most.
+const CANDIDATES_PER_SIGNAL: usize = 6;
+
 fn hm(h: u32, m: u32) -> NaiveTime {
     NaiveTime::from_hms_opt(h, m, 0).expect("time")
 }
@@ -1966,8 +1981,70 @@ impl LiveSims {
             for s in &sims {
                 out.opened.extend(self.take(s, &cands, ctx)?);
             }
+            // after every book has decided; a failure here is only a gap in the prediction log
+            if !python_rules() {
+                if let Err(err) = self.log_candidates(&cands, ctx) {
+                    log::warn!("live sims: the signals were not logged: {}", err.described());
+                }
+            }
         }
         Ok(out)
+    }
+
+    /// Saves the scored signals of this minute (`live_candidates`).
+    fn log_candidates(&self, cands: &[Cand], ctx: &Ctx) -> PyResult<()> {
+        let num = |x: f64| if x.is_finite() { Some(x) } else { None };
+        let ts = ctx.now.timestamp();
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tx.execute_batch(CANDIDATES_SCHEMA)?;
+        tx.execute("DELETE FROM live_candidates WHERE ts < ?", [ts - CANDIDATES_KEPT_DAYS * 86_400])?;
+        {
+            let mut st = tx.prepare_cached(
+                "INSERT INTO live_candidates (ts, piece, rule, side, style, inst, rank, legs, spot, vix, atr, stop_dist, target_r, trail, \
+                 risk, costs, pnl_target, pred, last_ts, expiry) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            )?;
+            for c in cands {
+                let mut vs: Vec<&Variant> = c.variants.iter().filter(|v| v.pred.is_finite()).collect();
+                vs.sort_by(|a, b| b.pred.total_cmp(&a.pred));
+                let mut seen: Vec<&str> = vec![];
+                for v in vs {
+                    if seen.contains(&v.inst.as_str()) {
+                        continue;
+                    }
+                    let legs = Value::Array(v.legs.iter().map(|g| g.stored(1)).collect());
+                    let directional = c.piece != "multiday" && c.style != "neutral";
+                    st.execute(rusqlite::params![
+                        ts,
+                        c.piece,
+                        c.rule,
+                        v.side.unwrap_or(c.side),
+                        c.style,
+                        v.inst,
+                        seen.len() as i64,
+                        py_dumps(&legs, None),
+                        num(ctx.spot),
+                        num(ctx.vix),
+                        num(c.atr),
+                        if directional { num(c.stop_atr * c.atr) } else { None },
+                        num(v.target_r),
+                        v.trail.map(|t| t as i64),
+                        num(v.risk),
+                        num(v.costs),
+                        num(v.pnl_target),
+                        v.pred,
+                        c.last_ts,
+                        date_iso(v.expiry)
+                    ])?;
+                    seen.push(&v.inst);
+                    if seen.len() == CANDIDATES_PER_SIGNAL {
+                        break;
+                    }
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     // -- entries

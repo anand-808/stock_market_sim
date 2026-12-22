@@ -1,0 +1,22 @@
+[package]
+name = "recorder"
+version = "0.1.0"
+edition = "2021"
+description = "Data recorders (stock option quotes, option flow, overnight cues, ban list, results dates) and the prediction log. Runs as its own short jobs, never inside the trading desk."
+
+[dependencies]
+dcore = { path = "../core" }
+quant = { path = "../quant" }
+store = { path = "../store" }
+misc = { path = "../misc" }
+feeds = { path = "../feeds" }
+opening = { path = "../opening" }
+decide = { path = "../decide" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+rusqlite = { workspace = true }
+ureq = { workspace = true }
+flate2 = { workspace = true }
+log = { workspace = true }
+libc = "0.2"

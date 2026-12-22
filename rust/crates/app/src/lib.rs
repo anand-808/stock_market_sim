@@ -19,3 +19,4 @@ pub mod risk;
 pub mod indices;
 pub mod stock_chains;
 pub mod stock_picks;
+pub mod recorders;

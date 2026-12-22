@@ -11,6 +11,7 @@ The desk runs as a Rust program; Python is kept only for model training, researc
 | `python/golden/` | Scripts that produced the Rust tests' golden data (`rust/golden/data`). |
 | `python/bench/` | Benchmark harness for the desk server. |
 | `settings_examples/` | Example broker and Telegram settings files. |
+| `deploy/recorders/` | The data recorders and the prediction log on the servers: [RECORDERS.md](RECORDERS.md). |
 
 Production: https://option-desk.duckdns.org runs the Rust desk on an Oracle Always Free VM.
 
