@@ -38,6 +38,8 @@ bin/optionselling-rs.exe record stocks --db "$DB"      # after 15:30; about 90 c
 | **Broker limit** | `grep -ciE "429\|too many" ~/optiondesk_preview/run/nifty.log` stays under 5 in half an hour | It keeps growing |
 | **Opening prices** | Before 9:15 Fetch again gives a new time; at 9:15 it switches off. After it Score again shows a figure, and "How far off has it been?" does not change | A second row for the same day |
 | **Index chains** | All six indices show an option chain | One stays empty |
+| **Index switch** | A drop-down at the top with Nifty, Bank Nifty, Sensex, Fin Nifty, Midcap Select and Next 50; picking one opens it | Fewer than six |
+| **Light and dark** | Settings, Light or dark: every page and the price chart follow, and a reload keeps it | A page that stays in the old colours |
 | **Phone width** | Nothing runs off the side; the switch is at the bottom | |
 
 Expected use of the INDstocks limit of 100,000 calls a day, on top of today's desk:

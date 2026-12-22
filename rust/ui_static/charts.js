@@ -400,6 +400,17 @@
   syncControls();
   drawHead();
 
+  // the chart is drawn on a canvas, so its colours are set again when light changes to dark
+  document.addEventListener("desk-theme", () => {
+    const t = theme(), up = css("--good", "#00b386"), down = css("--critical", "#eb5b3c");
+    main.applyOptions(t);
+    lower.applyOptions(t);
+    candles.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down });
+    lines.stUp.applyOptions({ color: up });
+    lines.stDn.applyOptions({ color: down });
+    if (data) draw(false);
+  });
+
   function onPage() { return app.dataset.current === "charts" && !document.hidden; }
   function schedule() {
     clearTimeout(timer);

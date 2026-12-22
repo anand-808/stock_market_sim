@@ -1,7 +1,7 @@
 "use strict";
 
-// The index this desk trades, and the index selector shown on every page (Nifty | Bank Nifty, and Sensex,
-// Fin Nifty, Midcap Select, Next 50 when the server lists them).
+// The index this desk trades, and the index selector shown on every index page: a drop-down of the indices the server
+// lists (Nifty and Bank Nifty always; Sensex, Fin Nifty, Midcap Select and Next 50 when they run beside it).
 //
 // One desk: each index runs as its own engine (own algo, own capital, own database) behind the Nifty desk, which
 // forwards the page's requests to it, Bank Nifty included. The `desk_index` cookie names the index, and the
@@ -50,14 +50,15 @@
   })();
 
   const COOKIE = "desk_index";
-  // the selector's indices as the server last listed them (kept, so the selector shows at once on the next page)
+  // the selector's indices as the server last listed them (kept, so the selector shows at once on the next page);
+  // on the very first page all of them, until the server answers
   const LIST_KEY = "desk-indices";
   function knownList() {
     try {
       const v = JSON.parse(localStorage.getItem(LIST_KEY) || "null");
       if (Array.isArray(v) && v.every((k) => DESKS[k])) return v;
     } catch (e) { /* no storage */ }
-    return ["nifty", "banknifty"];
+    return Object.keys(DESKS);
   }
 
   function cookieDesk() {
@@ -124,38 +125,19 @@
   function buildSwitch(keys) {
     const list = keys.filter((k) => DESKS[k]);
     if (!list.includes(DESK.key)) list.push(DESK.key);
-    if (list.length > 2) {
-      // more indices than fit as buttons on a phone: one drop-down
-      const sel = document.createElement("select");
-      sel.className = "desk-switch desk-select";
-      sel.setAttribute("aria-label", "Index");
-      sel.title = "Pick the index this desk shows";
-      for (const k of list) {
-        const o = document.createElement("option");
-        o.value = k;
-        o.textContent = DESKS[k].label;
-        o.selected = k === DESK.key;
-        sel.appendChild(o);
-      }
-      sel.addEventListener("change", () => switchTo(sel.value));
-      return sel;
+    const sel = document.createElement("select");
+    sel.className = "desk-switch desk-select";
+    sel.setAttribute("aria-label", "Index");
+    sel.title = "Pick the index this desk shows";
+    for (const k of list) {
+      const o = document.createElement("option");
+      o.value = k;
+      o.textContent = DESKS[k].label;
+      o.selected = k === DESK.key;
+      sel.appendChild(o);
     }
-    const box = document.createElement("div");
-    box.className = "seg small desk-switch";
-    box.setAttribute("role", "tablist");
-    box.setAttribute("aria-label", "Index");
-    for (const d of list.map((k) => DESKS[k])) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.setAttribute("role", "tab");
-      b.dataset.desk = d.key;
-      b.textContent = d.label;
-      b.setAttribute("aria-selected", String(d.key === DESK.key));
-      b.title = d.key === DESK.key ? `${d.label} desk (open)` : `Open the ${d.label} desk`;
-      b.addEventListener("click", () => switchTo(d.key));
-      box.appendChild(b);
-    }
-    return box;
+    sel.addEventListener("change", () => switchTo(sel.value));
+    return sel;
   }
   function placeSwitch(keys) {
     const old = document.querySelector(".desk-switch");

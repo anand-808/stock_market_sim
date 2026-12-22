@@ -1441,13 +1441,22 @@ body:not(.paper-old-open) .paper-old { display: none !important; }
 img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; flex: none; background: none; padding: 0; }
 .login-logo { width: 56px; height: 56px; border-radius: 14px; display: block; margin-bottom: 8px; }
 
-/* Nifty | Bank Nifty switch (desk.js): in the top bar, and under the title on the login page */
+/* the index drop-down (desk.js): in the top bar, and under the title on the login page */
 .desk-switch { flex: none; }
 .login-head .desk-switch { margin-top: 10px; }
-@media (max-width: 720px) { .top-actions .desk-switch button { padding: 4px 6px; font-size: 11px; } }
-/* the index selector as a drop-down when it lists more than two indices */
-.desk-select { font: inherit; font-size: 12px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--border);
-  background: var(--surface-1); color: var(--text-primary); max-width: 9.5em; }
+.desk-select { appearance: none; -webkit-appearance: none; font: inherit; font-size: 14px; font-weight: 600; min-height: 38px; padding: 0 30px 0 12px;
+  border-radius: 10px; border: 1px solid var(--border); color: var(--text-primary); text-overflow: ellipsis;
+  background: var(--surface-1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238b8d99' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 10px center / 12px; }
+/* as wide as the name it shows, where the browser can */
+.desk-select { field-sizing: content; }
+/* a phone zooms into a box whose text is under 16px */
+@media (max-width: 720px) { .desk-select { font-size: 16px; min-height: 42px; padding: 0 26px 0 10px; background-position: right 8px center; max-width: 8.6em; } }
+
+/* Settings: a title with its choice beside it */
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.theme-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 0 14px; }
+.theme-seg .ico { width: 17px; height: 17px; }
+@media (max-width: 560px) { .theme-seg { display: grid; grid-template-columns: auto auto 1fr; width: 100%; } .theme-seg button { padding: 0 10px; } }
 
 /* simulated order on another instrument (trade.js, "Stocks & other instruments") */
 .ox-pos { color: var(--good-text); }
@@ -2022,3 +2031,6 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 .advice .ico { width: 18px; height: 18px; margin-top: 1px; }
 /* a two-word page name stays on one line on a computer */
 @media (min-width: 900px) { .top #page-title { white-space: nowrap; } }
+#sc-symbol { font: inherit; font-size: 16px; width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); color: var(--text-primary); }
+#sc-symbol::placeholder { color: var(--text-muted); }
+@media (max-width: 720px) { .idx .idx-name { white-space: normal; overflow-wrap: anywhere; } }

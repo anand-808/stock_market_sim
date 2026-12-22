@@ -3023,18 +3023,28 @@
     refresh(ui.mode === "synthetic" ? "reset" : "none");
   });
 
-  const THEMES = ["auto", "light", "dark"];
-  let theme = "auto";
-  try { theme = localStorage.getItem("desk-theme") || "auto"; } catch (e) { theme = "auto"; }
-  function applyTheme(t) {
-    if (t === "auto") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = t;
-    byId("theme").textContent = "Theme: " + t;
+  // Light, dark, or whatever the device is set to. Kept in this browser; other open tabs of the desk follow at once.
+  const THEMES = ["light", "dark", "auto"];
+  const deviceDark = window.matchMedia("(prefers-color-scheme: dark)");
+  function savedTheme() {
+    try { const t = localStorage.getItem("desk-theme"); return THEMES.includes(t) ? t : "auto"; } catch (e) { return "auto"; }
   }
-  applyTheme(theme);
+  function applyTheme(t) {
+    const root = document.documentElement;
+    if (t === "auto") delete root.dataset.theme;
+    else root.dataset.theme = t;
+    for (const b of byId("theme").querySelectorAll("[data-theme-pick]")) b.setAttribute("aria-pressed", String(b.dataset.themePick === t));
+    byId("theme-note").textContent = t === "auto" ? `Follows this device, which is ${deviceDark.matches ? "dark" : "light"} now.` : "Kept on this device for every page.";
+    // the phone browser's own bar takes the page's colour
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--page").trim();
+    document.dispatchEvent(new Event("desk-theme"));
+  }
+  applyTheme(savedTheme());
+  deviceDark.addEventListener("change", () => { if (savedTheme() === "auto") applyTheme("auto"); });
+  window.addEventListener("storage", (e) => { if (e.key === "desk-theme") applyTheme(savedTheme()); });
 
   fetch("/auth/status", { cache: "no-store" }).then((r) => r.json()).then((s) => {
-    byId("logout").hidden = !s.login_required;
+    byId("logout").hidden = byId("account-card").hidden = !s.login_required;
   }).catch(() => {});
   // ---- Telegram notifications
   function notifyMessage(text, kind) {
@@ -3177,10 +3187,11 @@
     fetch("/auth/logout", { method: "POST", cache: "no-store" }).finally(toLogin);
   });
 
-  byId("theme").addEventListener("click", () => {
-    theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-    applyTheme(theme);
-    try { localStorage.setItem("desk-theme", theme); } catch (e) { /* per-viewer convenience only */ }
+  byId("theme").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-theme-pick]");
+    if (!b) return;
+    try { localStorage.setItem("desk-theme", b.dataset.themePick); } catch (err) { /* no storage: this page only */ }
+    applyTheme(b.dataset.themePick);
   });
 
   // Charts follow their containers (window resize, rotation, the inputs panel opening or closing).
@@ -3308,7 +3319,7 @@
       statusEl.className = "note";
     }
     if (st.last_error && st.token_status === "active") parts.push(st.last_error);
-    if (st.token_shared) parts.push("This token is shared by the Nifty and Bank Nifty desks; entering it on either one connects both.");
+    if (st.token_shared) parts.push("All the indices share this token: enter it once and every one of them connects.");
     statusEl.textContent = parts.join(" · ");
 
     if (Array.isArray(info.watched)) {

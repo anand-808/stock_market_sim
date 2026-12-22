@@ -12,6 +12,8 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/style.css">
+<!-- the saved light or dark choice, before anything is drawn, so a dark page never flashes white -->
+<script>try{const t=localStorage.getItem("desk-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
 <div class="app" id="app">
@@ -1176,6 +1178,20 @@
 
       <div class="settings-stack" data-page="settings">
         <section class="card">
+          <div class="set-row">
+            <div>
+              <div class="h2" role="heading" aria-level="2" id="theme-title">Light or dark</div>
+              <div class="note" id="theme-note"></div>
+            </div>
+            <div class="seg theme-seg" id="theme" role="group" aria-labelledby="theme-title">
+              <button type="button" data-theme-pick="light" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M5.3 18.7l1.5-1.5M17.2 6.8l1.5-1.5"/></svg>Light</button>
+              <button type="button" data-theme-pick="dark" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></svg>Dark</button>
+              <button type="button" data-theme-pick="auto" aria-pressed="false">Same as device</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
           <div class="card-head">
             <div>
               <div class="h2" role="heading" aria-level="2">Broker connections</div>
@@ -1287,12 +1303,9 @@
           <div id="import-result" class="note"></div>
         </section>
 
-        <section class="card" data-fold="set-appearance">
-          <div class="card-head">
-            <div class="h2" role="heading" aria-level="2">Appearance &amp; account</div>
-          </div>
-          <div class="actions-row">
-            <button id="theme" type="button" aria-label="Switch colour theme">Theme: auto</button>
+        <section class="card" id="account-card" hidden>
+          <div class="set-row">
+            <div class="h2" role="heading" aria-level="2">Account</div>
             <button id="logout" type="button" class="danger" hidden>Log out</button>
           </div>
         </section>
