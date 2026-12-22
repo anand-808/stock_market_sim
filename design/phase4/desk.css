@@ -17,8 +17,15 @@ body { margin: 0; }
 .area button[aria-selected="true"] { background: var(--surface-1); color: var(--accent-text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14); font-weight: 700; }
 :root[data-theme="dark"] .area button[aria-selected="true"] { background: #2d2d33; }
 .nav-brand { padding-bottom: 12px; }
-.area.phone { display: none; }
-@media (max-width: 959px) { .area.phone { display: grid; margin: 0; } .top { flex-wrap: wrap; } .top .sample { font-size: 11px; padding: 3px 9px; } .lead { font-size: 21px; } }
+.dock, .only-phone, .menu-btn { display: none; }
+/* phone: the menu button and title stay on top, every page is in the left menu, Stocks | F&O sits at the bottom */
+@media (max-width: 959px) { .area.wide { display: none; } .only-phone { display: block; } .top { flex-wrap: nowrap; z-index: 55; }
+  .top { background: var(--page); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .menu-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; margin-left: -8px; flex: none; }
+  .dock { display: block; position: fixed; z-index: 56; left: 0; right: 0; bottom: 0; background: var(--surface-1); border-top: 1px solid var(--border); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
+  .dock .area { margin: 0; } .dock .area button { min-height: 46px; font-size: 15px; }
+  .side-nav { top: 65px; bottom: 63px; z-index: 54; padding-top: 6px; width: min(300px, 82vw); } .side-nav .nav-brand { display: none; } .nav-scrim { z-index: 53; }
+  .top .sample { font-size: 11px; padding: 3px 9px; } .lead { font-size: 21px; } }
 
 /* tags and marks: always a word, never colour alone */
 .tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; background: var(--wash); color: var(--text-secondary); white-space: nowrap; }

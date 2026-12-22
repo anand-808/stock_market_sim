@@ -967,6 +967,17 @@ impl Tick {
     }
 }
 
+/// A cached tick older than this gives way to the broker's own answer in [`IndstocksFeed::quote`].
+pub const TICK_FRESH_SECONDS: f64 = 5.0;
+
+/// Seconds since a tick's time (endless when the time cannot be read).
+pub fn tick_age_seconds(ts: &str, now: &Dt) -> f64 {
+    match chrono::DateTime::parse_from_rfc3339(ts) {
+        Ok(t) => (now.timestamp_millis() - t.timestamp_millis()) as f64 / 1000.0,
+        Err(_) => f64::INFINITY,
+    }
+}
+
 /// `fetch_day_bar`'s answer (prev_close and vix_close may be NaN).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DayBar {
@@ -2196,10 +2207,19 @@ impl IndstocksFeed {
                 Err(e) => log::debug!("Indstocks quote {endpoint} failed for {rest_code}: {e}"),
             }
         }
-        let c = cached.as_deref();
+        // The stream's tick is the newest price while ticks keep coming. When it is older than a few seconds (a thin
+        // stock option, a stream that stopped) and the broker answered with a price now, that answer is newer.
+        let rest_now = finite(first_number(&rest_data, &["live_price", "ltp", "last_price"]));
+        let c = cached.as_deref().filter(|t| !rest_now || tick_age_seconds(&t.ts, &self.now()) <= TICK_FRESH_SECONDS);
         let mut ltp = c.and_then(|t| t.ltp);
+        // only yesterday's close is known: a price, but not today's
+        let mut only_close = false;
         if ltp.is_none() {
-            ltp = finite_or_none(first_number(&rest_data, &["live_price", "ltp", "last_price", "close"]));
+            ltp = finite_or_none(first_number(&rest_data, &["live_price", "ltp", "last_price"]));
+            if ltp.is_none() {
+                ltp = finite_or_none(first_number(&rest_data, &["close"]));
+                only_close = ltp.is_some();
+            }
         }
         let mut prev_close = first_number(&rest_data, &["prev_close", "previous_close", "previous_close_price"]);
         if !finite(prev_close) {
@@ -2251,7 +2271,7 @@ impl IndstocksFeed {
             ("low", opt_json(py_or(&[c.and_then(|t| t.low), fnr(&["low", "day_low"])]))),
             ("lag_ms", c.and_then(|t| t.lag_ms).map(|x| json!(x)).unwrap_or(Value::Null)),
             ("ts", json!(ts)),
-            ("stream", json!(if c.is_some_and(|t| t.ltp.is_some()) { "websocket" } else { "rest" })),
+            ("stream", json!(if c.is_some_and(|t| t.ltp.is_some()) { "websocket" } else if only_close { "close" } else { "rest" })),
         ];
         for (k, v) in fields {
             out.insert(k.into(), v);

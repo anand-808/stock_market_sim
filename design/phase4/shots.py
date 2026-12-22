@@ -18,5 +18,8 @@ for theme in ("light", "dark"):
             jobs.append(job)
 for k in ("today", "calls", "trades", "market", "algo"):
     jobs.append({"url": f"{base}{PAGES[k]}&shot=1&theme=light&state=empty", "w": 390, "out": f"{out}/{k}-phone-first-day.png", "max": 4000})
+for theme in ("light", "dark"):   # as a phone shows them: the menu closed and open
+    for k, v in {"screen-breakouts": "breakouts?x=1", "screen-menu-stocks": "breakouts?menu=open", "screen-menu-fno": "market?menu=open", "screen-market": "market?x=1"}.items():
+        jobs.append({"url": f"{base}{v}&shot=1&theme={theme}", "w": 390, "h": 844, "out": f"{out}/{k}-{theme}.png"})
 for i in range(3):
     json.dump(jobs[i::3], open(f"{work}/jobs{i}.json", "w"))

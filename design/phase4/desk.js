@@ -4,7 +4,7 @@
   const S = window.SAMPLE, M = window.MODELS;
   const [page0, qs] = location.hash.slice(1).split("?");
   const q = new URLSearchParams(qs || "");
-  const st = { page: page0 || "today", area: q.get("area"), open: q.get("open"), empty: q.get("state") === "empty", dir: q.get("dir") || "up", ix: "NIFTY" };
+  const st = { page: page0 || "today", area: q.get("area"), open: q.get("open"), empty: q.get("state") === "empty", dir: q.get("dir") || "up", ix: "NIFTY", menu: q.get("menu") === "open" };
   if (q.get("shot")) document.documentElement.classList.add("shot");
   if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme");
   const phone = () => innerWidth < 960;
@@ -205,19 +205,21 @@
 
   const PAGES = { today, breakouts, calls, trades, market, algo, models };
   function draw() {
-    const a = area(), main = a === "stocks" ? [["today", "Today"], ["breakouts", "Breakouts"], ["trades", "Trades"], ["simulation", "Simulation"]] : [["today", "Today"], ["market", "Market"], ["algo", "Algo"], ["simulation", "Simulation"]];
-    document.getElementById("root").innerHTML = `<div class="app"><nav class="side-nav" aria-label="Main menu"><div class="nav-brand"><img class="nav-logo" src="../../rust/ui_static/logo.svg" alt="" width="36" height="36"><div><div class="nav-title">Option Desk</div><div class="muted">Paper and live</div></div></div>
-      ${sw("")}${nav(a === "stocks" ? STOCKS : FNO)}<div class="nav-group">Both</div>${nav(BOTH)}<div class="nav-group">Account</div>${nav(ACC)}</nav>
-      <div class="viz-root"><header class="top"><img class="top-logo" src="../../rust/ui_static/logo.svg" alt="" width="30" height="30"><div class="brand"><div class="h1">${TITLES[st.page] || st.page}</div><div class="muted">Tuesday 22 December</div></div><form class="global-search" onsubmit="return false"><input type="search" placeholder="Search a stock, index or option" aria-label="Search"></form><button class="find" aria-label="Search"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button><span class="sample">${st.empty ? "First day" : st.page === "models" ? (phone() ? "Real checks" : "Real checks, sample market") : "Sample data"}</span></header>
-      ${sw("phone")}<main>${(PAGES[st.page] || (() => `<div class="empty"><b>Stays as it is today</b><span>This page moves into the new menu unchanged.</span></div>`))()}</main>
-      <nav class="bottom-nav">${main.map(([k, t]) => `<button data-go="${k}" ${k === cur() ? 'aria-current="page"' : ""}>${ico(k)}<span>${t}</span></button>`).join("")}<button ${["models", "news", "settings"].includes(st.page) ? 'aria-current="page"' : ""}>${ico("more")}<span>More</span></button></nav></div></div>`;
+    const a = area(), left = a === "stocks" ? STOCKS : FNO;
+    document.getElementById("root").innerHTML = `<div class="app ${st.menu ? "nav-open" : ""}"><nav class="side-nav" aria-label="Main menu"><div class="nav-brand"><img class="nav-logo" src="../../rust/ui_static/logo.svg" alt="" width="36" height="36"><div><div class="nav-title">Option Desk</div><div class="muted">Paper and live</div></div></div>
+      ${sw("wide")}<div class="nav-group only-phone">${a === "stocks" ? "Stocks" : "F&amp;O"}</div>${nav(left)}<div class="nav-group">Both</div>${nav(BOTH)}<div class="nav-group">Account</div>${nav(ACC)}</nav>
+      ${st.menu ? `<div class="nav-scrim" data-menu="close"></div>` : ""}
+      <div class="viz-root"><header class="top"><button class="menu-btn" data-menu="${st.menu ? "close" : "open"}" aria-label="${st.menu ? "Close menu" : "Open menu"}" aria-expanded="${st.menu}"><svg class="ico" viewBox="0 0 24 24">${st.menu ? '<path d="M6 6l12 12M18 6L6 18"/>' : window.ICONS.more}</svg></button><div class="brand"><div class="h1">${TITLES[st.page] || st.page}</div><div class="muted">Tuesday 22 December</div></div><form class="global-search" onsubmit="return false"><input type="search" placeholder="Search a stock, index or option" aria-label="Search"></form><button class="find" aria-label="Search"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button><span class="sample">${st.empty ? "First day" : st.page === "models" ? (phone() ? "Real checks" : "Real checks, sample market") : "Sample data"}</span></header>
+      <main>${(PAGES[st.page] || (() => `<div class="empty"><b>Stays as it is today</b><span>This page moves into the new menu unchanged.</span></div>`))()}</main></div>
+      <div class="dock">${sw("phone")}</div></div>`;
   }
   document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-go],[data-area],[data-row],[data-model],[data-close],[data-dir],[data-ix],.veil");
+    const b = e.target.closest("[data-menu],[data-go],[data-area],[data-row],[data-model],[data-close],[data-dir],[data-ix],.veil");
     if (!b) return;
     const d = b.dataset;
-    if (d.area) { st.area = d.area; if (!BOTH.concat(ACC).some(([k]) => k === st.page)) st.page = d.area === "stocks" ? "breakouts" : "market"; st.open = null; }
-    else if (d.go) { st.page = d.go; st.open = null; if (STOCKS.some(([k]) => k === d.go)) st.area = "stocks"; else if (FNO.some(([k]) => k === d.go)) st.area = "fno"; scrollTo(0, 0); }
+    if (d.menu) st.menu = d.menu === "open";
+    else if (d.area) { st.area = d.area; if (st.menu) { /* the open menu only swaps its first group */ } else if (!BOTH.concat(ACC).some(([k]) => k === st.page)) st.page = d.area === "stocks" ? "breakouts" : "market"; st.open = null; }
+    else if (d.go) { st.page = d.go; st.open = null; st.menu = false; if (STOCKS.some(([k]) => k === d.go)) st.area = "stocks"; else if (FNO.some(([k]) => k === d.go)) st.area = "fno"; scrollTo(0, 0); }
     else if (d.row) st.open = st.open === d.row ? null : d.row;
     else if (d.model) { const m = M.find((x) => x.key === d.model); st.open = m && chk(m) ? d.model : null; }
     else if (d.dir) { st.dir = d.dir; st.open = null; }

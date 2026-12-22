@@ -8,7 +8,8 @@ Design only. `desk.html` opens in a browser with no server and shows every new s
 
 ## The menu
 
-One switch, **Stocks | F&O**, at the top of the side menu (under the title on a phone). It changes only the first group:
+One switch, **Stocks | F&O**, at the top of the side menu. On a phone it sits at the bottom of the screen, every page is in the left menu, and
+the top bar with the menu button is always visible (Anand, 22 Dec). With the menu open, the switch swaps the menu's first group. It changes only that group:
 
 | Stocks | F&O | Both |
 |---|---|---|
