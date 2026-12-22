@@ -42,12 +42,18 @@ fn stock_forecaster_matches_python() {
     let all = sf::forecast(&candles(&g), &market, &sectors, &models);
     let want = g["inputs"].as_object().expect("inputs");
     assert_eq!(all.len(), want.len());
+    let mut wrong = vec![];
     for x in &all {
         for (name, v) in want[&x.row.symbol].as_object().expect("a stock's inputs") {
             let got = x.row.f.get(name.as_str()).copied().unwrap_or_else(|| panic!("{name} is missing"));
             // Python keeps its inputs as 32-bit numbers
-            assert!(near(got, v.as_f64().unwrap_or(f64::NAN), 2e-6), "{} {name}: rust {got} python {v}", x.row.symbol);
+            if !near(got, v.as_f64().unwrap_or(f64::NAN), 2e-6) {
+                wrong.push(format!("{} {name}: rust {got} python {v}", x.row.symbol));
+            }
         }
+    }
+    assert!(wrong.is_empty(), "{} inputs differ:\n{}", wrong.len(), wrong.join("\n"));
+    for x in &all {
         let f = &g["forecasts"][&x.row.symbol];
         for (h, got) in sf::HEADS.iter().zip([x.p_up, x.p_dn, x.up5, x.dn5, x.ret1]) {
             assert!(near(got, f[*h].as_f64().expect("forecast"), 1e-9), "{} {h}: rust {got} python {}", x.row.symbol, f[*h]);
@@ -100,4 +106,33 @@ fn results_nights_only_cut() {
     assert_eq!(sf::results_night_size(0.25, 0.2, 0.5), 0.5);
     assert_eq!(sf::results_night_size(0.10, 0.2, 0.5), 1.0);
     assert_eq!(sf::results_night_size(0.25, 0.2, 1.5), 1.0);
+}
+
+fn resident_mb() -> f64 {
+    let s = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    s.split_whitespace().nth(1).and_then(|x| x.parse::<f64>().ok()).map_or(0.0, |p| p * 4096.0 / 1e6)
+}
+
+/// What a whole evening run costs a server: `cargo test --release -p opening --test golden_stock_forecaster -- --ignored --nocapture`.
+#[test]
+#[ignore = "prints the time and memory of a full 220-stock run"]
+fn load_of_a_full_run() {
+    let g = golden();
+    let few = candles(&g);
+    let market = Market::new(&line(&g["nifty"]), &line(&g["vix"]));
+    drop(g);
+    let m0 = resident_mb();
+    let models = Models::built_in().expect("models");
+    let m1 = resident_mb();
+    let names: Vec<&String> = few.keys().collect();
+    let stocks: BTreeMap<String, Vec<DailyBar>> = (0..220).map(|i| (format!("S{i:03}"), few[names[i % names.len()]].clone())).collect();
+    let m2 = resident_mb();
+    let t = std::time::Instant::now();
+    let all = sf::forecast(&stocks, &market, &sf::sectors(), &models);
+    let (up, down) = sf::lists(&all, &models, |_| true);
+    let ranked = sf::rank(&all, &models);
+    println!(
+        "{} stocks: {:.0} ms on one core; models {:.1} MB, candles {:.1} MB, peak extra while running {:.1} MB; {} up, {} down, {} ranked",
+        all.len(), t.elapsed().as_secs_f64() * 1e3, m1 - m0, m2 - m1, resident_mb() - m2, up.len(), down.len(), ranked.len()
+    );
 }

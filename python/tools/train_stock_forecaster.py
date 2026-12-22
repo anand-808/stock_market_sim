@@ -8,9 +8,11 @@ Steps (each keeps its result in --cache, so a stopped run carries on; `--steps a
   panel       the stock panel: every F&O stock, every day since 2007, inputs and outcomes
   forecast    year-by-year forecasts 2012 on, never from a model that saw the year
   image       the chart-image network, fitted to 2021 and stopped on 2022-23, on 2024 on (needs torch)
+  filings     the forecaster with and without the filing tags (skipped until tools/fetch_filings.py has run)
   picker      the picker's learned ranking on top of the forecasts, year by year
   rollup      the forecasts added into Nifty and Bank Nifty by weight: the index model with and without them
-  evidence    seeds, shuffled outcomes and inputs a day late, for the reviewer
+  evidence_lists, evidence_picker
+              seeds, shuffled outcomes and inputs a day late, for the reviewer (the slow steps)
   review      the strategy reviewer on the lists and the picker (reports/stock_models/*_review)
   index_book  the reviewer on the roll-up and on the results-night rule
   report      reports/stock_models/summary.json, every number in one place
@@ -54,8 +56,8 @@ def log(m: str) -> None:
 
 
 class Run:
-    def __init__(self, chart: Path, cache: Path):
-        self.chart, self.cache = chart, cache
+    def __init__(self, chart: Path, cache: Path, image: tuple[int, int, int] = (2, 90_000, 6)):
+        self.chart, self.cache, self.image = chart, cache, image
         cache.mkdir(parents=True, exist_ok=True)
         self._stocks = None
 
@@ -130,7 +132,8 @@ def forecast(r: Run) -> None:
     r.save("scored", p)
 
 
-def image(r: Run, seeds: int = 3, rows: int = 90_000, epochs: int = 6) -> None:
+def image(r: Run) -> None:
+    seeds, rows, epochs = r.image
     from optionselling import chart_image as ci
     import torch
     st = r.stocks()[0]
@@ -150,6 +153,40 @@ def image(r: Run, seeds: int = 3, rows: int = 90_000, epochs: int = 6) -> None:
         outs.append(ci.predict(m, b, b.rows(te)))
         log(f"image seed {s}: valid {v:.5f}")
     r.save("image", pd.DataFrame(np.mean(outs, axis=0), index=te.index, columns=["i_up", "i_dn"]).join(te[["day", "symbol"]]))
+
+
+def filing_tags(r: Run) -> None:
+    """Do the filing tags add anything? The same yearly forecasts with them, without them, and with each day's filings
+    swapped between stocks. Kept only if in-day AUC gains on 2024 and still does on 2025, beyond the swapped run."""
+    from optionselling import filings as fl
+
+    folder = r.chart / "filings"
+    if not any(folder.glob("*.csv")):
+        return log(f"filings: nothing in {folder}, skipped (run tools/fetch_filings.py from India first)")
+    filed = fl.load(folder)
+    p = r.table("panel")
+    p = p[p["day"] >= filed["ts"].min().normalize()]
+    x = fl.features(p, filed)
+    swapped = x.copy()
+    rng, take = np.random.default_rng(3), np.arange(len(p))
+    for ix in p.groupby("day").indices.values():
+        take[ix] = rng.permutation(ix)
+    swapped[:] = x.to_numpy()[take]
+    feats, last = sf.inputs(p), int(p["day"].dt.year.max())
+    out = {"filings": len(filed), "tags": filed["tag"].value_counts().to_dict(), "scores": {}}
+    for name, extra in (("without", None), ("with", x), ("swapped", swapped)):
+        q = p if extra is None else p.join(extra)
+        f = sf.walk_forward(q, feats + ([] if extra is None else list(x.columns)), 2020, last, ("p_up", "p_dn"), log=lambda m: None)
+        d = p.join(f)
+        out["scores"][name] = {side: {n: sf.day_scores(between(d, a, b), f"p_{side}", f"y_{side}", LIST_K)
+                                      for n, (a, b) in {"2020-23": (2020, 2023), **{k: v for k, v in PERIODS.items() if k != "2014-23"}}.items()}
+                               for side in ("up", "dn")}
+        log(f"filings: {name}")
+    s = out["scores"]
+    out["keep"] = {side: all(s["with"][side][y]["auc_in_day"] > max(s["without"][side][y]["auc_in_day"], s["swapped"][side][y]["auc_in_day"])
+                             for y in ("2024", "2025")) for side in ("up", "dn")}
+    r.save("filings", out)
+    log(f"filing tags kept: {out['keep']}")
 
 
 def picker(r: Run) -> None:
@@ -198,13 +235,13 @@ def late(p: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     return q[q[cols[0]].notna()].sort_index()
 
 
-def evidence(r: Run) -> None:
-    p, c = r.table("scored"), r.table("candidates")
+def evidence_lists(r: Run) -> None:
+    p = r.table("scored")
     pan = r.table("panel")
     feats = sf.inputs(pan)
     last = int(p["day"].dt.year.max())
     heads = ("p_up", "p_dn")
-    ev = r.read("evidence") or {"up": {}, "down": {}, "picker": {}}
+    ev = r.read("evidence_lists") or {"up": {}, "down": {}}
     key = p.set_index(["day", "symbol"]).index
 
     def lists_from(q: pd.DataFrame, src: pd.DataFrame) -> dict[str, float]:
@@ -216,7 +253,7 @@ def evidence(r: Run) -> None:
     def put(kind: str, v: dict[str, float]) -> None:
         for side, name in (("up", "up"), ("dn", "down")):
             ev[name].setdefault(kind, []).append(v[side])
-        r.save("evidence", ev)
+        r.save("evidence_lists", ev)
 
     while len(ev["up"].get("shifted", [])) < 1:
         put("shifted", lists_from(sf.walk_forward(late(pan, feats), feats, 2024, last, heads, log=lambda m: None), pan))
@@ -230,18 +267,22 @@ def evidence(r: Run) -> None:
         put("shuffled", lists_from(sf.walk_forward(pan, feats, 2024, last, heads, seed=s, log=lambda m: None, shuffle=True), pan))
         log(f"lists: shuffled {s}")
 
-    pk = ev["picker"]
+
+def evidence_picker(r: Run) -> None:
+    p, c = r.table("scored"), r.table("candidates")
+    last = int(p["day"].dt.year.max())
+    pk = r.read("evidence_picker") or {}
     pf = pr.features()
     if "shifted" not in pk:
         cols = [k for k in p.columns if k.startswith("f_")] + list(sf.HEADS) + ["atr_prev", "close", "normal_day", "turnover20"]
         cl = pr.candidates(late(p, cols))
         pk["shifted"] = [net(pr.top(cl, pr.walk_forward(cl, pf, 2024, last), PICK_K), *TEST)]
-        r.save("evidence", ev)
+        r.save("evidence_picker", pk)
         log("picker: inputs a day late")
     while len(pk.get("seeds", [])) < SEEDS - 1:
         s = len(pk.get("seeds", [])) + 1
         pk.setdefault("seeds", []).append(net(pr.top(c, pr.walk_forward(c, pf, 2024, last, seed=100 + s), PICK_K), *TEST))
-        r.save("evidence", ev)
+        r.save("evidence_picker", pk)
     while len(pk.get("shuffled", [])) < SHUFFLES:
         s = len(pk.get("shuffled", [])) + 1
         rng = np.random.default_rng(s)
@@ -251,7 +292,7 @@ def evidence(r: Run) -> None:
             take[ix] = rng.permutation(ix)
         x["r"] = c["r"].to_numpy()[take]
         pk.setdefault("shuffled", []).append(net(pr.top(c, pr.walk_forward(x, pf, 2024, last, seed=s), PICK_K), *TEST))
-        r.save("evidence", ev)
+        r.save("evidence_picker", pk)
         log(f"picker: shuffled {s}")
 
 
@@ -266,7 +307,7 @@ def as_result(name: str, t: pd.DataFrame, evid: dict, nearby: list[float], tuned
         trades.append({"day": x.day.date().isoformat(), "net": x.r * sf.RS_PER_R, "costs": cost, "slippage": cost / 2, "side": x.side,
                        "signal_ts": x.day.strftime("%Y-%m-%dT15:30"), "entry_ts": entry.strftime("%Y-%m-%dT09:15"), "overnight": True})
     return {"name": name, "capital": CAPITAL, "acceptable_fall": ACCEPTABLE,
-            "acceptable_fall_note": "stand-in from step 1 (the 10% pause of 2.5 lakh) until Anand sets it",
+            "acceptable_fall_note": "stand-in from step 1 (the 10% pause of 2.5 lakh) until the owner sets it",
             "periods": {"choose": list(CHOOSE), "test": list(TEST)}, "trades": trades,
             "evidence": {"settings_tuned": tuned, "tries": tuned,
                          "seeds": {"results": [base] + evid["seeds"], "base": base},
@@ -280,7 +321,7 @@ def as_result(name: str, t: pd.DataFrame, evid: dict, nearby: list[float], tuned
 
 
 def review(r: Run) -> None:
-    p, c, ev, st = r.table("scored"), r.table("candidates"), r.read("evidence"), r.stocks()[0]
+    p, c, ev, st = r.table("scored"), r.table("candidates"), {**r.read("evidence_lists"), "picker": r.read("evidence_picker")}, r.stocks()[0]
     OUT.mkdir(parents=True, exist_ok=True)
     verdicts = {}
     for side, name, h in (("up", "up", "p_up"), ("dn", "down", "p_dn")):
@@ -329,7 +370,7 @@ def index_book(r: Run) -> None:
                   "filter": {n: {"share": f["share"], **{p: v for p, v in f["lift"].items()}, "test": f["test_lift"]}
                              for n, bk in books.items() for f in [rc.filter_result(ev, bk, pred[k][names].to_numpy())]}}
     gain = (loss["rollup_without"] - loss["rollup_with"]).mean(axis=1)[yr >= 2025]
-    day_gain = gain.groupby(e.loc[gain.index, "day"]).mean().to_numpy()
+    day_gain = gain.groupby(e.loc[gain.index, "day"]).mean().dropna().to_numpy()
     rng = np.random.default_rng(4)
     blocks = day_gain[: len(day_gain) // 5 * 5].reshape(-1, 5).mean(axis=1)
     sims = blocks[rng.integers(0, len(blocks), (5000, len(blocks)))].mean(axis=1)
@@ -344,7 +385,7 @@ def index_book(r: Run) -> None:
         base = out["rollup_without"]["filter"][n]["test"]
         rv = reviewer.review({
             "name": f"index roll-up in the index risk model, as a filter on the {n} book", "capital": CAPITAL, "acceptable_fall": ACCEPTABLE,
-            "acceptable_fall_note": "stand-in from step 1 (the 10% pause of 2.5 lakh) until Anand sets it",
+            "acceptable_fall_note": "stand-in from step 1 (the 10% pause of 2.5 lakh) until the owner sets it",
             "periods": {"choose": list(CHOOSE), "test": list(TEST)}, "trades": t,
             "evidence": {"settings_tuned": 1, "tries": len(rc.SKIP_SHARES), "nearby": {"base": f["test_lift"], "results": near},
                          "lead": {"kept": f["test_lift"] > base, "note": f"With the roll-up {reviewer.rs(f['test_lift'])} saved in 2025-26, the same "
@@ -376,7 +417,7 @@ def index_book(r: Run) -> None:
     base = saved(0.2, "2024")
     rv = reviewer.review({
         "name": "results nights: half size on Bank Nifty's overnight trades when 20% of its weight reports", "capital": CAPITAL,
-        "acceptable_fall": ACCEPTABLE, "acceptable_fall_note": "stand-in from step 1 until Anand sets it",
+        "acceptable_fall": ACCEPTABLE, "acceptable_fall_note": "stand-in from step 1 until the owner sets it",
         "periods": {"choose": ["2018-01-01", "2023-12-31"], "test": ["2024-01-01", "2026-12-31"]},
         "trades": [{"day": t.date().isoformat(), "net": float(v)} for t, v in n.loc[n["load"] >= 0.2, "saved"].items()],
         "evidence": {"settings_tuned": 1, "nearby": {"base": base, "results": [saved(0.12, "2024"), saved(0.28, "2024")]},
@@ -436,14 +477,14 @@ def report(r: Run) -> None:
         g = t.groupby(t["day"].dt.year)["r"]
         out["picker"][k[2:]] = {"by_year": {int(y): float(v) for y, v in g.mean().items()}, "all": float(t["r"].mean()), "trades": len(t),
                                 "won_2025_26": float((t.loc[t["day"] >= "2025", "r"] > 0).mean()), "r_2025_26": float(t.loc[t["day"] >= "2025", "r"].mean())}
-    for k in ("weights", "results", "rollup", "results_review", "verdicts", "evidence"):
+    for k in ("weights", "results", "filings", "rollup", "results_review", "verdicts", "evidence_lists", "evidence_picker"):
         out[k] = r.read(k)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "summary.json").write_text(json.dumps(out, indent=1, default=float))
 
 
-STEPS = {"weights": weights, "results": results, "panel": panel, "forecast": forecast, "image": image, "picker": picker,
-         "rollup": rollup, "evidence": evidence, "review": review, "index_book": index_book, "report": report}
+STEPS = {"weights": weights, "results": results, "panel": panel, "forecast": forecast, "image": image, "filings": filing_tags, "picker": picker,
+         "rollup": rollup, "evidence_lists": evidence_lists, "evidence_picker": evidence_picker, "review": review, "index_book": index_book, "report": report}
 
 
 def main(argv=None) -> int:
@@ -451,8 +492,11 @@ def main(argv=None) -> int:
     ap.add_argument("--chart-dir", type=Path, default=md.DEFAULT_DIR)
     ap.add_argument("--cache", type=Path, default=ROOT / "data" / "lab" / "stocks")
     ap.add_argument("--steps", default=",".join(STEPS))
+    ap.add_argument("--image-seeds", type=int, default=2)
+    ap.add_argument("--image-rows", type=int, default=90_000, help="pictures a network trains on (the full set is about 450,000)")
+    ap.add_argument("--image-epochs", type=int, default=6)
     a = ap.parse_args(argv)
-    r = Run(a.chart_dir, a.cache)
+    r = Run(a.chart_dir, a.cache, (a.image_seeds, a.image_rows, a.image_epochs))
     for s in a.steps.split(","):
         t = time.time()
         STEPS[s](r)

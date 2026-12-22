@@ -5,7 +5,7 @@
 Run it on the laptop or a server in India: NSE does not answer the cloud, and may refuse scripts on some networks too.
 Source: NSE's corporate-announcements list, one stock and one year at a time, with a pause between calls. Saves
 <chart-dir>/filings/<symbol>.csv; a stock and year already saved is skipped, so it can be stopped and started again.
-Then `python tools/train_stock_forecaster.py --filings` tests whether the tags add anything on unseen years.
+Then `python tools/train_stock_forecaster.py --steps filings` (after its panel step) tests whether the tags add anything on unseen years.
 """
 from __future__ import annotations
 

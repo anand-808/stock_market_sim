@@ -65,10 +65,10 @@ def made_up(seed: int, days: pd.DatetimeIndex, price: float, vol: float, volume:
     return pd.DataFrame({k: d[k].map(lambda x: float(f"{x:.7g}")) for k in d}, index=days)
 
 
-def golden() -> None:
+def golden(seed: int = 11) -> None:
     days = pd.bdate_range(end="2026-12-18", periods=460, name="day")
     names = ["HDFCBANK", "ICICIBANK", "SBIN", "AXISBANK", "KOTAKBANK", "INFY", "TCS", "WIPRO", "HCLTECH", "LT", "RELIANCE", "NEWCO"]
-    stocks = {s: made_up(i + 11, days, 200 + 150 * i, 0.012 + 0.001 * i, 2e6 + 1e6 * i) for i, s in enumerate(names)}
+    stocks = {s: made_up(i + seed, days, 200 + 150 * i, 0.012 + 0.001 * i, 2e6 + 1e6 * i) for i, s in enumerate(names)}
     stocks["NEWCO"] = stocks["NEWCO"].iloc[-150:]                    # listed five months ago
     k = stocks["LT"].index[200]                                      # a 1:2 split left in the prices
     stocks["LT"].loc[:k, ["open", "high", "low", "close"]] *= 2
@@ -77,7 +77,7 @@ def golden() -> None:
     nifty = made_up(5, days, 24000, 0.008, 1e6).drop(days[[310]])
     vix = pd.Series([float(f"{x:.5g}") for x in 14 + np.cumsum(np.random.default_rng(6).normal(0, 0.3, len(days))).clip(-4, 8)], index=days)
     vix = vix.drop(days[[454, 459]])
-    p = sf.panel(stocks, nifty, vix)
+    p = sf.panel({s: sf.join_breaks(d) for s, d in stocks.items()}, nifty, vix)
     p = p[p["day"] == days[-1]].reset_index(drop=True)
     feats = sf.inputs(p)
     heads = {}
@@ -98,13 +98,17 @@ def golden() -> None:
     w = w / w.sum(axis=1).iloc[0]
     roll = ru.columns(p, w).iloc[0]
     num = lambda x: None if not np.isfinite(x) else float(x)  # noqa: E731
+    p = p.copy()
+    two = sf.lists(p, fo)
+    if min(len(two["up"]), len(two["down"]), len(best) // 2) < 2:       # made-up days with too little to compare
+        return golden(seed + 100)
     out = {
         "stocks": {s: [[t.date().isoformat(), *map(float, r)] for t, r in zip(d.index, d.to_numpy())] for s, d in stocks.items()},
         "nifty": [[t.date().isoformat(), float(x)] for t, x in nifty["close"].items()],
         "vix": [[t.date().isoformat(), float(x)] for t, x in vix.items()],
         "inputs": {r["symbol"]: {f: num(r[f]) for f in feats} for _, r in p.iterrows()},
         "forecasts": {r["symbol"]: {h: float(r[h]) for h in sf.HEADS} for _, r in p.iterrows()},
-        "no_fo": ["HCLTECH", "TCS"], "lists": sf.lists(p, fo),
+        "no_fo": ["HCLTECH", "TCS"], "lists": two,
         "rank": [{"symbol": r["symbol"], "side": int(r["side"]), "score": float(r["score"])} for _, r in best.iterrows()],
         "weights": {s: float(w.iloc[0][s]) for s in names}, "rollup": {k[3:]: float(v) for k, v in roll.items() if k != "ru_results"},
     }
