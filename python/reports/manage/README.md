@@ -51,7 +51,7 @@ each half hour: a loss past 2R, the stop within 30 minutes, the target. Every ye
 
 ## On the desk: it acts on Profile 6 and watches the others (`rust/crates/master`)
 
-Since 22 Dec 2026 (Anand's choice: Profile 6 is the testing ground) its advice is carried out on Profile 6's Nifty
+Since 22 Dec 2026 (the user's choice: Profile 6 is the testing ground) its advice is carried out on Profile 6's Nifty
 multi-day trades (`LiveSims::act`, books `p6` and `p6v2`), while Profiles 1 to 5 are only watched:
 
 * A close is asked for and filled at the next check (at most a minute later), at that moment's prices, with the reason
