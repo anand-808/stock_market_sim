@@ -17,9 +17,9 @@ use crate::flow::{self, Chain};
 use crate::harvest::{self, Desk};
 use crate::net::{Fetch, Http};
 use crate::quotes::{self, Refused, PACE};
-use crate::{calendar, cues, db, master, predlog, text, Res};
+use crate::{calendar, cues, db, master, models, predlog, text, Res};
 
-pub const JOBS: [&str; 7] = ["quotes", "flow", "cues", "calendar", "predictions", "check", "log"];
+pub const JOBS: [&str; 8] = ["quotes", "flow", "cues", "calendar", "predictions", "benchmarks", "check", "log"];
 
 /// The recorders stop adding to the disk below this: the desk needs the room more.
 pub const MIN_FREE_MB: u64 = 700;
@@ -98,6 +98,7 @@ pub fn run(job: &str, c: &Ctx) -> Res<String> {
         "cues" => cues_job(c, &d),
         "calendar" => calendar_job(c, &mut d),
         "predictions" => predictions_job(c, &d),
+        "benchmarks" => benchmarks_job(c),
         "log" => log_job(c),
         _ => Err(format!("no job called {job:?}; there are {}", JOBS.join(", "))),
     };
@@ -519,6 +520,15 @@ fn predictions_job(c: &Ctx, recorder: &Connection) -> Res<End> {
     }
     let said = format!("{} predictions logged, {} scored{}", t.logged, t.scored, if t.lost > 0 { format!(", {} without an outcome", t.lost) } else { String::new() });
     finish(vec![said], bad, "")
+}
+
+/// The weekly check of the models whose predictions this machine holds.
+fn benchmarks_job(c: &Ctx) -> Res<End> {
+    match models::check_all(&c.dir(), &c.now())? {
+        None => Ok(End::Idle("no prediction log on this machine yet".into())),
+        Some(d) if d.checks == 0 => Ok(End::Idle("no scored predictions yet".into())),
+        Some(d) => Ok(End::Ok(models::done_text(&d))),
+    }
 }
 
 /// Adds predictions made outside the desk: one JSON object a line (see `Prediction::from_json`).

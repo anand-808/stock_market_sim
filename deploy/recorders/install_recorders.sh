@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # On a server, as root: sets up or switches off the recorders' systemd timers. deploy_recorders.sh runs it over ssh.
 #
-#   sudo bash install_recorders.sh quotes flow cues calendar predictions   # these jobs here, any other one off
+#   sudo bash install_recorders.sh quotes flow cues calendar predictions benchmarks   # these jobs here, any other one off
 #   sudo bash install_recorders.sh none                                    # all off (the recorded files stay)
 #
 # The recorders run from a binary of their own, optionselling-recorder next to the desk's: the desk and the engines
@@ -16,7 +16,7 @@ S2_ROOT="${S2_ROOT:-/opt/engines}"
 TOOL="${TOOL:-/usr/local/sbin/recorders}"
 say() { printf -- '-- %s\n' "$*"; }
 die() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
-ALL="quotes flow cues calendar predictions"
+ALL="quotes flow cues calendar predictions benchmarks"
 [ $# -gt 0 ] || die "name the jobs: $ALL, or none"
 for j in "$@"; do case " $ALL none " in *" $j "*) ;; *) die "no job called $j; there are $ALL" ;; esac; done
 
@@ -76,6 +76,8 @@ when() {
     cues) for h in 08:00 08:30 08:45 09:00 09:07 15:31 15:35; do echo "OnCalendar=$d $h:00 $z"; done ;;
     calendar) for h in 08:10 20:00; do echo "OnCalendar=$d $h:00 $z"; done; echo "Persistent=true" ;;
     predictions) echo "OnCalendar=$d 16:10:00 $z"; echo "Persistent=true" ;;
+    # once a week, when nothing trades
+    benchmarks) echo "OnCalendar=Sat *-*-* 07:30:00 $z"; echo "Persistent=true" ;;
   esac
 }
 wanted() { case " $JOBS " in *" $1 "*) return 0 ;; esac; return 1; }

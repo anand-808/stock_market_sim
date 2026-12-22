@@ -35,4 +35,6 @@ Once, in the evening:
     sudo recorders flow --backfill 252
   the models' past year in the prediction log (each server, each index it has):
     sudo recorders nifty predictions --backfill 250
+  then the first check of the models, without waiting for Saturday (each server):
+    sudo recorders benchmarks
 NEXT

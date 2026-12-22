@@ -151,6 +151,11 @@ pub trait Desk: Send + Sync + 'static {
     fn recorder(&self, _what: &str, _query: &Query) -> DeskResult {
         Err(DeskError::bad("the recorders are not available on this desk"))
     }
+    /// GET /data/models/<what>: list (a card a model), one?key= (its details), says (what they say now, in words) or
+    /// here (this machine's part, which the main desk asks the other server for).
+    fn model_cards(&self, _what: &str, _query: &Query) -> DeskResult {
+        Err(DeskError::bad("the model cards are not available on this desk"))
+    }
     /// GET /data/journal?days=30: closed trades with the gateway's advice, and what they add up to.
     fn journal(&self, _days: i64) -> DeskResult {
         Err(DeskError::bad("the trade journal is not available on this desk"))
@@ -437,6 +442,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             "/data/algo" => return Ok((200, state.algo_view()?)),
             "/data/recorder" => return Ok((200, state.recorder("", &query)?)),
             p if p.starts_with("/data/recorder/") => return Ok((200, state.recorder(&p["/data/recorder/".len()..], &query)?)),
+            p if p.starts_with("/data/models/") => return Ok((200, state.model_cards(&p["/data/models/".len()..], &query)?)),
             "/data/portfolio_risk" => return Ok((200, state.portfolio_risk()?)),
             "/data/journal" => {
                 let days = int_arg(first("days").unwrap_or("30"))?;

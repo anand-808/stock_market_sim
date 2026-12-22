@@ -12,6 +12,7 @@ only shows what they saved.
 | `cues` | 08:00, 08:30, 08:45, 09:00, 09:07, 15:31, 15:35 | GIFT Nifty, S&P 500, Nasdaq 100, Dow, US VIX, S&P future, Brent, WTI, USD/INR, Nikkei, Hang Seng | NSE 2, Yahoo 10 |
 | `calendar` | 08:10, 20:00 | NSE's F&O ban list; results dates from BSE, NSE's event calendar and NSE's daily archive | NSE 4, BSE 1 |
 | `predictions` | 16:10 | Every model's predictions, and the scores of the earlier ones | none |
+| `benchmarks` | Saturday 07:30 | How good every model is now, and whether it has drifted (MODELS.md) | none |
 
 The code is `rust/crates/recorder`; each job is `optionselling-rs [--underlying INDEX] record JOB --db DATABASE`. A job is
 a process of its own that ends when it is done, so a fault in it cannot stop the desk and it holds no memory between
@@ -26,6 +27,7 @@ shares) and ends a round when the broker says "too many requests". It stops savi
   `participant_oi`, `cues`, `ban_list`, `results_dates`, `job_runs` (each run: status, calls, memory, processor time)
 - `quotes/quotes-YYYY-MM-DD.csv.gz`: every reading of the day
 - `predictions.db`: the prediction log
+- `benchmarks.db`: the weekly checks of the models
 
 ## The prediction log
 
@@ -66,7 +68,7 @@ The main desk answers for both servers.
 
 ## On the servers
 
-`deploy/recorders/recorders.conf` says which job runs on which server. `predictions` runs on both, as each index's
+`deploy/recorders/recorders.conf` says which job runs on which server. `predictions` and `benchmarks` run on both, as each index's
 predictions sit in its own desk's database; the other four belong together on either one.
 
 ```bash

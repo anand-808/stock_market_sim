@@ -15,12 +15,14 @@
 //! | `cues`        | 08:00 to 09:07, and 15:31     | GIFT Nifty, US close, crude, USD/INR                          |
 //! | `calendar`    | 08:10 and 20:00               | F&O ban list, results dates                                   |
 //! | `predictions` | 16:10                         | every model's predictions, scored against what happened       |
+//! | `benchmarks`  | Saturday 07:30                | how good every model is now, and whether it has drifted       |
 //! | `check`       | by hand                       | which sources answer from this machine                        |
 //!
 //! **Nothing here changes a trade.** The jobs write only their own files in `<database folder>/recorder/` and open
 //! the desk's database read-only. In particular the cues do not go into the desk's `global_cues` table: the
 //! overnight module reads that one, so filling it would change its lean.
 
+pub mod bench;
 pub mod calendar;
 pub mod cues;
 pub mod db;
@@ -28,6 +30,7 @@ pub mod flow;
 pub mod harvest;
 pub mod jobs;
 pub mod master;
+pub mod models;
 pub mod net;
 pub mod predlog;
 pub mod quotes;

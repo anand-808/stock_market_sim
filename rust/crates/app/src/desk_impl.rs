@@ -90,6 +90,9 @@ impl Desk for DeskState {
     fn recorder(&self, what: &str, query: &Query) -> DeskResult {
         self.recorder_impl(what, query)
     }
+    fn model_cards(&self, what: &str, query: &Query) -> DeskResult {
+        self.model_cards_impl(what, query)
+    }
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
     }
