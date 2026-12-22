@@ -36,8 +36,7 @@ const fn five(id: &'static str, name: &'static str, styles: &'static [Style], on
     Sim { id, profile: 5, name, styles, only, bar: 0.10, per_day: 3, most_open: 0, manager: false, on: true }
 }
 
-/// Profile 5: every model by itself. Profile 6: all of them in one book, with the trade manager; it is off in the release
-/// of Dec 2026 (`Options::stock_p6` or OPTIONDESK_STOCK_P6=1 runs it).
+/// Profile 5: every model by itself. Profile 6: all of them in one book, with the trade manager.
 pub static SIMS: [Sim; 7] = [
     five("s5_intraday", "Intraday", &[Style::Intraday], &[]),
     five("s5_btst", "BTST", &[Style::Btst], &[]),
@@ -45,7 +44,7 @@ pub static SIMS: [Sim; 7] = [
     five("s5_multiday", "Multi-day", &[Style::Multiday, Style::Neutral], &[]),
     five("s5_sell", "Naked selling", &[Style::Multiday, Style::Neutral], &["sell", "short_strangle", "short_straddle"]),
     five("s5_buy", "Naked buying", &[Style::Multiday], &["buy"]),
-    Sim { id: "s6", profile: 6, name: "Profile 6", styles: &Style::ALL, only: &[], bar: 0.10, per_day: 3, most_open: 3, manager: true, on: false },
+    Sim { id: "s6", profile: 6, name: "Profile 6", styles: &Style::ALL, only: &[], bar: 0.10, per_day: 3, most_open: 3, manager: true, on: true },
 ];
 
 /// The copy of a managed trade that keeps today's exits.

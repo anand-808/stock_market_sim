@@ -420,7 +420,6 @@ fn cmd_record(config: Option<&str>, argv: &[String]) {
         backfill: args.int("backfill", 0).clamp(0, 800) as usize,
         now: args.on("now"),
         file: args.get("file").map(str::to_string),
-        ..base
     };
     std::process::exit(recorder::jobs::main(job, &cfg, o));
 }

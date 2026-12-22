@@ -45,7 +45,7 @@
       <section class="card" id="sa-book" hidden>
         <div class="card-head"><div><div class="h2" role="heading" aria-level="2" id="sa-name"></div><div class="note" id="sa-rules" data-about="1"></div></div></div>
         <div class="stat-row" id="sa-tiles"></div>
-        <div class="advice" id="sa-off" hidden><div><b>Profile 6 is switched off in this release</b><div>It is built, with its trade manager, and opens no trade. Profile 5's six books run.</div></div></div>
+        <div class="advice" id="sa-off" hidden><div><b>This book is switched off</b><div>It is built and opens no trade.</div></div></div>
         <div class="advice" id="sa-tested"></div>
         <div class="sec-title">Open now <span id="sa-open-n" class="muted"></span></div>
         <div id="sa-open" class="apos-grid"></div>
@@ -80,7 +80,7 @@
     }
     st.textContent = STATE[s.state] || s.state || "—";
     st.className = "status-pill " + (s.state === "running" ? "ok" : s.state === "error" || s.state === "no data" ? "bad" : "");
-    if (!sims.some((x) => x.id === sel)) sel = "s5_btst";
+    if (!sims.some((x) => x.id === sel)) sel = "s6";
     const x = sims.find((y) => y.id === sel) || sims[0], scan = v.scan;
     el("sa-msg").textContent = [s.message, scan && scan.ts ? `Last decision look ${when(scan.ts)}: ${num(scan.stocks)} stocks, ${num(scan.signals)} new signal${scan.signals === 1 ? "" : "s"}, ${num(scan.opened)} trade${scan.opened === 1 ? "" : "s"} opened.` : ""].filter(Boolean).join(" ");
     el("sa-tabs").innerHTML = sims.map((y) => `<button type="button" role="tab" data-sim="${esc(y.id)}" aria-selected="${y.id === x.id}"><span>${esc(y.name)}</span>
@@ -92,7 +92,7 @@
     el("sa-total").className = "ah-big " + cls(dayOf(x));
     const open = x.positions || [], now = (r) => r.exit_ts && A.istDay(r.exit_ts) === A.today();
     const closed = (x.closed || []).filter(now), older = (x.closed || []).filter((r) => !now(r));
-    el("sa-sub").textContent = x.off ? "Profile 6 opens no trade in this release" : `${x.name} · closed ${signed(x.today)} · open ${open.length ? signed(x.open_pnl) : "nothing"}`;
+    el("sa-sub").textContent = x.off ? `${x.name} opens no trade` : `${x.name} · closed ${signed(x.today)} · open ${open.length ? signed(x.open_pnl) : "nothing"}`;
     el("sa-book").hidden = el("sa-all").hidden = false;
     el("sa-name").textContent = x.name;
     el("sa-rules").textContent = `${x.rules} Capital ${rs(x.capital)}, its own: nothing is shared with the F&O algo. A lot that needs more margin is still taken.`;

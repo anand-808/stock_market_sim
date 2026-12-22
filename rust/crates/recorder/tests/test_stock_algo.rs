@@ -269,10 +269,6 @@ fn evening(dir: &Path, day: NaiveDate) {
 }
 
 fn run(b: &Broker, dir: &Path, day: NaiveDate, h: u32, m: u32) -> Result<String, String> {
-    run_with(b, dir, day, h, m, true)
-}
-
-fn run_with(b: &Broker, dir: &Path, day: NaiveDate, h: u32, m: u32, stock_p6: bool) -> Result<String, String> {
     static ONCE: std::sync::Once = std::sync::Once::new();
     static LOGIN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = LOGIN.lock().unwrap_or_else(|e| e.into_inner());
@@ -287,7 +283,7 @@ fn run_with(b: &Broker, dir: &Path, day: NaiveDate, h: u32, m: u32, stock_p6: bo
     let cfg = Settings::default();
     let clock = || b.clock();
     let sleep = |x: f64| b.now.set(b.now.get() + (x * 1000.0).ceil() as i64);
-    let o = Options { desk_db: dir.join("desk.db").to_string_lossy().into_owned(), stock_p6, ..Default::default() };
+    let o = Options { desk_db: dir.join("desk.db").to_string_lossy().into_owned(), ..Default::default() };
     jobs::run("stock_algo", &Ctx { cfg: &cfg, o, f: b, clock: &clock, sleep: &sleep })
 }
 
@@ -407,20 +403,20 @@ fn a_lot_larger_than_the_book_is_still_taken_and_wide_quotes_are_not() {
 }
 
 #[test]
-fn as_released_only_profile_5_trades() {
+fn as_released_both_profiles_trade() {
     let t = Tmp::new("released");
     let dir = db::folder(&t.0.join("desk.db").to_string_lossy());
     std::fs::create_dir_all(&dir).unwrap();
     evening(&dir, d(2026, 12, 18));
     let b = Broker::new();
-    run_with(&b, &t.0, d(2026, 12, 21), 8, 50, false).unwrap();
+    run(&b, &t.0, d(2026, 12, 21), 8, 50).unwrap();
     let c = book::open(&dir).unwrap();
     let all = book::trades(&c, "1=1").unwrap();
-    assert!(!all.is_empty() && all.iter().all(|t| book::sim(&t.sim).unwrap().profile == 5));
+    assert!([5, 6].iter().all(|p| all.iter().any(|t| book::sim(&t.sim).unwrap().profile == *p)));
     let v = algo::view(&dir, &b.clock()).unwrap();
     for s in v["sims"].as_array().unwrap() {
-        assert_eq!(s["off"], s["profile"] == 6, "{}", s["id"]);
-        assert_eq!(s["decisions"].as_array().unwrap().is_empty(), s["profile"] == 6, "{}", s["id"]);
+        assert_eq!(s["off"], false, "{}", s["id"]);
+        assert!(!s["decisions"].as_array().unwrap().is_empty(), "{}", s["id"]);
     }
 }
 
@@ -471,7 +467,7 @@ fn memory_with_every_stock() {
     let b = Broker::new();
     let from = peak();
     let began = std::time::Instant::now();
-    let said = run_with(&b, &t.0, d(2026, 12, 21), 8, 50, false).unwrap();
+    let said = run(&b, &t.0, d(2026, 12, 21), 8, 50).unwrap();
     let calls = b.calls.borrow();
     println!("{} stocks: {said} before {from}, after {}, {} calls, {} of them quotes, {:.0} s with the stand-in's own work", stocks_n(), peak(), calls.len(), calls.iter().filter(|c| c.1.contains("/quotes/")).count(), began.elapsed().as_secs_f64());
 }

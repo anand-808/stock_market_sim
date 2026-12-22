@@ -3,7 +3,7 @@
 Made by `python/tools/train_stock_algo.py`. One lot a trade, the best 3 a day expected to make 0.10R or more, one a stock, after costs and
 slippage, on years the models had not seen. Rupees.
 
-**Every book fails the reviewer.** Profile 5's six books run on paper all the same, by choice (22 Dec 2026). Profile 6 is built and switched off.
+**Every book fails the reviewer.** Profile 5's six books and Profile 6 run on paper all the same, by choice (22 Dec 2026).
 
 ## The test to go by: only what is known when the order goes in
 
@@ -59,7 +59,7 @@ It cannot be repeated on 2019 to 2023, which have no hourly prices here. Expect 
 | Today's exits | 1,032 | -345,862 |
 | It leaves at 15:15 when it expects to lose 0.15R more (6% of trades) | 968 | -327,454 |
 
-It hardly changes the result. It belongs to Profile 6, which is off.
+It hardly changes the result. On Profile 6 it acts, and a copy of each trade keeps today's exits, so the live record will show what it is worth.
 
 ## How far to trust it
 

@@ -7489,6 +7489,13 @@
       "unit": "R",
       "digits": 3,
       "period": "2024 to 2026, unseen, stricter test"
+     },
+     {
+      "label": "Profile 6, a trade",
+      "value": 0.053,
+      "unit": "R",
+      "digits": 3,
+      "period": "2024 to 2026, unseen, stricter test"
      }
     ],
     "used": true,

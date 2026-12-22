@@ -48,7 +48,7 @@ def test_the_books_results_are_the_ones_the_page_and_the_card_show():
         assert len(json.loads(page.split(head)[1].split("],\n")[0])) == len(x["failed"]), name
         assert (x["reviewer"], x["checks"], len(x["not_checked"])) == ("fail", 16, 3), name
     card = next(m for m in json.loads((HERE / "optionselling" / "trained" / "models.json").read_text(encoding="utf-8"))["models"] if m["key"] == "stock_algo")
-    assert [s["value"] for s in card["training"]["fixed"]["STOCKS"]] == [b[k]["r_a_trade"] for k in ("BTST", "BTST v2", "Multi-day", "Naked buying")]
+    assert [s["value"] for s in card["training"]["fixed"]["STOCKS"]] == [b[k]["r_a_trade"] for k in ("BTST", "BTST v2", "Multi-day", "Naked buying", "Profile 6")]
 
 
 def test_the_stricter_test_never_uses_what_comes_after_the_order():

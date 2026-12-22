@@ -57,14 +57,15 @@ run([
   }],
   ["the stock algo has its own books, the trade manager and its test results", async () => {
     const p = await page(PC); await go(p, "stockalgo");
-    await p.until(`/P5 BTST/.test(document.querySelector("#sa-name").innerText)`, "a Profile 5 book first");
+    await p.until(`/Profile 6/.test(document.querySelector("#sa-name").innerText)`, "Profile 6 first");
     ok(await p.js(`return ${visible("#sa-tabs [data-sim]")}.length===7`), "seven books");
     const all = await text(p, "#sa-page");
-    ok(/₹[\d.,]+ to stop/.test(await text(p, "#sa-open")), await text(p, "#sa-open"));
+    ok(/Trade manager, in charge[\s\S]*Kept at the 15:20 look/i.test(all) && /3:20 PM each day/.test(all), "the manager's last look");
+    ok(/Without the trade manager/.test(all) && /Same trades, no manager/i.test(all), "what it is worth");
     ok(/nothing is shared with the F&O algo/.test(all) && /reviewer failed this book/.test(all) && /3 more could not run/.test(all), all.slice(0, 900));
-    ok(!/undefined|NaN|null|order gateway/.test(all), "no hole, no gateway");
-    await click(p, "#sa-tabs [data-sim=s6]");
-    ok(/switched off in this release/.test(await text(p, "#sa-off")) && /Nothing open/.test(await text(p, "#sa-open")) && /Off/.test(await text(p, "#sa-tabs [data-sim=s6]")), "Profile 6 says it is off");
+    ok(!/undefined|NaN|null|order gateway|switched off/.test(all), "no hole, no gateway, nothing off");
+    await click(p, "#sa-tabs [data-sim=s5_btst]");
+    ok(/P5 BTST/.test(await text(p, "#sa-name")) && /₹[\d.,]+ to stop/.test(await text(p, "#sa-open")) && /reviewer failed this book/.test(await text(p, "#sa-tested")), await text(p, "#sa-open"));
     await go(p, "algo"); await sleep(400);
     ok(!/PERSISTENT|TRENT/.test(await text(p, "#ab-card")), "the F&O books do not show stock trades"); ok(!p.errors.length, p.errors.join()); p.close();
     await set({ reset: true, routes: { "/data/recorder/stock_algo": { ready: false } } });
