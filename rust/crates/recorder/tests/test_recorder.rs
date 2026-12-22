@@ -451,12 +451,12 @@ fn a_day_of_quotes() {
     assert!(quotes_calls.windows(2).all(|w| w[1] - w[0] >= 1500));
     let first = dcore::clock::from_timestamp(quotes_calls[0] as f64 / 1000.0, &Settings::default());
     assert!(first >= at(d(DAY.0, DAY.1, DAY.2), 9, 15) && first < at(d(DAY.0, DAY.1, DAY.2), 9, 17));
-    // near-the-money strikes: five each side of the nearest, two expiries in the nearest one's last ten days
+    // near-the-money strikes: five each side of the nearest, of the nearest expiry alone until its last week
     let dir = db::folder(&t.0.join("desk.db").to_string_lossy());
     let gz = std::fs::File::open(quotes::day_file(&dir, d(DAY.0, DAY.1, DAY.2)).with_extension("csv.gz")).unwrap();
     let text = std::io::read_to_string(flate2::read::GzDecoder::new(gz)).unwrap();
     let per_round = text.lines().count() - 1;
-    assert!(per_round % 75 == 0, "{per_round}");
+    assert_eq!(per_round, 75 * 3 * 22);
     assert!(text.lines().any(|l| l.starts_with("09:15,360ONE,2026-12-29,1000,CE,1003,20,19.6,20.4,1000,500,1000,2000")), "{}", text.lines().nth(1).unwrap());
     let v = views::quote_costs(&dir, None, 5).unwrap();
     let one = &v["stocks"][0];
