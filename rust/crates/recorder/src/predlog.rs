@@ -418,6 +418,8 @@ pub fn target_text(target: &str) -> &'static str {
         "filter" => "the chart filter's word on a trade; followed by the trade's result in R",
         "signal_r" => "a signal's result in R, the model's best way to trade it",
         "choice_r" => "a signal's result in R, the other ways to trade it",
+        "credit_pick_pct" => "the ranker's pick, its result in % of the capital tied up",
+        "credit_pct" => "a credit trade the ranker passed over, its result in % of the capital tied up",
         "trade_r" => "a trade the desk's books took, its result in R",
         "move_pct" => "the move over the days ahead, close to close, %",
         "max_up_pct" => "the highest price over the days ahead, %",

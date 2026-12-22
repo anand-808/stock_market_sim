@@ -20,7 +20,7 @@ pub fn not_ready(why: &str) -> Value {
     json!({"ready": false, "why": why})
 }
 
-fn table(c: &Connection, sql: &str, args: &[String]) -> Res<Vec<Map<String, Value>>> {
+pub(crate) fn table(c: &Connection, sql: &str, args: &[String]) -> Res<Vec<Map<String, Value>>> {
     let mut st = c.prepare(sql).map_err(text)?;
     let names: Vec<String> = st.column_names().iter().map(|s| s.to_string()).collect();
     let rows = st

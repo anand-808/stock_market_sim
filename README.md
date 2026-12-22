@@ -12,6 +12,7 @@ The desk runs as a Rust program; Python is kept only for model training, researc
 | `python/bench/` | Benchmark harness for the desk server. |
 | `settings_examples/` | Example broker and Telegram settings files. |
 | `deploy/recorders/` | The data recorders and the prediction log on the servers: [RECORDERS.md](RECORDERS.md). |
+| `python/optionselling/trained/models.json` | Every model's card, weekly check and drift mark: [MODELS.md](MODELS.md). |
 
 Production: https://option-desk.duckdns.org runs the Rust desk on an Oracle Always Free VM.
 

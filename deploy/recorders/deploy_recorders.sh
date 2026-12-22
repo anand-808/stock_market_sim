@@ -5,11 +5,13 @@
 #   S1=ubuntu@<server 1> S2=ubuntu@<server 2> SSH_OPTS="-i ~/.ssh/key" bash deploy/recorders/deploy_recorders.sh
 #
 # Which job runs where: recorders.conf. Only one of the servers: leave the other's variable out. Undo on a server:
-#   sudo bash /tmp/install_recorders.sh none
+#   sudo recorders off
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/recorders.conf"
 [ -n "${S1:-}${S2:-}" ] || { echo "S1=ubuntu@<server 1> S2=ubuntu@<server 2> bash deploy/recorders/deploy_recorders.sh" >&2; exit 2; }
+# the desk's and the engines' processes: the same before and after, or something restarted them
+RUNNING="for u in \$(systemctl list-units --type=service --state=running --plain --no-legend 'optionselling-*' 'optiondesk-e*' | cut -d' ' -f1); do echo \"\$u \$(systemctl show \$u -p MainPID --value)\"; done"
 one() { # ssh target, jobs
   local host="$1" jobs="$2" arch bin
   # shellcheck disable=SC2086
@@ -23,8 +25,16 @@ one() { # ssh target, jobs
   scp -q -o BatchMode=yes -o ConnectTimeout=15 ${SSH_OPTS:-} "$bin" "$host:/tmp/optionselling-recorder.gz"
   # shellcheck disable=SC2086
   scp -q -o BatchMode=yes -o ConnectTimeout=15 ${SSH_OPTS:-} "$HERE/install_recorders.sh" "$host:/tmp/install_recorders.sh"
+  local before after
+  before="$("${SSH[@]}" "$RUNNING")"
   "${SSH[@]}" "free -m | sed -n 1,2p; df -h / | tail -n1; sudo bash /tmp/install_recorders.sh $jobs"
-  "${SSH[@]}" "sudo recorders check; systemctl list-timers 'optiondesk-record-*' --no-pager" || true
+  after="$("${SSH[@]}" "$RUNNING")"
+  if [ "$before" = "$after" ]; then
+    printf -- '-- untouched, still running as before:\n%s\n' "$before"
+  else
+    printf 'WARNING: a desk process changed during the install\nbefore:\n%s\nafter:\n%s\n' "$before" "$after" >&2
+  fi
+  "${SSH[@]}" "sudo recorders check; sudo recorders status" || true
 }
 [ -z "${S2:-}" ] || one "$S2" "${SERVER2_JOBS:-none}"
 [ -z "${S1:-}" ] || one "$S1" "${SERVER1_JOBS:-none}"
@@ -35,4 +45,6 @@ Once, in the evening:
     sudo recorders flow --backfill 252
   the models' past year in the prediction log (each server, each index it has):
     sudo recorders nifty predictions --backfill 250
+  then the first check of the models, without waiting for Saturday (each server):
+    sudo recorders benchmarks
 NEXT

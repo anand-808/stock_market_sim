@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # On a server, as root: sets up or switches off the recorders' systemd timers. deploy_recorders.sh runs it over ssh.
 #
+<<<<<<< HEAD
 #   sudo bash install_recorders.sh quotes flow cues calendar predictions stocks   # these jobs here, any other one off
+=======
+#   sudo bash install_recorders.sh quotes flow cues calendar predictions benchmarks   # these jobs here, any other one off
+>>>>>>> origin/feature/model-benchmarks
 #   sudo bash install_recorders.sh none                                    # all off (the recorded files stay)
+#
+# Afterwards on the server: sudo recorders check | status | off
 #
 # The recorders run from a binary of their own, optionselling-recorder next to the desk's: the desk and the engines
 # are neither replaced nor restarted. New binary: /tmp/optionselling-recorder.gz (left out: the one there stays).
@@ -16,7 +22,11 @@ S2_ROOT="${S2_ROOT:-/opt/engines}"
 TOOL="${TOOL:-/usr/local/sbin/recorders}"
 say() { printf -- '-- %s\n' "$*"; }
 die() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
+<<<<<<< HEAD
 ALL="quotes flow cues calendar predictions stocks"
+=======
+ALL="quotes flow cues calendar predictions benchmarks"
+>>>>>>> origin/feature/model-benchmarks
 [ $# -gt 0 ] || die "name the jobs: $ALL, or none"
 for j in "$@"; do case " $ALL none " in *" $j "*) ;; *) die "no job called $j; there are $ALL" ;; esac; done
 
@@ -76,8 +86,13 @@ when() {
     cues) for h in 08:00 08:30 08:45 09:00 09:07 15:31 15:35; do echo "OnCalendar=$d $h:00 $z"; done ;;
     calendar) for h in 08:10 20:00; do echo "OnCalendar=$d $h:00 $z"; done; echo "Persistent=true" ;;
     predictions) echo "OnCalendar=$d 16:10:00 $z"; echo "Persistent=true" ;;
+<<<<<<< HEAD
     # the second time is for a day whose candles came late; it does nothing when the first one worked
     stocks) for h in 16:25 18:40; do echo "OnCalendar=$d $h:00 $z"; done ;;
+=======
+    # once a week, when nothing trades
+    benchmarks) echo "OnCalendar=Sat *-*-* 07:30:00 $z"; echo "Persistent=true" ;;
+>>>>>>> origin/feature/model-benchmarks
   esac
 }
 wanted() { case " $JOBS " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -129,14 +144,19 @@ if [ "$JOBS" = none ]; then say "all recorders off"; exit 0; fi
 {
   echo '#!/usr/bin/env bash'
   echo '# sudo recorders check: asks every source once from this server and says which answer (saves nothing)'
+  echo '# sudo recorders status: when each job runs next, and what the last runs said'
+  echo '# sudo recorders off: undo, no recorder runs any more (the recorded files stay)'
   echo '# sudo recorders JOB [options]: runs a job now; for predictions name the index first: sudo recorders nifty predictions'
   printf 'cd %q || exit 1\n' "$WD"
-  printf 'run=(sudo -u %q env' "$RUN_AS"
+  printf 'run=(sudo -H -u %q env' "$RUN_AS"
   printf ' %q' "${ENVS[@]}" "$BIN"
   printf ')\ncase "${1:-check}" in\n'
+  echo "  status) systemctl list-timers 'optiondesk-record-*' --no-pager; journalctl -u 'optiondesk-record-*' --since '-3 days' -o short --no-pager | grep -E ' (quotes|flow|cues|calendar|benchmarks|predictions [a-z0-9]+): ' | tail -n 40 ;;"
+  printf '  off) exec bash %q none ;;\n' "$TOOL-install"
   for e in $INDEX_DBS; do printf '  %s) shift; exec "${run[@]}" --underlying %s record "$1" --db %q "${@:2}" ;;\n' "${e%%:*}" "${e%%:*}" "${e#*:}"; done
   printf '  *) exec "${run[@]}" record "${1:-check}" --db %q "${@:2}" ;;\nesac\n' "$DB"
 } >"$TOOL"
 chmod 755 "$TOOL"
+if [ "$0" != "$TOOL-install" ]; then install -m 755 "$0" "$TOOL-install"; fi
 say "next: sudo recorders check   (which sources answer from this server)"
 say "RECORDERS DONE"

@@ -12,7 +12,11 @@ only shows what they saved.
 | `cues` | 08:00, 08:30, 08:45, 09:00, 09:07, 15:31, 15:35 | GIFT Nifty, S&P 500, Nasdaq 100, Dow, US VIX, S&P future, Brent, WTI, USD/INR, Nikkei, Hang Seng | NSE 2, Yahoo 10 |
 | `calendar` | 08:10, 20:00 | NSE's F&O ban list; results dates from BSE, NSE's event calendar and NSE's daily archive | NSE 4, BSE 1 |
 | `predictions` | 16:10 | Every model's predictions, and the scores of the earlier ones | none |
+<<<<<<< HEAD
 | `stocks` | 16:25, 18:40 if that failed | The stock models' forecast of every F&O stock, the top 10 of the picker's rule and of the learned ranking, and the scores of the earlier ones | INDstocks candles: about 90 (5 stocks and a year a call) |
+=======
+| `benchmarks` | Saturday 07:30 | How good every model is now, and whether it has drifted (MODELS.md) | none |
+>>>>>>> origin/feature/model-benchmarks
 
 The code is `rust/crates/recorder`; each job is `optionselling-rs [--underlying INDEX] record JOB --db DATABASE`. A job is
 a process of its own that ends when it is done, so a fault in it cannot stop the desk and it holds no memory between
@@ -27,6 +31,7 @@ shares) and ends a round when the broker says "too many requests". It stops savi
   `participant_oi`, `cues`, `ban_list`, `results_dates`, `job_runs` (each run: status, calls, memory, processor time)
 - `quotes/quotes-YYYY-MM-DD.csv.gz`: every reading of the day
 - `predictions.db`: the prediction log
+- `benchmarks.db`: the weekly checks of the models
 
 ## The prediction log
 
@@ -46,6 +51,7 @@ is about, `replay` when a model was run on past days.
 | stock_forecaster | each F&O stock: chances of a close 3 normal days up or down within 5 sessions, the best and worst close | the next 5 closes | how often it happens |
 | picker_rule, picker_learned | the top 10 stocks of each ranking | the standard trade on the stock, in R (not on its option) | each other |
 | intraday, btst, btst_v2, multiday | the expected R of **every signal**, taken or not, and of each trade | the signal followed to its stop, target, trail or time on the index's minutes and the 5-minute chain; the trade's result | 0 R |
+| ranker | the result of each of its six credit trades a day, in % of the capital tied up | the desk's own paper record of them (`algo_credit`), closed at the stop, target or expiry | |
 
 The signals come from a table the live simulator fills after the books have decided (`live_candidates`), kept 45 days.
 
@@ -70,7 +76,7 @@ The main desk answers for both servers.
 
 ## On the servers
 
-`deploy/recorders/recorders.conf` says which job runs on which server. `predictions` runs on both, as each index's
+`deploy/recorders/recorders.conf` says which job runs on which server. `predictions` and `benchmarks` run on both, as each index's
 predictions sit in its own desk's database; the other four belong together on either one.
 
 ```bash
@@ -84,8 +90,8 @@ missing; everything else is saved.
 - `sudo recorders check` asks every source once from that server and says which answer
 - `sudo recorders flow --backfill 252`, once: a year of option flow from NSE, so the IV rank works from the first day
 - `sudo recorders nifty predictions --backfill 250`, once an index: the models' past year
-- `journalctl -u optiondesk-record-quotes`, `systemctl list-timers 'optiondesk-record-*'`
-- undo: `sudo bash /tmp/install_recorders.sh none`
+- `sudo recorders status`: when each job runs next, and what the last runs said
+- `sudo recorders off` undoes it: no recorder runs any more, the recorded files stay
 
 If NSE turns the server away, the ban list, FII and DII positions and GIFT Nifty stay empty, and flow comes from the
 broker alone (Sensex too), with the IV rank building up over 20 trading days.

@@ -1,0 +1,330 @@
+{
+ "_how": "One entry a model: the Models tab, its weekly benchmark and its drift mark all come from here. To add a model, add an entry with the name it logs its predictions under, then run tools/build_model_benchmarks.py. See MODELS.md.",
+ "models": [
+  {
+   "key": "volatility",
+   "name": "Volatility forecast",
+   "group": "Market",
+   "question": "How much is the index likely to move until the expiry?",
+   "plain": "Big days tend to follow big days, and falls stir the market more than rises. The model keeps a running estimate of how jumpy the index is and projects it to the expiry.",
+   "architecture": "GJR-GARCH(1,1), a statistical formula with five fitted numbers. It is not a neural network.",
+   "inputs": "Daily closes of the index",
+   "used_in": ["Strategies: implied volatility against the forecast, and the buying edge table", "Trade evaluator: the expected move behind every check", "Strategy picker", "Expiry odds of each SimLab position"],
+   "training": {
+    "file": "volatility.json", "at": "trained_at", "from": "history.first_day", "to": "history.last_day", "rows": "history.days", "row_word": "trading days",
+    "how": "Refitted every 60 days and scored on the next days it had not seen",
+    "scores": [{"label": "Closer than the last 20 days' volatility", "path": "validation.gjr_garch.overall.improvement_pct", "unit": "%", "digits": 1, "n": "validation.gjr_garch.overall.days", "note": "one day ahead, in the measure used to train it (QLIKE)"}]
+   },
+   "missing": "No trained file for this index: its settings are fitted afresh each day from the index's own history.",
+   "benchmarks": [
+    {"id": "closer", "label": "Closer than the last 20 days' volatility", "help": "Above 0% the forecast beats simply repeating the last 20 days. Being too low is punished more than being too high.", "targets": ["vol_to_expiry"], "metric": "vol_closer", "unit": "%", "window": 120, "least": 60, "main": true, "reference": {"kind": "history", "from": "2015-01-01"}},
+    {"id": "bias", "label": "How far it leans", "help": "Above 0% it usually says more movement than comes.", "targets": ["vol_to_expiry"], "metric": "lean", "unit": "%", "window": 120, "least": 60, "main": false}
+   ],
+   "says": "volatility"
+  },
+  {
+   "key": "regime",
+   "name": "Market regime",
+   "group": "Market",
+   "question": "Is the market calm, trending or stressed today?",
+   "plain": "It sorts each day into one of three moods from the size of recent moves, volatility and India VIX, and remembers yesterday's mood, because moods last.",
+   "architecture": "Hidden Markov model with three states, a statistical model",
+   "inputs": "Daily bars of the index and India VIX",
+   "used_in": ["Market tiles", "Strategy picker and trade generator: which strategies fit", "Overnight planner", "Exit manager's fall rule"],
+   "training": {
+    "file": "regime.json", "at": "trained_at", "from": "history.first_day", "to": "history.last_day", "rows": "history.days", "row_word": "trading days",
+    "how": "Each day labelled by a model fitted only on the days before it",
+    "scores": [
+     {"label": "Share of the next 5 days' volatility it explains", "path": "validation.model.explained_share", "unit": "%", "scale": 100, "digits": 1, "n": "validation.model.days"},
+     {"label": "The same for simple rules", "path": "validation.rules.explained_share", "unit": "%", "scale": 100, "digits": 1, "n": "validation.rules.days"}
+    ]
+   },
+   "benchmarks": [
+    {"id": "apart", "label": "Stressed days against the rest", "help": "How many times bigger the next day's move is after a day it calls stressed. At 1x the label tells you nothing.", "targets": ["regime"], "metric": "apart", "group": "stressed", "unit": "x", "window": 250, "least": 120, "main": true, "reference": {"kind": "history", "from": "2015-01-01"}}
+   ],
+   "says": "regime"
+  },
+  {
+   "key": "gap",
+   "name": "Overnight gap",
+   "group": "Market",
+   "question": "How far could the index open from tonight's close?",
+   "plain": "It looks up past nights that were like tonight (the same mood, a close as strong, a weekend ahead or not), stretches them to today's VIX and reads off the likely range.",
+   "architecture": "A table of past nights, drawn from the closest matches. A statistical model.",
+   "inputs": "Past opens and closes, India VIX, the market regime",
+   "used_in": ["Carry decision (Strategies)", "Overnight planner (Positions)", "Overnight risk of each SimLab position"],
+   "training": {
+    "file": "gap.json", "at": "trained_at", "from": "records_first_day", "to": "records_last_day", "rows": "records.length", "row_word": "nights",
+    "how": "Built on nights before 2021 and scored on every night since",
+    "scores": [
+     {"label": "Closer than all past gaps taken together", "path": "validation.out_of_sample.recent_conditioned_vix_scaled.improvement_pct", "unit": "%", "digits": 1, "n": "validation.out_of_sample.recent_conditioned_vix_scaled.nights"},
+     {"label": "Opens inside its 8-in-10 range", "path": "validation.out_of_sample.recent_conditioned_vix_scaled.inside_10_90", "unit": "%", "scale": 100, "digits": 0, "n": "validation.out_of_sample.recent_conditioned_vix_scaled.nights"}
+    ]
+   },
+   "missing": "No trained file for this index: the table is built afresh each day from the index's own history.",
+   "benchmarks": [
+    {"id": "held", "label": "Opens inside its 9-in-10 range", "help": "It should be about 90%. Lower means bigger surprises at the open than it warned of.", "targets": ["gap_pct"], "metric": "held", "unit": "%", "aim": 0.9, "window": 120, "least": 60, "main": true, "reference": {"kind": "history", "from": "2015-01-01"}},
+    {"id": "big", "label": "Big-gap warnings against the usual rate", "help": "Above 0% its chance of a gap over 0.5% is better than quoting how often that usually happens.", "targets": ["gap_half_chance"], "metric": "chance_closer", "unit": "%", "window": 120, "least": 60, "main": false, "reference": {"kind": "history", "from": "2015-01-01"}}
+   ],
+   "says": "gap"
+  },
+  {
+   "key": "fall",
+   "name": "Fall response",
+   "group": "Market",
+   "question": "After a fall like today's, what usually happens to volatility and VIX next?",
+   "plain": "It groups every past fall by size and market mood, and tells you how the next day usually went. It only speaks on days the index falls 0.5% or more.",
+   "architecture": "A table of past falls by size and regime, with a quantile regression behind it. A statistical model.",
+   "inputs": "Daily bars of the index and India VIX",
+   "used_in": ["Trade evaluator: fall check", "Exit manager: tighten or exit after a fall", "Warning on SimLab selling positions"],
+   "training": {
+    "file": "fall.json", "at": "trained_at", "from": "history.first_day", "to": "history.last_day", "rows": "table.meta.falls", "row_word": "falls of 0.5% or more",
+    "how": "Built on falls before 2019 and scored on every fall since",
+    "scores": [
+     {"label": "Closer than what follows any day", "path": "validation.out_of_sample.vol_multiple_1.improvement_pct", "unit": "%", "digits": 1, "n": "validation.out_of_sample.vol_multiple_1.falls"},
+     {"label": "Outcomes inside its 8-in-10 range", "path": "validation.out_of_sample.vol_multiple_1.inside_10_90", "unit": "%", "scale": 100, "digits": 0, "n": "validation.out_of_sample.vol_multiple_1.falls"}
+    ]
+   },
+   "missing": "No trained file for this index: the table is built afresh each day from the index's own history.",
+   "benchmarks": [
+    {"id": "held", "label": "Outcomes inside its 8-in-10 range", "help": "It should be about 80%. Lower means the day after a fall is wilder, or quieter, than it says.", "targets": ["fall_vol"], "metric": "held", "unit": "%", "aim": 0.8, "window": 50, "least": 30, "main": true, "reference": {"kind": "history", "from": "2015-01-01"}},
+    {"id": "closer", "label": "Closer than expecting no change", "help": "Above 0% it beats saying that tomorrow will be as jumpy as before the fall.", "targets": ["fall_vol"], "metric": "closer", "unit": "%", "window": 50, "least": 30, "main": false, "reference": {"kind": "history", "from": "2015-01-01"}}
+   ],
+   "says": "fall"
+  },
+  {
+   "key": "opening",
+   "name": "Opening price",
+   "group": "Market",
+   "question": "At what price will each option open at 9:15?",
+   "plain": "It takes last evening's option prices, moves them by how far the futures open away from their close, lets the night's time value run off, and prices each option again.",
+   "architecture": "An option pricing formula (Black-76) with a simulated range. Nothing in it is trained.",
+   "inputs": "The previous close of each option, the futures price just before the open, India VIX",
+   "used_in": ["Opening model page", "Pre-open check"],
+   "training": {
+    "none": "Not trained: its settings are set by hand.",
+    "fixed": {"NIFTY": [{"label": "Average miss, Rs", "value": 17.34, "unit": "Rs", "digits": 2, "n": 24, "period": "its first live prices, Dec 2026", "source": "reports/algo_test_2026/data.json"}, {"label": "Average miss of last evening's close, Rs", "value": 29.15, "unit": "Rs", "digits": 2, "n": 24, "period": "its first live prices, Dec 2026", "source": "reports/algo_test_2026/data.json"}]}
+   },
+   "benchmarks": [
+    {"id": "closer", "label": "Closer than last evening's price", "help": "Above 0% it beats assuming each option opens where it closed.", "targets": ["open_price"], "metric": "closer", "unit": "%", "window": 40, "least": 10, "main": true, "reference": {"kind": "own"}},
+    {"id": "held", "label": "Opens inside its 8-in-10 range", "help": "It should be about 80%.", "targets": ["open_price"], "metric": "held", "unit": "%", "aim": 0.8, "window": 40, "least": 10, "main": false}
+   ],
+   "says": null,
+   "says_where": "The Opening model page shows its prices each morning."
+  },
+  {
+   "key": "chart",
+   "name": "Chart model",
+   "group": "Market",
+   "question": "How rough could the next five days get?",
+   "plain": "It has read the daily charts of 267 markets and stocks, and learned what tends to follow each shape. For your index it gives a likely range for the next day and week, and the chance that a usual stop is hit.",
+   "architecture": "Neural network: a GRU reads the last 60 days, with 29 summary numbers beside it and small output layers tuned to each index. Five copies are averaged.",
+   "inputs": "The last 60 daily bars, India VIX, 29 summary numbers",
+   "used_in": ["Profile 6: skips trades it finds too risky", "Advice written beside every trade of Profiles 1 to 5, which never act on it"],
+   "indices": ["NIFTY", "BANKNIFTY"],
+   "training": {
+    "file": "algo_models/chart.json", "at": "made_from", "rows_fixed": 1341154, "row_word": "daily bars of 267 markets", "from_fixed": "1990-04-25", "to_fixed": "2021-12-21",
+    "how": "Fitted to 2021, stopped on 2022 and 2023, chosen on 2024, then read once on 2025 and 2026",
+    "fixed": {
+     "NIFTY": [{"label": "Closer than the past rates, 2025", "value": 1.0, "unit": "%", "digits": 1, "period": "2025, unseen", "source": "reports/chart_model/chart_model.md"}, {"label": "Closer than the past rates, 2026", "value": 3.1, "unit": "%", "digits": 1, "period": "2026", "source": "reports/chart_model/chart_model.md"}],
+     "BANKNIFTY": [{"label": "Closer than the past rates, 2025", "value": 1.9, "unit": "%", "digits": 1, "period": "2025, unseen", "source": "reports/chart_model/chart_model.md"}, {"label": "Closer than the past rates, 2026", "value": 4.2, "unit": "%", "digits": 1, "period": "2026", "source": "reports/chart_model/chart_model.md"}]
+    }
+   },
+   "review": {"verdict": "failed", "why": "As a filter that picks which trades to skip, it failed the strategy reviewer on both books (20 Dec 2026). Its forecasts beat the past rates by a little.", "report": "reports/chart_model/chart_model.md"},
+   "benchmarks": [
+    {"id": "held", "label": "Outcomes inside its 9-in-10 ranges", "help": "It should be about 90%, over the gap and the next day's and week's highs and lows.", "targets": ["gap_pct", "lo1_pct", "hi1_pct", "lo5_pct", "hi5_pct", "dn5_pct", "up5_pct"], "metric": "held", "unit": "%", "aim": 0.9, "window": 60, "least": 30, "main": true, "reference": {"kind": "history", "from": "2024-01-01"}},
+    {"id": "closer", "label": "Highs and lows against the usual ones", "help": "Above 0% its middle guess for the highs and lows beats the usual size.", "targets": ["lo1_pct", "hi1_pct", "lo5_pct", "hi5_pct", "dn5_pct", "up5_pct"], "metric": "closer", "unit": "%", "window": 60, "least": 30, "main": true, "reference": {"kind": "history", "from": "2024-01-01"}},
+    {"id": "stops", "label": "Stop chances against the usual rate", "help": "Above 0% its chance that a usual stop is hit beats quoting how often that happens. Profile 6 acts on this.", "targets": ["long_stop_chance", "short_stop_chance"], "metric": "chance_closer", "unit": "%", "window": 60, "least": 30, "main": false, "reference": {"kind": "history", "from": "2024-01-01"}}
+   ],
+   "says": "chart"
+  },
+  {
+   "key": "intraday",
+   "name": "Intraday trade model",
+   "group": "Trades",
+   "question": "Is this intraday signal worth taking, and how?",
+   "plain": "Six chart rules raise signals through the day. The model gives each one an expected result and picks the instrument, target and trail that suit it best.",
+   "architecture": "LightGBM: a few hundred small decision trees added up (158 for Nifty, 210 for Bank Nifty)",
+   "inputs": "96 numbers: recent moves, distances to averages and levels, volatility, time of day and the trade's own terms",
+   "used_in": ["Profile 1", "Profiles 2 and 4, beside the others", "Profile 5, on its own", "Profile 6, with the chart model's filter"],
+   "indices": ["NIFTY", "BANKNIFTY"],
+   "training": {
+    "file": "algo_models/intraday.json", "at": "trained_until", "to": "trained_until", "rows": "rows", "row_word": "ways to trade past signals",
+    "how": "Scored on 10 Aug to 11 Dec 2026, fitted only on the days before",
+    "fixed": {"NIFTY": [
+     {"label": "Telling winners from losers (50% is a coin toss)", "value": 60.3, "unit": "%", "digits": 1, "n": 14328, "period": "10 Aug to 11 Dec 2026, unseen", "source": "reports/algo_test_2026/data.json"},
+     {"label": "Its best tenth that won, against 33% overall", "value": 47.8, "unit": "%", "digits": 1, "n": 1433, "period": "10 Aug to 11 Dec 2026, unseen", "source": "reports/algo_test_2026/data.json"}]}
+   },
+   "review": {"verdict": "not reviewed", "why": "Not put through the strategy reviewer for Nifty yet."},
+   "benchmarks": [
+    {"id": "per_trade", "label": "Average result of its trades", "help": "In R: 1R is what the trade risked at its stop. The same trade in several books counts once.", "targets": ["trade_r"], "metric": "mean_r", "unit": "R", "window": 60, "count": "results", "least": 25, "main": true, "reference": {"kind": "trades", "to": "2025-12-31", "NIFTY": {"report": "reports/profile1/data.json", "piece": "intraday"}}},
+    {"id": "ranking", "label": "Telling winners from losers", "help": "How often a signal that won had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["signal_r", "choice_r"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}
+   ],
+   "says": null,
+   "says_where": "Its picks show as trades on the Algo page."
+  },
+  {
+   "key": "btst",
+   "name": "BTST model",
+   "group": "Trades",
+   "question": "Which trade is worth holding overnight from 15:20?",
+   "plain": "At 15:20 it weighs 48 ways to hold a position until the next day (up or down, bought, sold or spread, near or far target) and takes the best one if it expects a profit.",
+   "architecture": "Neural network (dense layers), five copies averaged",
+   "inputs": "97 numbers: the day so far, trend, levels, volatility and the trade's own terms",
+   "used_in": ["Profiles 2, 3 and 4", "Profile 5, on its own", "Profile 6, with the chart model's filter"],
+   "indices": ["NIFTY", "BANKNIFTY"],
+   "training": {
+    "file": "algo_models/btst.json", "at": "trained_until", "to": "trained_until", "rows": "rows", "row_word": "ways to trade past evenings",
+    "how": "Scored on 2026, fitted only on the years before",
+    "fixed": {"NIFTY": [
+     {"label": "Telling winners from losers (50% is a coin toss)", "value": 53.8, "unit": "%", "digits": 1, "n": 4032, "period": "2026, unseen", "source": "reports/algo_test_2026/data.json"},
+     {"label": "Its best tenth that won, against 41% overall", "value": 47.3, "unit": "%", "digits": 1, "n": 403, "period": "2026, unseen", "source": "reports/algo_test_2026/data.json"}]}
+   },
+   "review": {"verdict": "not reviewed", "why": "Only the second BTST model went through the strategy reviewer."},
+   "benchmarks": [
+    {"id": "per_trade", "label": "Average result of its trades", "help": "In R: 1R is what the trade risked at its stop. The same trade in several books counts once.", "targets": ["trade_r"], "metric": "mean_r", "unit": "R", "window": 60, "count": "results", "least": 25, "main": true, "reference": {"kind": "trades", "to": "2025-12-31", "NIFTY": {"report": "reports/profile4/data.json", "piece": "btst"}}},
+    {"id": "ranking", "label": "Telling winners from losers", "help": "How often a signal that won had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["signal_r", "choice_r"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}
+   ],
+   "says": null,
+   "says_where": "Its picks show as trades on the Algo page."
+  },
+  {
+   "key": "btst_v2",
+   "name": "BTST model, second version",
+   "group": "Trades",
+   "question": "Which trade is worth holding overnight, out by 9:30?",
+   "plain": "The BTST model with more to read: the last hour, support and resistance, the US and Japan markets, scheduled events and winning or losing streaks. It leaves by 9:30 the next morning.",
+   "architecture": "Neural network (dense layers), five copies averaged",
+   "inputs": "167 numbers",
+   "used_in": ["A second book beside each of Profiles 2, 3, 4 and 6", "Profile 5, on its own"],
+   "indices": ["NIFTY"],
+   "training": {
+    "file": "algo_models/btst_v2.json", "at": "trained_until", "to": "trained_until", "rows": "rows", "row_word": "ways to trade past evenings",
+    "how": "Each year fitted only on the years before it",
+    "fixed": {"NIFTY": [
+     {"label": "Trades that won, 2021 to Aug 2026", "value": 62.3, "unit": "%", "digits": 1, "n": 1203, "period": "1 Jan 2021 to 7 Aug 2026", "source": "reports/btst_v2/data.json"},
+     {"label": "Trades that won, last test", "value": 54.2, "unit": "%", "digits": 1, "n": 59, "period": "10 Aug to 11 Dec 2026, unseen", "source": "reports/btst_v2/data.json"}]}
+   },
+   "review": {"verdict": "failed", "why": "Failed the strategy reviewer on 16 Dec 2026: 2026 earned less a trade than 2021 to 2025, and its deepest fall could pass your limit. It runs in the simulator only.", "report": "reports/reviews/btst_v2.md"},
+   "benchmarks": [
+    {"id": "per_trade", "label": "Average result of its trades", "help": "In R: 1R is what the trade risked at its stop. The same trade in several books counts once.", "targets": ["trade_r"], "metric": "mean_r", "unit": "R", "window": 60, "count": "results", "least": 25, "main": true, "reference": {"kind": "trades", "to": "2025-12-31", "NIFTY": {"report": "reports/btst_v2/data.json", "piece": "btst"}}},
+    {"id": "ranking", "label": "Telling winners from losers", "help": "How often a signal that won had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["signal_r", "choice_r"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}
+   ],
+   "says": null,
+   "says_where": "Its picks show as trades on the Algo page."
+  },
+  {
+   "key": "multiday",
+   "name": "Multi-day strategy model",
+   "group": "Trades",
+   "question": "Which of the 61 option strategies suits the days to expiry?",
+   "plain": "Four times a day it rates all 61 registered strategies for the days until the expiry, and takes the best one that clears its bar.",
+   "architecture": "Neural network (dense layers): ten copies averaged on Nifty, five on Bank Nifty",
+   "inputs": "48 numbers: VIX, trend, gap, days left and what each strategy is exposed to",
+   "used_in": ["Profiles 2, 3 and 4", "Profile 5, on its own", "Profile 6, with the chart model's filter"],
+   "indices": ["NIFTY", "BANKNIFTY"],
+   "training": {
+    "file": {"NIFTY": "algo_models/multiday_v2.json", "*": "algo_models/multiday.json"}, "at": "trained_until", "to": "trained_until", "rows": "rows", "row_word": "past strategy trades",
+    "how": "Each year fitted only on the years before it. Nifty runs the second version since 15 Dec 2026; the scores below are the first version's, because the second was not scored this way.",
+    "fixed": {"NIFTY": [
+     {"label": "Telling winners from losers (50% is a coin toss)", "value": 63.1, "unit": "%", "digits": 1, "n": 15483, "period": "2026, unseen, first version", "source": "reports/algo_test_2026/data.json"},
+     {"label": "Its best tenth that won, against 32% overall", "value": 54.0, "unit": "%", "digits": 1, "n": 1548, "period": "2026, unseen, first version", "source": "reports/algo_test_2026/data.json"}]}
+   },
+   "review": {"verdict": "failed", "why": "Failed the strategy reviewer on 16 Dec 2026, and 13 of its 16 checks had nothing to go on yet. It runs in the simulator only.", "report": "reports/reviews/multiday_v2.md"},
+   "benchmarks": [
+    {"id": "per_trade", "label": "Average result of its trades", "help": "In R: 1R is what the trade risked at its stop. The same trade in several books counts once.", "targets": ["trade_r"], "metric": "mean_r", "unit": "R", "window": 40, "count": "results", "least": 20, "main": true, "reference": {"kind": "trades", "to": "2025-12-31", "NIFTY": {"report": "reports/profile4/data.json", "piece": "multiday", "note": "the first version's trades"}}},
+    {"id": "ranking", "label": "Telling winners from losers", "help": "How often a signal that won had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["signal_r", "choice_r"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}
+   ],
+   "says": null,
+   "says_where": "Its picks show as trades on the Algo page."
+  },
+  {
+   "key": "ranker",
+   "name": "Strategy ranker",
+   "group": "Trades",
+   "question": "Which credit trade fits today, if any?",
+   "plain": "It replays six well-known option-selling trades on thousands of past days and says which one has paid best on days like today, or that none has.",
+   "architecture": "Gradient-boosted decision trees",
+   "inputs": "32 numbers: VIX, trend, days left and each trade's exposure",
+   "used_in": ["Best for now, on Nifty only"],
+   "used": {"path": "used_by_desk"},
+   "off_why": "It did not beat the simple rules on this index, so the desk uses the rules.",
+   "training": {
+    "file": "ranker.json", "at": "trained_at", "from": "samples.first_day", "to": "samples.last_day", "rows": "samples.rows", "row_word": "replayed trades",
+    "how": "Each year fitted only on the years before it, on prices worked out from VIX",
+    "scores": [
+     {"label": "Average result of its picks, of the capital tied up", "path": "validation.synthetic.overall.model_gate.mean_pct", "unit": "%", "digits": 2, "n": "validation.synthetic.overall.model_gate.days"},
+     {"label": "Always the short straddle", "path": "validation.synthetic.overall.short_straddle.mean_pct", "unit": "%", "digits": 2, "n": "validation.synthetic.overall.short_straddle.days"}
+    ]
+   },
+   "review": {"by_index": {"NIFTY": {"verdict": "not reviewed", "why": "Not put through the strategy reviewer for Nifty yet."}, "SENSEX": {"verdict": "failed", "why": "Failed the strategy reviewer on 21 Dec 2026.", "report": "reports/reviews/sensex_ranker.md"}, "FINNIFTY": {"verdict": "failed", "why": "Failed the strategy reviewer on 20 Dec 2026, on real prices.", "report": "reports/reviews/finnifty_ranker.md"}, "NIFTYNXT50": {"verdict": "failed", "why": "Failed the strategy reviewer on 20 Dec 2026.", "report": "reports/reviews/niftynxt50_ranker.md"}}},
+   "benchmarks": [
+    {"id": "picks", "label": "Average result of its picks", "help": "In percent of the capital the trade ties up. The desk follows each pick on paper to its stop, target or expiry.", "targets": ["credit_pick_pct"], "metric": "mean_r", "unit": "pct", "window": 40, "count": "results", "least": 15, "main": true, "reference": {"kind": "own"}},
+    {"id": "ranking", "label": "Telling winners from losers", "help": "Over the six trades it weighs each day: how often one that made money had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["credit_pct", "credit_pick_pct"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}
+   ],
+   "says": null,
+   "says_where": "Best for now shows its pick."
+  },
+  {
+   "key": "option_estimator",
+   "name": "Option price estimator",
+   "group": "Prices",
+   "question": "What would this option have cost at that minute?",
+   "plain": "It works out an option's price from the index and VIX, for the times when no real price was recorded.",
+   "architecture": "A pricing formula with fitted tables for volatility by strike and days left",
+   "inputs": "The index, India VIX, strike and time to expiry",
+   "used_in": ["Backtests, wherever no option price was recorded", "Choosing strikes for the simulators' trades"],
+   "training": {
+    "file": "option_estimator.json", "from": "trained_on.from", "to": "trained_on.to", "rows": "trained_on.otm_rows", "row_word": "option closing prices",
+    "how": "Fitted on the years before 2026 and checked on 2026",
+    "scores": [
+     {"label": "Typical miss when it starts from a real price", "path": "validation.held_out_2026.anchored_median_abs_pct", "unit": "%", "digits": 1},
+     {"label": "Typical miss on its own", "path": "validation.held_out_2026.model_only_median_abs_pct", "unit": "%", "digits": 1}
+    ]
+   },
+   "benchmarks": [],
+   "no_benchmark": "Its prices are not in the prediction log, so there is no current score.",
+   "says": null
+  },
+  {
+   "key": "premium",
+   "name": "Premium change",
+   "group": "Prices",
+   "question": "Where will an option's premium be at the next close?",
+   "plain": "It guesses how an option's implied volatility changes overnight. It was right about volatility, but the prices that gave were further off than assuming no change.",
+   "architecture": "Gradient-boosted decision trees",
+   "inputs": "23 numbers for each option",
+   "used_in": [],
+   "used": {"path": "used_by_desk"},
+   "off_why": "Its prices were further off than assuming that implied volatility stays put.",
+   "training": {
+    "file": "premium.json", "at": "trained_at", "from": "chain_history.first_day", "to": "chain_history.last_day", "rows": "chain_history.rows", "row_word": "option closing prices",
+    "how": "Scored on later weeks it had not seen",
+    "scores": [{"label": "Closer on implied volatility than no change", "path": "validation.overall.improvement_pct", "unit": "%", "digits": 1, "n": "validation.overall.rows"}, {"label": "Closer on the premium than no change", "path": "validation.premium.improvement_pct", "unit": "%", "digits": 1}]
+   },
+   "benchmarks": [],
+   "no_benchmark": "Switched off, so it makes no predictions to score.",
+   "says": null
+  },
+  {
+   "key": "move",
+   "name": "Next-day direction",
+   "group": "Market",
+   "question": "Will the next close be up or down, beyond the costs?",
+   "plain": "It tried to call tomorrow's direction from 28 numbers at the close. Following yesterday's direction did as well or better.",
+   "architecture": "Decision trees with calibrated chances",
+   "inputs": "28 numbers at the close",
+   "used_in": [],
+   "used": {"always": false},
+   "off_why": "It did not beat the simple rule by enough, so direction stays with the rule.",
+   "training": {
+    "file": "move.json", "at": "trained_at", "from": "samples.first_day", "to": "samples.last_day", "rows": "samples.count", "row_word": "trading days",
+    "how": "Four later stretches it had not seen",
+    "scores": [{"label": "Calls that were right", "path": "validation.overall.model.hit_rate", "unit": "%", "scale": 100, "digits": 0, "n": "validation.overall.model.calls"}, {"label": "The simple rule's", "path": "validation.overall.baseline.hit_rate", "unit": "%", "scale": 100, "digits": 0, "n": "validation.overall.baseline.calls"}]
+   },
+   "benchmarks": [],
+   "no_benchmark": "Switched off, so it makes no predictions to score.",
+   "says": null
+  }
+ ]
+}

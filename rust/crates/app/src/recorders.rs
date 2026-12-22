@@ -5,7 +5,7 @@
 //! on the other server, and joins the two (predictions) or takes whichever has the data (the recorders).
 
 use recorder::predlog::Filter;
-use recorder::views;
+use recorder::{models, views};
 use serde_json::{json, Value};
 use server::pystd::Query;
 use server::DeskError;
@@ -50,14 +50,17 @@ fn answer(r: Result<Value, String>) -> Value {
 impl DeskState {
     /// The same route on the other server: one engine of each other machine answers for its machine's files.
     fn elsewhere(&self, what: &str, query: &Query) -> Vec<Value> {
+        self.ask_elsewhere(&if what.is_empty() { "/data/recorder".to_string() } else { format!("/data/recorder/{what}") }, query)
+    }
+
+    fn ask_elsewhere(&self, path: &str, query: &Query) -> Vec<Value> {
         let Some(hosted) = self.hosted.lock().clone() else { return vec![] };
         let args: Vec<String> = query
             .0
             .iter()
             .flat_map(|(k, all)| all.iter().map(move |v| format!("{}={}", feeds::http::quote_plus(k), feeds::http::quote_plus(v))))
             .collect();
-        let path = if what.is_empty() { "/data/recorder".to_string() } else { format!("/data/recorder/{what}") };
-        let target = if args.is_empty() { path } else { format!("{path}?{}", args.join("&")) };
+        let target = if args.is_empty() { path.to_string() } else { format!("{path}?{}", args.join("&")) };
         let mut asked: Vec<&str> = vec![];
         let mut out = vec![];
         for h in &hosted.entries {
@@ -107,6 +110,36 @@ impl DeskState {
             return Ok(local);
         }
         Ok(self.elsewhere(what, query).into_iter().find(ready).unwrap_or(local))
+    }
+
+    /// GET /data/models/... : what every model is, how good it was and is, and what it says. Both servers' checks joined.
+    pub fn model_cards_impl(&self, what: &str, query: &Query) -> Result<Value, DeskError> {
+        let dir = recorder::db::folder(&self.db_path);
+        let key = word(query, "key")?;
+        let here = || {
+            let mut v = models::local(&dir);
+            if let Some(k) = &key {
+                v["past"] = Value::Array(models::past_checks(&dir, k));
+            }
+            v
+        };
+        if what == "here" {
+            return Ok(here());
+        }
+        if !matches!(what, "list" | "one" | "says") {
+            return Err(DeskError::bad("no such model data"));
+        }
+        let mut parts = vec![here()];
+        parts.extend(self.ask_elsewhere("/data/models/here", query));
+        match what {
+            "list" => Ok(models::list(&parts)),
+            "says" => Ok(models::says(&parts)),
+            _ => {
+                let key = key.ok_or_else(|| DeskError::bad("key is needed: a model's key from /data/models/list"))?;
+                let past = parts.iter().flat_map(|p| p["past"].as_array().cloned().unwrap_or_default()).collect();
+                models::one(&key, &parts, past).ok_or_else(|| DeskError::bad("no such model"))
+            }
+        }
     }
 
     fn predictions(&self, what: &str, query: &Query) -> Result<Value, DeskError> {

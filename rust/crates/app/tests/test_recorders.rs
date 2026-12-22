@@ -345,3 +345,42 @@ fn the_desk_gives_out_what_the_recorders_saved() {
     let v = get(&desk, "/data/recorder/prediction_rows?model=stock_day&status=open");
     assert_eq!((v["rows"].as_array().unwrap().len(), &v["rows"][0]["day"]), (1, &json!("2026-12-21")));
 }
+
+#[test]
+fn every_model_has_its_card_on_the_desk() {
+    let dir = TmpDir::new("model-cards");
+    let desk = desk_with(&dir, 1, DeskOptions { skip_broker_restore: true, ..TestClock::new(at(2026, 12, 22, 8, 50)).options() });
+    let folder = recorder::db::folder(&dir.join("desk.db").to_string_lossy());
+    // before the recorders have run: every model, on the scores built from past data
+    let list = get(&desk, "/data/models/list");
+    let all = list["models"].as_array().unwrap().clone();
+    assert!(all.len() >= 14);
+    for m in &all {
+        let one = get(&desk, &format!("/data/models/one?key={}", m["key"].as_str().unwrap()));
+        assert_eq!(one["name"], m["name"]);
+        assert!(!one["indices"].as_array().unwrap().is_empty(), "{}", m["key"]);
+    }
+    assert_eq!(get(&desk, "/data/models/says")["says"], json!([]));
+    assert!(common::refused(&desk, "GET", "/data/models/one?key=nothing", None).1.contains("no such model"));
+    assert!(common::refused(&desk, "GET", "/data/models/one", None).1.contains("key is needed"));
+    assert!(common::refused(&desk, "GET", "/data/models/other", None).1.contains("no such model data"));
+
+    // a weekly check moves a card
+    let log = predlog::open(&folder).unwrap();
+    for (k, day) in sessions(130, NaiveDate::from_ymd_opt(2026, 12, 18).unwrap()).into_iter().enumerate() {
+        let day = dcore::clock::date_iso(day);
+        let mut p = predlog::Prediction::new(&day, "gap", "NIFTY", "gap_pct", predlog::Is::Number, 0.05);
+        (p.lo, p.hi, p.band, p.version) = (-0.6, 0.7, 0.9, "2026-12-10".into());
+        predlog::log(&log, &p).unwrap();
+        let o = predlog::open_ones(&log, "target = 'gap_pct'", &[]).unwrap();
+        predlog::score(&log, &o[0], if k % 2 == 0 { 0.1 } else { 1.4 }, None, &day).unwrap();
+    }
+    let now = localize_naive(NaiveDate::from_ymd_opt(2026, 12, 19).unwrap().and_time(t(7, 30)), &Settings::default());
+    recorder::models::check_all(&folder, &now).unwrap().unwrap();
+    let list = get(&desk, "/data/models/list");
+    let gap = list["models"].as_array().unwrap().iter().find(|m| m["key"] == "gap").unwrap().clone();
+    assert_eq!((gap["state"].as_str(), gap["score"]["text"].as_str()), (Some("watch"), Some("50%")));
+    let one = get(&desk, "/data/models/one?key=gap");
+    assert_eq!(one["checks"].as_array().unwrap().len(), 1, "{}", one["checks"]);
+    assert_eq!(get(&desk, "/data/models/here")["checks"].as_array().unwrap().len(), 1);
+}
