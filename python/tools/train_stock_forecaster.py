@@ -307,7 +307,7 @@ def as_result(name: str, t: pd.DataFrame, evid: dict, nearby: list[float], tuned
         trades.append({"day": x.day.date().isoformat(), "net": x.r * sf.RS_PER_R, "costs": cost, "slippage": cost / 2, "side": x.side,
                        "signal_ts": x.day.strftime("%Y-%m-%dT15:30"), "entry_ts": entry.strftime("%Y-%m-%dT09:15"), "overnight": True})
     return {"name": name, "capital": CAPITAL, "acceptable_fall": ACCEPTABLE,
-            "acceptable_fall_note": "stand-in from step 1 (the 10% pause of 2.5 lakh) until the owner sets it",
+            "acceptable_fall_note": "the owner's own limit for stock trades, set 22 Dec 2026",
             "periods": {"choose": list(CHOOSE), "test": list(TEST)}, "trades": trades,
             "evidence": {"settings_tuned": tuned, "tries": tuned,
                          "seeds": {"results": [base] + evid["seeds"], "base": base},

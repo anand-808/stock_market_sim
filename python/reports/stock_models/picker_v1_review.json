@@ -12,7 +12,7 @@
  "fill_trades": 3631,
  "capital": 250000.0,
  "acceptable_fall": 25000.0,
- "acceptable_fall_note": "stand-in from step 1 (the 10% pause of 2.5 lakh) until the owner sets it",
+ "acceptable_fall_note": "the owner's own limit for stock trades, set 22 Dec 2026",
  "periods": {
   "choose": [
    "2024-01-01",

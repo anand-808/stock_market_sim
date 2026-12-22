@@ -90,7 +90,7 @@ The reviewer also lists 5 checks as missing for the first three rows, because no
 | Roll-up as a filter (trend book, short range book) | no gain | See above. |
 | Half size on results nights | +Rs 4,889 | 17 nights; see above. |
 
-The Rs 25,000 limit is a stand-in until the owner sets it. These books hold 25 to 50 trades at once, far more than the picker's own limit of 5, so
+The Rs 25,000 limit is the owner's own figure for the biggest acceptable fall on the stock trades (set 22 Dec 2026). The index rows still use it as a stand-in. These books hold 25 to 50 trades at once, far more than the picker's own limit of 5, so
 their falls are larger than the simulator's would be.
 
 ## Server load

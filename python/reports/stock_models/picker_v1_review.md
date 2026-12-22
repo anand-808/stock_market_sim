@@ -4,7 +4,7 @@ Reviewed 2026-12-22 06:44. **Fail: at least one check failed, so the result is b
 
 Checks: 5 pass, 4 warn, 2 fail, 5 missing
 
-Acceptable fall: Rs 25,000 (stand-in from step 1 (the 10% pause of 2.5 lakh) until the owner sets it).
+Acceptable fall: Rs 25,000 (the owner's own limit for stock trades, set 22 Dec 2026).
 
 * Two rankings were trained, with and without the forecasts.
 * Each trade risks Rs 2,500 at its stop: in at the next open, stop 1 ATR, target 2 ATRs, out after 5 sessions, 0.1% costs both ways, gaps through the stop filled at the open.
