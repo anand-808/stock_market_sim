@@ -121,3 +121,16 @@ def test_real_chains_read_like_the_stand_in(tmp_path):
     n_sim, n_real, both, real, risk, same = out.stdout.split()
     assert int(n_real) > 0.8 * int(n_sim) > 50 and real == "True"
     assert float(risk) < 0.03 and float(same) > 0.6 and math.isfinite(float(risk))
+
+
+def test_next_50_is_left_out_of_trading():
+    from optionselling.underlyings import NIFTYNXT50, NOT_TRADED, SENSEX, require_traded
+    assert set(NOT_TRADED) == {"niftynxt50"} and set(fam.FAMILY) == set(ALL) - set(NOT_TRADED)
+    require_traded(SENSEX)
+    with pytest.raises(SystemExit, match="left out of trading"):
+        require_traded(NIFTYNXT50)
+    folder = NIFTYNXT50.trained_dir              # what the desk's algos would need; with neither they take no trade
+    assert not (folder / "algo_playbook.json").exists() and not (folder / "algo_models").exists()
+    env = {**os.environ, "OPTIONSELLING_UNDERLYING": "niftynxt50"}
+    out = subprocess.run([sys.executable, str(ROOT / "tools" / "export_playbook.py")], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert out.returncode == 1 and "left out of trading" in out.stderr and not (folder / "algo_playbook.json").exists()

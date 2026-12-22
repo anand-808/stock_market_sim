@@ -3,7 +3,7 @@
 Why. The 21 Dec run gave Fin Nifty, Midcap Select and Next 50 the same labs as Nifty, each fitted on its own short
 history, and every profile failed the reviewer. Three things were wrong for these indices, and each is answered here:
 
-* too little history of their own: one model learns from all six indices (the inputs are already scale free: VIX,
+* too little history of their own: one model learns from all the traded indices (the inputs are already scale free: VIX,
   moves in standard moves, shares of capital), then is tuned on the index's own trades, as far as they support it;
 * Nifty's trades: since Nov 2024 the three NSE indices only have monthly options, and they trade thinly. Here a trade
   is held for days on the monthly expiry, risk is always capped by a bought leg, and at most four legs are used
@@ -47,12 +47,10 @@ MAX_SESSIONS = 24                            # further out the monthly contract 
 
 # Half the bid-ask spread as a share of the premium, and its floor in points. Live chains on 22 Dec 2026, 11:14 IST,
 # strikes around the money: Nifty and Bank Nifty 0.1-0.2%, Sensex 0.15%, Midcap Select 0.2-0.4%, Fin Nifty 0.5-1.9%
-# (median 1.3%, one strike 30%); Next 50 had no quotes on 9 of 11 strikes and 2,102 / 3,996 on another. One snapshot
+# (median 1.3%, one strike 30%); Next 50, left out, had no quotes on 9 of 11 strikes. One snapshot
 # a week before expiry: the quote recorder replaces it once it has run. Never below the labs' slippage model.
 HALF_SPREAD = {"nifty": (0.003, 0.25), "banknifty": (0.003, 0.25), "sensex": (0.003, 0.25), "midcpnifty": (0.004, 0.25),
-               "finnifty": (0.013, 1.0), "niftynxt50": (0.05, 20.0)}
-UNTRADEABLE = {"niftynxt50": "no bid or offer on most strikes near the money (22 Dec 2026), about one traded "
-                             "out-of-the-money option a day with 100 contracts in 2026"}
+               "finnifty": (0.013, 1.0)}
 
 BASE_KEYS = ("bull_put_spread", "bear_call_spread", "bull_call_spread", "bear_put_spread", "iron_condor", "iron_butterfly",
              "long_call", "long_put")
@@ -99,8 +97,7 @@ FAMILY = {
     "sensex": Family("sensex", ("near", "monthly"), "near"),
     "finnifty": Family("finnifty", ("near", "monthly"), "monthly"),
     "midcpnifty": Family("midcpnifty", ("near", "monthly"), "monthly"),
-    "niftynxt50": Family("niftynxt50", ("monthly",), "monthly"),
-}
+}   # Next 50 is left out of trading (underlyings.NOT_TRADED); its price history still trains the move forecast
 
 
 def half_spread(key: str, premium: float) -> float:

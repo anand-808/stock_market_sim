@@ -1,4 +1,4 @@
-"""One trade model for all six indices, tuned for each (optionselling/index_family.py).
+"""One trade model for the five traded indices, tuned for each (optionselling/index_family.py).
 
     python tools/run_index_family.py cases            # every index's trades, one process per index and contract
     python tools/run_index_family.py fit              # alone / shared / tuned models, walk-forward by year

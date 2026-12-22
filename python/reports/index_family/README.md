@@ -1,5 +1,9 @@
 # One model for the index family
 
+**Next 50 is left out of trading** (decided 22 Dec 2026): most strikes near the money had no buyer or seller. No lab,
+reviewer, playbook or algo model runs for it (`NOT_TRADED` in `optionselling/underlyings.py`), so the desk's algos have
+nothing to trade with there. Its page, prices and history stay, and its history still trains the move forecast.
+
 `summary.md` compares each index with the 21 Dec run (`dec21.json`, copied from that run's log). Profile 4's choosing
 period on 21 Dec was 2021 to 7 Aug 2026, the others' 1 Jan 2025 to 7 Aug 2026. `results.json` has every number.
 

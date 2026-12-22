@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from .underlyings import ACTIVE as _U
+from .underlyings import require_traded
 
 FOLDER = _U.trained_dir / "algo_models"
 
@@ -112,6 +113,8 @@ def export_tree(booster, features: list[str], name: str, meta: dict, folder: Pat
     arrays = {"feat": np.array(feat, np.int32), "thr": np.array(thr, np.float64), "left": np.array(left, np.int32),
               "right": np.array(right, np.int32), "dleft": np.array(dleft, bool), "miss": np.array(miss, np.int8),
               "leaf": np.array(leaf, np.float64), "roots": np.array(roots, np.int32)}
+    if folder == FOLDER:          # the desk's own folder
+        require_traded()
     folder.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(folder / f"{name}.npz", **arrays)
     meta = dict(meta, kind="tree", features=list(features), trees=len(roots))
@@ -130,6 +133,8 @@ def export_mlp(predictors: list, features: list[str], name: str, meta: dict, fol
             n[f"b{i}"] = m.bias.detach().cpu().numpy().astype(np.float64)
         nets.append(n)
         arrays.update({f"{j}_{k}": v for k, v in n.items()})
+    if folder == FOLDER:          # the desk's own folder
+        require_traded()
     folder.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(folder / f"{name}.npz", **arrays)
     meta = dict(meta, kind="mlp", features=list(features), seeds=len(predictors))

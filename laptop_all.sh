@@ -22,10 +22,10 @@
 #             history, the Kite minute bars (branch data/new-index-minutes) into the minute store, NSE option chains,
 #             their models in optionselling/trained/<key>/, the reviewer on each ranker, then the intraday, BTST and
 #             multi-day labs and the four profiles with the reviewer on each (hours per index; not Sensex's labs:
-#             its chains are on BSE). Summary: reports/new_indices/summary.md; model files copied to laptop_results
+#             its chains are on BSE; Next 50 gets no reviewer or labs, it is left out of trading). Summary: reports/new_indices/summary.md; model files copied to laptop_results
 #   indexfamily  only when asked for by name: Sensex option history from BSE's daily files with its models and labs
-#             (hours), then tools/run_index_family.py on the real chains of all six indices (minutes). Trains and
-#             tests only. Summary: reports/index_family/summary.md
+#             (hours), then tools/run_index_family.py on the real chains of the five indices that are traded (minutes; Next
+#             50 is left out of trading). Trains and tests only. Summary: reports/index_family/summary.md
 #   rust      cargo test --workspace (only when cargo is installed)
 #   deploy    only when the tests above passed in this run: branch release/monday-dec21 to your Oracle server with
 #             deploy/deploy_oracle.sh, using this laptop's own ssh keys. The server (user@address or an ssh alias)
@@ -337,7 +337,7 @@ if want newindices; then
 fi
 
 if want indexfamily; then
-    say "Job: Sensex chains from BSE, then one model for all six indices on the real chains"
+    say "Job: Sensex chains from BSE, then one model for the five traded indices on the real chains"
     if run sensex-chains "$PY" tools/build_new_indices.py --keys sensex --chart-dir "$CHART_DIR" $([ "$QUICK" = 1 ] && echo --jobs daily,minutes,chains); then
         mkdir -p "$RES/new_indices"; cp -r optionselling/trained/sensex "$RES/new_indices/" 2>/dev/null
         [ -f reports/new_indices/summary.md ] && cp reports/new_indices/summary.md "$RES/sensex_summary.md"

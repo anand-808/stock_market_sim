@@ -1,6 +1,6 @@
 # Strategy review: index family, settled
 
-Reviewed 2026-12-22 06:07. **Fail: at least one check failed, so the result is blocked.**
+Reviewed 2026-12-22 10:22. **Fail: at least one check failed, so the result is blocked.**
 
 Checks: 5 pass, 2 warn, 2 fail, 7 missing
 

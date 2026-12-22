@@ -1,7 +1,6 @@
 {
  "sensex": {
   "contract": "near",
-  "untradeable": null,
   "managed": {
    "sessions": 1474,
    "real": false,
@@ -107,30 +106,30 @@
      }
     },
     "shared": {
-     "rank_corr": 0.0196,
+     "rank_corr": 0.0055,
      "rank_days": 1474,
      "21 Dec periods": {
       "bar": 0.0,
       "choose": {
-       "n": 12,
-       "net": 138,
-       "won": 50.0,
-       "fall": -28652,
-       "avg_r": 0.066
+       "n": 3,
+       "net": 10118,
+       "won": 66.7,
+       "fall": -6269,
+       "avg_r": 0.743
       },
       "test": {
-       "n": 14,
-       "net": -27486,
+       "n": 7,
+       "net": -4947,
        "won": 28.6,
-       "fall": -42300,
-       "avg_r": -0.45
+       "fall": -9762,
+       "avg_r": -0.187
       },
       "all": {
-       "n": 26,
-       "net": -27348,
-       "won": 38.5,
-       "fall": -54407,
-       "avg_r": -0.212
+       "n": 10,
+       "net": 5171,
+       "won": 40.0,
+       "fall": -13895,
+       "avg_r": 0.092
       },
       "verdict": "fail",
       "failed": [
@@ -138,13 +137,11 @@
        "Nearby settings",
        "Chosen period against the later one",
        "Many tries against luck",
-       "Concentration",
-       "Bootstrap",
-       "Slippage on every leg",
-       "Costs"
+       "Concentration"
       ],
       "missing": [
        "Seeds",
+       "Bootstrap",
        "Estimated against measured prices",
        "Thin or stale candles",
        "Gaps through stops"
@@ -161,22 +158,23 @@
        "avg_r": 0.145
       },
       "test": {
-       "n": 47,
-       "net": 16780,
-       "won": 44.7,
-       "fall": -54407,
-       "avg_r": 0.095
+       "n": 31,
+       "net": 49299,
+       "won": 48.4,
+       "fall": -16335,
+       "avg_r": 0.351
       },
       "all": {
-       "n": 121,
-       "net": 58737,
-       "won": 47.9,
-       "fall": -54407,
-       "avg_r": 0.126
+       "n": 105,
+       "net": 91256,
+       "won": 49.5,
+       "fall": -47599,
+       "avg_r": 0.206
       },
       "verdict": "fail",
       "failed": [
        "Choices against trades",
+       "Nearby settings",
        "Bootstrap"
       ],
       "missing": [
@@ -189,46 +187,46 @@
      },
      "lab costs": {
       "choose": {
-       "n": 12,
-       "net": 2315,
-       "won": 50.0,
-       "fall": -28197,
-       "avg_r": 0.109
+       "n": 3,
+       "net": 10610,
+       "won": 66.7,
+       "fall": -6075,
+       "avg_r": 0.786
       },
       "test": {
-       "n": 14,
-       "net": -25118,
+       "n": 7,
+       "net": -3827,
        "won": 28.6,
-       "fall": -40831,
-       "avg_r": -0.406
+       "fall": -9474,
+       "avg_r": -0.144
       }
      }
     },
     "tuned": {
-     "rank_corr": 0.0463,
+     "rank_corr": 0.0416,
      "rank_days": 1474,
      "21 Dec periods": {
       "bar": 0.2,
       "choose": {
-       "n": 25,
-       "net": 14308,
-       "won": 52.0,
-       "fall": -36381,
-       "avg_r": 0.233
+       "n": 21,
+       "net": -16628,
+       "won": 42.9,
+       "fall": -33689,
+       "avg_r": -0.138
       },
       "test": {
-       "n": 28,
-       "net": -50364,
-       "won": 32.1,
-       "fall": -70772,
-       "avg_r": -0.418
+       "n": 21,
+       "net": -38255,
+       "won": 33.3,
+       "fall": -51211,
+       "avg_r": -0.413
       },
       "all": {
-       "n": 53,
-       "net": -36056,
-       "won": 41.5,
-       "fall": -70772,
-       "avg_r": -0.111
+       "n": 42,
+       "net": -54884,
+       "won": 38.1,
+       "fall": -65622,
+       "avg_r": -0.275
       },
       "verdict": "fail",
       "failed": [
@@ -258,18 +256,18 @@
        "avg_r": 0.082
       },
       "test": {
-       "n": 91,
-       "net": -98729,
-       "won": 35.2,
-       "fall": -123790,
-       "avg_r": -0.269
+       "n": 85,
+       "net": -104400,
+       "won": 34.1,
+       "fall": -129461,
+       "avg_r": -0.276
       },
       "all": {
-       "n": 142,
-       "net": -81126,
-       "won": 39.4,
-       "fall": -123790,
-       "avg_r": -0.143
+       "n": 136,
+       "net": -86797,
+       "won": 39.0,
+       "fall": -129461,
+       "avg_r": -0.142
       },
       "verdict": "fail",
       "failed": [
@@ -291,18 +289,18 @@
      },
      "lab costs": {
       "choose": {
-       "n": 25,
-       "net": 18800,
-       "won": 52.0,
-       "fall": -35134,
-       "avg_r": 0.277
+       "n": 21,
+       "net": -12351,
+       "won": 42.9,
+       "fall": -31795,
+       "avg_r": -0.089
       },
       "test": {
-       "n": 28,
-       "net": -45834,
-       "won": 32.1,
-       "fall": -67624,
-       "avg_r": -0.377
+       "n": 21,
+       "net": -34522,
+       "won": 33.3,
+       "fall": -49579,
+       "avg_r": -0.368
       }
      }
     }
@@ -717,7 +715,6 @@
  },
  "finnifty": {
   "contract": "monthly",
-  "untradeable": null,
   "managed": {
    "sessions": 1399,
    "real": false,
@@ -819,44 +816,44 @@
      }
     },
     "shared": {
-     "rank_corr": 0.1123,
+     "rank_corr": 0.1077,
      "rank_days": 1157,
      "21 Dec periods": {
-      "bar": 0.0,
+      "bar": 0.3,
       "choose": {
-       "n": 18,
-       "net": -79877,
-       "won": 16.7,
-       "fall": -87161,
-       "avg_r": -1.133
+       "n": 0,
+       "net": 0,
+       "won": null,
+       "fall": 0,
+       "avg_r": null
       },
       "test": {
-       "n": 6,
-       "net": -40233,
+       "n": 1,
+       "net": -7843,
        "won": 0.0,
-       "fall": -40233,
-       "avg_r": -1.575
+       "fall": -7843,
+       "avg_r": -1.743
       },
       "all": {
-       "n": 24,
-       "net": -120110,
-       "won": 12.5,
-       "fall": -120110,
-       "avg_r": -1.243
+       "n": 1,
+       "net": -7843,
+       "won": 0.0,
+       "fall": -7843,
+       "avg_r": -1.743
       },
       "verdict": "fail",
       "failed": [
        "Choices against trades",
-       "Chosen period against the later one",
        "Many tries against luck",
-       "Concentration",
-       "Bootstrap",
        "Look-ahead",
        "Slippage on every leg",
        "Costs"
       ],
       "missing": [
+       "Chosen period against the later one",
        "Seeds",
+       "Concentration",
+       "Bootstrap",
        "Estimated against measured prices",
        "Thin or stale candles",
        "Gaps through stops"
@@ -873,18 +870,18 @@
        "avg_r": -0.704
       },
       "test": {
-       "n": 35,
-       "net": -173120,
-       "won": 14.3,
-       "fall": -173120,
-       "avg_r": -1.167
+       "n": 20,
+       "net": -77305,
+       "won": 20.0,
+       "fall": -77305,
+       "avg_r": -0.976
       },
       "all": {
-       "n": 48,
-       "net": -211459,
-       "won": 16.7,
-       "fall": -211459,
-       "avg_r": -1.042
+       "n": 33,
+       "net": -115644,
+       "won": 21.2,
+       "fall": -115644,
+       "avg_r": -0.869
       },
       "verdict": "fail",
       "failed": [
@@ -907,46 +904,46 @@
      },
      "lab costs": {
       "choose": {
-       "n": 18,
-       "net": -56863,
-       "won": 16.7,
-       "fall": -68875,
-       "avg_r": -0.808
+       "n": 0,
+       "net": 0,
+       "won": null,
+       "fall": 0,
+       "avg_r": null
       },
       "test": {
-       "n": 6,
-       "net": -32130,
+       "n": 1,
+       "net": -5666,
        "won": 0.0,
-       "fall": -32130,
-       "avg_r": -1.261
+       "fall": -5666,
+       "avg_r": -1.259
       }
      }
     },
     "tuned": {
-     "rank_corr": 0.0858,
+     "rank_corr": 0.0824,
      "rank_days": 1157,
      "21 Dec periods": {
-      "bar": 0.5,
+      "bar": 0.3,
       "choose": {
-       "n": 11,
-       "net": -44107,
-       "won": 27.3,
-       "fall": -44107,
-       "avg_r": -1.046
+       "n": 14,
+       "net": -58081,
+       "won": 21.4,
+       "fall": -58081,
+       "avg_r": -1.066
       },
       "test": {
-       "n": 6,
-       "net": -29022,
-       "won": 16.7,
-       "fall": -29022,
-       "avg_r": -1.042
+       "n": 7,
+       "net": -33378,
+       "won": 14.3,
+       "fall": -33378,
+       "avg_r": -1.113
       },
       "all": {
-       "n": 17,
-       "net": -73130,
-       "won": 23.5,
-       "fall": -73130,
-       "avg_r": -1.045
+       "n": 21,
+       "net": -91459,
+       "won": 19.0,
+       "fall": -91459,
+       "avg_r": -1.082
       },
       "verdict": "fail",
       "failed": [
@@ -955,11 +952,11 @@
        "Many tries against luck",
        "Seeds",
        "Concentration",
+       "Bootstrap",
        "Slippage on every leg",
        "Costs"
       ],
       "missing": [
-       "Bootstrap",
        "Estimated against measured prices",
        "Thin or stale candles",
        "Gaps through stops"
@@ -976,18 +973,18 @@
        "avg_r": -0.72
       },
       "test": {
-       "n": 39,
-       "net": -154336,
-       "won": 17.9,
-       "fall": -158746,
-       "avg_r": -0.967
+       "n": 37,
+       "net": -157511,
+       "won": 16.2,
+       "fall": -161921,
+       "avg_r": -1.062
       },
       "all": {
-       "n": 53,
-       "net": -195586,
-       "won": 18.9,
-       "fall": -195586,
-       "avg_r": -0.902
+       "n": 51,
+       "net": -198761,
+       "won": 17.6,
+       "fall": -198761,
+       "avg_r": -0.968
       },
       "verdict": "fail",
       "failed": [
@@ -1009,18 +1006,18 @@
      },
      "lab costs": {
       "choose": {
-       "n": 11,
-       "net": -23117,
-       "won": 27.3,
-       "fall": -26164,
-       "avg_r": -0.586
+       "n": 14,
+       "net": -27698,
+       "won": 21.4,
+       "fall": -27698,
+       "avg_r": -0.517
       },
       "test": {
-       "n": 6,
-       "net": -20335,
-       "won": 16.7,
-       "fall": -20514,
-       "avg_r": -0.694
+       "n": 7,
+       "net": -23987,
+       "won": 14.3,
+       "fall": -24112,
+       "avg_r": -0.782
       }
      }
     }
@@ -1440,7 +1437,6 @@
  },
  "midcpnifty": {
   "contract": "monthly",
-  "untradeable": null,
   "managed": {
    "sessions": 904,
    "real": false,
@@ -1555,34 +1551,73 @@
      }
     },
     "shared": {
-     "rank_corr": 0.0256,
+     "rank_corr": 0.0419,
      "rank_days": 684,
      "21 Dec periods": {
-      "bar": 0.1,
+      "bar": 0.0,
       "choose": {
-       "n": 27,
-       "net": -12562,
-       "won": 37.0,
-       "fall": -56462,
-       "avg_r": -0.048
+       "n": 8,
+       "net": 35759,
+       "won": 87.5,
+       "fall": -4225,
+       "avg_r": 1.433
       },
       "test": {
-       "n": 8,
-       "net": -10778,
-       "won": 25.0,
-       "fall": -21281,
-       "avg_r": -0.371
+       "n": 4,
+       "net": 327,
+       "won": 50.0,
+       "fall": -10775,
+       "avg_r": 0.204
       },
       "all": {
-       "n": 35,
-       "net": -23341,
-       "won": 34.3,
-       "fall": -56462,
-       "avg_r": -0.122
+       "n": 12,
+       "net": 36086,
+       "won": 75.0,
+       "fall": -10775,
+       "avg_r": 1.023
       },
       "verdict": "fail",
       "failed": [
        "Choices against trades",
+       "Chosen period against the later one",
+       "Many tries against luck"
+      ],
+      "missing": [
+       "Seeds",
+       "Bootstrap",
+       "Estimated against measured prices",
+       "Thin or stale candles",
+       "Gaps through stops"
+      ],
+      "real": false
+     },
+     "long test": {
+      "bar": 0.1,
+      "choose": {
+       "n": 10,
+       "net": -11007,
+       "won": 30.0,
+       "fall": -25607,
+       "avg_r": -0.388
+      },
+      "test": {
+       "n": 34,
+       "net": -3832,
+       "won": 38.2,
+       "fall": -49657,
+       "avg_r": -0.013
+      },
+      "all": {
+       "n": 44,
+       "net": -14839,
+       "won": 36.4,
+       "fall": -49657,
+       "avg_r": -0.098
+      },
+      "verdict": "fail",
+      "failed": [
+       "Choices against trades",
+       "Nearby settings",
        "Chosen period against the later one",
        "Many tries against luck",
        "Concentration",
@@ -1592,6 +1627,67 @@
       ],
       "missing": [
        "Seeds",
+       "Estimated against measured prices",
+       "Thin or stale candles",
+       "Gaps through stops"
+      ],
+      "real": false
+     },
+     "lab costs": {
+      "choose": {
+       "n": 8,
+       "net": 39355,
+       "won": 87.5,
+       "fall": -3773,
+       "avg_r": 1.581
+      },
+      "test": {
+       "n": 4,
+       "net": 2579,
+       "won": 50.0,
+       "fall": -9528,
+       "avg_r": 0.372
+      }
+     }
+    },
+    "tuned": {
+     "rank_corr": 0.011,
+     "rank_days": 684,
+     "21 Dec periods": {
+      "bar": 0.2,
+      "choose": {
+       "n": 11,
+       "net": 19012,
+       "won": 63.6,
+       "fall": -18683,
+       "avg_r": 0.651
+      },
+      "test": {
+       "n": 7,
+       "net": -8768,
+       "won": 28.6,
+       "fall": -19271,
+       "avg_r": -0.418
+      },
+      "all": {
+       "n": 18,
+       "net": 10244,
+       "won": 50.0,
+       "fall": -19271,
+       "avg_r": 0.235
+      },
+      "verdict": "fail",
+      "failed": [
+       "Choices against trades",
+       "Nearby settings",
+       "Chosen period against the later one",
+       "Many tries against luck",
+       "Seeds",
+       "Concentration",
+       "Slippage on every leg"
+      ],
+      "missing": [
+       "Bootstrap",
        "Estimated against measured prices",
        "Thin or stale candles",
        "Gaps through stops"
@@ -1609,121 +1705,17 @@
       },
       "test": {
        "n": 61,
-       "net": -51725,
+       "net": -70710,
        "won": 31.1,
-       "fall": -86124,
-       "avg_r": -0.21
+       "fall": -85821,
+       "avg_r": -0.278
       },
       "all": {
        "n": 71,
-       "net": -62732,
+       "net": -81716,
        "won": 31.0,
-       "fall": -86124,
-       "avg_r": -0.235
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Chosen period against the later one",
-       "Many tries against luck",
-       "Concentration",
-       "Bootstrap",
-       "Slippage on every leg",
-       "Costs"
-      ],
-      "missing": [
-       "Seeds",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "lab costs": {
-      "choose": {
-       "n": 27,
-       "net": -1068,
-       "won": 37.0,
-       "fall": -50284,
-       "avg_r": 0.07
-      },
-      "test": {
-       "n": 8,
-       "net": -6752,
-       "won": 25.0,
-       "fall": -18213,
-       "avg_r": -0.217
-      }
-     }
-    },
-    "tuned": {
-     "rank_corr": 0.0045,
-     "rank_days": 684,
-     "21 Dec periods": {
-      "bar": 0.3,
-      "choose": {
-       "n": 12,
-       "net": 11982,
-       "won": 58.3,
-       "fall": -25447,
-       "avg_r": 0.483
-      },
-      "test": {
-       "n": 8,
-       "net": -13747,
-       "won": 25.0,
-       "fall": -24251,
-       "avg_r": -0.384
-      },
-      "all": {
-       "n": 20,
-       "net": -1765,
-       "won": 45.0,
-       "fall": -25447,
-       "avg_r": 0.136
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Nearby settings",
-       "Chosen period against the later one",
-       "Many tries against luck",
-       "Seeds",
-       "Concentration",
-       "Bootstrap",
-       "Look-ahead",
-       "Slippage on every leg",
-       "Costs"
-      ],
-      "missing": [
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "long test": {
-      "bar": 0.1,
-      "choose": {
-       "n": 10,
-       "net": -11007,
-       "won": 30.0,
-       "fall": -25607,
-       "avg_r": -0.388
-      },
-      "test": {
-       "n": 67,
-       "net": -91929,
-       "won": 29.9,
-       "fall": -113562,
-       "avg_r": -0.287
-      },
-      "all": {
-       "n": 77,
-       "net": -102936,
-       "won": 29.9,
-       "fall": -123855,
-       "avg_r": -0.3
+       "fall": -96113,
+       "avg_r": -0.293
       },
       "verdict": "fail",
       "failed": [
@@ -1746,18 +1738,18 @@
      },
      "lab costs": {
       "choose": {
-       "n": 12,
-       "net": 19841,
-       "won": 58.3,
-       "fall": -22258,
-       "avg_r": 0.666
+       "n": 11,
+       "net": 25462,
+       "won": 63.6,
+       "fall": -16790,
+       "avg_r": 0.814
       },
       "test": {
-       "n": 8,
-       "net": -9249,
-       "won": 25.0,
-       "fall": -20710,
-       "avg_r": -0.222
+       "n": 7,
+       "net": -5139,
+       "won": 28.6,
+       "fall": -16600,
+       "avg_r": -0.245
       }
      }
     }
@@ -2179,694 +2171,8 @@
    }
   }
  },
- "niftynxt50": {
-  "contract": "monthly",
-  "untradeable": "no bid or offer on most strikes near the money (22 Dec 2026), about one traded out-of-the-money option a day with 100 contracts in 2026",
-  "managed": {
-   "sessions": 609,
-   "real": false,
-   "every_trade_r": {
-    "lab costs": -0.152,
-    "quoted costs": -1.388
-   },
-   "cost_share_of_risk": 1.289,
-   "quoted_over_lab_costs": 25.1,
-   "models": {
-    "alone": {
-     "rank_corr": 0.5372,
-     "rank_days": 211,
-     "21 Dec periods": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "all": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "verdict": "no trades",
-      "failed": [],
-      "missing": [],
-      "real": false
-     },
-     "long test": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "all": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "verdict": "no trades",
-      "failed": [],
-      "missing": [],
-      "real": false
-     },
-     "lab costs": {
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      }
-     }
-    },
-    "shared": {
-     "rank_corr": 0.5278,
-     "rank_days": 211,
-     "21 Dec periods": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "all": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "verdict": "no trades",
-      "failed": [],
-      "missing": [],
-      "real": false
-     },
-     "long test": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 5,
-       "net": -49567,
-       "won": 0.0,
-       "fall": -49567,
-       "avg_r": -2.503
-      },
-      "all": {
-       "n": 5,
-       "net": -49567,
-       "won": 0.0,
-       "fall": -49567,
-       "avg_r": -2.503
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Slippage on every leg",
-       "Costs"
-      ],
-      "missing": [
-       "Chosen period against the later one",
-       "Seeds",
-       "Concentration",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "lab costs": {
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      }
-     }
-    },
-    "tuned": {
-     "rank_corr": 0.5216,
-     "rank_days": 211,
-     "21 Dec periods": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "all": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "verdict": "no trades",
-      "failed": [],
-      "missing": [],
-      "real": false
-     },
-     "long test": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 5,
-       "net": -49567,
-       "won": 0.0,
-       "fall": -49567,
-       "avg_r": -2.503
-      },
-      "all": {
-       "n": 5,
-       "net": -49567,
-       "won": 0.0,
-       "fall": -49567,
-       "avg_r": -2.503
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Seeds",
-       "Slippage on every leg",
-       "Costs"
-      ],
-      "missing": [
-       "Chosen period against the later one",
-       "Concentration",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "lab costs": {
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      }
-     }
-    }
-   }
-  },
-  "settled": {
-   "sessions": 597,
-   "real": false,
-   "every_trade_r": {
-    "lab costs": 0.055,
-    "quoted costs": -0.137
-   },
-   "cost_share_of_risk": 0.201,
-   "quoted_over_lab_costs": 23.3,
-   "models": {
-    "alone": {
-     "rank_corr": 0.0627,
-     "rank_days": 597,
-     "21 Dec periods": {
-      "bar": 0.0,
-      "choose": {
-       "n": 10,
-       "net": -1033,
-       "won": 20.0,
-       "fall": -29024,
-       "avg_r": -0.032
-      },
-      "test": {
-       "n": 1,
-       "net": -4951,
-       "won": 0.0,
-       "fall": -4951,
-       "avg_r": -1.0
-      },
-      "all": {
-       "n": 11,
-       "net": -5983,
-       "won": 18.2,
-       "fall": -33975,
-       "avg_r": -0.12
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Nearby settings",
-       "Chosen period against the later one",
-       "Many tries against luck",
-       "Concentration",
-       "Slippage on every leg",
-       "Costs"
-      ],
-      "missing": [
-       "Seeds",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "long test": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 14,
-       "net": 1928,
-       "won": 21.4,
-       "fall": -33975,
-       "avg_r": 0.019
-      },
-      "all": {
-       "n": 14,
-       "net": 1928,
-       "won": 21.4,
-       "fall": -33975,
-       "avg_r": 0.019
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Many tries against luck",
-       "Concentration",
-       "Slippage on every leg",
-       "Costs"
-      ],
-      "missing": [
-       "Chosen period against the later one",
-       "Seeds",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "lab costs": {
-      "choose": {
-       "n": 10,
-       "net": 9237,
-       "won": 20.0,
-       "fall": -22998,
-       "avg_r": 0.181
-      },
-      "test": {
-       "n": 1,
-       "net": -3946,
-       "won": 0.0,
-       "fall": -3946,
-       "avg_r": -0.797
-      }
-     }
-    },
-    "shared": {
-     "rank_corr": 0.0561,
-     "rank_days": 597,
-     "21 Dec periods": {
-      "bar": 0.1,
-      "choose": {
-       "n": 6,
-       "net": 18118,
-       "won": 33.3,
-       "fall": -9874,
-       "avg_r": 0.614
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "all": {
-       "n": 6,
-       "net": 18118,
-       "won": 33.3,
-       "fall": -9874,
-       "avg_r": 0.614
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Nearby settings"
-      ],
-      "missing": [
-       "Chosen period against the later one",
-       "Seeds",
-       "Concentration",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "long test": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 11,
-       "net": 16328,
-       "won": 27.3,
-       "fall": -14743,
-       "avg_r": 0.297
-      },
-      "all": {
-       "n": 11,
-       "net": 16328,
-       "won": 27.3,
-       "fall": -14743,
-       "avg_r": 0.297
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Concentration"
-      ],
-      "missing": [
-       "Chosen period against the later one",
-       "Seeds",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "lab costs": {
-      "choose": {
-       "n": 6,
-       "net": 24370,
-       "won": 33.3,
-       "fall": -7866,
-       "avg_r": 0.828
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      }
-     }
-    },
-    "tuned": {
-     "rank_corr": 0.0627,
-     "rank_days": 597,
-     "21 Dec periods": {
-      "bar": 0.0,
-      "choose": {
-       "n": 10,
-       "net": -1033,
-       "won": 20.0,
-       "fall": -29024,
-       "avg_r": -0.032
-      },
-      "test": {
-       "n": 1,
-       "net": -4951,
-       "won": 0.0,
-       "fall": -4951,
-       "avg_r": -1.0
-      },
-      "all": {
-       "n": 11,
-       "net": -5983,
-       "won": 18.2,
-       "fall": -33975,
-       "avg_r": -0.12
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Nearby settings",
-       "Chosen period against the later one",
-       "Many tries against luck",
-       "Concentration",
-       "Slippage on every leg",
-       "Costs"
-      ],
-      "missing": [
-       "Seeds",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "long test": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 14,
-       "net": 1928,
-       "won": 21.4,
-       "fall": -33975,
-       "avg_r": 0.019
-      },
-      "all": {
-       "n": 14,
-       "net": 1928,
-       "won": 21.4,
-       "fall": -33975,
-       "avg_r": 0.019
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Many tries against luck",
-       "Concentration",
-       "Slippage on every leg",
-       "Costs"
-      ],
-      "missing": [
-       "Chosen period against the later one",
-       "Seeds",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "lab costs": {
-      "choose": {
-       "n": 10,
-       "net": 9237,
-       "won": 20.0,
-       "fall": -22998,
-       "avg_r": 0.181
-      },
-      "test": {
-       "n": 1,
-       "net": -3946,
-       "won": 0.0,
-       "fall": -3946,
-       "avg_r": -0.797
-      }
-     }
-    },
-    "vix": {
-     "rank_corr": 0.1057,
-     "rank_days": 597,
-     "21 Dec periods": {
-      "bar": 0.0,
-      "choose": {
-       "n": 3,
-       "net": 10196,
-       "won": 33.3,
-       "fall": -9811,
-       "avg_r": 0.699
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "all": {
-       "n": 3,
-       "net": 10196,
-       "won": 33.3,
-       "fall": -9811,
-       "avg_r": 0.699
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Nearby settings",
-       "Many tries against luck",
-       "Look-ahead"
-      ],
-      "missing": [
-       "Chosen period against the later one",
-       "Seeds",
-       "Concentration",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "long test": {
-      "bar": 0.0,
-      "choose": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      },
-      "test": {
-       "n": 3,
-       "net": 10196,
-       "won": 33.3,
-       "fall": -9811,
-       "avg_r": 0.699
-      },
-      "all": {
-       "n": 3,
-       "net": 10196,
-       "won": 33.3,
-       "fall": -9811,
-       "avg_r": 0.699
-      },
-      "verdict": "fail",
-      "failed": [
-       "Choices against trades",
-       "Nearby settings",
-       "Many tries against luck",
-       "Look-ahead"
-      ],
-      "missing": [
-       "Chosen period against the later one",
-       "Seeds",
-       "Concentration",
-       "Bootstrap",
-       "Estimated against measured prices",
-       "Thin or stale candles",
-       "Gaps through stops"
-      ],
-      "real": false
-     },
-     "lab costs": {
-      "choose": {
-       "n": 3,
-       "net": 13317,
-       "won": 33.3,
-       "fall": -7803,
-       "avg_r": 0.911
-      },
-      "test": {
-       "n": 0,
-       "net": 0,
-       "won": null,
-       "fall": 0,
-       "avg_r": null
-      }
-     }
-    }
-   }
-  }
- },
  "nifty": {
   "contract": "near",
-  "untradeable": null,
   "managed": {
    "sessions": 1470,
    "real": false,
@@ -2974,36 +2280,35 @@
      }
     },
     "shared": {
-     "rank_corr": 0.0465,
+     "rank_corr": 0.034,
      "rank_days": 1470,
      "21 Dec periods": {
-      "bar": 0.2,
+      "bar": 0.0,
       "choose": {
-       "n": 15,
-       "net": 53474,
-       "won": 66.7,
-       "fall": -9129,
-       "avg_r": 0.952
+       "n": 17,
+       "net": 13727,
+       "won": 52.9,
+       "fall": -30510,
+       "avg_r": 0.292
       },
       "test": {
-       "n": 10,
-       "net": 16949,
-       "won": 60.0,
-       "fall": -19552,
-       "avg_r": 0.356
+       "n": 9,
+       "net": 31306,
+       "won": 66.7,
+       "fall": -5903,
+       "avg_r": 0.788
       },
       "all": {
-       "n": 25,
-       "net": 70423,
-       "won": 64.0,
-       "fall": -19552,
-       "avg_r": 0.714
+       "n": 26,
+       "net": 45033,
+       "won": 57.7,
+       "fall": -33288,
+       "avg_r": 0.464
       },
       "verdict": "fail",
       "failed": [
        "Choices against trades",
-       "Nearby settings",
-       "Chosen period against the later one",
+       "Concentration",
        "Bootstrap"
       ],
       "missing": [
@@ -3024,21 +2329,22 @@
        "avg_r": 0.213
       },
       "test": {
-       "n": 103,
-       "net": 50204,
-       "won": 46.6,
-       "fall": -51845,
-       "avg_r": 0.12
+       "n": 72,
+       "net": 75749,
+       "won": 51.4,
+       "fall": -35073,
+       "avg_r": 0.268
       },
       "all": {
-       "n": 198,
-       "net": 123302,
-       "won": 50.0,
+       "n": 167,
+       "net": 148847,
+       "won": 52.7,
        "fall": -56891,
-       "avg_r": 0.165
+       "avg_r": 0.237
       },
       "verdict": "fail",
       "failed": [
+       "Choices against trades",
        "Bootstrap"
       ],
       "missing": [
@@ -3051,46 +2357,46 @@
      },
      "lab costs": {
       "choose": {
-       "n": 15,
-       "net": 56727,
-       "won": 66.7,
-       "fall": -8704,
-       "avg_r": 1.008
+       "n": 17,
+       "net": 17610,
+       "won": 52.9,
+       "fall": -30155,
+       "avg_r": 0.353
       },
       "test": {
-       "n": 10,
-       "net": 19402,
-       "won": 60.0,
-       "fall": -19010,
-       "avg_r": 0.413
+       "n": 9,
+       "net": 33488,
+       "won": 66.7,
+       "fall": -5630,
+       "avg_r": 0.844
       }
      }
     },
     "tuned": {
-     "rank_corr": 0.038,
+     "rank_corr": 0.0329,
      "rank_days": 1470,
      "21 Dec periods": {
       "bar": 0.3,
       "choose": {
-       "n": 26,
-       "net": -32629,
-       "won": 34.6,
-       "fall": -56236,
-       "avg_r": -0.308
+       "n": 19,
+       "net": 117,
+       "won": 47.4,
+       "fall": -43609,
+       "avg_r": 0.031
       },
       "test": {
-       "n": 19,
-       "net": -17681,
-       "won": 36.8,
-       "fall": -47512,
-       "avg_r": -0.287
+       "n": 20,
+       "net": -22714,
+       "won": 35.0,
+       "fall": -52545,
+       "avg_r": -0.336
       },
       "all": {
-       "n": 45,
-       "net": -50309,
-       "won": 35.6,
-       "fall": -80140,
-       "avg_r": -0.299
+       "n": 39,
+       "net": -22597,
+       "won": 41.0,
+       "fall": -59019,
+       "avg_r": -0.158
       },
       "verdict": "fail",
       "failed": [
@@ -3122,18 +2428,18 @@
        "avg_r": 0.151
       },
       "test": {
-       "n": 150,
-       "net": -52971,
-       "won": 42.7,
-       "fall": -142637,
-       "avg_r": -0.074
+       "n": 147,
+       "net": -28035,
+       "won": 42.2,
+       "fall": -116163,
+       "avg_r": -0.027
       },
       "all": {
-       "n": 305,
-       "net": 21480,
-       "won": 43.9,
-       "fall": -142637,
-       "avg_r": 0.04
+       "n": 302,
+       "net": 46417,
+       "won": 43.7,
+       "fall": -116163,
+       "avg_r": 0.064
       },
       "verdict": "fail",
       "failed": [
@@ -3155,18 +2461,18 @@
      },
      "lab costs": {
       "choose": {
-       "n": 26,
-       "net": -27172,
-       "won": 34.6,
-       "fall": -54525,
-       "avg_r": -0.253
+       "n": 19,
+       "net": 4231,
+       "won": 47.4,
+       "fall": -42438,
+       "avg_r": 0.085
       },
       "test": {
-       "n": 19,
-       "net": -13304,
-       "won": 36.8,
-       "fall": -45345,
-       "avg_r": -0.23
+       "n": 20,
+       "net": -18067,
+       "won": 35.0,
+       "fall": -50108,
+       "avg_r": -0.278
       }
      }
     }
@@ -3572,7 +2878,6 @@
  },
  "banknifty": {
   "contract": "monthly",
-  "untradeable": null,
   "managed": {
    "sessions": 1393,
    "real": false,
@@ -3690,30 +2995,30 @@
      }
     },
     "shared": {
-     "rank_corr": -0.0146,
+     "rank_corr": -0.0133,
      "rank_days": 1393,
      "21 Dec periods": {
-      "bar": 0.1,
+      "bar": 0.0,
       "choose": {
-       "n": 19,
-       "net": -24603,
-       "won": 31.6,
-       "fall": -45624,
-       "avg_r": -0.375
+       "n": 10,
+       "net": -28580,
+       "won": 20.0,
+       "fall": -34220,
+       "avg_r": -0.884
       },
       "test": {
-       "n": 6,
-       "net": -15442,
-       "won": 16.7,
-       "fall": -18405,
-       "avg_r": -0.912
+       "n": 4,
+       "net": -8420,
+       "won": 25.0,
+       "fall": -16614,
+       "avg_r": -0.929
       },
       "all": {
-       "n": 25,
-       "net": -40045,
-       "won": 28.0,
-       "fall": -45624,
-       "avg_r": -0.504
+       "n": 14,
+       "net": -37000,
+       "won": 21.4,
+       "fall": -37000,
+       "avg_r": -0.897
       },
       "verdict": "fail",
       "failed": [
@@ -3721,13 +3026,12 @@
        "Chosen period against the later one",
        "Many tries against luck",
        "Concentration",
-       "Bootstrap",
-       "Look-ahead",
        "Slippage on every leg",
        "Costs"
       ],
       "missing": [
        "Seeds",
+       "Bootstrap",
        "Estimated against measured prices",
        "Thin or stale candles",
        "Gaps through stops"
@@ -3744,18 +3048,18 @@
        "avg_r": -0.019
       },
       "test": {
-       "n": 61,
-       "net": -90520,
-       "won": 29.5,
-       "fall": -90520,
-       "avg_r": -0.346
+       "n": 43,
+       "net": -79753,
+       "won": 27.9,
+       "fall": -79753,
+       "avg_r": -0.466
       },
       "all": {
-       "n": 89,
-       "net": -92316,
-       "won": 31.5,
-       "fall": -105130,
-       "avg_r": -0.243
+       "n": 71,
+       "net": -81550,
+       "won": 31.0,
+       "fall": -94363,
+       "avg_r": -0.29
       },
       "verdict": "fail",
       "failed": [
@@ -3778,46 +3082,46 @@
      },
      "lab costs": {
       "choose": {
-       "n": 24,
-       "net": -17915,
-       "won": 33.3,
-       "fall": -33607,
-       "avg_r": -0.179
+       "n": 10,
+       "net": -25150,
+       "won": 20.0,
+       "fall": -31226,
+       "avg_r": -0.772
       },
       "test": {
-       "n": 8,
-       "net": -19073,
-       "won": 12.5,
-       "fall": -19073,
-       "avg_r": -0.767
+       "n": 4,
+       "net": -6567,
+       "won": 25.0,
+       "fall": -15313,
+       "avg_r": -0.79
       }
      }
     },
     "tuned": {
-     "rank_corr": 0.004,
+     "rank_corr": 0.0001,
      "rank_days": 1393,
      "21 Dec periods": {
-      "bar": 0.0,
+      "bar": 0.1,
       "choose": {
-       "n": 22,
-       "net": 7065,
-       "won": 36.4,
-       "fall": -41592,
-       "avg_r": 0.013
+       "n": 16,
+       "net": -17490,
+       "won": 31.2,
+       "fall": -30246,
+       "avg_r": -0.386
       },
       "test": {
-       "n": 10,
-       "net": -31407,
-       "won": 30.0,
-       "fall": -41223,
-       "avg_r": -0.846
+       "n": 8,
+       "net": -17670,
+       "won": 12.5,
+       "fall": -26090,
+       "avg_r": -0.772
       },
       "all": {
-       "n": 32,
-       "net": -24342,
-       "won": 34.4,
-       "fall": -54211,
-       "avg_r": -0.256
+       "n": 24,
+       "net": -35160,
+       "won": 25.0,
+       "fall": -35160,
+       "avg_r": -0.515
       },
       "verdict": "fail",
       "failed": [
@@ -3847,18 +3151,18 @@
        "avg_r": 0.363
       },
       "test": {
-       "n": 63,
-       "net": -110820,
-       "won": 30.2,
-       "fall": -112167,
-       "avg_r": -0.411
+       "n": 59,
+       "net": -94071,
+       "won": 27.1,
+       "fall": -95418,
+       "avg_r": -0.413
       },
       "all": {
-       "n": 81,
-       "net": -87029,
-       "won": 33.3,
-       "fall": -113922,
-       "avg_r": -0.239
+       "n": 77,
+       "net": -70279,
+       "won": 31.2,
+       "fall": -97173,
+       "avg_r": -0.232
       },
       "verdict": "fail",
       "failed": [
@@ -3880,18 +3184,18 @@
      },
      "lab costs": {
       "choose": {
-       "n": 22,
-       "net": 16654,
-       "won": 36.4,
-       "fall": -35178,
-       "avg_r": 0.145
+       "n": 16,
+       "net": -9809,
+       "won": 31.2,
+       "fall": -26045,
+       "avg_r": -0.232
       },
       "test": {
-       "n": 10,
-       "net": -27736,
-       "won": 30.0,
-       "fall": -38458,
-       "avg_r": -0.738
+       "n": 8,
+       "net": -14655,
+       "won": 12.5,
+       "fall": -23360,
+       "avg_r": -0.654
       }
      }
     }
@@ -4327,11 +3631,11 @@
     "avg_r": -0.13
    },
    "test": {
-    "n": 197,
-    "net": -344994,
-    "won": 29.9,
-    "fall": -367366,
-    "avg_r": -0.413
+    "n": 183,
+    "net": -332620,
+    "won": 29.5,
+    "fall": -354992,
+    "avg_r": -0.436
    },
    "verdict": "fail",
    "failed": [

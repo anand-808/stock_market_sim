@@ -512,6 +512,9 @@ def main() -> None:
         u = underlyings.get(key)
         results[key] = {}
         for job in jobs:
+            if key in underlyings.NOT_TRADED and job in ("review", "labs"):
+                results[key][job] = {"error": f"not run, left out of trading: {underlyings.NOT_TRADED[key]}"}
+                continue
             log(f"\n== {u.name}: {job}")
             try:
                 results[key][job] = run_fn[job](u, a)

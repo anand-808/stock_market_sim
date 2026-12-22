@@ -25,7 +25,7 @@ import pandas as pd
 from optionselling import index_family as fam
 from optionselling import reviewer
 from optionselling.trade_lab import LGB_REG
-from optionselling.underlyings import ALL
+from optionselling.underlyings import ALL, NOT_TRADED
 
 CAPITAL, RISK_SHARE = 250_000.0, 0.02
 YEARS = range(2021, 2027)
@@ -43,6 +43,7 @@ TARGET = "r_quoted"
 
 def load(out: Path) -> pd.DataFrame:
     df = pd.concat([pd.read_parquet(p) for p in sorted(out.glob("cases_*.parquet"))], ignore_index=True)
+    df = df[df["index"].isin(list(fam.FAMILY))]          # a file of an earlier run on an index since left out
     return df[np.isfinite(df[TARGET]) & (df["risk"] > 0)].sort_values(["day", "index", "contract", "key"]).reset_index(drop=True)
 
 
@@ -313,10 +314,10 @@ def report(out: Path, dest: Path, workers: int = 4) -> dict:
     from concurrent.futures import ProcessPoolExecutor
     dest.mkdir(parents=True, exist_ok=True)
     (out / "reviews").mkdir(exist_ok=True)      # each version's full review; the summary goes to dest
-    keys = [k for k in ("sensex", "finnifty", "midcpnifty", "niftynxt50", "nifty", "banknifty") if (out / f"settle_{k}.parquet").exists()]
+    keys = [k for k in ("sensex", "finnifty", "midcpnifty", "nifty", "banknifty") if (out / f"settle_{k}.parquet").exists()]
     jobs = [(out / "predicted.parquet", k, "managed") for k in keys] + \
            [(out / f"settle_{k}.parquet", k, "settled") for k in keys]
-    res: dict = {k: {"contract": fam.FAMILY[k].trade, "untradeable": fam.UNTRADEABLE.get(k)} for k in keys}
+    res: dict = {k: {"contract": fam.FAMILY[k].trade} for k in keys}
     with ProcessPoolExecutor(workers) as ex:
         for key, tag, r in ex.map(one_report, jobs):
             res[key][tag] = r
@@ -345,8 +346,6 @@ def summary(res: dict) -> str:
             continue
         u = ALL[key]
         lines += [f"## {u.name}", ""]
-        if r["untradeable"]:
-            lines += [f"Not tradeable: {r['untradeable']}.", ""]
         lines += ["| version | trades (test) | net (test) | net (choosing) | net 2024 to 2026 | reviewer |", "|---|---|---|---|---|---|"]
         for n, b in (before.get(key) or {}).items():
             lines.append(f"| 21 Dec, {n} | {b['test_n']} | {rs(b['test_net'])} | {rs(b['choose_net']) if b['choose_net'] is not None else ''} | | {b['verdict']} |")
@@ -360,6 +359,8 @@ def summary(res: dict) -> str:
                   f"{m['cost_share_of_risk']:.0%} of the risk of a managed trade ({m['quoted_over_lab_costs']} times what the lab "
                   f"books) and {s['cost_share_of_risk']:.0%} of one held to settlement. The average trade makes "
                   f"{m['every_trade_r']['quoted costs']:+.2f}R managed and {s['every_trade_r']['quoted costs']:+.2f}R settled.", ""]
+    for key, why in NOT_TRADED.items():
+        lines += [f"## {ALL[key].name}", "", f"Left out of trading: {why}. Every 21 Dec profile failed the reviewer too.", ""]
     f = res["family"]
     lines += ["## Sensex, Fin Nifty and Midcap Select as one book", ""]
     for tag, e in f.items():

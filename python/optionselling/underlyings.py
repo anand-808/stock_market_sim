@@ -118,6 +118,17 @@ NIFTYNXT50 = _selector_index("niftynxt50", "NIFTY NEXT 50", "NIFTYNXT50", 270857
 
 ALL = {u.key: u for u in (NIFTY, BANKNIFTY, SENSEX, FINNIFTY, MIDCPNIFTY, NIFTYNXT50)}
 
+# Indices the algos and profiles leave alone, with why (decided 22 Dec 2026). No lab, playbook or algo model
+# is made for one, and the desk's algos take no trade without those. Its prices, charts and daily models stay.
+NOT_TRADED = {"niftynxt50": "most strikes near the money had no buyer or seller on 22 Dec 2026"}
+
+
+def require_traded(u: Underlying | None = None) -> None:
+    """Stops a tool that is about to make something the algos trade with, for an index left out of trading."""
+    u = u or ACTIVE
+    if u.key in NOT_TRADED:
+        raise SystemExit(f"{u.name} is left out of trading: {NOT_TRADED[u.key]} (optionselling/underlyings.py NOT_TRADED)")
+
 _ALIASES = {
     "bank": "banknifty", "niftybank": "banknifty", "nifty50": "nifty", "bsesensex": "sensex",
     "niftyfin": "finnifty", "niftyfinservice": "finnifty", "niftyfinancialservices": "finnifty", "fin": "finnifty",
