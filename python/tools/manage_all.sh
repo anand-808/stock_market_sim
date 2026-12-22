@@ -23,7 +23,7 @@ mkdir -p "$out/lab" "$out/master"
 lab replays; lab books; lab replays --late; lab books --late
 mm world --chart "$chart"; mm rows; mm heads
 mm policy --trades "$trades"; mm choose --trades "$trades"
-if [ "${INSTALL:-0}" = 1 ]; then mm export --golden ../rust/crates/master/tests/data/master_golden.txt
+if [ "${INSTALL:-0}" = 1 ]; then mm export --golden ../rust/crates/master/tests/golden/master_golden.txt
 else mm export --to "$out/master_manager.txt"; fi
 for job in rules filter master; do
     "$py" tools/run_manage_review.py "$job" --lab "$out/lab" --master "$out/master" --out "$out/reports" > "$out/$job.log"
