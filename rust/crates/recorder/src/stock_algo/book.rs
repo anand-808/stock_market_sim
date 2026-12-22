@@ -28,13 +28,16 @@ pub struct Sim {
     pub most_open: usize,
     /// the trade manager acts on its multi-day trades
     pub manager: bool,
+    /// opens trades; a book that is off is built and shown, and does nothing
+    pub on: bool,
 }
 
 const fn five(id: &'static str, name: &'static str, styles: &'static [Style], only: &'static [&'static str]) -> Sim {
-    Sim { id, profile: 5, name, styles, only, bar: 0.10, per_day: 3, most_open: 0, manager: false }
+    Sim { id, profile: 5, name, styles, only, bar: 0.10, per_day: 3, most_open: 0, manager: false, on: true }
 }
 
-/// Profile 5: every model by itself. Profile 6: all of them in one book, with the trade manager.
+/// Profile 5: every model by itself. Profile 6: all of them in one book, with the trade manager; it is off in the release
+/// of Dec 2026 (`Options::stock_p6` or OPTIONDESK_STOCK_P6=1 runs it).
 pub static SIMS: [Sim; 7] = [
     five("s5_intraday", "Intraday", &[Style::Intraday], &[]),
     five("s5_btst", "BTST", &[Style::Btst], &[]),
@@ -42,7 +45,7 @@ pub static SIMS: [Sim; 7] = [
     five("s5_multiday", "Multi-day", &[Style::Multiday, Style::Neutral], &[]),
     five("s5_sell", "Naked selling", &[Style::Multiday, Style::Neutral], &["sell", "short_strangle", "short_straddle"]),
     five("s5_buy", "Naked buying", &[Style::Multiday], &["buy"]),
-    Sim { id: "s6", profile: 6, name: "Profile 6", styles: &Style::ALL, only: &[], bar: 0.10, per_day: 3, most_open: 3, manager: true },
+    Sim { id: "s6", profile: 6, name: "Profile 6", styles: &Style::ALL, only: &[], bar: 0.10, per_day: 3, most_open: 3, manager: true, on: false },
 ];
 
 /// The copy of a managed trade that keeps today's exits.
@@ -336,7 +339,7 @@ pub fn view(dir: &Path, today: i64) -> Res<Value> {
         let show = |t: &&Trade| card(t, copies.get(&t.id).copied());
         let sum = |f: &dyn Fn(&&Trade) -> f64, v: &[&Trade]| v.iter().map(f).sum::<f64>();
         let mut b = json!({"id": s.id, "profile": s.profile, "name": if s.profile == 6 { "Profile 6".to_string() } else { format!("P5 {}", s.name) }, "rules": rules(s),
-            "capital": CAPITAL, "net": whole(eq), "open_pnl": whole(sum(&|t| t.mark, &open)), "margin": whole(sum(&|t| t.margin, &open)),
+            "off": !s.on && closed.is_empty() && open.is_empty(), "capital": CAPITAL, "net": whole(eq), "open_pnl": whole(sum(&|t| t.mark, &open)), "margin": whole(sum(&|t| t.margin, &open)),
             "today": whole(closed.iter().filter(|t| t.exit_ts.is_some_and(|x| x >= today)).map(|t| t.net.unwrap_or(0.0)).sum()),
             "trades": closed.len(), "open": open.len(), "dd": whole(fall),
             "won": if nets.is_empty() { Value::Null } else { json!(rnd(100.0 * nets.iter().filter(|n| **n > 0.0).count() as f64 / nets.len() as f64, 1)) },

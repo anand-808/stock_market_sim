@@ -26,10 +26,13 @@ There are no entries at 9:15: the tests know the gap only once it has happened.
 | P5 BTST | 15:20 | stop 0.5 of an average day, target, next session 15:15 |
 | P5 BTST v2 | 15:20 | next session from 9:20 |
 | P5 Multi-day, P5 Naked selling, P5 Naked buying | from 10:15 and at 15:20 | on the trade's own result: stop at 1R, target, stop to cost after a close at +1.5R, 5 sessions |
-| Profile 6 | all of the above in one book, at most 3 multi-day trades open | the same, and the trade manager |
+| Profile 6, **off** | all of the above in one book, at most 3 multi-day trades open | the same, and the trade manager |
 
 **Capital:** Rs 2.5 lakh a book. 2% of it is risked on a trade, and never less than one lot: a stock is not skipped because its lot is
 large. The margin is shown, not refused.
+
+**Profile 6 is switched off** in the release of December 2026 (`on: false` in `book.rs`); its page says so. `OPTIONDESK_STOCK_P6=1` in the job's
+environment runs it.
 
 **Trade manager (Profile 6):** looks at each multi-day trade at 15:20 and closes it when it expects to lose 0.15R more. A copy of the trade
 keeps today's exits, so the page shows what the manager is worth.
@@ -41,13 +44,14 @@ keeps today's exits, so the page shows what the manager is worth.
 - `/data/recorder/stock_algo` and the **Stock algo** page (`rust/ui_static/stockalgo.js`)
 - `python/optionselling/stock_algo.py`, `python/tools/train_stock_algo.py`, results in `python/reports/stock_algo/README.md`
 
-Test results in short: **no book passes the reviewer**; BTST tested best.
+Test results in short: **every book fails the reviewer**, and 3 of its 16 checks could not run. Profile 5 runs on paper all the same, by choice.
 
 ## Train it again
 
     python tools/train_stock_algo.py tables --chart-dir ~/Downloads/optionselling_training_data/chart
     python tools/train_stock_algo.py walk --model btst --seed 0      # each model, seeds 0 to 2
-    python tools/train_stock_algo.py books
+    python tools/train_stock_algo.py strict --chart-dir ...           # the test to go by: inputs stop before the order is filled
+    python tools/train_stock_algo.py books                           # the reviewer, on that test
     python tools/train_stock_algo.py manager
     python tools/train_stock_algo.py export                          # writes the desk's models and the Rust test's numbers
 

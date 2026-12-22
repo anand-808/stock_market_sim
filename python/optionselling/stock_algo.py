@@ -365,10 +365,13 @@ class Data:
         return (b["turnover"][i, j] >= sf.MIN_TURNOVER) & np.isfinite(b["nd"][i, j]) & (b["nd"][i, j] > 0) & np.isfinite(b["atr"][i, j]) & np.isfinite(b["vol20_250"][i, j])
 
 
-def table(d: Data, style: str, i, j, slot, o, hi, lo, p, npx, sig, first, mult=1.0, eod=False):
+def table(d: Data, style: str, i, j, slot, o, hi, lo, p, npx, sig, first, mult=1.0, eod=False, asof=None):
     """Both directions of every signal in one style: features and, per instrument and target, what the trade would have made.
     `first`: the entry session's bars after the entry, as one (o, h, lo, c, t0, t1) or a list of them, with t in sessions since
-    the entry, or None when it is entered at the close. Returns (meta, X, variants) with one variants row per trade."""
+    the entry, or None when it is entered at the close. Returns (meta, X, variants) with one variants row per trade.
+
+    `asof` (the stricter test): the inputs stop before the fill. fill: the price traded at, after `p` was seen; vol: today's
+    volume as known then; last: (high, low, close) of every session up to the time a trade is closed on its last one."""
     n = len(i)
     neutral = style == "neutral"
     sides = [1.0] if neutral else [1.0, -1.0]
@@ -380,10 +383,14 @@ def table(d: Data, style: str, i, j, slot, o, hi, lo, p, npx, sig, first, mult=1
     b, m = {k: v[i2, j2] for k, v in d.b.items()}, {k: v[i2] for k, v in d.m.items()}
     left = left_for(style, d.exp, i2).astype(float)
     vx, vx5 = (d.vix[i2], d.vix5[i2]) if eod else (d.vix_prev[i2], d.vix_prev5[i2])
-    vol = d.v[i2, j2] if eod else np.full(len(i2), np.nan)
+    if asof and eod:
+        vx, vx5 = d.vix_prev[i2], d.vix_prev5[i2]
+    vol = np.full(len(i2), np.nan) if not eod else rep(asof["vol"]) if asof else d.v[i2, j2]
     f = features(b, m, o, hi, lo, p, None, npx, vx, vx5, d.p_up[i2, j2], d.p_dn[i2, j2], d.wd[i2].astype(float), slot, left, vol, side, sig)
     X = np.column_stack([np.asarray(f[k], float) for k in FEATURES]).astype(np.float32)
     t = left + (1 - slot)                      # sessions to the expiry's close
+    if asof:
+        p, vx = rep(asof["fill"]), d.vix[i2] if eod else vx
     iv0 = atm_iv(b["nd"], vx, mult)
     atr, dist = b["atr"], STOP_ATR[style] * b["atr"]
     qty = d.lot_value[j2] / p
@@ -393,11 +400,11 @@ def table(d: Data, style: str, i, j, slot, o, hi, lo, p, npx, sig, first, mult=1
     start = path[-1][5] if path else np.zeros(len(i2))
     T = len(d.days)
     k_of = lambda k: np.minimum(i2 + k, T - 1)
-    ahead = {"intraday": 0, "btst": 1, "btst_am": 1}.get(style, HOLD if first is None else HOLD - 1)
+    ahead = {"intraday": 0, "btst": 1, "btst_am": 1}.get(style, HOLD if first is None or eod else HOLD - 1)
     for k in range(1, ahead + 1):
         q = k_of(k)
         good = (i2 + k < T)
-        bar = [np.where(good, x[q, j2], np.nan) for x in (d.o, d.h, d.lo, d.c)]
+        bar = [np.where(good, x[q, j2], np.nan) for x in (d.o, *(asof["last"] if asof and k == ahead else (d.h, d.lo, d.c)))]
         path.append((*bar, start + k - 1, start + k, atm_iv(b["nd"], d.vix[q], mult)))
     done = i2 + ahead < T
     rows = []

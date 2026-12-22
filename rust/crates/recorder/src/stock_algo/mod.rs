@@ -180,6 +180,8 @@ pub struct Algo<'a> {
     pub m: &'a Morning,
     pub models: &'a Models,
     pub db: &'a mut Connection,
+    /// also run the books that are off in the release (Profile 6)
+    pub all_books: bool,
     /// codes, "full" quotes back
     pub ask: &'a dyn Fn(&[&str]) -> Result<HashMap<String, Quote>, Refused>,
 }
@@ -279,7 +281,8 @@ impl Algo<'_> {
         }
         let offers = self.offers(&seen, evening)?;
         let mut opened = 0;
-        for s in &SIMS {
+        let all = self.all_books;
+        for s in SIMS.iter().filter(|s| s.on || all) {
             opened += self.fill_book(s, &seen, &offers, now, evening, fresh).map_err(Refused::Other)?;
         }
         book::set(self.db, "scan", &json!({"ts": ts, "stocks": m.before.len(), "signals": fresh, "decided": seen.len(), "opened": opened})).map_err(Refused::Other)?;

@@ -37,11 +37,13 @@ pub struct Options {
     pub now: bool,
     /// `log`: the file to read, "-" for the standard input
     pub file: Option<String>,
+    /// `stock_algo`: also run its Profile 6, which is off in the release
+    pub stock_p6: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { desk_db: String::new(), strikes: 5, every: 300, backfill: 0, now: false, file: None }
+        Options { desk_db: String::new(), strikes: 5, every: 300, backfill: 0, now: false, file: None, stock_p6: false }
     }
 }
 
@@ -576,6 +578,7 @@ fn stock_algo_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
     let mut own = stock_algo::book::open(&dir)?;
     let (_, close) = session_bounds(today, c.cfg);
     let models = stock_algo::maths::Models::built_in()?;
+    let all_books = c.o.stock_p6 || std::env::var("OPTIONDESK_STOCK_P6").is_ok_and(|v| v == "1");
     let status = |own: &Connection, state: &str, message: &str| {
         stock_algo::book::set(own, "status", &serde_json::json!({"state": state, "message": message, "ts": c.now().timestamp(), "models": models.made()}))
     };
@@ -629,7 +632,7 @@ fn stock_algo_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
                 }
                 quotes::fetch(c.f, &token, "full", codes)
             };
-            stock_algo::Algo { m, models: &models, db: &mut own, ask: &ask }.step(&c.now(), decides).map_err(|e| {
+            stock_algo::Algo { m, models: &models, db: &mut own, all_books, ask: &ask }.step(&c.now(), decides).map_err(|e| {
                 if let Refused::Busy(s) = &e {
                     (c.sleep)(*s);
                 }

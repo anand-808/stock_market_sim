@@ -7464,31 +7464,31 @@
     "scores": [
      {
       "label": "BTST, a trade",
-      "value": 0.245,
+      "value": 0.133,
       "unit": "R",
       "digits": 3,
-      "period": "2019 to 2026, unseen"
+      "period": "2024 to 2026, unseen, stricter test"
      },
      {
       "label": "BTST v2, a trade",
-      "value": 0.214,
+      "value": 0.095,
       "unit": "R",
       "digits": 3,
-      "period": "2019 to 2026, unseen"
+      "period": "2024 to 2026, unseen, stricter test"
      },
      {
       "label": "Multi-day, a trade",
-      "value": 0.153,
+      "value": 0.108,
       "unit": "R",
       "digits": 3,
-      "period": "2019 to 2026, unseen"
+      "period": "2024 to 2026, unseen, stricter test"
      },
      {
-      "label": "Profile 6, a trade",
-      "value": 0.172,
+      "label": "Naked buying, a trade",
+      "value": 0.083,
       "unit": "R",
       "digits": 3,
-      "period": "2019 to 2026, unseen"
+      "period": "2024 to 2026, unseen, stricter test"
      }
     ],
     "used": true,

@@ -374,20 +374,25 @@ def check_gaps(trades: list[dict], opens: dict[str, float] | None) -> dict:
     cand = [t for t in trades if t.get("overnight") and t.get("reason") == "stop" and t.get("stop") is not None
             and t.get("spot_out") is not None and t.get("side")]
     if not cand:
+        if trades and all(t.get("reason") and t.get("overnight") is not None and not (t["overnight"] and t["reason"] == "stop") for t in trades):
+            nights = sum(1 for t in trades if t["overnight"])
+            return check(cid, g, name, PASS, f"{nights} of {len(trades)} trades were held overnight and none of them left at a stop.", checked=0)
         return missing(cid, g, name, "overnight trades with their stop, side, exit reason and exit spot")
-    if not opens:
+    opens = opens or {}
+    if not opens and not any(t.get("open") is not None for t in cand):
         return missing(cid, g, name, "the underlying's daily opens")
     gapped, better, checked = [], [], 0
     for t in cand:
         ex = str(t.get("exit_day") or str(t.get("exit_ts", ""))[:10])
-        if ex == str(t["day"])[:10] or ex not in opens:
+        own = t.get("open")
+        if ex == str(t["day"])[:10] or (own is None and ex not in opens):
             continue
         checked += 1
-        side, stop, o, out = int(t["side"]), float(t["stop"]), float(opens[ex]), float(t["spot_out"])
+        side, stop, o, out = int(t["side"]), float(t["stop"]), float(opens[ex] if own is None else own), float(t["spot_out"])
         if (side > 0 and o <= stop) or (side < 0 and o >= stop):
             gapped.append(t)
             # booked better than the open: above it for a long, below it for a short
-            if side * (out - o) > GAP_TOLERANCE:
+            if side * (out - o) > float(t.get("gap_tolerance", GAP_TOLERANCE)):
                 better.append({"day": t["day"], "stop": stop, "open": o, "booked": out})
     if not checked:
         return missing(cid, g, name, "the opens of the days the stops were hit")
@@ -485,7 +490,7 @@ def check_marks(trades: list[dict]) -> dict:
     cid, g, name = "impossible_marks", "fills", "Impossible marks"
     known = [dict(t, max_loss=max_loss_of(t)) for t in trades if max_loss_of(t) is not None]
     if not known:
-        if trades and all(t.get("legs") for t in trades):
+        if trades and all(t.get("legs") or "max_loss" in t for t in trades):      # known to have none
             return check(cid, g, name, PASS, f"{len(trades)} trades, all with a sold option and no maximum loss: "
                                              "nothing to mark against.", checked=0)
         return missing(cid, g, name, "each trade's maximum loss (a defined-risk structure), with its worst mark")
@@ -521,7 +526,9 @@ def review(result: dict, bootstrap_runs: int = BOOTSTRAP_RUNS) -> dict:
       periods: {"choose": [from, to], "test": [from, to]}
       trades: [{day, net, and when known: exit_day, costs, slippage (Rs), legs [{q, in, out}], qty, reason,
                 entry_ts, exit_ts, signal_ts, overnight, side (+1 up, -1 down), stop, spot_out, margin,
-                minute_volume, max_loss, mae, stale, thin}]
+                minute_volume, max_loss, mae, stale, thin,
+                open, gap_tolerance (the exit day's open in the stop's own units, for trades on many underlyings or with a
+                stop on their result)}]
       evidence: what is known about the choosing (each optional):
         settings_tuned, tries, trades, test_trades
         nearby {base, results}, later [{chosen {name, net, n | months}, later {...}}],

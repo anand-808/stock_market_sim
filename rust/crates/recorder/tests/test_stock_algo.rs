@@ -109,7 +109,11 @@ impl Drop for Tmp {
     }
 }
 
-const STOCKS: usize = 24;
+/// 24 stocks, or as many as ALGO_TEST_STOCKS says (the memory test wants every F&O stock).
+fn stocks_n() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("ALGO_TEST_STOCKS").ok().and_then(|v| v.parse().ok()).unwrap_or(24))
+}
 
 fn ist(day: NaiveDate, h: u32, m: u32) -> Dt {
     FixedOffset::east_opt(19_800).unwrap().from_local_datetime(&day.and_hms_opt(h, m, 0).unwrap()).unwrap()
@@ -147,8 +151,8 @@ impl Broker {
     fn at(&self, i: usize, t: &Dt) -> f64 {
         let (n, s) = self.gone(t);
         let x = n as f64 + s;
-        let last = self.past.last().unwrap().close * (1.0 + i as f64 / 10.0);
-        let drift = (i as f64 - (STOCKS as f64 - 1.0) / 2.0) / 8.0;
+        let last = self.past.last().unwrap().close * (1.0 + i as f64 * 2.4 / stocks_n() as f64);
+        let drift = (i as f64 - (stocks_n() as f64 - 1.0) / 2.0) / 8.0 * 24.0 / stocks_n() as f64;
         last * (0.017 * (drift * x + 0.5 * ((x + i as f64) * 5.0).sin() - 0.5 * (i as f64 * 5.0).sin())).exp()
     }
     fn index_at(&self, t: &Dt) -> f64 {
@@ -178,7 +182,7 @@ impl Broker {
         json!({"live_price": px, "volume": 1000, "open_interest": 2000, "market_depth": {code[4..].to_string(): {"depth": [{"buy": {"quantity": 1000, "price": (px - h).max(0.05)}, "sell": {"quantity": 1000, "price": px + h}}]}}})
     }
     fn strikes(&self, i: usize) -> Vec<f64> {
-        let p = self.past.last().unwrap().close * (1.0 + i as f64 / 10.0);
+        let p = self.past.last().unwrap().close * (1.0 + i as f64 * 2.4 / stocks_n() as f64);
         let mid = (p / 20.0).round() * 20.0;
         (0..61).map(|k| mid + 10.0 * (k as f64 - 30.0)).collect()
     }
@@ -192,14 +196,14 @@ impl Fetch for Broker {
         self.calls.borrow_mut().push((self.now.get(), url.to_string()));
         if url.contains("instruments?source=equity") {
             let mut t = "EXCH,SEGMENT,SECURITY_ID,TRADING_SYMBOL,SYMBOL_NAME,ISIN\n".to_string();
-            for i in 0..STOCKS {
+            for i in 0..stocks_n() {
                 t += &format!("NSE,E,{},STK{}-EQ,STK LTD,INE{i}\n", 100 + i, letter(i));
             }
             return Ok(Reply::ok(t + &"NSE,E,9999,FILLER,FILLER,X\n".repeat(60)));
         }
         if url.contains("instruments?source=fno") {
             let mut t = "EXCH,SEGMENT,SECURITY_ID,INSTRUMENT_NAME,EXPIRY_CODE,TRADING_SYMBOL,STRIKE_PRICE,OPTION_TYPE,LOT_SIZE\n".to_string();
-            for i in 0..STOCKS {
+            for i in 0..stocks_n() {
                 for (e, exp) in EXPIRIES.iter().enumerate() {
                     for (k, x) in self.strikes(i).iter().enumerate() {
                         for (j, o) in ["CE", "PE"].iter().enumerate() {
@@ -224,7 +228,7 @@ impl Fetch for Broker {
                 if c == stocks::VIX {
                     all.iter_mut().for_each(|b| (b.open, b.high, b.low, b.close) = (13.0, 13.0, 13.0, 13.0));
                 } else if c.starts_with("NSE") {
-                    let up = 1.0 + (c[4..].parse::<f64>().unwrap() - 100.0) / 10.0;
+                    let up = 1.0 + (c[4..].parse::<f64>().unwrap() - 100.0) * 2.4 / stocks_n() as f64;
                     all.iter_mut().for_each(|b| (b.open, b.high, b.low, b.close) = (b.open * up, b.high * up, b.low * up, b.close * up));
                 }
                 all.extend(new.map(|day| {
@@ -247,15 +251,15 @@ impl Fetch for Broker {
     }
 }
 
-fn letter(i: usize) -> char {
-    (b'A' + i as u8) as char
+fn letter(i: usize) -> String {
+    [(b'A' + (i / 26) as u8) as char, (b'A' + (i % 26) as u8) as char].iter().collect()
 }
 
 /// Last evening's forecasts, as the stocks job logs them.
 fn evening(dir: &Path, day: NaiveDate) {
     let c = predlog::open(dir).unwrap();
-    for i in 0..STOCKS {
-        for (t, v) in [("close_up_chance", 0.05 + i as f64 / 60.0), ("close_down_chance", 0.05 + (STOCKS - i) as f64 / 60.0)] {
+    for i in 0..stocks_n() {
+        for (t, v) in [("close_up_chance", 0.05 + i as f64 * 0.4 / stocks_n() as f64), ("close_down_chance", 0.05 + (stocks_n() - i) as f64 * 0.4 / stocks_n() as f64)] {
             let mut p = Prediction::new(&date_iso(day), "stock_forecaster", &format!("STK{}", letter(i)), t, Is::Chance, v);
             p.made_at = ist(day, 16, 25).to_rfc3339();
             p.sessions = Some(5);
@@ -265,6 +269,10 @@ fn evening(dir: &Path, day: NaiveDate) {
 }
 
 fn run(b: &Broker, dir: &Path, day: NaiveDate, h: u32, m: u32) -> Result<String, String> {
+    run_with(b, dir, day, h, m, true)
+}
+
+fn run_with(b: &Broker, dir: &Path, day: NaiveDate, h: u32, m: u32, stock_p6: bool) -> Result<String, String> {
     static ONCE: std::sync::Once = std::sync::Once::new();
     static LOGIN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = LOGIN.lock().unwrap_or_else(|e| e.into_inner());
@@ -279,7 +287,7 @@ fn run(b: &Broker, dir: &Path, day: NaiveDate, h: u32, m: u32) -> Result<String,
     let cfg = Settings::default();
     let clock = || b.clock();
     let sleep = |x: f64| b.now.set(b.now.get() + (x * 1000.0).ceil() as i64);
-    let o = Options { desk_db: dir.join("desk.db").to_string_lossy().into_owned(), ..Default::default() };
+    let o = Options { desk_db: dir.join("desk.db").to_string_lossy().into_owned(), stock_p6, ..Default::default() };
     jobs::run("stock_algo", &Ctx { cfg: &cfg, o, f: b, clock: &clock, sleep: &sleep })
 }
 
@@ -399,6 +407,24 @@ fn a_lot_larger_than_the_book_is_still_taken_and_wide_quotes_are_not() {
 }
 
 #[test]
+fn as_released_only_profile_5_trades() {
+    let t = Tmp::new("released");
+    let dir = db::folder(&t.0.join("desk.db").to_string_lossy());
+    std::fs::create_dir_all(&dir).unwrap();
+    evening(&dir, d(2026, 12, 18));
+    let b = Broker::new();
+    run_with(&b, &t.0, d(2026, 12, 21), 8, 50, false).unwrap();
+    let c = book::open(&dir).unwrap();
+    let all = book::trades(&c, "1=1").unwrap();
+    assert!(!all.is_empty() && all.iter().all(|t| book::sim(&t.sim).unwrap().profile == 5));
+    let v = algo::view(&dir, &b.clock()).unwrap();
+    for s in v["sims"].as_array().unwrap() {
+        assert_eq!(s["off"], s["profile"] == 6, "{}", s["id"]);
+        assert_eq!(s["decisions"].as_array().unwrap().is_empty(), s["profile"] == 6, "{}", s["id"]);
+    }
+}
+
+#[test]
 fn a_restart_carries_on_and_a_holiday_does_nothing() {
     let t = Tmp::new("restart");
     let dir = db::folder(&t.0.join("desk.db").to_string_lossy());
@@ -431,4 +457,21 @@ fn without_last_evenings_forecasts_nothing_is_decided() {
     let v = algo::view(&db::folder(&t.0.join("desk.db").to_string_lossy()), &b.clock()).unwrap();
     assert!(v["sims"].as_array().unwrap().iter().all(|s| s["open"] == 0 && s["trades"] == 0));
     assert_eq!(d(2026, 12, 21).weekday().num_days_from_monday(), 0);
+}
+
+/// ALGO_TEST_STOCKS=215 cargo test --release -p recorder --test test_stock_algo -- --ignored --nocapture
+#[test]
+#[ignore]
+fn memory_with_every_stock() {
+    let t = Tmp::new("memory");
+    let dir = db::folder(&t.0.join("desk.db").to_string_lossy());
+    std::fs::create_dir_all(&dir).unwrap();
+    evening(&dir, d(2026, 12, 18));
+    let peak = || std::fs::read_to_string("/proc/self/status").unwrap().lines().find(|l| l.starts_with("VmHWM")).unwrap().to_string();
+    let b = Broker::new();
+    let from = peak();
+    let began = std::time::Instant::now();
+    let said = run_with(&b, &t.0, d(2026, 12, 21), 8, 50, false).unwrap();
+    let calls = b.calls.borrow();
+    println!("{} stocks: {said} before {from}, after {}, {} calls, {} of them quotes, {:.0} s with the stand-in's own work", stocks_n(), peak(), calls.len(), calls.iter().filter(|c| c.1.contains("/quotes/")).count(), began.elapsed().as_secs_f64());
 }

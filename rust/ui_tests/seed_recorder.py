@@ -144,15 +144,16 @@ for sim, style, insts in (("s5_intraday", "intraday", ("buy", "debit_spread")), 
             day = [d0, d1, d2][i - 2]
             paper(sim, style, insts[i % 2], sym, px, day, (10, 35), out=ist(day, 14, 20), reason="target" if net > 3000 else "stop" if net < -3000 else "time", net=net)
     put(b, "decisions", ts=ist(today, 10, 15), sim=sim, piece=style, text="14 signals looked at, no trade: the best, SAIL bought option (up), is expected to make +0.06R and the bar is 0.10R.")
-for sym, px, inst, mark, says in (("PERSISTENT", 6420, "debit_spread", 2610, "Kept at the 15:20 look: it stood at +0.41R and was expected to make +0.18R from here."), ("HAL", 4872, "buy", -940, None)):
-    i = paper("s6", "multiday", inst, sym, px, d1, (11, 25), mark=mark, says=says)
-    paper("s6~plain", "multiday", inst, sym, px, d1, (11, 25), mark=mark, twin=i)
-paper("s6", "neutral", "iron_condor", "ITC", 402, d1, (15, 20), mark=520, lot=1600)
-i = paper("s6", "multiday", "buy", "TRENT", 5310, d2, (10, 45), out=ist(d0, 15, 20), reason="manager", net=-1380, manager=[{"ts": ist(d0, 15, 20), "act": "exit", "text": "Closed at the 15:20 look: it stood at -0.33R and was expected to make -0.21R from here."}])
-paper("s6~plain", "multiday", "buy", "TRENT", 5310, d2, (10, 45), out=ist(d0, 15, 26), reason="stop", net=-4350, twin=i)
-paper("s6", "btst_am", "debit_spread", "MCX", 10240, d1, (15, 20), out=ist(d0, 9, 20), reason="morning", net=3120)
-for t, x in ((15, "Opened ITC iron condor: expected +0.27R, risk Rs 4200, margin Rs 19296. It is up more than an average day."), (11, "BEL bought option (up) was worth +0.13R but 3 multi-day trades are open already.")):
-    put(b, "decisions", ts=ist(today, t, 20), sim="s6", piece="multiday", text=x)
+if os.environ.get("STOCK_P6"):       # off in the release; STOCK_P6=1 fills it to look at the trade manager
+    for sym, px, inst, mark, says in (("PERSISTENT", 6420, "debit_spread", 2610, "Kept at the 15:20 look: it stood at +0.41R and was expected to make +0.18R from here."), ("HAL", 4872, "buy", -940, None)):
+        i = paper("s6", "multiday", inst, sym, px, d1, (11, 25), mark=mark, says=says)
+        paper("s6~plain", "multiday", inst, sym, px, d1, (11, 25), mark=mark, twin=i)
+    paper("s6", "neutral", "iron_condor", "ITC", 402, d1, (15, 20), mark=520, lot=1600)
+    i = paper("s6", "multiday", "buy", "TRENT", 5310, d2, (10, 45), out=ist(d0, 15, 20), reason="manager", net=-1380, manager=[{"ts": ist(d0, 15, 20), "act": "exit", "text": "Closed at the 15:20 look: it stood at -0.33R and was expected to make -0.21R from here."}])
+    paper("s6~plain", "multiday", "buy", "TRENT", 5310, d2, (10, 45), out=ist(d0, 15, 26), reason="stop", net=-4350, twin=i)
+    paper("s6", "btst_am", "debit_spread", "MCX", 10240, d1, (15, 20), out=ist(d0, 9, 20), reason="morning", net=3120)
+    for t, x in ((15, "Opened ITC iron condor: expected +0.27R, risk Rs 4200, margin Rs 19296. It is up more than an average day."), (11, "BEL bought option (up) was worth +0.13R but 3 multi-day trades are open already.")):
+        put(b, "decisions", ts=ist(today, t, 20), sim="s6", piece="multiday", text=x)
 put(b, "state", key="status", value=json.dumps({"state": "running", "message": "", "ts": ist(today, 11, 25), "models": "2026-12-18"}))
 put(b, "state", key="scan", value=json.dumps({"ts": ist(today, 11, 25), "stocks": 204, "signals": 6, "decided": 6, "opened": 1}))
 b.commit()

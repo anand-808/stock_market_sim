@@ -135,6 +135,14 @@ def test_slippage_and_costs():
     assert rv.check_costs([leg_trade(50, 70, legs)] * 5)["status"] == rv.WARN   # fine at 1.5x, not at 2x
 
 
+def test_gaps_on_each_trades_own_open():
+    # many stocks, or a stop on the trade's own result: each trade brings its open in the units of its stop
+    t = {"day": "2026-01-05", "exit_day": "2026-01-06", "overnight": True, "reason": "stop", "side": 1, "stop": -5000.0, "open": -7000.0, "net": -7100.0, "gap_tolerance": 1.0}
+    assert rv.check_gaps([dict(t, spot_out=-7000.0)], None)["status"] == rv.PASS
+    assert rv.check_gaps([dict(t, spot_out=-5000.0)], None)["status"] == rv.FAIL
+    assert rv.check_gaps([dict(t, overnight=False), dict(t, reason="time")], None)["status"] == rv.PASS
+
+
 def test_gaps_through_stops():
     base = {"overnight": True, "reason": "stop", "side": 1, "stop": 24_000.0, "day": "2026-09-01", "exit_day": "2026-09-02"}
     opens = {"2026-09-02": 23_900.0}
