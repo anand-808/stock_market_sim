@@ -18,13 +18,13 @@ from optionselling.underlyings import ALL  # noqa: E402
 
 ENTRIES = bm.models()
 FACTS = json.loads(bm.FACTS_JSON.read_text(encoding="utf-8"))["models"]
-LOGGED = {"volatility", "regime", "gap", "fall", "opening", "chart", "intraday", "btst", "btst_v2", "multiday"}
+LOGGED = {"volatility", "regime", "gap", "fall", "opening", "chart", "intraday", "btst", "btst_v2", "multiday", "stock_forecaster", "picker_learned"}
 
 
 def test_every_entry_is_whole():
     keys = [e["key"] for e in ENTRIES]
     assert len(set(keys)) == len(keys)
-    assert LOGGED <= set(keys)                       # what harvest.rs logs
+    assert LOGGED <= set(keys)                       # what harvest.rs and stocks.rs log
     for e in ENTRIES:
         for k in ("name", "group", "question", "plain", "architecture", "inputs", "used_in", "training", "benchmarks"):
             assert k in e, (e["key"], k)
@@ -42,6 +42,9 @@ def test_every_entry_is_whole():
 def test_the_built_facts_match_the_model_files(entry):
     """Fails after a retrain or a new entry until tools/build_model_benchmarks.py is run."""
     got = FACTS[entry["key"]]
+    if entry.get("pool"):
+        assert got == {build.POOL: json.loads(json.dumps(build.pool_facts(entry)))}
+        return
     for u in ALL.values():
         want = build.facts(entry, u)
         assert (want is None) == (u.fo_symbol not in got), u.fo_symbol

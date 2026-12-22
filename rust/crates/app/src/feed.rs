@@ -29,6 +29,10 @@ pub trait DeskFeed: Send + Sync {
     fn fetch_quote(&self, _instrument: &Value) -> FeedResult<Value> {
         Err(BrokerError::NotImplemented(format!("{}: live quote lookup is not implemented", self.name())))
     }
+    /// Many quotes in few calls, in their order; `Ok(None)`: this feed takes them one by one.
+    fn fetch_quotes(&self, _instruments: &[Value]) -> FeedResult<Option<Vec<Option<Value>>>> {
+        Ok(None)
+    }
     /// `fetch_day_bar()`: None when the feed cannot give one.
     fn fetch_day_bar(&self) -> FeedResult<Option<DayBar>> {
         Ok(None)
@@ -211,6 +215,10 @@ impl DeskFeed for IndDesk {
     }
     fn fetch_quote(&self, instrument: &Value) -> FeedResult<Value> {
         self.feed.quote(&InstrumentRef::from_value(instrument))
+    }
+    fn fetch_quotes(&self, instruments: &[Value]) -> FeedResult<Option<Vec<Option<Value>>>> {
+        let refs: Vec<InstrumentRef> = instruments.iter().map(InstrumentRef::from_value).collect();
+        self.feed.quotes(&refs).map(Some)
     }
     fn fetch_day_bar(&self) -> FeedResult<Option<DayBar>> {
         self.feed.day_bar()

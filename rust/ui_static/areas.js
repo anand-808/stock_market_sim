@@ -333,31 +333,14 @@
 
   // ------------------------------------------------------------------ Models
   const md = { open: null, data: null, card: null };
-  const GROUPS = { Market: "Reading the market", Trades: "Picking trades", Prices: "Pricing options" };
-  // Models with a log of their own instead of the weekly check. Facts from STOCK_MODELS.md, STOCK_PICKER.md and reports/manage/master.md.
-  const TRIALS = [
-    { key: "stock_forecaster", name: "Stock forecaster", mark: ["Calls scored daily", "good"], question: "Which stocks could make a big move in the next 5 sessions?", used_in: ["Breakouts", "Today: stocks to watch"],
-      plain: "It reads every F&O stock after the close and gives each a chance of a big move up and a big move down. The two lists on Breakouts are its highest chances.",
-      architecture: "Boosted decision trees on daily candles, one set for the way up and one for the way down", inputs: "78 numbers a stock: trend, distance to the breakout level, volume, how jumpy the stock is, its sector and the market",
-      trained: "712,885 stock days from 218 F&O stocks, since 2007. Each test year was forecast by a model fitted only on the years before it.",
-      scores: [["Top 10 up went big, 2025 (any stock 10.2%)", "15.7%"], ["Top 10 up went big, 2026 (any stock 12.0%)", "18.8%"], ["Top 10 down went big, 2025 (any stock 8.6%)", "13.0%"], ["Top 10 down went big, 2026 (any stock 11.9%)", "14.7%"]],
-      warn: "Better at finding stocks that will move than at the direction. Buying the whole up list blindly lost money in tests.",
-      now: (l) => { const u = (l.lists || {}).up, d = (l.lists || {}).down; return u && u.n ? `Live: ${pct(u.happened)} of its up calls and ${pct(d.happened)} of its down calls went big (${n(u.n + d.n)} scored)` : "In tests 18.8% of its top 10 up went big, against 12.0% of all stocks (2026)"; } },
-    { key: "picker_rank", name: "Learned ranking for option trades", mark: ["On trial", ""], question: "Which of today's moving stocks is worth an option trade?", used_in: ["Option trades, simulator only"],
-      plain: "Today's fixed rule and this ranking each pick stocks, and each has its own simulator book. It may replace the rule only once its own record is better.",
-      architecture: "A small set of boosted decision trees that ranks the day's stocks against each other", inputs: "What today's rule sees, plus the stock forecaster's chances",
-      trained: "Past daily picks, each followed by the same trade: stop one normal day away, target two, out after 5 sessions, after costs.",
-      scores: [["Average result of its top 5, 2025", "+0.06R"], ["Average result of its top 5, 2026", "+0.00R"], ["Today's rule, 2025", "−0.08R"], ["Today's rule, 2026", "−0.04R"]],
-      warn: "Ahead of the rule in every test year, but the reviewer says it could still be luck, and the tests are on stock prices, not option prices.",
-      now: (l) => { const a = ((l.so_far || {}).picker_learned || [])[0], b = ((l.so_far || {}).picker_rule || [])[0]; return a && a.n ? `Live: ${sg(a.mean_r, 2, "R")} a pick, today's rule ${b ? sg(b.mean_r, 2, "R") : "–"} (${n(a.n)} picks)` : "Better than today's rule in every test year, but it could still be luck"; } },
-    { key: "master", name: "Master trade manager", mark: ["Watching only", ""], question: "Should this open trade be closed, held or left to run?", used_in: ["Algo: advice under open trades. It changes nothing"],
-      plain: "It looks at every open algo trade through the day and writes down what it would do. The books' own rules still decide.",
-      architecture: "Boosted decision trees that give three chances: a loss past twice the risk, the stop in the next half hour, and the target", inputs: "The trade's result so far, its stop and target, time left, and how the index and India VIX are moving",
-      trained: "Replayed trades of the desk's own books from 2021. The lines it acts on were set on the early years and tested on 2025 and 2026.",
-      scores: [["Profile 5 in 2025 and 2026, today's exits", "−₹38,609"], ["The same with its advice", "−₹23,013"], ["Profiles 2 and 4, today's exits", "−₹27,050"], ["The same with its advice", "−₹15,150"]],
-      warn: "It cut losses in tests on estimated prices, but did not pass the reviewer, and the worst overnight losses stayed the same.",
-      now: (l, m) => (m && m.closed && m.closed.trades ? `Live: ${sg(m.closed.manager_r, 1, "R")} with its advice, ${sg(m.closed.today_r, 1, "R")} as traded (${plural(m.closed.trades, "closed trade")})` : "Cut losses in tests, but did not pass the reviewer") }];
-  const LEFT_OUT = [["One model for the four new indices", "Lost money or could be luck on every index, once real price gaps were counted"], ["Stock forecasts added up into Nifty", "No better than the index model alone"],
+  const GROUPS = { Market: "Reading the market", Trades: "Picking and managing trades", Stocks: "Stocks", Prices: "Pricing options" };
+  // The new models have no usual score yet: their live record is said in words. `l`: /data/recorder/picker, `m`: the trade manager.
+  const LIVE = {
+    stock_forecaster(l) { const u = (l.lists || {}).up, d = (l.lists || {}).down; return u && u.n ? `Live: ${pct(u.happened)} of its up calls and ${pct((d || {}).happened)} of its down calls went big (${n(u.n + ((d || {}).n || 0))} scored)` : "In tests 18.8% of its top 10 up went big, against 12.0% of all stocks (2026)"; },
+    picker_learned(l) { const a = ((l.so_far || {}).picker_learned || [])[0], b = ((l.so_far || {}).picker_rule || [])[0]; return a && a.n ? `Live: ${sg(a.mean_r, 2, "R")} a pick, today's rule ${b ? sg(b.mean_r, 2, "R") : "–"} (${n(a.n)} picks)` : "Better than today's rule in every test year, but it could still be luck"; },
+    master_manager(l, m) { return m && m.closed && m.closed.trades ? `Live: ${sg(m.closed.manager_r, 1, "R")} with its advice, ${sg(m.closed.today_r, 1, "R")} as traded (${plural(m.closed.trades, "closed trade")})` : "Cut losses in tests, but did not pass the reviewer"; },
+  };
+  const LEFT_OUT = [["Stock forecasts added up into Nifty", "No better than the index model alone"],
     ["Chart picture model", "Weaker than the stock forecaster, and added nothing to it"], ["Half size on bank results nights", "Only 17 such nights since 2024, too few to trust"]];
 
   const show = (v, u) => (!isNum(v) ? "–" : u === "%" ? pct(v).replace("-", "−") : u === "x" ? `${n(v, 1)}x` : u === "R" ? sg(v, 2, "R") : n(v, 2));
@@ -375,13 +358,13 @@
     return `<div class="strip" aria-hidden="true"><span class="z c" style="left:0;width:${x(floor)}%"></span><span class="z w" style="left:${x(floor)}%;width:${x(line) - x(floor)}%"></span><span class="z g" style="left:${x(line)}%;right:0"></span><span class="us" style="left:${x(mid)}%"></span><span class="nw" style="left:${x(v)}%"></span></div>`;
   }
   const hasBand = (s) => !!s && [s.value, s.middle, s.line, s.floor].every(isNum);
+  const said = (key) => (LIVE[key] ? LIVE[key](md.data.log, md.data.mm) : "");
   function mrow(m) {
     const s = m.score;
     return `<button type="button" class="mrow" data-model="${esc(m.key)}"><span><span class="nm">${esc(m.name)}</span><br><span class="q">${esc(m.question)}</span></span>
-      ${hasBand(s) ? strip(s.value, s.middle, s.line, s.floor) : `<span class="nostrip">${esc(m.why || "Learns its usual score from its first live weeks")}</span>`}
-      <span class="rt">${mark(m.state, s)}${hasBand(s) ? `<span class="nw2">now ${show(s.value, s.unit)}, usual ${show(s.middle, s.unit)}</span>` : ""}</span><span class="chev"></span></button>`;
+      ${hasBand(s) ? strip(s.value, s.middle, s.line, s.floor) : `<span class="nostrip">${esc(said(m.key) || m.why || "Learns its usual score from its first live weeks")}</span>`}
+      <span class="rt">${m.mark && !hasBand(s) ? tag(m.mark) : mark(m.state, s)}${hasBand(s) ? `<span class="nw2">now ${show(s.value, s.unit)}, usual ${show(s.middle, s.unit)}</span>` : ""}</span><span class="chev"></span></button>`;
   }
-  const trow = (m) => `<button type="button" class="mrow" data-model="${m.key}"><span><span class="nm">${m.name}</span><br><span class="q">${esc(m.question)}</span></span><span class="nostrip">${esc(m.now(md.data.log, md.data.mm))}</span><span class="rt">${tag(...m.mark)}</span><span class="chev"></span></button>`;
 
   // What the models say now, in words a person can act on. Only the ones whose output reads on its own.
   function saysNow() {
@@ -422,13 +405,12 @@
     const says = saysNow();
     const of = (run.find((m) => m.score) || { score: {} }).score.of || "Nifty 50";
     const grp = (g) => { const l = run.filter((m) => m.group === g).sort((a, b) => losing(b.score) - losing(a.score)); return l.length ? `<section class="card mlist"><div class="card-head"><div class="h2">${GROUPS[g] || esc(g)}</div>${g === "Trades" ? `<span class="note">Average result of a trade. 1R is what it risks at its stop.</span>` : ""}</div>${l.map(mrow).join("")}</section>` : ""; };
-    const groups = [...new Set(run.map((m) => m.group))];
+    const groups = [...new Set([...Object.keys(GROUPS), ...run.map((m) => m.group)])];
     keep(() => {
       byId("models-page").innerHTML = `${says ? `<section class="card flat"><p class="lead">What the models say now</p></section><div class="says">${says}</div>` : ""}
-      <section class="card flat"><p class="lead">All models: ${n(run.length + TRIALS.length)} running, ${bad}</p><p class="sub">${checked} These figures are for ${esc(of)}. Tap a model to see how it works.</p></section>
+      <section class="card flat"><p class="lead">All models: ${n(run.length)} running, ${bad}</p><p class="sub">${checked} These figures are for ${esc(of)}. Tap a model to see how it works.</p></section>
       <div class="legend3"><div>${strip(0.9, 0.7, 0.3, 0.1)}<p><b>Green:</b> as good as usual. The line is its usual score.</p></div><div>${strip(0.2, 0.7, 0.3, 0.1)}<p><b>Yellow:</b> weaker than 19 in 20 past stretches.</p></div><div>${strip(0.02, 0.7, 0.3, 0.1)}<p><b>Red:</b> worse than ever, two weeks running. That is drift.</p></div></div>
       ${groups.map(grp).join("")}
-      <section class="card mlist"><div class="card-head"><div class="h2">Stocks and trade manager</div><span class="note">New. Scored from their own live record.</span></div>${TRIALS.map(trow).join("")}</section>
       <section class="card leftout">${fold(`<span>Tried and left out <span class="muted">${off.length + LEFT_OUT.length}</span></span>`, [...LEFT_OUT, ...off.map((m) => [m.name, m.why])].map(([a, b]) => `<div class="ln2"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join(""))}</section>`;
     });
   }
@@ -472,12 +454,7 @@
   }
   async function openModel(key) {
     md.open = key;
-    const t = TRIALS.find((m) => m.key === key), head = (m) => `<div class="sheet-top"><div class="eyebrow">${esc(m.name)}</div><p class="lead">${esc(m.question)}</p></div><p class="sub">${esc(m.plain)}</p>`;
-    if (t) {
-      sheet(`${head(t)}<div>${tag(...t.mark)}</div><p class="sheet-now">${esc(t.now(md.data.log, md.data.mm))}.</p><div class="note">${esc(t.warn)}</div>${pills(t.used_in)}
-        <div>${fold("How it is built", para(t.architecture) + para(`It reads ${t.inputs.charAt(0).toLowerCase()}${t.inputs.slice(1)}`))}${fold("What it learned from", para(t.trained), true)}${fold("Score when it was trained", t.scores.map(([a, b]) => line2(a, b)).join(""), true)}</div>`, t.name);
-      return;
-    }
+    const head = (m) => `<div class="sheet-top"><div class="eyebrow">${esc(m.name)}</div><p class="lead">${esc(m.question)}</p></div><p class="sub">${esc(m.plain)}</p>`;
     const row = md.data.list.models.find((m) => m.key === key);
     sheet(`${head(row)}<div class="note">Loading…</div>`, row.name);
     let m;
@@ -488,9 +465,10 @@
     const span = b && b.from ? `${b.basis === "live" ? "Live, " : ""}${dayMon(b.from)} ${b.from.slice(0, 4)} to ${dayMon(b.to)} ${b.to.slice(0, 4)}` : "";
     sheet(`${head(m)}${band ? `<div class="nums3"><div><span>Now</span><b>${show(b.value, b.unit)}</b></div><div><span>Usual</span><b>${show(b.middle, b.unit)}</b></div><div><span>Below this is weak</span><b>${show(b.line, b.unit)}</b></div></div>` : ""}
       <div>${mark(one.state, b)} <span class="note">${esc(b ? `${b.label}. ${b.help || ""}` : m.off_why || m.no_benchmark || "")}${band && span ? ` ${esc(span)}.` : ""}</span></div>${band ? pathChart(b) : ""}
-      ${pills(m.used_in)}
-      <div>${fold("How it is built", para(m.architecture) + para(`It reads ${m.inputs}`))}${fold("What it learned from", (one.trained_on ? para(one.trained_on) : "") + (m.how_scored ? para(m.how_scored) : ""), true)}
-      ${(one.scores || []).length ? fold("Score when it was trained", one.scores.map((s) => line2(s.label, `${n(s.value, s.digits)}${s.unit === "%" ? "%" : s.unit === "R" ? "R" : ""}`, s.note || s.period)).join(""), true) : ""}
+      ${said(m.key) ? `<p class="sheet-now">${esc(said(m.key))}.</p>` : ""}${(m.used_in || []).length ? pills(m.used_in) : ""}
+      ${one.review && one.review.verdict === "failed" ? `<div class="advice"><div><b>Did not pass the strategy reviewer</b><div>${esc(one.review.why)}</div></div></div>` : ""}
+      <div>${fold("How it is built", para(m.architecture) + para(`It reads ${/^(India|Nifty|VIX|US)/.test(m.inputs) ? m.inputs : m.inputs.charAt(0).toLowerCase() + m.inputs.slice(1)}`))}${fold("What it learned from", (one.trained_on ? para(one.trained_on) : "") + (m.how_scored ? para(m.how_scored) : ""), true)}
+      ${(one.scores || []).length ? fold("Score when it was trained", one.scores.map((s) => line2(s.label, s.unit === "R" ? sg(s.value, s.digits, "R") : `${n(s.value, s.digits)}${s.unit === "%" ? "%" : ""}`, s.note || s.period)).join(""), true) : ""}
       ${ix.length > 1 ? fold(`All ${ix.length} indices`, ix.map((c) => { const k = (c.benchmarks || []).find((x) => x.main !== false); return line2(c.label, !c.used ? "Not used" : hasBand(k) ? `now ${show(k.value, k.unit)}, usual ${show(k.middle, k.unit)}` : "Too few results"); }).join("")) : ""}
       ${fold("Every weekly check", live.length ? live.slice(0, 20).map((c) => line2(longDay(c.at), c.text || c.state_text || c.state || "")).join("") : `<p>The first live check runs on the Saturday after the release. Until then the score is from past data.</p>`)}</div>`, m.name);
   }

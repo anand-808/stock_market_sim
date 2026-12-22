@@ -101,7 +101,7 @@ run([
     ok(["Now", "Usual", "Where the desk uses it", "How it is built", "What it learned from", "Score when it was trained"].every((x) => s.includes(x)), s.slice(0, 300));
     await p.js(`document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))`); ok(!(await p.js(`return !!document.querySelector(".sheet")`)), "Escape closes it");
     await click(p, "[data-model=btst]"); await go(p, "today"); ok(!(await p.js(`return !!document.querySelector(".sheet")`)), "another page closes it"); await go(p, "models"); await sleep(300);
-    for (const k of ["stock_forecaster", "picker_rank", "master"]) { await click(p, `[data-model=${k}]`); ok(/What it learned from/.test(await text(p, ".sheet")), k); await click(p, ".sheet [data-close]"); }
+    for (const k of ["stock_forecaster", "picker_learned", "master_manager"]) { await click(p, `[data-model=${k}]`); await p.until(`/What it learned from/.test(document.querySelector(".sheet").innerText)`, k); ok(/Did not pass the strategy reviewer/.test(await text(p, ".sheet")), k); await click(p, ".sheet [data-close]"); }
     ok(!p.errors.length, p.errors.join()); p.close();
   }],
   ["today: the open before 9:15, the market after it", async () => {

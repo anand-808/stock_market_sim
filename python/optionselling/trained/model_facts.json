@@ -7382,6 +7382,186 @@
     "used": false,
     "benchmarks": {}
    }
+  },
+  "stock_forecaster": {
+   "STOCKS": {
+    "trained": true,
+    "file": "optionselling/trained/stocks/forecast_p_up.json",
+    "at": "2026-12-22",
+    "from": null,
+    "to": "2026-12-11",
+    "rows": 356068,
+    "scores": [
+     {
+      "label": "Top 10 up went big",
+      "value": 18.8,
+      "unit": "%",
+      "digits": 1,
+      "period": "2026, unseen. Any stock: 12.0%"
+     },
+     {
+      "label": "Top 10 up went big",
+      "value": 15.7,
+      "unit": "%",
+      "digits": 1,
+      "period": "2025, unseen. Any stock: 10.2%"
+     },
+     {
+      "label": "Top 10 down went big",
+      "value": 14.7,
+      "unit": "%",
+      "digits": 1,
+      "period": "2026, unseen. Any stock: 11.9%"
+     },
+     {
+      "label": "Top 10 down went big",
+      "value": 13.0,
+      "unit": "%",
+      "digits": 1,
+      "period": "2025, unseen. Any stock: 8.6%"
+     }
+    ],
+    "used": true,
+    "benchmarks": {}
+   }
+  },
+  "picker_learned": {
+   "STOCKS": {
+    "trained": true,
+    "file": "optionselling/trained/stocks/picker_rank.json",
+    "at": "2026-12-22",
+    "from": null,
+    "to": "2026-12-11",
+    "rows": 288978,
+    "scores": [
+     {
+      "label": "Average result of its top 5",
+      "value": 0.061,
+      "unit": "R",
+      "digits": 3,
+      "period": "2025, unseen. Today's rule: -0.079R"
+     },
+     {
+      "label": "Average result of its top 5",
+      "value": 0.003,
+      "unit": "R",
+      "digits": 3,
+      "period": "2026, unseen. Today's rule: -0.042R"
+     }
+    ],
+    "used": true,
+    "benchmarks": {}
+   }
+  },
+  "master_manager": {
+   "NIFTY": {
+    "trained": false,
+    "file": null,
+    "at": null,
+    "from": null,
+    "to": null,
+    "rows": null,
+    "scores": [
+     {
+      "label": "Average result of a trade, today's exits",
+      "value": -0.053,
+      "unit": "R",
+      "digits": 3,
+      "period": "Profile 5, 2025 and 2026"
+     },
+     {
+      "label": "The same trades with its advice",
+      "value": -0.038,
+      "unit": "R",
+      "digits": 3,
+      "period": "Profile 5, 2025 and 2026"
+     },
+     {
+      "label": "Average result of a trade, today's exits",
+      "value": -0.032,
+      "unit": "R",
+      "digits": 3,
+      "period": "Profiles 2 and 4, 2025 and 2026"
+     },
+     {
+      "label": "The same trades with its advice",
+      "value": -0.015,
+      "unit": "R",
+      "digits": 3,
+      "period": "Profiles 2 and 4, 2025 and 2026"
+     }
+    ],
+    "used": true,
+    "benchmarks": {}
+   }
+  },
+  "index_family": {
+   "NIFTY": {
+    "trained": false,
+    "file": null,
+    "at": null,
+    "from": null,
+    "to": null,
+    "rows": null,
+    "scores": [],
+    "used": false,
+    "benchmarks": {}
+   },
+   "BANKNIFTY": {
+    "trained": false,
+    "file": null,
+    "at": null,
+    "from": null,
+    "to": null,
+    "rows": null,
+    "scores": [],
+    "used": false,
+    "benchmarks": {}
+   },
+   "SENSEX": {
+    "trained": false,
+    "file": null,
+    "at": null,
+    "from": null,
+    "to": null,
+    "rows": null,
+    "scores": [],
+    "used": false,
+    "benchmarks": {}
+   },
+   "FINNIFTY": {
+    "trained": false,
+    "file": null,
+    "at": null,
+    "from": null,
+    "to": null,
+    "rows": null,
+    "scores": [],
+    "used": false,
+    "benchmarks": {}
+   },
+   "MIDCPNIFTY": {
+    "trained": false,
+    "file": null,
+    "at": null,
+    "from": null,
+    "to": null,
+    "rows": null,
+    "scores": [],
+    "used": false,
+    "benchmarks": {}
+   },
+   "NIFTYNXT50": {
+    "trained": false,
+    "file": null,
+    "at": null,
+    "from": null,
+    "to": null,
+    "rows": null,
+    "scores": [],
+    "used": false,
+    "benchmarks": {}
+   }
   }
  }
 }

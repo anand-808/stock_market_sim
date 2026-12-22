@@ -30,6 +30,7 @@ CHART_START = "2024-01-01"      # the chart model was fitted and stopped on the 
 BASE_DAYS, BASE_MIN = 500, 60   # the simple rules' memory, as rust/crates/recorder/src/harvest.rs
 HORIZON = 5
 CHART_NUMBERS = ("ret1_pct", "dn5_pct", "up5_pct", "gap_pct", "lo1_pct", "hi1_pct", "lo5_pct", "hi5_pct")
+POOL = "STOCKS"                 # the one "instrument" of a model that speaks about many stocks (models.rs)
 INDICES = ("nifty", "banknifty", "sensex", "finnifty", "midcpnifty", "niftynxt50")
 
 
@@ -202,8 +203,18 @@ def model_file(entry: dict, u) -> Path | None:
     return u.trained_dir / name if name else None
 
 
-def facts(entry: dict, u) -> dict | None:
+def pool_facts(entry: dict) -> dict:
+    """The same for a model of many stocks: it has one card, whatever index the page shows."""
+    from optionselling.underlyings import ALL as UNDERLYINGS
+
+    out = facts(entry, UNDERLYINGS["nifty"], POOL)
+    return {**out, "benchmarks": {}}
+
+
+def facts(entry: dict, u, name: str | None = None) -> dict | None:
     """What the entry's file says for one index; None when the model does not run there."""
+    if entry.get("pool") and name is None:
+        return None
     if entry.get("indices") and u.fo_symbol not in entry["indices"]:
         return None
     t = entry["training"]
@@ -227,7 +238,7 @@ def facts(entry: dict, u) -> dict | None:
         if x is not None:
             out["scores"].append({"label": s["label"], "value": round(x * s.get("scale", 1), 4), "unit": s["unit"], "digits": s["digits"],
                                   "n": dig(raw, s["n"]) if s.get("n") else None, "note": s.get("note")})
-    out["scores"] += (t.get("fixed") or {}).get(u.fo_symbol, [])
+    out["scores"] += (t.get("fixed") or {}).get(name or u.fo_symbol, [])
     use = entry.get("used") or {"always": True}
     out["used"] = bool(dig(raw, use["path"])) if "path" in use else use["always"]
     return out
@@ -305,6 +316,9 @@ def main(argv=None) -> int:
     alarms: dict = {}
     for entry in bm.models():
         mine = out[entry["key"]] = {}
+        if entry.get("pool"):
+            mine[POOL] = pool_facts(entry)
+            continue
         for key in INDICES:
             u = UNDERLYINGS[key]
             if key not in keys:

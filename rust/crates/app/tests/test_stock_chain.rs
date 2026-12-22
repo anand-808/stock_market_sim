@@ -275,3 +275,57 @@ fn the_server_watches_stops_on_its_own_and_never_on_yesterdays_close() {
     beat(1100.0);
     assert_eq!(n(), before);
 }
+
+/// A feed that prices many instruments in one call; asking for them one by one is a fault here.
+struct BatchFeed {
+    frame: ChainFrame,
+    calls: Arc<parking_lot::Mutex<Vec<usize>>>,
+}
+
+impl DeskFeed for BatchFeed {
+    fn name(&self) -> String {
+        "indstocks".into()
+    }
+    fn fetch_frame(&self, now: &Dt) -> FeedResult<ChainFrame> {
+        Ok(ChainFrame { ts: *now, ..self.frame.clone() })
+    }
+    fn status(&self) -> Value {
+        json!({})
+    }
+    fn token_status(&self) -> Option<String> {
+        Some("active".into())
+    }
+    fn fetch_quotes(&self, instruments: &[Value]) -> FeedResult<Option<Vec<Option<Value>>>> {
+        self.calls.lock().push(instruments.len());
+        // each strike's own price, and nothing for the first
+        Ok(Some(instruments.iter().map(|i| i["strike"].as_f64().filter(|k| *k > 2900.0).map(|k| json!({"ltp": k / 100.0}))).collect()))
+    }
+}
+
+#[test]
+fn a_big_book_is_priced_in_one_call_and_every_stop_is_read_each_time() {
+    let dir = TmpDir::new("order-batch");
+    let clock = TestClock::new(at(2026, 12, 22, 10, 0));
+    let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
+    let calls = Arc::new(parking_lot::Mutex::new(vec![]));
+    for i in 0..30 {
+        let mut inst = reliance_call();
+        (inst["id"], inst["ws_code"], inst["rest_code"]) = (json!(format!("{}", 80100 + i)), json!(format!("NFO:{}", 80100 + i)), json!(format!("NFO_{}", 80100 + i)));
+        inst["strike"] = json!(2900.0 + 10.0 * i as f64);
+        // the last one's stop, 5 rupees under 36, is crossed by its price of 31.9
+        post(&d, "/data/simlab", &json!({"action": "outright_execute", "instrument": inst, "side": "buy", "qty": 500, "price": 36.0, "sl_rs": if i == 29 { 2050 } else { 0 }}));
+    }
+    d.with_inner(|g| g.live_feed = Some(Arc::new(BatchFeed { frame: practice_frame(&d), calls: calls.clone() })));
+    d.background_tick_at(Some(1000.0)).unwrap();
+    for _ in 0..400 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        if d.outright_check_idle() {
+            break;
+        }
+    }
+    assert_eq!(*calls.lock(), [30], "one call for the whole book");
+    let v = d.with_inner(|g| g.simlab.outrights.iter().map(|p| (p.last, p.status.clone())).collect::<Vec<_>>());
+    let find = |x: f64| v.iter().filter(|p| approx(p.0, x)).count();
+    assert_eq!((find(36.0), find(29.1), find(31.0)), (1, 1, 1), "{v:?}");
+    assert_eq!(v.iter().filter(|p| p.1 == "closed").count(), 1, "{v:?}");
+}

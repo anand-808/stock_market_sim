@@ -257,6 +257,8 @@ pub struct DeskState {
     /// the stock pick books' last finished part of the day: (day, the morning's opening or the afternoon's closing)
     pub(crate) picker_done: Mutex<Option<(NaiveDate, bool)>>,
     pub(crate) picker_busy: AtomicBool,
+    /// the ban list and results dates the picks are checked against, as last read
+    pub(crate) picker_dates: Mutex<Option<serde_json::Value>>,
     pub(crate) session_path: Mutex<Option<PathBuf>>,
     pub(crate) chart_bars: Mutex<Option<Arc<ChartBars>>>,
     /// Stands in for the logged-in INDstocks feed's candles (Python's `state._history_feed = ...`; tests).
@@ -405,6 +407,7 @@ impl DeskState {
             outright_checking: AtomicBool::new(false),
             picker_done: Mutex::new(None),
             picker_busy: AtomicBool::new(false),
+            picker_dates: Mutex::new(None),
             session_path: Mutex::new(None),
             chart_bars: Mutex::new(None),
             history_feed_override: Mutex::new(None),

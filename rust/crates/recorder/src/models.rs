@@ -528,7 +528,7 @@ pub fn list(parts: &[Value]) -> Value {
         };
         out.push(json!({
             "key": e["key"], "name": e["name"], "group": e["group"], "question": e["question"], "plain": e["plain"],
-            "used": !on.is_empty(), "used_in": e["used_in"],
+            "used": !on.is_empty(), "used_in": e["used_in"], "mark": e["mark"],
             "state": state, "state_text": state_text(state), "why": why,
             "score": if main.is_null() { Value::Null } else {
                 json!({"label": main["label"], "text": main["text"], "usual_text": main["usual_text"], "of": first["label"], "basis": main["basis"], "to": main["to"],
@@ -552,7 +552,7 @@ pub fn one(key: &str, parts: &[Value], past: Vec<Value>) -> Option<Value> {
     let cards = all_cards(&e, &facts(), parts);
     let mut m = Map::new();
     m.insert("ready".into(), json!(true));
-    for k in ["key", "name", "group", "question", "plain", "architecture", "inputs", "used_in", "says_where", "off_why", "no_benchmark"] {
+    for k in ["key", "name", "group", "question", "plain", "architecture", "inputs", "used_in", "mark", "says_where", "off_why", "no_benchmark"] {
         m.insert(k.into(), e[k].clone());
     }
     m.insert("how_scored".into(), e["training"]["how"].clone());

@@ -325,6 +325,102 @@
    "benchmarks": [],
    "no_benchmark": "Switched off, so it makes no predictions to score.",
    "says": null
+  },
+  {
+   "key": "stock_forecaster",
+   "name": "Stock forecaster",
+   "group": "Stocks",
+   "pool": true,
+   "question": "Which stocks could make a big move in the next 5 sessions?",
+   "plain": "It reads every F&O stock after the close and gives each a chance of a big move up and of a big move down. The two lists on Breakouts are its highest chances. It is better at finding stocks that will move than at the direction.",
+   "architecture": "Boosted decision trees on daily candles: separate ones for the way up and the way down",
+   "inputs": "78 numbers a stock: trend, distance to the breakout level, volume, how jumpy the stock is, its sector and the market",
+   "used_in": ["Breakouts", "Today: stocks to watch", "The learned ranking for option trades"],
+   "training": {
+    "file": "stocks/forecast_p_up.json",
+    "at": "made",
+    "to": "trained_to",
+    "rows": "rows",
+    "row_word": "stock days of 218 F&O stocks",
+    "how": "Tested on 2024, 2025 and 2026, each forecast by a model fitted only on the years before it",
+    "fixed": {"STOCKS": [{"label": "Top 10 up went big", "value": 18.8, "unit": "%", "digits": 1, "period": "2026, unseen. Any stock: 12.0%"}, {"label": "Top 10 up went big", "value": 15.7, "unit": "%", "digits": 1, "period": "2025, unseen. Any stock: 10.2%"}, {"label": "Top 10 down went big", "value": 14.7, "unit": "%", "digits": 1, "period": "2026, unseen. Any stock: 11.9%"}, {"label": "Top 10 down went big", "value": 13.0, "unit": "%", "digits": 1, "period": "2025, unseen. Any stock: 8.6%"}]}
+   },
+   "review": {"verdict": "failed", "why": "The lists are forecasts to read. Buying the whole up list lost money in 2025 and 2026, and selling the whole down list had falls far past the limit.", "report": "reports/stock_models/README.md"},
+   "benchmarks": [
+    {"id": "up", "label": "Up chances against the usual rate", "help": "How much closer its chances of a big move up were than always saying the usual rate.", "targets": ["close_up_chance"], "metric": "chance_closer", "unit": "%", "window": 20, "least": 10, "main": true, "reference": {"kind": "own"}},
+    {"id": "down", "label": "Down chances against the usual rate", "help": "The same for a big move down.", "targets": ["close_down_chance"], "metric": "chance_closer", "unit": "%", "window": 20, "least": 10, "main": true, "reference": {"kind": "own"}},
+    {"id": "ranking", "label": "Telling big movers from the rest", "help": "How often a stock that went big up had been given a higher chance than one that did not. 50% is a coin toss.", "targets": ["close_up_chance"], "metric": "ranking", "unit": "%", "window": 20, "least": 10, "main": false}
+   ],
+   "says": null,
+   "says_where": "Its lists are on Breakouts."
+  },
+  {
+   "key": "picker_learned",
+   "name": "Learned ranking for option trades",
+   "group": "Stocks",
+   "pool": true,
+   "mark": "On trial",
+   "question": "Which of today's moving stocks is worth an option trade?",
+   "plain": "Today's fixed rule and this ranking each pick stocks, and each has its own simulator book. It may replace the rule only once its own record is better.",
+   "architecture": "Boosted decision trees that rank a day's stocks against each other",
+   "inputs": "What today's rule sees, and the stock forecaster's chances",
+   "used_in": ["Option trades, simulator only"],
+   "training": {
+    "file": "stocks/picker_rank.json",
+    "at": "made",
+    "to": "trained_to",
+    "rows": "rows",
+    "row_word": "past picks",
+    "how": "Each followed by the same trade on the stock, after costs: stop one normal day away, target two, out after 5 sessions. Tested on 2017 to 2026, each year by a model fitted only on the years before it",
+    "fixed": {"STOCKS": [{"label": "Average result of its top 5", "value": 0.061, "unit": "R", "digits": 3, "period": "2025, unseen. Today's rule: -0.079R"}, {"label": "Average result of its top 5", "value": 0.003, "unit": "R", "digits": 3, "period": "2026, unseen. Today's rule: -0.042R"}]}
+   },
+   "review": {"verdict": "failed", "why": "Ahead of today's rule in every test year, but its gain could still be luck, and the tests are on stock prices, not option prices.", "report": "reports/stock_models/README.md"},
+   "benchmarks": [
+    {"id": "picks", "label": "Average result of its picks", "help": "In R: 1R is what the pick risks at its stop. Every pick is followed on the stock's price, traded or not.", "targets": ["pick_r"], "metric": "mean_r", "unit": "R", "window": 60, "count": "results", "least": 25, "main": true, "reference": {"kind": "own"}}
+   ],
+   "says": null,
+   "says_where": "Its picks are on Option trades, beside today's rule."
+  },
+  {
+   "key": "master_manager",
+   "name": "Master trade manager",
+   "group": "Trades",
+   "indices": ["NIFTY"],
+   "mark": "Watching only",
+   "question": "Should this open trade be closed, held or left to run?",
+   "plain": "It looks at every open algo trade through the day and writes down what it would do. It changes no trade: the books' own rules decide.",
+   "architecture": "Boosted decision trees with three chances: a loss past twice the risk, the stop in the next half hour, and the target",
+   "inputs": "34 numbers: the trade's result so far, its stop and target, time left, and how the index and India VIX are moving",
+   "used_in": ["Algo: advice under open trades"],
+   "training": {
+    "none": "189,374 looks at replayed trades of the desk's own books, since 2019",
+    "how": "Tested on the trades of 2025 and 2026, on estimated option prices",
+    "fixed": {"NIFTY": [{"label": "Average result of a trade, today's exits", "value": -0.053, "unit": "R", "digits": 3, "period": "Profile 5, 2025 and 2026"}, {"label": "The same trades with its advice", "value": -0.038, "unit": "R", "digits": 3, "period": "Profile 5, 2025 and 2026"}, {"label": "Average result of a trade, today's exits", "value": -0.032, "unit": "R", "digits": 3, "period": "Profiles 2 and 4, 2025 and 2026"}, {"label": "The same trades with its advice", "value": -0.015, "unit": "R", "digits": 3, "period": "Profiles 2 and 4, 2025 and 2026"}]}
+   },
+   "review": {"verdict": "failed", "why": "It cut losses in tests, but too much rests on few trades, and the worst overnight losses stayed the same.", "report": "reports/manage/master.md"},
+   "benchmarks": [],
+   "no_benchmark": "It keeps its own record: what each closed trade made, and what it would have made with its advice.",
+   "says": null
+  },
+  {
+   "key": "index_family",
+   "name": "One model for the four new indices",
+   "group": "Trades",
+   "question": "Can one model trade Sensex, Fin Nifty and Midcap Select as well as Nifty?",
+   "plain": "One model trained on all six indices, tuned for each.",
+   "architecture": "Boosted decision trees, with one set of trades for each index",
+   "inputs": "Each index's daily candles, India VIX and estimated option prices",
+   "used_in": [],
+   "used": {"always": false},
+   "off_why": "It lost money or could be luck on every index, once real price gaps were counted.",
+   "training": {
+    "none": "Daily history of the six indices, on estimated option prices",
+    "how": "Reviewed on 22 Dec 2026"
+   },
+   "review": {"verdict": "failed", "why": "Failed the strategy reviewer on 22 Dec 2026.", "report": "reports/index_family/family_managed.md"},
+   "benchmarks": [],
+   "no_benchmark": "Switched off, so it makes no predictions to score.",
+   "says": null
   }
  ]
 }

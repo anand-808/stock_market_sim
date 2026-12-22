@@ -427,7 +427,8 @@ fn level_from_rupees(entry: f64, qty: f64, buy: bool, rupees: Option<f64>, loss:
 
 /// How often the server itself prices the open trades on other instruments, in seconds.
 pub const OUTRIGHT_CHECK_SECONDS: f64 = 15.0;
-/// How many instruments one check asks the broker for; the ones not read for the longest go first.
+/// How many instruments one check asks a broker for that takes them one by one; the ones not read for the longest go
+/// first. INDstocks takes them all in one call.
 const OUTRIGHT_CHECK_MOST: usize = 8;
 
 impl DeskState {
@@ -461,11 +462,20 @@ impl DeskState {
             let open: Vec<String> = g.simlab.outrights.iter().filter(|p| p.status == "open").map(|p| p.trade_id.clone()).collect();
             (g.simlab.open_outright_instruments(), open)
         };
-        let quotes: Vec<(Vec<String>, f64, &str)> = insts
-            .iter()
-            .take(most)
-            .filter_map(|i| self.outright_quote(i).filter(|q| q.1).map(|q| (sim::simlab::outright_codes(i), q.0, outright_source(i))))
-            .collect();
+        // the broker's own instruments all at once where its feed can; the rest one by one, the oldest prices first
+        let real: Vec<Value> = insts.iter().filter(|i| outright_source(i) == "live").cloned().collect();
+        let feed = self.inner.lock().live_feed.clone();
+        let at_once = if real.len() > 1 { feed.and_then(|f| f.fetch_quotes(&real).map_err(|e| log::debug!("quotes of the open trades: {e}")).ok().flatten()) } else { None };
+        let one = |i: &Value| self.outright_quote(i);
+        let priced: Vec<(&Value, Option<(f64, bool)>)> = match &at_once {
+            Some(all) => {
+                let sim = insts.iter().filter(|i| outright_source(i) != "live").map(|i| (i, one(i)));
+                real.iter().zip(all).map(|(i, q)| (i, q.as_ref().and_then(quote_price))).chain(sim).collect()
+            }
+            None => insts.iter().take(most).map(|i| (i, one(i))).collect(),
+        };
+        let quotes: Vec<(Vec<String>, f64, &str)> =
+            priced.into_iter().filter_map(|(i, q)| q.filter(|q| q.1).map(|q| (sim::simlab::outright_codes(i), q.0, outright_source(i)))).collect();
         let mut g = self.inner.lock();
         for (codes, px, source) in quotes {
             if let Some(c) = codes.first() {

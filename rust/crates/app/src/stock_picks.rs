@@ -333,10 +333,19 @@ impl DeskState {
         picks
     }
 
+    /// Reads the ban list and results dates once for all the picks of one answer (they may be on the other server).
+    fn read_picker_dates(&self) -> bool {
+        let c = self.recorder_impl("calendar", &Default::default()).ok().filter(|c| c["ready"] == true);
+        let there = c.is_some();
+        *self.picker_dates.lock() = c;
+        there
+    }
+
     /// Why a trade on this stock should not open on these dates: the exchange's F&O ban list, and results due while it
     /// would be held. Empty when the recorders have not saved them.
     fn dates_against(&self, symbol: &str, s: &PickerSettings) -> Vec<String> {
-        let Ok(c) = self.recorder_impl("calendar", &Default::default()) else { return vec![] };
+        let seen = self.picker_dates.lock();
+        let Some(c) = seen.as_ref() else { return vec![] };
         let mut out = vec![];
         if c["banned"].as_array().into_iter().flatten().any(|x| x == symbol) {
             out.push("in the F&O ban list".to_string());
@@ -406,6 +415,7 @@ impl DeskState {
         };
         let by_symbol: BTreeMap<&str, &FnoStock> = stocks.iter().map(|x| (x.symbol.as_str(), x)).collect();
         let s = self.stock_picker_settings();
+        self.read_picker_dates();
         let said: Vec<f64> = v["rule"].as_array().into_iter().flatten().filter_map(|x| x["confidence"].as_f64()).collect();
         let confidence = if said.is_empty() { 0.5 } else { said.iter().sum::<f64>() / said.len() as f64 };
         let mut lines = vec![];
@@ -461,7 +471,7 @@ impl DeskState {
     pub fn stock_picks_impl(&self, refresh: bool) -> Result<Value, DeskError> {
         let s = self.stock_picker_settings();
         let settings = serde_json::to_value(&s).unwrap_or(Value::Null);
-        let not_checked: Vec<&str> = if self.recorder_impl("calendar", &Default::default()).is_ok_and(|c| c["ready"] == true) { vec![] } else { vec!["the F&O ban list", "results dates"] };
+        let not_checked: Vec<&str> = if self.read_picker_dates() { vec![] } else { vec!["the F&O ban list", "results dates"] };
         let base = |hint: &str| json!({"live": false, "picks": [], "settings": settings, "hint": hint, "not_checked": not_checked});
         let Some(feed) = self.active_feed() else {
             return Ok(base("Connect INDstocks in Broker settings: the picker scans every F&O stock's daily candles from it. Trades it opens stay in the simulator."));

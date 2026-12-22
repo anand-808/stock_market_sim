@@ -282,6 +282,28 @@ fn feed_over_the_persistent_agent_with_timings() {
 }
 
 #[test]
+fn many_quotes_in_one_call_keep_their_order() {
+    let calls = Arc::new(Mutex::new(vec![]));
+    let calls2 = calls.clone();
+    let get: Get = Arc::new(move |url: &str, _h: &[(String, String)], params: &[(String, Value)], _t: f64| -> Result<HttpResponse, String> {
+        calls2.lock().push((url.to_string(), params.iter().find(|(k, _)| k == "scrip-codes").map(|(_, v)| v.clone())));
+        Ok(HttpResponse::json(200, &json!({"data": {"NFO_2": {"live_price": 12.5}, "NFO_1": {"live_price": 40.0, "bid": 39.8}}})))
+    });
+    let dir = TempDir::new("quotes");
+    let feed = IndstocksFeed::new(opts(&dir, get, "t")).unwrap();
+    let watched = feed.watched();
+    let refs: Vec<InstrumentRef> = ["NFO:1", "NFO:3", "NFO:2"].iter().map(|c| InstrumentRef::from_value(&json!(c))).collect();
+    let q = feed.fetch_quotes(&refs).unwrap().unwrap();
+    assert_eq!((q[0].as_ref().unwrap()["ltp"].as_f64(), q[2].as_ref().unwrap()["ltp"].as_f64()), (Some(40.0), Some(12.5)));
+    assert!(q[1].is_none(), "the broker gave nothing for it");
+    let calls = calls.lock();
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].0.ends_with("/market/quotes/full"));
+    assert_eq!(calls[0].1, Some(json!("NFO_1,NFO_3,NFO_2")));
+    assert_eq!(feed.watched(), watched, "a book of trades does not fill the stream's watch list");
+}
+
+#[test]
 fn http_call_reports_status_and_transport_errors() {
     let server = LocalHttp::start(Arc::new(|req: &SeenRequest| match req.target.as_str() {
         "/slow-down" => (429, vec![("Retry-After".into(), "2".into())], b"later".to_vec()),

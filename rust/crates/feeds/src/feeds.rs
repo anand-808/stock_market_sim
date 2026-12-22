@@ -146,6 +146,12 @@ pub trait BrokerFeed: Send {
         Err(BrokerError::NotImplemented(format!("{}: live quote lookup is not implemented", self.name())))
     }
 
+    /// Quotes of many instruments in as few calls as the broker allows, in their order (None: no price for that one).
+    /// `Ok(None)` when the feed has no such call: ask for them one by one.
+    fn fetch_quotes(&self, _instruments: &[InstrumentRef]) -> FeedResult<Option<Vec<Option<Value>>>> {
+        Ok(None)
+    }
+
     /// Today's official Nifty open/high/low/close and the VIX close; None when the feed cannot give them.
     fn fetch_day_bar(&self) -> FeedResult<Option<DayBar>> {
         Ok(None)
@@ -1381,6 +1387,8 @@ impl IndstocksFeed {
     pub const NIFTY_INDEX_ID: &'static str = "40000001";
     /// NIDX scrip ids of the option underlyings.
     pub const INDEX_IDS: [(&'static str, &'static str); 2] = [("NIFTY", "40000001"), ("BANKNIFTY", "40000003")];
+    /// Codes in one quotes call, as the quotes recorder sends them (`recorder::quotes::BATCH`).
+    pub const QUOTES_PER_CALL: usize = 400;
     /// Seconds to wait after each HTTP 429 before trying again.
     pub const RATE_LIMIT_RETRIES: [f64; 3] = [1.0, 2.5, 5.0];
     /// Pause between the option-chain calls of one snapshot.
@@ -2164,7 +2172,47 @@ impl IndstocksFeed {
     /// Latest quote for a single stock, index or option contract (stream tick, else REST).
     pub fn quote(&self, instrument: &InstrumentRef) -> FeedResult<Value> {
         self.require_token(None)?;
-        let inst = match self.resolve_instrument(instrument) {
+        let inst = self.quoted_instrument(instrument);
+        self.watch_refs(&[InstrumentRef::Inst(inst.clone())]);
+        if self.auto_stream() {
+            self.start_stream();
+        }
+        let rest_code = inst.rest_code().into_owned();
+        let mut rest_data = Map::new();
+        for endpoint in ["/market/quotes/full", "/market/quotes/ltp"] {
+            match self.get_json(endpoint, &json_params(&[("scrip-codes", json!(rest_code))]), 15.0) {
+                Ok(body) => {
+                    if let Some(entry) = body.get("data").and_then(|d| d.get(&rest_code)) {
+                        rest_data = entry.as_object().cloned().unwrap_or_default();
+                        break;
+                    }
+                }
+                Err(e) if e.is_token_expired() => return Err(e),
+                Err(e) => log::debug!("Indstocks quote {endpoint} failed for {rest_code}: {e}"),
+            }
+        }
+        Ok(self.quote_of(&inst, &rest_data))
+    }
+
+    /// The same for many instruments, [`QUOTES_PER_CALL`] codes a call. They are not added to the stream's watch list: this
+    /// is for reading a book of trades every few seconds. None in an instrument's place: the broker gave nothing for it.
+    pub fn quotes(&self, instruments: &[InstrumentRef]) -> FeedResult<Vec<Option<Value>>> {
+        self.require_token(None)?;
+        let insts: Vec<Arc<Instrument>> = instruments.iter().map(|i| self.quoted_instrument(i)).collect();
+        let mut out = vec![];
+        for part in insts.chunks(Self::QUOTES_PER_CALL) {
+            let codes: Vec<String> = part.iter().map(|i| i.rest_code().into_owned()).collect();
+            let body = self.get_json("/market/quotes/full", &json_params(&[("scrip-codes", json!(codes.join(",")))]), 15.0)?;
+            for (inst, code) in part.iter().zip(&codes) {
+                out.push(body.get("data").and_then(|d| d.get(code)).and_then(Value::as_object).map(|rest| self.quote_of(inst, rest)));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The instrument of the broker's list, or one made from the code when the list has none.
+    fn quoted_instrument(&self, instrument: &InstrumentRef) -> Arc<Instrument> {
+        match self.resolve_instrument(instrument) {
             Some(i) => i,
             None => {
                 let raw = py_strip(&instrument.text()).to_string();
@@ -2181,47 +2229,29 @@ impl IndstocksFeed {
                 d.insert("rest_code".into(), json!(rest_code));
                 Arc::new(Instrument::Dict(d))
             }
-        };
-        self.watch_refs(&[InstrumentRef::Inst(inst.clone())]);
-        if self.auto_stream() {
-            self.start_stream();
         }
+    }
+
+    /// One instrument's quote from the broker's answer for it and the stream's newest tick.
+    fn quote_of(&self, inst: &Instrument, rest_data: &Map<String, Value>) -> Value {
         let id = inst.id().into_owned();
         let cached: Option<Arc<Tick>> = self.sh.st.lock().ticks.get(&id).cloned();
         let rest_code = inst.rest_code().into_owned();
-        let mut rest_data = Map::new();
-        for endpoint in ["/market/quotes/full", "/market/quotes/ltp"] {
-            match self.get_json(endpoint, &json_params(&[("scrip-codes", json!(rest_code))]), 15.0) {
-                Ok(body) => {
-                    if let Some(Value::Object(data_map)) = body.get("data") {
-                        if let Some(entry) = data_map.get(&rest_code) {
-                            rest_data = match entry {
-                                Value::Object(m) => m.clone(),
-                                _ => Map::new(),
-                            };
-                            break;
-                        }
-                    }
-                }
-                Err(e) if e.is_token_expired() => return Err(e),
-                Err(e) => log::debug!("Indstocks quote {endpoint} failed for {rest_code}: {e}"),
-            }
-        }
         // The stream's tick is the newest price while ticks keep coming. When it is older than a few seconds (a thin
         // stock option, a stream that stopped) and the broker answered with a price now, that answer is newer.
-        let rest_now = finite(first_number(&rest_data, &["live_price", "ltp", "last_price"]));
+        let rest_now = finite(first_number(rest_data, &["live_price", "ltp", "last_price"]));
         let c = cached.as_deref().filter(|t| !rest_now || tick_age_seconds(&t.ts, &self.now()) <= TICK_FRESH_SECONDS);
         let mut ltp = c.and_then(|t| t.ltp);
         // only yesterday's close is known: a price, but not today's
         let mut only_close = false;
         if ltp.is_none() {
-            ltp = finite_or_none(first_number(&rest_data, &["live_price", "ltp", "last_price"]));
+            ltp = finite_or_none(first_number(rest_data, &["live_price", "ltp", "last_price"]));
             if ltp.is_none() {
-                ltp = finite_or_none(first_number(&rest_data, &["close"]));
+                ltp = finite_or_none(first_number(rest_data, &["close"]));
                 only_close = ltp.is_some();
             }
         }
-        let mut prev_close = first_number(&rest_data, &["prev_close", "previous_close", "previous_close_price"]);
+        let mut prev_close = first_number(rest_data, &["prev_close", "previous_close", "previous_close_price"]);
         if !finite(prev_close) {
             if let Some(p) = c.and_then(|t| t.prev_close) {
                 prev_close = p;
@@ -2252,7 +2282,7 @@ impl IndstocksFeed {
             }
         }
         let num = finite_or_none;
-        let fnr = |keys: &[&str]| num(first_number(&rest_data, keys));
+        let fnr = |keys: &[&str]| num(first_number(rest_data, keys));
         let mut out = inst.to_json();
         let ts = match c {
             Some(t) if !t.ts.is_empty() => t.ts.clone(),
@@ -2276,7 +2306,7 @@ impl IndstocksFeed {
         for (k, v) in fields {
             out.insert(k.into(), v);
         }
-        Ok(Value::Object(out))
+        Value::Object(out)
     }
 
     // ---- full option chain snapshot ------------------------------------------------------
@@ -2836,6 +2866,9 @@ impl BrokerFeed for IndstocksFeed {
     }
     fn fetch_quote(&self, instrument: &InstrumentRef) -> FeedResult<Value> {
         self.quote(instrument)
+    }
+    fn fetch_quotes(&self, instruments: &[InstrumentRef]) -> FeedResult<Option<Vec<Option<Value>>>> {
+        self.quotes(instruments).map(Some)
     }
     fn fetch_day_bar(&self) -> FeedResult<Option<DayBar>> {
         self.day_bar()
