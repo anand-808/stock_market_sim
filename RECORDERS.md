@@ -80,8 +80,8 @@ missing; everything else is saved.
 - `sudo recorders check` asks every source once from that server and says which answer
 - `sudo recorders flow --backfill 252`, once: a year of option flow from NSE, so the IV rank works from the first day
 - `sudo recorders nifty predictions --backfill 250`, once an index: the models' past year
-- `journalctl -u optiondesk-record-quotes`, `systemctl list-timers 'optiondesk-record-*'`
-- undo: `sudo bash /tmp/install_recorders.sh none`
+- `sudo recorders status`: when each job runs next, and what the last runs said
+- `sudo recorders off` undoes it: no recorder runs any more, the recorded files stay
 
 If NSE turns the server away, the ban list, FII and DII positions and GIFT Nifty stay empty, and flow comes from the
 broker alone (Sensex too), with the IV rank building up over 20 trading days.

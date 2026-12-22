@@ -4,6 +4,8 @@
 #   sudo bash install_recorders.sh quotes flow cues calendar predictions   # these jobs here, any other one off
 #   sudo bash install_recorders.sh none                                    # all off (the recorded files stay)
 #
+# Afterwards on the server: sudo recorders check | status | off
+#
 # The recorders run from a binary of their own, optionselling-recorder next to the desk's: the desk and the engines
 # are neither replaced nor restarted. New binary: /tmp/optionselling-recorder.gz (left out: the one there stays).
 #
@@ -127,14 +129,19 @@ if [ "$JOBS" = none ]; then say "all recorders off"; exit 0; fi
 {
   echo '#!/usr/bin/env bash'
   echo '# sudo recorders check: asks every source once from this server and says which answer (saves nothing)'
+  echo '# sudo recorders status: when each job runs next, and what the last runs said'
+  echo '# sudo recorders off: undo, no recorder runs any more (the recorded files stay)'
   echo '# sudo recorders JOB [options]: runs a job now; for predictions name the index first: sudo recorders nifty predictions'
   printf 'cd %q || exit 1\n' "$WD"
-  printf 'run=(sudo -u %q env' "$RUN_AS"
+  printf 'run=(sudo -H -u %q env' "$RUN_AS"
   printf ' %q' "${ENVS[@]}" "$BIN"
   printf ')\ncase "${1:-check}" in\n'
+  echo "  status) systemctl list-timers 'optiondesk-record-*' --no-pager; journalctl -u 'optiondesk-record-*' --since '-3 days' -o short --no-pager | grep -E ' (quotes|flow|cues|calendar|predictions [a-z0-9]+): ' | tail -n 40 ;;"
+  printf '  off) exec bash %q none ;;\n' "$TOOL-install"
   for e in $INDEX_DBS; do printf '  %s) shift; exec "${run[@]}" --underlying %s record "$1" --db %q "${@:2}" ;;\n' "${e%%:*}" "${e%%:*}" "${e#*:}"; done
   printf '  *) exec "${run[@]}" record "${1:-check}" --db %q "${@:2}" ;;\nesac\n' "$DB"
 } >"$TOOL"
 chmod 755 "$TOOL"
+if [ "$0" != "$TOOL-install" ]; then install -m 755 "$0" "$TOOL-install"; fi
 say "next: sudo recorders check   (which sources answer from this server)"
 say "RECORDERS DONE"
