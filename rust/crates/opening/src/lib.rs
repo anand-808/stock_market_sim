@@ -10,4 +10,5 @@ pub mod chart_live;
 pub mod opening;
 pub mod opening_auto;
 pub mod option_estimator;
+pub mod stock_forecaster;
 pub mod util;
