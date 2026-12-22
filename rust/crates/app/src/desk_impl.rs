@@ -87,6 +87,9 @@ impl Desk for DeskState {
     fn stock_chain(&self, query: &Query) -> DeskResult {
         self.stock_chain_impl(query)
     }
+    fn recorder(&self, what: &str, query: &Query) -> DeskResult {
+        self.recorder_impl(what, query)
+    }
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
     }

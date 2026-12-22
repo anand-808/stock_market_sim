@@ -34,6 +34,7 @@ dependencies = [
  "parking_lot",
  "quant",
  "rank",
+ "recorder",
  "rusqlite",
  "serde",
  "serde_json",
@@ -728,6 +729,27 @@ dependencies = [
  "sim",
  "store",
  "strat",
+]
+
+[[package]]
+name = "recorder"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dcore",
+ "decide",
+ "feeds",
+ "flate2",
+ "libc",
+ "log",
+ "misc",
+ "opening",
+ "quant",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "store",
+ "ureq",
 ]
 
 [[package]]
