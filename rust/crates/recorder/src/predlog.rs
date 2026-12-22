@@ -426,6 +426,9 @@ pub fn target_text(target: &str) -> &'static str {
         "down_chance" => "chance that the move ends at the level or below",
         "touch_up_chance" => "chance that the price reaches the level above on the way",
         "touch_down_chance" => "chance that the price reaches the level below on the way",
+        "close_up_chance" => "chance that a close in the days ahead is at the level or above",
+        "close_down_chance" => "chance that a close in the days ahead is at the level or below",
+        "pick_r" => "a picked stock; followed by the standard trade's result in R, on the stock's price",
         _ => "",
     }
 }

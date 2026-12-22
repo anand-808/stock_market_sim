@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use chrono::{Duration, NaiveDate};
-use dcore::clock::{date_iso, dt_iso, localize, market_zone, session_bounds, tau_years, weekday, Dt};
+use dcore::clock::{date_iso, dt_iso, localize, session_bounds, tau_years, weekday, Dt};
 use dcore::model::Kind;
 use feeds::stock_chain::{self as sc, FnoStock, SimChainArgs};
 use quant::stock_picker::{self as sp, DailyBar, OpenPick, OptQuote, PickerSettings, StockChain};
@@ -25,14 +25,18 @@ use server::DeskError;
 
 use crate::state::DeskState;
 
-/// Codes per history call.
-pub const CODES_PER_CALL: usize = 25;
+/// Codes per history call: the most INDstocks takes.
+pub const CODES_PER_CALL: usize = recorder::stocks::CODES_PER_CALL;
 /// Calendar days of daily candles asked for (about 85 sessions: 60 are needed).
 pub const HISTORY_DAYS: i64 = 125;
 /// Strikes each side of the money in a pick's chain.
 pub const PICK_CHAIN_EACH_SIDE: i64 = 12;
 /// Simulator trades opened by the picker carry this title prefix ("Picker · SYMBOL · Sector · trade").
 pub const TITLE_PREFIX: &str = "Picker · ";
+/// The same for the learned ranking's picks: a book of its own beside the rule's, so that neither takes the other's room.
+pub const LEARNED_PREFIX: &str = "Learned picker · ";
+/// Marks the learned ranking's picks among the cached ones.
+const LEARNED_KEY: &str = "learned:";
 pub const SETTINGS_FILE: &str = "stock_picker.json";
 
 /// Candles by symbol, the stocks with none, and whether they came from the cache.
@@ -56,26 +60,11 @@ pub fn load_settings(dir: &std::path::Path) -> PickerSettings {
     std::fs::read_to_string(settings_path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// Daily candles from an INDstocks `/market/historical/1day` answer: {code: [DailyBar]}, oldest first.
+/// Daily candles from an INDstocks answer (`recorder::stocks::parse_candles`), traded days only.
 pub fn parse_daily_candles(body: &Value, codes: &[String], cfg: &dcore::Settings) -> BTreeMap<String, Vec<DailyBar>> {
-    let tz = market_zone(cfg);
-    let mut out = BTreeMap::new();
-    for code in codes {
-        let Some(Value::Array(candles)) = body.get("data").and_then(|d| d.get(code)).and_then(|c| c.get("candles")) else { continue };
-        let f = |c: &Value, k: &[&str]| k.iter().find_map(|k| c.get(*k).and_then(Value::as_f64)).unwrap_or(f64::NAN);
-        let mut bars: Vec<DailyBar> = candles
-            .iter()
-            .filter_map(|c| {
-                let ts = c.get("ts").and_then(Value::as_f64)?;
-                let secs = if ts > 1e11 { (ts / 1000.0) as i64 } else { ts as i64 };
-                let day = chrono::DateTime::from_timestamp(secs, 0)?.with_timezone(&tz).date_naive();
-                let b = DailyBar { day, open: f(c, &["o", "open"]), high: f(c, &["h", "high"]), low: f(c, &["l", "low"]), close: f(c, &["c", "close"]), volume: f(c, &["v", "volume"]) };
-                [b.open, b.high, b.low, b.close, b.volume].iter().all(|x| x.is_finite()).then_some(b).filter(|b| b.close > 0.0)
-            })
-            .collect();
-        bars.sort_by_key(|b| b.day);
-        bars.dedup_by_key(|b| b.day);
-        out.insert(code.clone(), bars);
+    let mut out = recorder::stocks::parse_candles(body, codes, cfg);
+    for bars in out.values_mut() {
+        bars.retain(|b| b.volume.is_finite());
     }
     out
 }
@@ -112,14 +101,15 @@ pub fn chain_from_view(view: &Value, now: &Dt, cfg: &dcore::Settings, simulated:
 }
 
 /// The stock options book's open trades, from the simulator's trades on other instruments the picker opened.
-pub fn open_picks(outrights: &Value) -> Vec<OpenPick> {
+/// `prefix`: TITLE_PREFIX for the rule's book, LEARNED_PREFIX for the learned ranking's.
+pub fn open_picks(outrights: &Value, prefix: &str) -> Vec<OpenPick> {
     let mut by: BTreeMap<String, OpenPick> = BTreeMap::new();
     for p in outrights.get("positions").and_then(Value::as_array).into_iter().flatten() {
         if p.get("status").and_then(Value::as_str) != Some("open") {
             continue;
         }
         let title = p.get("title").and_then(Value::as_str).unwrap_or("");
-        let Some(rest) = title.strip_prefix(TITLE_PREFIX) else { continue };
+        let Some(rest) = title.strip_prefix(prefix) else { continue };
         let parts: Vec<&str> = rest.split(" · ").collect();
         let symbol = parts.first().copied().unwrap_or("").to_string();
         if symbol.is_empty() {
@@ -133,6 +123,15 @@ pub fn open_picks(outrights: &Value) -> Vec<OpenPick> {
         e.outlay += sign * qty * entry;
     }
     by.into_values().collect()
+}
+
+/// A stock one of the rankings picked, and which way.
+struct Want<'a> {
+    stock: &'a FnoStock,
+    direction: i32,
+    close: f64,
+    atr: f64,
+    confidence: f64,
 }
 
 impl DeskState {
@@ -225,6 +224,84 @@ impl DeskState {
         (chain_from_view(&view, now, &self.cfg, true), "simulated")
     }
 
+    /// Adds to `p` what a pick needs whichever ranking chose it: levels, an option trade, its size, room in the book.
+    #[allow(clippy::too_many_arguments)]
+    fn pick_view(&self, mut p: Map<String, Value>, w: &Want, feed: &Arc<dyn crate::feed::DeskFeed>, open: &[OpenPick], today: NaiveDate, now: &Dt, s: &PickerSettings) -> Value {
+        let d = w.direction as f64;
+        let sector = sp::sector_of(&w.stock.symbol);
+        p.insert("symbol".into(), json!(w.stock.symbol));
+        p.insert("sector".into(), json!(sector));
+        p.insert("direction".into(), json!(if w.direction > 0 { "up" } else { "down" }));
+        p.insert("confidence".into(), num(w.confidence));
+        p.insert("close".into(), num(w.close));
+        p.insert("atr".into(), num(w.atr));
+        p.insert("stock_stop".into(), num(w.close - d * s.stop_atr * w.atr));
+        p.insert("stock_target".into(), num(w.close + d * s.target_atr * w.atr));
+        p.insert("lot_size".into(), json!(w.stock.lot_size));
+        let expiries: Vec<NaiveDate> = w.stock.expiries.iter().copied().collect();
+        let Some(expiry) = sp::choose_expiry(&expiries, today, s) else {
+            p.insert("choice".into(), json!({"trade": "none", "reason": "no expiry far enough out to close before expiry week"}));
+            p.insert("can_trade".into(), json!(false));
+            return Value::Object(p);
+        };
+        p.insert("expiry".into(), json!(date_iso(expiry)));
+        let (chain, chain_from) = self.pick_chain(Some(feed), w.stock, expiry, w.close, w.atr, now);
+        p.insert("chain".into(), json!(chain_from));
+        let choice = match &chain {
+            Some(ch) => sp::choose_option(ch, w.direction, w.atr, w.confidence, self.cfg.carry_rate, s),
+            None => sp::choose_option(&StockChain::default(), 0, w.atr, 0.0, self.cfg.carry_rate, s),
+        };
+        let size = sp::size(&choice, s);
+        let mut reasons = if choice.trade == "none" { vec![] } else { sp::book_blocks(open, &w.stock.symbol, sector, size.outlay, s) };
+        if choice.trade != "none" && size.lots == 0 {
+            reasons.push(format!("one lot risks {:.2}% of the bucket, above the {:.2}% per trade", size.needs_pct.unwrap_or(0.0), s.risk_pct));
+        }
+        p.insert("can_trade".into(), json!(choice.trade != "none" && reasons.is_empty()));
+        p.insert("blocked".into(), json!(reasons));
+        p.insert("size".into(), serde_json::to_value(&size).unwrap_or(Value::Null));
+        p.insert("choice".into(), serde_json::to_value(&choice).unwrap_or(Value::Null));
+        Value::Object(p)
+    }
+
+    /// The learned ranking's picks of the last evening, from the prediction log (`recorder::stocks`, on whichever
+    /// server it runs), each with an option trade as the rule's picks get, and how both rankings have done so far.
+    #[allow(clippy::too_many_arguments)]
+    fn learned_picks(&self, stocks: &BTreeMap<&str, &FnoStock>, bars: &BTreeMap<String, Vec<DailyBar>>, feed: &Arc<dyn crate::feed::DeskFeed>, outrights: &Value, today: NaiveDate, now: &Dt, s: &PickerSettings) -> Value {
+        let v = self.recorder_impl("picker", &Default::default()).unwrap_or_else(|e| recorder::views::not_ready(&e.to_string()));
+        if v["ready"] != true {
+            return json!({"ready": false, "why": v["why"], "picks": []});
+        }
+        let day = v["day"].as_str().unwrap_or("");
+        if NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok_and(|d| (today - d).num_days() > 5) {
+            return json!({"ready": false, "why": format!("the evening job of the stock models last ran on {day}"), "picks": [], "so_far": v["so_far"]});
+        }
+        // it gives no chance of its own: the option chooser gets the average one of the rule's picks that evening,
+        // so that both rankings' picks meet the same bar
+        let said: Vec<f64> = v["rule"].as_array().into_iter().flatten().filter_map(|x| x["confidence"].as_f64()).collect();
+        let confidence = if said.is_empty() { 0.5 } else { said.iter().sum::<f64>() / said.len() as f64 };
+        let open = open_picks(outrights, LEARNED_PREFIX);
+        let mut picks = vec![];
+        for x in v["learned"].as_array().into_iter().flatten() {
+            let sym = x["symbol"].as_str().unwrap_or("");
+            let (Some(stock), Some(direction)) = (stocks.get(sym), x["side"].as_i64()) else { continue };
+            let logged = (x["close"].as_f64().unwrap_or(f64::NAN), x["atr"].as_f64().unwrap_or(f64::NAN));
+            let (close, atr) = bars.get(sym).and_then(|b| sp::measures(b)).map_or(logged, |m| (m.close, m.atr));
+            if !(close > 0.0 && atr > 0.0) {
+                continue;
+            }
+            let mut p = Map::new();
+            p.insert("rank".into(), x["rank"].clone());
+            p.insert("score".into(), x["score"].clone());
+            p.insert("day".into(), v["day"].clone());
+            p.insert("why".into(), json!(format!("number {} of the learned ranking on {}", x["rank"], v["day"].as_str().unwrap_or(""))));
+            let w = Want { stock, direction: direction as i32, close, atr, confidence };
+            picks.push(self.pick_view(p, &w, feed, &open, today, now, s));
+        }
+        let used: f64 = open.iter().map(|o| o.outlay).sum();
+        json!({"ready": true, "day": v["day"], "version": "v1 (learned)", "picks": picks, "so_far": v["so_far"], "how": v["how"],
+               "book": {"open": open, "used": num(used), "bucket": s.bucket, "max_open": s.max_open}})
+    }
+
     /// GET /data/stock_picks?refresh=1: the scan, an option trade per pick, its size and room in the book.
     pub fn stock_picks_impl(&self, refresh: bool) -> Result<Value, DeskError> {
         let s = self.stock_picker_settings();
@@ -249,57 +326,29 @@ impl DeskState {
         let today = localize(now, &self.cfg).date_naive();
         let res = sp::scan(&bars, &s, &[], &[]);
         let by_symbol: BTreeMap<&str, &FnoStock> = stocks.iter().map(|x| (x.symbol.as_str(), x)).collect();
-        let open = open_picks(&self.inner.lock().simlab.outrights_view());
+        let outrights = self.inner.lock().simlab.outrights_view();
+        let open = open_picks(&outrights, TITLE_PREFIX);
         let mut picks = vec![];
         let mut stored = BTreeMap::new();
         for (rank, row) in res.picks.iter().enumerate() {
             let m = &row.measures;
             let sig = row.signal.clone().expect("picks carry a signal");
-            let sector = sp::sector_of(&row.symbol);
+            let Some(stock) = by_symbol.get(row.symbol.as_str()) else { continue };
             let mut p = Map::new();
             p.insert("rank".into(), json!(rank + 1));
-            p.insert("symbol".into(), json!(row.symbol));
-            p.insert("sector".into(), json!(sector));
-            p.insert("direction".into(), json!(if sig.direction > 0 { "up" } else { "down" }));
             p.insert("score".into(), num(sig.score));
             p.insert("expected_move_atr".into(), num(sig.expected_move_atr));
-            p.insert("confidence".into(), num(sig.confidence));
             p.insert("why".into(), json!(sp::why(m, &sig)));
             p.insert("moving".into(), json!(row.moving));
-            p.insert("close".into(), num(m.close));
-            p.insert("atr".into(), num(m.atr));
             p.insert("day".into(), json!(date_iso(m.day)));
-            p.insert("stock_stop".into(), num(m.close - sig.direction as f64 * s.stop_atr * m.atr));
-            p.insert("stock_target".into(), num(m.close + sig.direction as f64 * s.target_atr * m.atr));
-            let Some(stock) = by_symbol.get(row.symbol.as_str()) else { continue };
-            p.insert("lot_size".into(), json!(stock.lot_size));
-            let expiries: Vec<NaiveDate> = stock.expiries.iter().copied().collect();
-            let Some(expiry) = sp::choose_expiry(&expiries, today, &s) else {
-                p.insert("choice".into(), json!({"trade": "none", "reason": "no expiry far enough out to close before expiry week"}));
-                p.insert("can_trade".into(), json!(false));
-                picks.push(Value::Object(p));
-                continue;
-            };
-            p.insert("expiry".into(), json!(date_iso(expiry)));
-            let (chain, chain_from) = self.pick_chain(Some(&feed), stock, expiry, m.close, m.atr, &now);
-            p.insert("chain".into(), json!(chain_from));
-            let choice = match &chain {
-                Some(ch) => sp::choose_option(ch, sig.direction, m.atr, sig.confidence, self.cfg.carry_rate, &s),
-                None => sp::choose_option(&StockChain::default(), 0, m.atr, 0.0, self.cfg.carry_rate, &s),
-            };
-            let size = sp::size(&choice, &s);
-            let blocks = if choice.trade == "none" { vec![] } else { sp::book_blocks(&open, &row.symbol, sector, size.outlay, &s) };
-            let mut reasons: Vec<String> = blocks.clone();
-            if choice.trade != "none" && size.lots == 0 {
-                reasons.push(format!("one lot risks {:.2}% of the bucket, above the {:.2}% per trade", size.needs_pct.unwrap_or(0.0), s.risk_pct));
-            }
-            p.insert("can_trade".into(), json!(choice.trade != "none" && reasons.is_empty()));
-            p.insert("blocked".into(), json!(reasons));
-            p.insert("size".into(), serde_json::to_value(&size).unwrap_or(Value::Null));
-            p.insert("choice".into(), serde_json::to_value(&choice).unwrap_or(Value::Null));
-            let v = Value::Object(p);
+            let w = Want { stock, direction: sig.direction, close: m.close, atr: m.atr, confidence: sig.confidence };
+            let v = self.pick_view(p, &w, &feed, &open, today, &now, &s);
             stored.insert(row.symbol.clone(), v.clone());
             picks.push(v);
+        }
+        let learned = self.learned_picks(&by_symbol, &bars, &feed, &outrights, today, &now, &s);
+        for v in learned["picks"].as_array().into_iter().flatten() {
+            stored.insert(format!("{LEARNED_KEY}{}", v["symbol"].as_str().unwrap_or("")), v.clone());
         }
         if let Some(c) = self.stock_picks_cache.lock().as_mut() {
             c.picks = stored;
@@ -318,13 +367,14 @@ impl DeskState {
             "filtered": res.filtered,
             "moving": res.moving,
             "picks": picks,
+            "learned": learned,
             "book": {"open": open, "used": num(used), "bucket": s.bucket, "max_open": s.max_open},
             "settings": settings,
             "not_checked": not_checked,
         }))
     }
 
-    /// POST /data/stock_picks: {"action": "trade", "symbol"} opens the pick's option trade in the simulator (after
+    /// POST /data/stock_picks: {"action": "trade", "symbol", "ranking": "rule" or "learned"} opens the pick's option trade in the simulator (after
     /// the book is checked again); {"action": "settings", ...} saves the picker's settings.
     pub fn stock_picks_action_impl(&self, body: &Value) -> Result<Value, DeskError> {
         let action = body.get("action").and_then(Value::as_str).unwrap_or("");
@@ -370,7 +420,12 @@ impl DeskState {
 
     fn trade_pick(&self, body: &Value) -> Result<Value, DeskError> {
         let symbol = body.get("symbol").and_then(Value::as_str).unwrap_or("").trim().to_uppercase();
-        let pick = self.stock_picks_cache.lock().as_ref().and_then(|c| c.picks.get(&symbol).cloned());
+        let (prefix, key) = match body.get("ranking").and_then(Value::as_str).unwrap_or("rule") {
+            "rule" => (TITLE_PREFIX, symbol.clone()),
+            "learned" => (LEARNED_PREFIX, format!("{LEARNED_KEY}{symbol}")),
+            other => return Err(DeskError::bad(format!("ranking {other:?} is not rule or learned"))),
+        };
+        let pick = self.stock_picks_cache.lock().as_ref().and_then(|c| c.picks.get(&key).cloned());
         let Some(pick) = pick else {
             return Err(DeskError::bad(format!("{symbol} is not in the latest picks; scan again first")));
         };
@@ -383,14 +438,14 @@ impl DeskState {
         }
         let sector = pick["sector"].as_str().unwrap_or(sp::UNKNOWN_SECTOR).to_string();
         // the book again: a trade may have opened since the scan
-        let open = open_picks(&self.inner.lock().simlab.outrights_view());
+        let open = open_picks(&self.inner.lock().simlab.outrights_view(), prefix);
         let blocks = sp::book_blocks(&open, &symbol, &sector, pick["size"]["outlay"].as_f64().unwrap_or(0.0), &s);
         if !blocks.is_empty() {
             return Err(DeskError::bad(format!("No room in the stock options book: {}.", blocks.join("; "))));
         }
         let lot = pick["lot_size"].as_f64().unwrap_or(1.0).max(1.0);
         let qty = lots as f64 * lot;
-        let title = format!("{TITLE_PREFIX}{symbol} · {sector} · {}", trade.replace('_', " "));
+        let title = format!("{prefix}{symbol} · {sector} · {}", trade.replace('_', " "));
         let legs = choice["legs"].as_array().cloned().unwrap_or_default();
         let single = legs.len() == 1;
         let mut opened: Vec<String> = vec![];
@@ -400,7 +455,7 @@ impl DeskState {
             let mut req = json!({
                 "action": "outright_execute", "title": title, "instrument": leg["instrument"], "side": leg["side"],
                 "qty": qty, "price": leg["price"],
-                "advice": {"via": "picker", "why": pick["why"], "side": pick["direction"]},
+                "advice": {"via": if prefix == LEARNED_PREFIX { "learned picker" } else { "picker" }, "why": pick["why"], "side": pick["direction"]},
             });
             // a single bought option carries the option's prices at the stock's stop and target
             if single {

@@ -12,6 +12,7 @@ only shows what they saved.
 | `cues` | 08:00, 08:30, 08:45, 09:00, 09:07, 15:31, 15:35 | GIFT Nifty, S&P 500, Nasdaq 100, Dow, US VIX, S&P future, Brent, WTI, USD/INR, Nikkei, Hang Seng | NSE 2, Yahoo 10 |
 | `calendar` | 08:10, 20:00 | NSE's F&O ban list; results dates from BSE, NSE's event calendar and NSE's daily archive | NSE 4, BSE 1 |
 | `predictions` | 16:10 | Every model's predictions, and the scores of the earlier ones | none |
+| `stocks` | 16:25, 18:40 if that failed | The stock models' forecast of every F&O stock, the top 10 of the picker's rule and of the learned ranking, and the scores of the earlier ones | INDstocks candles: about 90 (5 stocks and a year a call) |
 
 The code is `rust/crates/recorder`; each job is `optionselling-rs [--underlying INDEX] record JOB --db DATABASE`. A job is
 a process of its own that ends when it is done, so a fault in it cannot stop the desk and it holds no memory between
@@ -42,6 +43,8 @@ is about, `replay` when a model was run on past days.
 | fall | volatility and VIX after a fall | the next day | no change |
 | opening | each option's first price | its first trade | yesterday's close |
 | chart | next close, open, high, low, 5-day extremes, chances of the standard trade's stop and target; "take" or "skip" on trades | the next 5 days; the trade's result | the usual outcome in that day's volatility |
+| stock_forecaster | each F&O stock: chances of a close 3 normal days up or down within 5 sessions, the best and worst close | the next 5 closes | how often it happens |
+| picker_rule, picker_learned | the top 10 stocks of each ranking | the standard trade on the stock, in R (not on its option) | each other |
 | intraday, btst, btst_v2, multiday | the expected R of **every signal**, taken or not, and of each trade | the signal followed to its stop, target, trail or time on the index's minutes and the 5-minute chain; the trade's result | 0 R |
 
 The signals come from a table the live simulator fills after the books have decided (`live_candidates`), kept 45 days.
@@ -58,6 +61,7 @@ number of `sessions` are scored by themselves, for an index or any F&O stock; th
 - `/data/recorder/flow?symbol=&days=30`: the last day of every underlying with its IV rank, or one underlying's days
 - `/data/recorder/participants?days=20`, `/data/recorder/cues`
 - `/data/recorder/calendar?days=14`: also gives `banned` and `results_soon`, the two lists the stock options picker takes
+- `/data/recorder/picker`: last evening's picks of the rule and of the learned ranking, and how each has done so far
 - `/data/recorder/predictions?model=&instrument=&target=&source=&from=&to=`: how good each model is: error, bias,
   against the simple rule, share inside the range, the last 20 days against the days before
 - `/data/recorder/prediction_rows?...&status=open&limit=200`: the predictions themselves

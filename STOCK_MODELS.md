@@ -97,15 +97,18 @@ their falls are larger than the simulator's would be.
 
 All live models together, measured with the Rust version on one core: 220 stocks in 131 ms, once an evening. About 0.9 MB of files, 1 MB
 of memory for the models and 3 MB for the candles while it runs. The forecaster, the picker ranking and the weights can go on either
-server. It needs about 420 sessions of daily candles per stock (the picker card fetches 125 days today), plus Nifty and India VIX closes.
+server. It needs about 420 sessions of daily candles per stock (the evening job reads them; the picker card fetches 125 days for the rule), plus Nifty and India VIX closes.
 With fewer, the 250-day inputs differ from training.
 
-## For the combined release (none of this is wired in)
+## What runs, and what is left for the combined release
 
-1. After the close, load the candles, call `stock_forecaster::forecast`, then `lists` for the two lists and `rank` for the picker.
-2. Write **every** forecast, listed or not, to the prediction log with its five numbers; the outcome is known 5 sessions later.
-3. Run picker version 1 beside version 0 and log both. Version 1 may take over the `rank` order once the recorded results, on real option
-   prices, are better. The option chooser, sizing and limits stay as they are.
+1. `record stocks` (rust/crates/recorder/src/stocks.rs) runs after the close: it reads 645 days of candles, forecasts every F&O stock and
+   writes **every** forecast, listed or not, to the prediction log; each is scored 5 sessions later. The move against the average
+   stock (`ret1`) is not logged, because only the dropped roll-up used it.
+2. The two breakout lists have no page yet: `stock_forecaster::lists` gives them, `/data/recorder/prediction_rows` the logged forecasts.
+3. Picker version 1 runs beside version 0, both logged, each with its own book in the simulator (STOCK_PICKER.md). Version 1 may take over
+   the `rank` order once its recorded results are better. They are on the stock's price; checking them on option prices waits for the
+   option quotes that the `quotes` recorder starts to save. The option chooser, sizing and limits stay as they are.
 4. Refit about once a quarter: the two commands below, then the Rust tests. Old forecasts must keep the version they were made with.
 
 ## Run it

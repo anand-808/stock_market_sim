@@ -17,9 +17,9 @@ use crate::flow::{self, Chain};
 use crate::harvest::{self, Desk};
 use crate::net::{Fetch, Http};
 use crate::quotes::{self, Refused, PACE};
-use crate::{calendar, cues, db, master, predlog, text, Res};
+use crate::{calendar, cues, db, master, predlog, stocks, text, Res};
 
-pub const JOBS: [&str; 7] = ["quotes", "flow", "cues", "calendar", "predictions", "check", "log"];
+pub const JOBS: [&str; 8] = ["quotes", "flow", "cues", "calendar", "predictions", "stocks", "check", "log"];
 
 /// The recorders stop adding to the disk below this: the desk needs the room more.
 pub const MIN_FREE_MB: u64 = 700;
@@ -98,6 +98,7 @@ pub fn run(job: &str, c: &Ctx) -> Res<String> {
         "cues" => cues_job(c, &d),
         "calendar" => calendar_job(c, &mut d),
         "predictions" => predictions_job(c, &d),
+        "stocks" => stocks_job(c, &row, &d),
         "log" => log_job(c),
         _ => Err(format!("no job called {job:?}; there are {}", JOBS.join(", "))),
     };
@@ -519,6 +520,47 @@ fn predictions_job(c: &Ctx, recorder: &Connection) -> Res<End> {
     }
     let said = format!("{} predictions logged, {} scored{}", t.logged, t.scored, if t.lost > 0 { format!(", {} without an outcome", t.lost) } else { String::new() });
     finish(vec![said], bad, "")
+}
+
+/// Runs the stock models on the last finished session, logs what they say and scores what they said before.
+fn stocks_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
+    let (now, h) = (c.now(), c.holidays());
+    let today = now.date_naive();
+    let closed = is_operating_day(today, &h) && now >= session_bounds(today, c.cfg).1;
+    let day = if closed { today } else { previous_operating_day(today, &h) };
+    let mut l = predlog::open(&c.dir())?;
+    if stocks::logged(&l, day) && !c.o.now {
+        return Ok(End::Idle(format!("{day} is logged already")));
+    }
+    if !closed && is_operating_day(today, &h) && now >= session_bounds(today, c.cfg).0 {
+        // the next session has begun: a forecast for it now would not be one
+        return Ok(End::Idle("the session is on; it runs after the close".into()));
+    }
+    let token = c.token()?;
+    let m = master::load(c.f, &token, today, &c.desk_dir(), &c.dir())?;
+    let (names, nifty) = stocks::codes(&m);
+    let mut codes: Vec<String> = vec![nifty.clone(), stocks::VIX.into()];
+    codes.extend(names.values().cloned());
+    row.note(d, &format!("reading {} stocks' candles", names.len()));
+    let (mut got, bad) = stocks::fetch(c.f, &token, &codes, &now, c.cfg, c.sleep)?;
+    for b in got.values_mut() {
+        b.retain(|x| x.day <= day);
+    }
+    let (nifty, vix) = (got.remove(&nifty).unwrap_or_default(), got.remove(stocks::VIX).unwrap_or_default());
+    let bars: std::collections::BTreeMap<String, Vec<_>> = names.iter().filter_map(|(s, code)| Some((s.clone(), got.remove(code)?))).collect();
+    let at = c.at();
+    let tx = l.transaction().map_err(text)?;
+    let (scored, lost) = stocks::score(&tx, &bars, day, &at)?;
+    let models = opening::stock_forecaster::Models::built_in()?;
+    let made = stocks::evening(&bars, &nifty, &vix, day, &models).and_then(|e| Ok((stocks::log(&tx, &e, &models, &at)?, e)));
+    tx.commit().map_err(text)?;
+    let mut said = vec![format!("{scored} earlier predictions scored{}", if lost > 0 { format!(", {lost} without an outcome") } else { String::new() })];
+    let mut missing: Vec<String> = bad.into_iter().take(3).collect();
+    match made {
+        Ok((n, e)) => said.push(format!("{day}: {n} predictions for {} stocks, {} picks by the rule and {} by the learned ranking", e.all.len(), e.rule.len(), e.learned.len())),
+        Err(e) => missing.push(e),
+    }
+    finish(said, missing, "")
 }
 
 /// Adds predictions made outside the desk: one JSON object a line (see `Prediction::from_json`).

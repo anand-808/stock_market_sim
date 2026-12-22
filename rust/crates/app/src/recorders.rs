@@ -95,6 +95,7 @@ impl DeskState {
                 let holidays = self.fresh_store().ok().and_then(|s| s.holidays().ok()).unwrap_or_default();
                 views::dates(&dir, &self.cfg, &holidays, &now, ahead)
             }
+            "picker" => recorder::stocks::view(&dir),
             "predictions" | "prediction_rows" => return self.predictions(what, query),
             _ => return Err(DeskError::bad("no such recorder data")),
         };

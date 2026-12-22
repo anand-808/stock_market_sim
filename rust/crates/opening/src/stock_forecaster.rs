@@ -17,6 +17,9 @@ use serde::Serialize;
 /// results-like day up to 130 sessions back measured against a 250-session volatility).
 pub const SESSIONS: usize = 420;
 pub const MIN_BARS: usize = 121;
+/// "Big" is a close this many normal days away within this many sessions (stock_forecaster.BIG, HORIZON).
+pub const BIG: f64 = 3.0;
+pub const HORIZON: usize = 5;
 pub const MIN_TURNOVER: f64 = 5e7;
 pub const HEADS: [&str; 5] = ["p_up", "p_dn", "up5", "dn5", "ret1"];
 const NAN: f64 = f64::NAN;
@@ -398,6 +401,8 @@ pub struct Models {
     /// the usual share of stocks that break out, up and down: a stock is listed when its chance is above it
     pub base_up: f64,
     pub base_dn: f64,
+    /// the last day they were trained on
+    pub version: String,
 }
 
 macro_rules! model_file {
@@ -417,8 +422,9 @@ impl Models {
         let dn = read(model_file!("forecast_p_dn"))?;
         let base = |m: &LiveModel| m.meta()["base"].as_f64().ok_or("stock model: no base rate");
         let (base_up, base_dn) = (base(&up)?, base(&dn)?);
+        let version = up.meta()["trained_to"].as_str().unwrap_or("").to_string();
         let heads = vec![up, dn, read(model_file!("forecast_up5"))?, read(model_file!("forecast_dn5"))?, read(model_file!("forecast_ret1"))?];
-        Ok(Models { heads, rank: Some(read(model_file!("picker_rank"))?), base_up, base_dn })
+        Ok(Models { heads, rank: Some(read(model_file!("picker_rank"))?), base_up, base_dn, version })
     }
 }
 

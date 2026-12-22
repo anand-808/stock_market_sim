@@ -118,6 +118,7 @@ impl store::history_days::BrokerGet for Candles {
         assert_eq!(path, "/market/historical/1day");
         self.calls.fetch_add(1, Ordering::SeqCst);
         let codes = &params.iter().find(|p| p.0 == "scrip-codes").unwrap().1;
+        assert!(codes.split(',').count() <= 5, "INDstocks refuses more than five codes");
         let mut data = serde_json::Map::new();
         for code in codes.split(',') {
             data.insert(code.to_string(), json!({"candles": candles_for(code)}));
@@ -215,4 +216,69 @@ fn picks_size_book_and_simulator_trades() {
     let dr = pick(&v, "DROP").unwrap();
     assert!(dr["size"]["lots"].as_i64().unwrap() >= 1, "{dr}");
     assert_eq!(dr["can_trade"], true, "{dr}");
+}
+
+/// The evening job's picks of the learned ranking, as `recorder::stocks` logs them.
+fn log_evening(d: &app::state::DeskState, day: &str) {
+    use recorder::predlog::{self, Is, Prediction};
+    let c = predlog::open(&recorder::db::folder(&d.db_path)).unwrap();
+    let mut p = Prediction::new(day, recorder::stocks::FORECASTER, "BREAK", "close_up_chance", Is::Chance, 0.3);
+    p.sessions = Some(5);
+    predlog::log(&c, &p).unwrap();
+    for (model, sym, rank, side, conf) in [("picker_rule", "DROP", 1, -1, 0.95), ("picker_learned", "BREAK", 1, 1, f64::NAN), ("picker_learned", "GONE", 2, 1, f64::NAN)] {
+        let mut p = Prediction::new(day, model, sym, "pick_r", Is::Class, f64::NAN);
+        (p.sessions, p.label, p.confidence) = (Some(5), Some("top 5".into()), conf);
+        p.extra = json!({"rank": rank, "side": side, "score": 0.4, "close": 1000.0, "atr": 12.0});
+        predlog::log(&c, &p).unwrap();
+    }
+}
+
+#[test]
+fn the_learned_ranking_runs_beside_the_rule() {
+    let dir = TmpDir::new("learned-picks");
+    let clock = TestClock::new(at(2026, 12, 21, 18, 0));
+    let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
+    let frame = SyntheticFeed::new(SyntheticOptions { spot: 24000.0, seed: 7, ..Default::default() }).frame(&d.now());
+    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame })));
+    *d.history_feed_override.lock() = Some(Arc::new(Candles { calls: AtomicUsize::new(0) }));
+
+    // before its first evening the rule works as ever, and the page is told why there is nothing beside it
+    let v = get(&d, "/data/stock_picks");
+    assert!(pick(&v, "BREAK").is_some());
+    assert_eq!(v["learned"]["ready"], false);
+    assert!(v["learned"]["why"].as_str().unwrap().contains("not run"), "{}", v["learned"]);
+    let ask = json!({"action": "trade", "symbol": "BREAK", "ranking": "learned"});
+    assert!(refused(&d, "POST", "/data/stock_picks", Some(&ask)).1.contains("not in the latest picks"));
+
+    log_evening(&d, "2026-12-21");
+    let v = get(&d, "/data/stock_picks");
+    let l = &v["learned"];
+    assert_eq!((l["ready"].as_bool(), l["day"].as_str()), (Some(true), Some("2026-12-21")), "{l}");
+    // a stock that left the F&O list is dropped; the other gets the trade the rule's own pick gets
+    assert_eq!(l["picks"].as_array().unwrap().len(), 1);
+    let (a, b) = (pick(l, "BREAK").unwrap(), pick(&v, "BREAK").unwrap());
+    assert_eq!((&a["close"], &a["atr"], &a["expiry"], &a["choice"]["trade"]), (&b["close"], &b["atr"], &b["expiry"], &b["choice"]["trade"]));
+    assert_eq!((a["confidence"].as_f64(), a["can_trade"].as_bool()), (Some(0.95), Some(true)), "{a}");
+
+    // each ranking has a book of its own: a trade on one leaves the other's room alone
+    let r = post(&d, "/data/stock_picks", &ask);
+    assert!(r["title"].as_str().unwrap().starts_with("Learned picker · BREAK · "), "{r}");
+    assert_eq!(r["outrights"]["positions"][0]["advice"]["via"], "learned picker");
+    let v = get(&d, "/data/stock_picks");
+    assert_eq!(v["learned"]["book"]["open"][0]["symbol"], "BREAK");
+    assert_eq!(v["book"]["open"].as_array().unwrap().len(), 0);
+    assert_eq!(pick(&v["learned"], "BREAK").unwrap()["can_trade"], false);
+    assert_eq!(pick(&v, "BREAK").unwrap()["can_trade"], true);
+    assert!(refused(&d, "POST", "/data/stock_picks", Some(&ask)).1.contains("No room"));
+    post(&d, "/data/stock_picks", &json!({"action": "trade", "symbol": "BREAK"}));
+    assert!(refused(&d, "POST", "/data/stock_picks", Some(&json!({"action": "trade", "symbol": "BREAK", "ranking": "best"}))).1.contains("not rule or learned"));
+
+    // picks of a week ago are not offered as tonight's
+    let old = TmpDir::new("learned-old");
+    let d = desk_with(&old, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
+    let frame = SyntheticFeed::new(SyntheticOptions { spot: 24000.0, seed: 7, ..Default::default() }).frame(&d.now());
+    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame })));
+    *d.history_feed_override.lock() = Some(Arc::new(Candles { calls: AtomicUsize::new(0) }));
+    log_evening(&d, "2026-12-11");
+    assert!(get(&d, "/data/stock_picks")["learned"]["why"].as_str().unwrap().contains("last ran on 2026-12-11"));
 }

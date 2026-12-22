@@ -7,7 +7,7 @@ Picks which F&O stocks' options to trade, **in the simulator only**. Nothing her
 On the Market page, the **Stock picks** card (below the stock option chain):
 
 1. **Scan.** Every F&O stock from INDstocks' instrument list, with ~85 sessions of daily candles from
-   `/market/historical/1day` (25 codes per call; kept 5 minutes in market hours, until the next session otherwise;
+   `/market/historical/1day` (5 codes per call, the broker's limit; kept 5 minutes in market hours, until the next session otherwise;
    **Scan now** fetches again).
    * Hard filters: price at least Rs 50, average daily turnover at least Rs 25 crore over 20 sessions.
    * Movement scan: volume at least 1.5x its 20-day average, range at least 1.5 ATR, gap at least 0.75 ATR, move at
@@ -47,6 +47,14 @@ On the laptop, after `tools/fetch_chart_data.py`:
 writes `optionselling/trained/stock_picker/` (picks.json, walkforward.json and .md, and ranker.txt only if version 1
 beats version 0, random picks and volume spikes on the test years). The desk serves version 0 until then;
 serving version 1 needs the ONNX step from the plan.
+
+## The learned ranking beside the rule
+
+The desk keeps serving the rule. Beside it, the evening job `record stocks` (RECORDERS.md) ranks the same stocks with the
+model trained in phase 2 (STOCK_MODELS.md) and logs the top 10 of both, each scored five sessions later. `/data/stock_picks`
+carries the learned ones under `learned`: `picks` with an option trade each, `so_far` for the running comparison, and a
+book of their own. `{"action": "trade", "symbol": ..., "ranking": "learned"}` opens one in the simulator, titled
+`Learned picker · SYMBOL · ...`. No page shows them yet; that comes with the redesign.
 
 ## Not covered yet
 
