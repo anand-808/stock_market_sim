@@ -114,6 +114,14 @@ run([
     const q = await page(PHONE, { picks: "live" }); await go(q, "optiontrades"); await q.until(`document.querySelectorAll(".pk").length===4`, "one list on a phone");
     await click(q, "[data-book=learned]"); ok(/PERSISTENT/.test(await text(q, ".pk")), "the other list"); q.close();
   }],
+  ["option trades: the open trades do not wait for the scan of every stock", async () => {
+    const p = await page(PC, { picks: "live", books: true, picks_ms: 3000 }); await go(p, "optiontrades");
+    await p.until(`document.querySelectorAll("#trd-page .apos").length`, "the open trades before the scan", 2000);
+    const early = await text(p, "#trd-page"); ok(/Reading the option trade for each pick/.test(early) && !/No picks yet|undefined|NaN/.test(early), early.slice(0, 600));
+    ok(!(await p.js(`return document.querySelectorAll("[data-trade]").length`)), "nothing to trade yet");
+    await p.until(`document.querySelectorAll(".pk").length===8 && document.querySelector("[data-trade=PERSISTENT]")`, "both lists after it");
+    ok(!/Reading the option trade/.test(await text(p, "#trd-page")), "the scan is in"); ok(!p.errors.length, p.errors.join()); p.close();
+  }],
   ["models: every model with its health, and one opened", async () => {
     const p = await page(PC); await go(p, "models"); await p.until(`document.querySelectorAll(".mrow").length>=12`, "the models");
     ok((await p.js(`return document.querySelectorAll(".mrow .strip").length`)) >= 9, "strips");
@@ -183,6 +191,14 @@ run([
     ok(["Puts to calls", "Most calls at", "Most puts at", "Foreign funds"].every((x) => f.includes(x)), f);
     ok(/costs about ₹\\d/.test(await text(p, "#chain-note")) || /costs about/.test(await text(p, "#chain-note")), "what a round trip costs");
     ok((await p.js(`return document.querySelectorAll("#index-strip button.idx").length`)) >= 2, "index cards open their desk"); p.close();
+  }],
+  ["today: a failed read of the world markets says so, and keeps the ones it had", async () => {
+    const CUES = "/data/recorder/cues", day = new Date(Date.now() + 330 * 60000); while ([0, 6].includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() - 1);
+    const at = (p, t) => p.js(`deskAreas.clock=()=>Date.parse("${day.toISOString().slice(0, 10)}T${t}:00+05:30")`), again = async (p) => { await go(p, "market"); await go(p, "today"); await sleep(900); };
+    const p = await page(PC); await at(p, "08:40"); await again(p); ok(/World markets/i.test(await text(p, "#open-card")), "the readings");
+    await set({ fail: [CUES] }); await at(p, "08:45"); await again(p); ok(/World markets,/i.test(await text(p, "#open-card")), "one failed read keeps them");
+    await at(p, "08:55"); await again(p); ok(/could not read the world markets/.test(await text(p, "#open-card")) && !/data recorders go live/.test(await text(p, "#open-card")), await text(p, "#open-card"));
+    await set({ fail: [] }); await again(p); ok(/World markets,/i.test(await text(p, "#open-card")), "back again"); p.close();
   }],
   ["the first day, before any recorder has run", async () => {
     const p = await page(PHONE, { routes: NONE }); await p.js(`deskAreas.clock=()=>Date.parse("2026-12-22T08:46:00+05:30")`);

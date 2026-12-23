@@ -149,6 +149,11 @@ fn fetch_again_replaces_the_forecast_until_915_and_score_again_saves_nothing() {
     assert!(get(&state, "/data/opening")["auto"]["no_fetch"].as_str().unwrap().contains("Closed at 9:15"));
     let (status, msg) = refused(&state, "POST", "/data/opening", Some(&fetch));
     assert!(status == 400 && msg.contains("Closed at 9:15"), "{msg}");
+    // in the evening it does not say the market is open
+    clock.set(at(2026, 12, 9, 20, 0));
+    let evening = get(&state, "/data/opening")["auto"]["no_fetch"].as_str().unwrap().to_string();
+    assert!(evening.contains("Closed at 9:15") && !evening.contains("is open"), "{evening}");
+    clock.set(at(2026, 12, 9, 9, 15));
     // pressed in time, answered after the open: not kept either
     assert!(auto.fetch_again(&adapter, &at_s(open(), 9, 14, 58)).unwrap_err().to_string().contains("after 9:15"));
     assert_eq!(get(&state, "/data/opening")["batches"].as_array().unwrap().len(), 2);

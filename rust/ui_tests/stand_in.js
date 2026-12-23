@@ -179,12 +179,13 @@ http.createServer(async (req, res) => {
     if (!b || ["batch", "fetch", "rescore"].includes(b.action)) return send(res, 200, opening(b));
   }
   if (url.pathname === "/data/stock_picks" && state.picks) {
-    if (req.method === "GET") return send(res, 200, picks());
+    if (req.method === "GET") { await new Promise((r) => setTimeout(r, state.picks_ms || 0)); return send(res, 200, picks()); }
     const b = JSON.parse(body.toString());
     state.sent.push(b);
     return send(res, 200, b.action === "trade" ? { title: `${b.ranking === "learned" ? "Learned picker" : "Picker"} · ${b.symbol}`, lots: 1, notes: [] } : { settings: b });
   }
   if (url.pathname === "/data/simlab" && req.method === "GET" && state.books) return patch(req, res, body, (v) => Object.assign(v, { outrights: books() }));
+  if ((state.fail || []).includes(url.pathname)) return send(res, 502, { error: "not now" });
   if (state.routes[url.pathname]) return send(res, 200, state.routes[url.pathname]);
   if (url.pathname.startsWith("/data") || url.pathname.startsWith("/auth")) return forward(req, res, body);
   const file = path.join(root, url.pathname === "/" ? "index.html" : path.normalize(url.pathname));

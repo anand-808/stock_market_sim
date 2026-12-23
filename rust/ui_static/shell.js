@@ -680,12 +680,14 @@
   async function loadToday() {
     if (todayBusy) return;
     todayBusy = true;
-    const stocks = onStocks();
+    const stocks = onStocks(), early = !window.deskAreas;
     try {
       const [models, algo, lab, auto, broker] = await Promise.all([
         stocks ? {} : api("/data/models"), stocks ? api("/data/recorder/stock_algo").catch(() => null) : null, api(stocks ? "/data/simlab?book=stocks" : "/data/simlab").catch(() => ({ positions: [] })),
         api("/data/autorun?since=" + awaySince).catch(() => null), api("/data/broker").catch(() => null),
         window.deskAreas ? window.deskAreas.loadToday().catch(() => null) : null]);
+      // on the first load this can start before areas.js is in: its readings are read now, not at the next refresh
+      if (early && window.deskAreas) await window.deskAreas.loadToday().catch(() => null);
       if (stocks === onStocks()) placeKept(() => drawToday(models, lab, auto, broker, algo));
     } catch (err) {
       byId("td-positions").innerHTML = `<div class="note error">${esc(err.message)}</div>`;

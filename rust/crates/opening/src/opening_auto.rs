@@ -887,6 +887,8 @@ impl OpeningAuto {
         let t = now.naive_local().time();
         if !trading_day {
             Some("Works on trading days, from 9:00 to 9:15.")
+        } else if t >= self.cfg.market_close {
+            Some("Closed at 9:15. It opens again at 9:00 on the next trading day.")
         } else if t >= self.cfg.market_open {
             Some("Closed at 9:15. The market is open, so a new run would not be a forecast.")
         } else if t < fetch_from() {
