@@ -37,7 +37,7 @@ async function run(tests) {
   for (const [name, fn] of tests) {
     if (only && !name.includes(only)) continue;
     const t = Date.now();
-    try { await fn(); console.log(`ok    ${name} (${Date.now() - t} ms)`); } catch (e) { bad += 1; console.log(`FAIL  ${name}: ${e.message}`); }
+    try { await fn(); console.log(`ok    ${name} (${Date.now() - t} ms)`); } catch (e) { bad += 1; console.log(`FAIL  ${name}: ${e.message}${(String(e.stack).match(/\w+\.test\.js:\d+/) || [""]).map((x) => ` (${x})`)[0]}`); }
   }
   console.log(bad ? `${bad} failed` : "all passed");
   app.exit(bad ? 1 : 0);

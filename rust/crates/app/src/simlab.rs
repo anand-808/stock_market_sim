@@ -190,6 +190,9 @@ impl DeskState {
         if action.starts_with("outright_") {
             return self.outright_action(&action, body);
         }
+        if body.get("book").and_then(Value::as_str) == Some("stocks") {
+            return self.stock_action(&action, body);
+        }
         let cfg = settings_with(&self.cfg, body.get("settings")).map_err(bad)?;
         let source_mode = body.get("source_mode").and_then(Value::as_str).map(str::to_string);
         if action == "set_live_mode" {
@@ -450,18 +453,28 @@ impl DeskState {
     }
 
     /// A price now for a search result, and whether it is today's (None with no broker feed or no price).
-    fn outright_quote(&self, instrument: &Value) -> Option<(f64, bool)> {
+    pub(crate) fn outright_quote(&self, instrument: &Value) -> Option<(f64, bool)> {
         quote_price(&self.lookup_quote_impl(instrument).ok()?)
     }
 
     /// Prices the open trades on other instruments and closes those whose stop or target is crossed. Quotes are read
     /// without the desk's lock held. Returns a line for each trade it closed, with its result.
-    pub(crate) fn refresh_outrights(&self, most: usize) -> Vec<(String, f64)> {
-        let (insts, open_before) = {
+    pub(crate) fn refresh_outrights(&self, most: usize) -> Vec<(String, Option<f64>)> {
+        let (mut insts, open_before, waiting_before, gtts, names) = {
             let g = self.inner.lock();
             let open: Vec<String> = g.simlab.outrights.iter().filter(|p| p.status == "open").map(|p| p.trade_id.clone()).collect();
-            (g.simlab.open_outright_instruments(), open)
+            let waiting: Vec<String> = g.simlab.stocks.gtts.iter().filter(|x| x.status == "pending").map(|x| x.gtt_id.clone()).collect();
+            (g.simlab.open_outright_instruments(), open, waiting, g.simlab.stock_gtt_instruments(), g.simlab.stock_underlyings())
         };
+        // beside the trades: what the waiting stock GTTs would open, and the shares behind the stock options
+        let trades = insts.len();
+        for i in gtts {
+            if !insts.contains(&i) {
+                insts.push(i);
+            }
+        }
+        let shares = self.stock_equities(&names);
+        insts.extend(shares.iter().map(|x| x.1.clone()));
         // the broker's own instruments all at once where its feed can; the rest one by one, the oldest prices first
         let real: Vec<Value> = insts.iter().filter(|i| outright_source(i) == "live").cloned().collect();
         let feed = self.inner.lock().live_feed.clone();
@@ -472,22 +485,45 @@ impl DeskState {
                 let sim = insts.iter().filter(|i| outright_source(i) != "live").map(|i| (i, one(i)));
                 real.iter().zip(all).map(|(i, q)| (i, q.as_ref().and_then(quote_price))).chain(sim).collect()
             }
-            None => insts.iter().take(most).map(|i| (i, one(i))).collect(),
+            None => insts[..trades].iter().take(most).chain(insts[trades..].iter().take(most)).map(|i| (i, one(i))).collect(),
         };
+        // the shares first: a trigger on the stock's price is checked with the option's price below. The last close
+        // shows until the stock trades, but starts nothing.
+        let mut spots: Vec<(String, f64, bool)> = vec![];
+        for (i, q) in &priced {
+            for (name, _) in shares.iter().filter(|s| s.1 == **i) {
+                spots.extend(q.map(|q| (name.clone(), q.0, q.1)));
+            }
+        }
         let quotes: Vec<(Vec<String>, f64, &str)> =
             priced.into_iter().filter_map(|(i, q)| q.filter(|q| q.1).map(|q| (sim::simlab::outright_codes(i), q.0, outright_source(i)))).collect();
         let mut g = self.inner.lock();
+        for (name, px, today) in spots {
+            if today || !g.simlab.stocks.spots.contains_key(&name) {
+                g.simlab.set_stock_spot(&name, px);
+            }
+        }
+        for (codes, px, _) in &quotes {
+            if let Some(c) = codes.first() {
+                g.simlab.mark_stock_gtt(c, *px);
+            }
+        }
         for (codes, px, source) in quotes {
             if let Some(c) = codes.first() {
                 g.simlab.mark_outright(c, px, source);
             }
         }
-        g.simlab
+        g.simlab.check_stocks();
+        let opened = g.simlab.stocks.gtts.iter().filter(|x| waiting_before.contains(&x.gtt_id) && x.status != "pending").map(|x| match &x.trade_id {
+            Some(t) => (format!("Stock GTT {} reached its price: {} opened as {t}.", x.gtt_id, x.title), None),
+            None => (format!("Stock GTT {} reached its price but did not trade: {}.", x.gtt_id, x.note.as_deref().unwrap_or("no price")), None),
+        });
+        let closed = g.simlab
             .outrights
             .iter()
             .filter(|p| p.status == "closed" && open_before.contains(&p.trade_id))
-            .map(|p| (format!("SimLab {} ({}) closed at its {}, {:.2}.", p.trade_id, p.title, p.exit_reason, p.exit_price.unwrap_or(p.last)), p.pnl()))
-            .collect()
+            .map(|p| (format!("SimLab {} ({}) closed at its {}, {:.2}.", p.trade_id, p.title, if p.exit_reason == "gtt" { "GTT exit" } else { &p.exit_reason }, p.exit_price.unwrap_or(p.last)), Some(p.pnl())));
+        closed.chain(opened).collect()
     }
 
     /// The trades with whether the market is open, which the page needs to call a price live or the session's last.
@@ -511,7 +547,8 @@ impl DeskState {
         {
             let g = self.inner.lock();
             let live = g.live_feed.is_some();
-            let any = g.simlab.outrights.iter().any(|p| p.status == "open" && (live || p.price_source == "sim"));
+            let any = g.simlab.outrights.iter().any(|p| p.status == "open" && (live || p.price_source == "sim"))
+                || g.simlab.stocks.gtts.iter().any(|x| x.status == "pending" && (live || outright_source(&x.instrument) == "sim"));
             if !any {
                 return;
             }
@@ -532,7 +569,7 @@ impl DeskState {
         let me = self.arc();
         let run = move || {
             for (text, gd) in me.refresh_outrights(OUTRIGHT_CHECK_MOST) {
-                me.inner.lock().note(&now, "simlab", &text, vec![("gd", fnum(gd))]);
+                me.inner.lock().note(&now, "simlab", &text, gd.map(|x| vec![("gd", fnum(x))]).unwrap_or_default());
                 me.notify_text("trades", &text, None, None);
             }
             me.mark_dirty();
@@ -588,6 +625,15 @@ impl DeskState {
                         advice,
                     )
                     .map_err(lab_err)?;
+                // a leg that belongs with a trade just opened (the picker opens a spread leg by leg)
+                if let Some(first) = body.get("basket").and_then(Value::as_str) {
+                    let mut g = self.inner.lock();
+                    if g.simlab.outrights.iter().any(|p| p.trade_id == first) {
+                        if let Some(p) = g.simlab.outrights.iter_mut().find(|p| p.trade_id == id) {
+                            p.basket = first.to_string();
+                        }
+                    }
+                }
                 self.mark_dirty();
                 return Ok(json!({"trade_id": id, "outrights": self.outrights_now()}));
             }
@@ -622,7 +668,7 @@ impl DeskState {
 
 /// Where an outright trade's quote comes from: "sim" for a simulated stock option (priced by Black-Scholes from
 /// its code), "live" for anything the broker quotes.
-fn outright_source(inst: &Value) -> &'static str {
+pub(crate) fn outright_source(inst: &Value) -> &'static str {
     let code = inst.get("ws_code").and_then(Value::as_str).unwrap_or("");
     if crate::stock_chains::is_sim_stock_code(code) {
         "sim"

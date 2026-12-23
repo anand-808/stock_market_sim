@@ -372,6 +372,9 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
                 }
                 return Ok((200, state.groww_status()?));
             }
+            "/data/simlab" if first("book") == Some("stocks") => {
+                return Ok((200, state.simlab_action(&json!({"action": "state", "book": "stocks"}))?));
+            }
             "/data/simlab" => return Ok((200, state.simlab_state(first("source_mode"))?)),
             "/data/autorun" => {
                 let since = match first("since") {
@@ -949,7 +952,7 @@ impl<D: Desk> Exchange<'_, D> {
     /// The engine a /data request goes to, when the page's index is one this desk serves behind it.
     fn hosted_target(&self, path: &str) -> Option<crate::hosted::HostedIndex> {
         let hosted = self.sh.opts.hosted.as_ref()?;
-        if !path.starts_with("/data/") {
+        if !path.starts_with("/data/") || crate::hosted::stays_here(&self.req.path) {
             return None;
         }
         let key = crate::hosted::desk_index(self.req.header("Cookie"))?;

@@ -254,6 +254,8 @@ pub struct DeskState {
     /// the server's own check of trades on other instruments: when it last ran, and whether one runs now
     pub(crate) outright_last_wall: Mutex<f64>,
     pub(crate) outright_checking: AtomicBool,
+    /// the shares behind the option names, from the broker's list of that day
+    pub(crate) stock_equity_list: Mutex<Option<(NaiveDate, std::collections::HashMap<String, serde_json::Value>)>>,
     /// the stock pick books' last finished part of the day: (day, the morning's opening or the afternoon's closing)
     pub(crate) picker_done: Mutex<Option<(NaiveDate, bool)>>,
     pub(crate) picker_busy: AtomicBool,
@@ -405,6 +407,7 @@ impl DeskState {
             closed: AtomicBool::new(false),
             outright_last_wall: Mutex::new(0.0),
             outright_checking: AtomicBool::new(false),
+            stock_equity_list: Mutex::new(None),
             picker_done: Mutex::new(None),
             picker_busy: AtomicBool::new(false),
             picker_dates: Mutex::new(None),

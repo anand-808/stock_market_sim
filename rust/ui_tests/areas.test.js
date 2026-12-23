@@ -100,9 +100,14 @@ run([
     const tiles = await p.js(`return [...document.querySelectorAll(".bk > div")].map((e)=>e.innerText)`);
     ok(/2 open, 1 closed/.test(tiles[0]) && /2 open, 0 closed/.test(tiles[1]), `a spread counts once: ${tiles}`);
     ok((await p.js(`return [...document.querySelectorAll(".pk .tag")].filter((e)=>e.textContent==="In both").length`)) === 2, "a stock on both lists is marked on both");
-    await p.js(`window.confirm=()=>true; document.querySelector('[data-trade=PERSISTENT]').click()`); await sleep(400);
-    const sent = (await state()).sent.pop();
-    ok(sent.action === "trade" && sent.symbol === "PERSISTENT" && sent.ranking === "learned", JSON.stringify(sent));
+    // Trade opens the order gateway with the pick's own legs, and the trade stays in that ranking's book
+    await p.js(`document.querySelector('[data-trade=PERSISTENT]').click()`);
+    await p.until(`!document.getElementById("gw-backdrop").hidden && !document.getElementById("gw-sim").disabled && /Most you can lose/i.test(document.getElementById("gw-risk").innerText)`, "the gateway with a price and its risk");
+    ok(/PERSISTENT/.test(await text(p, "#gw-title")) && (await p.js(`return document.querySelectorAll("#gw-legs .gw-leg").length`)) === 2, await text(p, "#gw-legs"));
+    await click(p, "#gw-sim"); await p.until(`document.getElementById("gw-backdrop").hidden && document.querySelector("#simlab-positions .simlab-pos.fresh")`, "the trade in the Stocks simulator");
+    const sent = (await state()).sent.filter((x) => x.action === "execute").pop();
+    ok(sent.book === "stocks" && sent.title === "Learned picker · PERSISTENT · IT · call debit spread" && sent.advice.via === "learned picker" && sent.legs.map((l) => l.side + l.qty).join() === "buy500,sell500", JSON.stringify(sent));
+    await go(p, "optiontrades"); await p.until(`document.querySelector("[data-every='0']")`, "the lists again");
     await click(p, "[data-every='0']"); await sleep(400);
     ok((await state()).sent.pop().every_pick === 0, "the choice is saved");
     p.close();
@@ -182,5 +187,61 @@ run([
       ok(!/undefined|NaN|null/.test(await text(p, sel)), `${name} shows a hole`);
     }
     ok(!p.errors.length, p.errors.join()); p.close();
+  }],
+  ["no page on the Stocks side has the index dropdown, and F&O gets it back", async () => {
+    for (const size of [PC, PHONE]) {
+      const p = await page(size); await go(p, "market"); ok(await p.js(`return ${visible(".desk-switch")}.length === 1`), "F&O has it");
+      const flip = async (a) => { await p.js(`deskSetArea(${JSON.stringify(a)})`); };
+      await flip("stocks");
+      for (const name of ["breakouts", "optiontrades", "stockalgo", "stockchain", "today", "simulation", "positions", "charts", "models", "news", "orders", "settings"]) {
+        await go(p, name); await sleep(60);
+        ok(await p.js(`return document.getElementById("app").dataset.area === "stocks" && !${visible(".desk-switch")}.length`), `${name}: a dropdown on the Stocks side, ${size.w} wide`);
+      }
+      await flip("fno"); await go(p, "simulation"); ok(await p.js(`return ${visible(".desk-switch")}.length === 1`), "back on F&O"); ok(!p.errors.length, p.errors.join()); p.close();
+    }
+  }],
+  ["the Stocks simulator has the F&O simulator's parts, on stock trades alone", async () => {
+    const c = await fetch(URL + "data/stock_chain?symbol=RELIANCE&mode=sim&spot=2950&iv=30&strikes=3").then((r) => r.json());
+    const post = (b) => fetch(URL + "data/simlab", { method: "POST", headers: { "Content-Type": "application/json", Origin: URL.slice(0, -1) }, body: JSON.stringify(b) }).then((r) => r.json());
+    const both = `const t=(s)=>[...document.querySelectorAll("#simlab-price-mode "+s), ...document.querySelectorAll("#simlab-book-tabs "+s)].filter((e)=>e.getClientRects().length).map((e)=>e.innerText.trim()); return { tabs: t("[role=tab]") }`;
+    for (const size of [PC, PHONE]) {
+      const p = await page(size); await post({ book: "stocks", action: "clear" }); await post({ book: "stocks", action: "set_live_mode", live_mode: true });
+      await p.js(`deskSetArea("fno")`); await go(p, "simulation"); await p.until(`document.querySelector("#simlab-positions").children.length`, "the F&O book");
+      const fno = await p.js(both);
+      await post({ book: "stocks", action: "execute", title: "RELIANCE call spread", legs: [{ instrument: c.rows[3].ce.instrument, side: "buy", qty: 500 }, { instrument: c.rows[5].ce.instrument, side: "sell", qty: 500 }], sl_gd: -5000, target_gd: 6000 });
+      await p.js(`deskSetArea("stocks")`); await p.until(`/RELIANCE call spread/.test(document.getElementById("simlab-positions").innerText)`, "the spread");
+      ok((await text(p, "#page-title")) === "Simulation", "the switch stays on the simulator");
+      const stk = await p.js(both);
+      ok(fno.tabs.length >= 3 && fno.tabs.map((x) => x.replace(/[\d()\s]/g, "")).join() === stk.tabs.map((x) => x.replace(/[\d()\s]/g, "")).join(), `the same tabs: ${fno.tabs} / ${stk.tabs}`);
+      const all = await p.js(`return document.getElementById("simlab-panel").innerText`);
+      ok(!/nifty|sensex/i.test(all), `an index in the Stocks simulator: ${(all.match(/.{0,60}(nifty|sensex).{0,60}/i) || [])[0]}`);
+      ok(!/undefined|NaN|null/.test(all), "a hole");
+      ok(await p.js(`return document.documentElement.scrollWidth`) <= size.w, "no wider than the screen");
+      const out = await p.js(`const c=document.querySelector(".sl-baskets"), r=c.getBoundingClientRect().right; return [...c.querySelectorAll(".card-head button")].filter((e)=>e.getClientRects().length && e.getBoundingClientRect().right > r).map((e)=>e.innerText)`);
+      ok(!out.length, `buttons past the card's edge: ${out}`);
+      // what-if, then live again
+      await p.js(`document.querySelector('#simlab-price-mode [data-price=whatif]').click()`); await p.until(`document.getElementById("stk-move").getClientRects().length`, "the what-if boxes");
+      const pnl = () => p.js(`return document.querySelector('#simlab-positions [data-f="pnl"]').innerText`), was = await pnl();
+      await p.js(`const e=document.getElementById("stk-move"); e.value="5"; e.dispatchEvent(new Event("input",{bubbles:true})); e.dispatchEvent(new Event("change",{bubbles:true}))`);
+      await p.until(`document.querySelector('#simlab-positions [data-f="pnl"]').innerText !== ${JSON.stringify(was)}`, "the P and L to move"); ok(/^\+/.test(await pnl()), await pnl());
+      ok(!p.errors.length, p.errors.join()); p.close();
+      await post({ book: "stocks", action: "set_live_mode", live_mode: true });
+    }
+  }],
+  ["a waiting stock order is made from the stock's own strikes", async () => {
+    const chain = await fetch(URL + "data/stock_chain?symbol=RELIANCE&mode=sim&spot=2950&iv=30&strikes=25").then((r) => r.json());
+    const p = await page(PC, { routes: { "/data/stock_chain": chain } }); await p.js(`deskSetArea("stocks")`); await go(p, "simulation");
+    const fill = (id, v) => p.js(`const e=document.getElementById(${JSON.stringify(id)}); e.value=${JSON.stringify(v)}; e.dispatchEvent(new Event("change",{bubbles:true}))`);
+    await p.js(`const c=document.getElementById("simlab-gtt-card"); if (!document.getElementById("sg-builder").getClientRects().length) c.querySelector(".fold-head").click()`); await sleep(100);
+    ok(await p.js(`return document.getElementById("sg-builder").getClientRects().length && !document.getElementById("gtt-builder").getClientRects().length`), "the stock builder in place of the index one");
+    await click(p, "#sg-place"); ok(/Type a stock/.test(await text(p, "#sg-note")), await text(p, "#sg-note"));
+    await fill("sg-symbol", "reliance"); await p.until(`document.getElementById("sg-strike").options.length > 20`, "its strikes");
+    ok((await p.js(`return document.getElementById("sg-strike").value`)) === "2960" || Math.abs(Number(await p.js(`return document.getElementById("sg-strike").value`)) - 2950) <= 20, "the strike nearest the price");
+    await click(p, "#sg-place"); ok(/Type the price/.test(await text(p, "#sg-note")), await text(p, "#sg-note"));
+    await fill("sg-side", "sell"); await fill("sg-lots", "2"); await fill("sg-trigger", "3050"); await fill("sg-sl", "4000");
+    await click(p, "#sg-place"); await p.until(`/Placed/.test(document.getElementById("sg-note").innerText)`, "placed");
+    const g = (await state()).sent.filter((x) => x.action === "place_gtt").pop();
+    ok(g.book === "stocks" && g.side === "sell" && g.qty === 2 * g.instrument.lot_size && g.trigger_value === 3050 && g.sl_gd === 4000 && g.target_gd === null, JSON.stringify(g));
+    ok(/RELIANCE/.test(await text(p, "#simlab-gtt-table")), "it waits in the list"); ok(!p.errors.length, p.errors.join()); p.close();
   }],
 ]);

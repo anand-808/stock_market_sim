@@ -349,6 +349,7 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
                 // an engine that stops answering (crash loop, hang, server 2 down) is reported on Telegram
                 let d = desk.clone();
                 e.watch(move |key, text| d.notify_text("alerts", text, Some(key), None));
+                app::stock_book::start_gathering(&desk, e.hosted.clone());
                 Some(e)
             }
             Err(e) => {

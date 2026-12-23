@@ -380,9 +380,43 @@ pub struct OutrightPos {
     pub exit_reason: String,
     #[serde(default)]
     pub advice: Value,
+    /// a stock trade's basket: the id of its first leg (`stocklab`)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub basket: String,
+    /// the stock's price when an option on it was opened and closed
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot_at_entry: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_spot: Option<f64>,
 }
 
 impl OutrightPos {
+    /// An open trade as it would be right after opening, for a preview.
+    pub(crate) fn quick(instrument: &Value, kind: &str, side: &str, qty: f64, price: f64, now: Dt) -> OutrightPos {
+        OutrightPos {
+            trade_id: String::new(),
+            title: String::new(),
+            instrument: instrument.clone(),
+            kind: kind.into(),
+            side: side.into(),
+            qty,
+            entry: price,
+            last: price,
+            last_ts: Some(now),
+            price_source: String::new(),
+            sl_price: None,
+            target_price: None,
+            status: "open".into(),
+            exit_price: None,
+            opened_at: now,
+            closed_at: None,
+            exit_reason: String::new(),
+            advice: Value::Null,
+            basket: String::new(),
+            spot_at_entry: None,
+            exit_spot: None,
+        }
+    }
     fn sign(&self) -> f64 {
         if self.side == "sell" { -1.0 } else { 1.0 }
     }
@@ -391,7 +425,7 @@ impl OutrightPos {
         (px - self.entry) * self.qty * self.sign()
     }
     /// The level the price has crossed, if any: ("stop", price) or ("target", price).
-    fn hit(&self, px: f64) -> Option<(&'static str, f64)> {
+    pub(crate) fn hit(&self, px: f64) -> Option<(&'static str, f64)> {
         let up = self.side != "sell";
         if let Some(sl) = self.sl_price {
             if (up && px <= sl) || (!up && px >= sl) {
@@ -452,6 +486,12 @@ pub struct SimulationSession {
     pub outrights: Vec<OutrightPos>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub outright_seq: i64,
+    /// the Stocks side's simulator: the baskets around the stock trades in `outrights` (`stocklab`)
+    #[serde(default, skip_serializing_if = "crate::stocklab::StockLab::is_new")]
+    pub stocks: crate::stocklab::StockLab,
+    /// the last price of what each waiting stock GTT would trade. Not saved: a trigger needs a price read lately.
+    #[serde(skip)]
+    pub gtt_prices: std::collections::HashMap<String, (f64, Dt)>,
     /// `now_local` (tests and golden runs pin it).
     #[serde(skip)]
     pub clock: Option<Clock>,
@@ -510,6 +550,8 @@ impl SimulationSession {
             guarded: indexmap::IndexMap::new(),
             outrights: vec![],
             outright_seq: 0,
+            stocks: Default::default(),
+            gtt_prices: Default::default(),
             clock: None,
             fill_log: vec![],
             day_rules: None,
@@ -628,7 +670,7 @@ impl SimulationSession {
         }
     }
 
-    fn now(&self) -> Dt {
+    pub(crate) fn now(&self) -> Dt {
         localize(now_from(&self.clock, &self.cfg), &self.cfg)
     }
 
@@ -1868,7 +1910,8 @@ impl SimulationSession {
     }
 
     /// Clear the current book: the open baskets and those closed today, every GTT entry and exit, the undo history
-    /// and today's trades on other instruments. The archive (baskets closed on an earlier day) stays.
+    /// and today's trades on other indices. The archive (baskets closed on an earlier day) stays, and so does every
+    /// stock trade: those are the Stocks side's own book (`clear_stocks`).
     pub fn clear(&mut self) {
         let keep: Vec<bool> = self.positions.iter().map(|p| self.is_archived(p)).collect();
         let mut it = keep.into_iter();
@@ -1878,7 +1921,7 @@ impl SimulationSession {
         self.undo_stack.clear();
         let today = self.now().date_naive();
         let cfg = self.cfg.clone();
-        self.outrights.retain(|o| o.status != "open" && matches!(o.closed_at, Some(t) if localize(t, &cfg).date_naive() < today));
+        self.outrights.retain(|o| crate::stocklab::is_stock_trade(o) || o.status != "open" && matches!(o.closed_at, Some(t) if localize(t, &cfg).date_naive() < today));
         self.guarded.retain(|id, _| self.positions.iter().any(|p| &p.trade_id == id));
     }
 
@@ -2241,7 +2284,15 @@ impl SimulationSession {
             closed_at: None,
             exit_reason: String::new(),
             advice: advice.unwrap_or(Value::Null),
+            basket: String::new(),
+            spot_at_entry: None,
+            exit_spot: None,
         });
+        let i = self.outrights.len() - 1;
+        if crate::stocklab::is_stock_trade(&self.outrights[i]) {
+            self.outrights[i].basket = trade_id.clone();
+            self.outrights[i].spot_at_entry = if self.outrights[i].kind == "option" { self.spot_for(&self.outrights[i].instrument) } else { None };
+        }
         Ok(trade_id)
     }
 
@@ -2257,14 +2308,17 @@ impl SimulationSession {
         }
         let now = self.now();
         let auto = self.auto_exit_on_levels;
-        let mut n = 0;
+        let (mut n, mut stocks) = (0, false);
         for p in self.outrights.iter_mut().filter(|p| p.status == "open") {
             if outright_codes(&p.instrument).iter().any(|c| c == code) {
+                let mine = crate::stocklab::is_stock_trade(p);
+                stocks |= mine;
                 p.last = price;
                 p.last_ts = Some(now);
                 p.price_source = source.to_string();
                 n += 1;
-                if auto {
+                // a stock trade's stop and target are its basket's, checked below
+                if auto && !mine {
                     if let Some((why, _lvl)) = p.hit(price) {
                         p.status = "closed".into();
                         p.exit_price = Some(price);
@@ -2273,6 +2327,9 @@ impl SimulationSession {
                     }
                 }
             }
+        }
+        if stocks {
+            self.check_stocks();
         }
         n
     }
@@ -2307,6 +2364,13 @@ impl SimulationSession {
         let p = &mut self.outrights[i];
         p.sl_price = sl_price.filter(|x| x.is_finite() && *x > 0.0);
         p.target_price = target_price.filter(|x| x.is_finite() && *x > 0.0);
+        if crate::stocklab::is_stock_trade(p) {
+            let id = p.basket.clone();
+            if let Some(b) = self.stocks.baskets.get_mut(&id) {
+                b.armed = true;
+                b.level_status = "ok".into();
+            }
+        }
         Ok(())
     }
 
@@ -2324,6 +2388,11 @@ impl SimulationSession {
         p.exit_price = Some(px);
         p.closed_at = Some(now);
         p.exit_reason = "manual".into();
+        if crate::stocklab::is_stock_trade(p) {
+            self.stocks.undo.push(vec![trade_id.to_string()]);
+            let spot = self.spot_for(&self.outrights[i].instrument);
+            self.outrights[i].exit_spot = if self.outrights[i].kind == "option" { spot } else { Some(px) };
+        }
         Ok(())
     }
 
@@ -2351,6 +2420,7 @@ impl SimulationSession {
         let rows: Vec<Value> = self
             .outrights
             .iter()
+            .filter(|p| p.status != "moved")
             .map(|p| {
                 let pnl = py_round(p.pnl(), 2);
                 if p.status == "open" {
@@ -2367,6 +2437,7 @@ impl SimulationSession {
                     "exit_price": onum(p.exit_price), "exit_reason": p.exit_reason,
                     "opened_at": dt_iso(&p.opened_at), "closed_at": p.closed_at.as_ref().map(|t| json!(dt_iso(t))).unwrap_or(Value::Null),
                     "pnl": fnum(pnl), "value": fnum(py_round(p.last * p.qty, 2)), "advice": p.advice,
+                    "book": if crate::stocklab::is_stock_trade(p) { "stocks" } else { "fno" }, "basket": p.basket,
                 })
             })
             .collect();

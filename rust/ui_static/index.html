@@ -20,7 +20,7 @@
   <nav id="side-nav" class="side-nav" aria-label="Main menu">
     <div class="nav-brand">
       <img class="nav-logo" src="/logo.svg" alt="" width="36" height="36">
-      <div><div class="nav-title">Option Desk</div><div class="muted">Nifty · paper &amp; live</div></div>
+      <div><div class="nav-title">Option Desk</div><div class="muted"><span data-side="fno">Nifty · paper &amp; live</span><span data-side="stocks">Stocks · paper</span></div></div>
     </div>
       <div class="area" role="tablist" aria-label="Stocks or F&amp;O">
         <button type="button" role="tab" data-area="stocks" aria-selected="false">Stocks</button>
@@ -109,7 +109,7 @@
     </div>
     <div class="group" data-for="simlab" hidden>
       <span id="simlab-source-badge" class="status-pill">Scenario sandbox</span>
-      <button id="simlab-reseed" type="button" class="quiet">Reseed from active market</button>
+      <button id="simlab-reseed" type="button" class="quiet" data-side="fno">Reseed from active market</button>
     </div>
     <div class="group" data-for="groww" hidden>
       <span id="groww-source-badge" class="status-pill">Groww Execution</span>
@@ -180,7 +180,7 @@
     <section class="card sl-top">
       <div class="card-head">
         <div>
-          <div class="h2" role="heading" aria-level="2">Simulator</div>
+          <div class="h2" role="heading" aria-level="2" data-stk="Stocks simulator">Simulator</div>
           <div id="simlab-seed-note" class="note">Practice trades in baskets. No day rules: no loss limit, no profit stop, no limit on the number of trades.</div>
         </div>
         <div class="sl-switches">
@@ -195,7 +195,38 @@
       <div id="simlab-pnl-hero" class="pnl-hero" hidden></div>
       <div class="tiles" id="simlab-tiles"></div>
 
-      <div class="simlab-controls" id="simlab-whatif">
+      <div class="simlab-controls sl-whatif" id="stk-whatif" hidden>
+        <div class="simlab-spot-box">
+          <label class="inp">
+            <span>Every stock moves by, %</span>
+            <div class="simlab-spot-inputs">
+              <input id="stk-move" type="number" step="0.5" min="-50" max="50" value="0">
+              <button id="stk-reset" type="button" class="quiet row-btn">Back to real prices</button>
+            </div>
+          </label>
+          <input id="stk-move-range" type="range" min="-20" max="20" step="0.5" value="0" aria-label="Every stock's move in percent">
+          <div class="simlab-nudges" id="stk-nudges">
+            <button type="button" class="quiet row-btn" data-by="-5">−5%</button>
+            <button type="button" class="quiet row-btn" data-by="-2">−2%</button>
+            <button type="button" class="quiet row-btn" data-by="-1">−1%</button>
+            <button type="button" class="quiet row-btn" data-by="1">+1%</button>
+            <button type="button" class="quiet row-btn" data-by="2">+2%</button>
+            <button type="button" class="quiet row-btn" data-by="5">+5%</button>
+          </div>
+        </div>
+        <label class="inp">
+          <span>Options' IV changes by, points</span>
+          <input id="stk-iv" type="number" step="1" min="-50" max="100" value="0">
+        </label>
+        <div class="simlab-days-box">
+          <label class="inp">
+            <span>Days forward (<span id="stk-days-label">0.0</span> d)</span>
+            <input id="stk-days" type="range" min="0" max="10" step="0.25" value="0">
+          </label>
+        </div>
+      </div>
+
+      <div class="simlab-controls sl-whatif" id="simlab-whatif">
         <div class="simlab-spot-box">
           <label class="inp">
             <span id="simlab-spot-label">Simulated spot</span>
@@ -247,11 +278,11 @@
       <div id="simlab-positions" class="simlab-positions"></div>
     </section>
 
-    <section class="card" id="ox-card" hidden>
+    <section class="card" id="ox-card" data-side="fno" hidden>
       <div class="card-head">
         <div>
-          <div class="h2" role="heading" aria-level="2">Stocks and other options</div>
-          <div class="note" id="ox-note">Practice trades on stocks, stock options and other indices. Each follows its own price.</div>
+          <div class="h2" role="heading" aria-level="2">Other indices</div>
+          <div class="note" id="ox-note">Practice trades on the options of other indices. Each follows its own price. Stock trades are in the Stocks simulator.</div>
         </div>
         <button type="button" id="ox-refresh" class="quiet">Refresh prices</button>
       </div>
@@ -264,20 +295,21 @@
       <div class="card-head">
         <div>
           <div class="h2" role="heading" aria-level="2">Simulated payoff</div>
-          <div class="note">Pick a trade or the whole book. Drag the marker on the chart to read the P&amp;L at any Nifty level; let go to move the simulated spot there (not in live mode).</div>
+          <div class="note" data-stk="Pick one trade to see it across that stock's price, or all of them across a move of every stock at once. Drag the marker to read the P&amp;L; in What-if, letting go moves the stocks there.">Pick a trade or the whole book. Drag the marker on the chart to read the P&amp;L at any Nifty level; let go to move the simulated spot there (not in live mode).</div>
         </div>
         <div class="legend" id="simlab-legend"></div>
       </div>
       <div class="tabs-scroll"><div class="seg small wrap" id="simlab-curve-pick" role="tablist" aria-label="Payoff of"></div></div>
       <div class="chart simlab-drag-chart" id="simlab-chart"></div>
       <div class="note" id="simlab-drag-read"></div>
+      <div class="note" id="simlab-no-spot" hidden></div>
     </section>
 
     <section class="card" data-fold="sim-gtt-exit" id="simlab-exit-gtt-card">
       <div class="card-head">
         <div>
           <div class="h2" role="heading" aria-level="2">GTT exits on your trades</div>
-          <div class="note">Put a stop and a target on any open trade in the simulator, or on one leg of it. The trigger can be Nifty spot, the option's premium or the trade's P&amp;L. Two placed together cancel each other when one fires.</div>
+          <div class="note" data-stk="Put a stop and a target on any open trade, or on one leg of it. The trigger can be the stock's price, the option's premium or the trade's P&amp;L. Two placed together cancel each other when one fires.">Put a stop and a target on any open trade in the simulator, or on one leg of it. The trigger can be Nifty spot, the option's premium or the trade's P&amp;L. Two placed together cancel each other when one fires.</div>
         </div>
       </div>
       <div id="xgtt-builder" class="gtt-builder">
@@ -293,7 +325,7 @@
           <span>Watch</span>
           <select id="xgtt-watch">
             <option value="pnl">Trade P&amp;L (₹)</option>
-            <option value="spot">Nifty spot</option>
+            <option value="spot" data-stk="Stock price">Nifty spot</option>
             <option value="ltp">Option premium</option>
           </select>
         </label>
@@ -315,11 +347,61 @@
       <div class="card-head">
         <div>
           <div class="h2" role="heading" aria-level="2">GTT entries (open a trade when a trigger is met)</div>
-          <div class="note">Stage a new trade that opens when Nifty spot or the option's premium reaches your price, with its own SL and target. Any option from search or the chain can also be sent here from the order gateway.</div>
+          <div class="note" data-stk="Stage a new trade that opens when the stock or the option reaches your price, with its own SL and target. You can also tick Open it later in the order box of any stock or option.">Stage a new trade that opens when Nifty spot or the option's premium reaches your price, with its own SL and target. Any option from search or the chain can also be sent here from the order gateway.</div>
         </div>
-        <button id="gtt-load-strategy" type="button" class="quiet">Load selected strategy legs</button>
+        <button id="gtt-load-strategy" type="button" class="quiet" data-side="fno">Load selected strategy legs</button>
       </div>
-      <div id="gtt-builder" class="gtt-builder">
+      <div id="sg-builder" class="gtt-builder" data-side="stocks">
+        <label class="inp">
+          <span>Stock</span>
+          <input id="sg-symbol" list="sc-stocks" type="search" autocomplete="off" placeholder="RELIANCE" aria-label="F&amp;O stock">
+        </label>
+        <label class="inp">
+          <span>Option</span>
+          <select id="sg-kind"><option value="CE">CE</option><option value="PE">PE</option></select>
+        </label>
+        <label class="inp">
+          <span>Expiry</span>
+          <select id="sg-expiry"></select>
+        </label>
+        <label class="inp">
+          <span>Strike</span>
+          <select id="sg-strike"></select>
+        </label>
+        <label class="inp">
+          <span>Action</span>
+          <select id="sg-side"><option value="buy">BUY</option><option value="sell">SELL</option></select>
+        </label>
+        <label class="inp">
+          <span>Lots</span>
+          <input id="sg-lots" type="number" step="1" min="1" max="1000" value="1">
+        </label>
+        <label class="inp">
+          <span>Trigger condition</span>
+          <select id="sg-trigger-type">
+            <option value="spot_above">Stock price &gt;=</option>
+            <option value="spot_below">Stock price &lt;=</option>
+            <option value="ltp_above">Option LTP &gt;=</option>
+            <option value="ltp_below">Option LTP &lt;=</option>
+          </select>
+        </label>
+        <label class="inp">
+          <span>Trigger price</span>
+          <input id="sg-trigger" type="number" step="0.05" min="0.05">
+        </label>
+        <label class="inp">
+          <span>SL (₹, optional)</span>
+          <input id="sg-sl" type="number" step="100" placeholder="none">
+        </label>
+        <label class="inp">
+          <span>Target (₹, optional)</span>
+          <input id="sg-target" type="number" step="100" min="1" placeholder="none">
+        </label>
+        <label class="check"><input id="sg-trail" type="checkbox" checked> Auto-trail SL</label>
+        <button id="sg-place" type="button" class="exec-sim">Place GTT Order</button>
+        <div id="sg-note" class="note">Type a stock to load its strikes.</div>
+      </div>
+      <div id="gtt-builder" class="gtt-builder" data-side="fno">
         <label class="inp">
           <span>Trigger condition</span>
           <select id="gtt-trigger-type">
@@ -498,8 +580,8 @@
             <div class="note" id="sc-note">The option chain of any F&amp;O stock. Buy or sell from it to open a practice trade in the simulator; nothing is sent to the broker.</div>
           </div>
           <div class="seg small" id="sc-mode" role="tablist" aria-label="Prices">
-            <button type="button" role="tab" data-mode="live" aria-selected="true">Live</button>
-            <button type="button" role="tab" data-mode="sim" aria-selected="false">Simulated</button>
+            <button type="button" role="tab" data-from="live" aria-selected="true">Live</button>
+            <button type="button" role="tab" data-from="sim" aria-selected="false">Simulated</button>
           </div>
         </div>
         <div class="sc-controls">

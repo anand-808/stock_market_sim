@@ -35,7 +35,7 @@
 
   function setMode(mode) {
     sc.mode = mode;
-    for (const b of byId("sc-mode").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.mode === mode));
+    for (const b of byId("sc-mode").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.from === mode));
     for (const e of document.querySelectorAll("#sc-card .sc-sim")) e.hidden = mode !== "sim";
   }
 
@@ -50,10 +50,10 @@
       dl.replaceChildren(...sc.stocks.map((s) => { const o = el("option"); o.value = s.symbol; o.label = s.name || s.symbol; return o; }));
       if (!sc.live) {
         setMode("sim");
-        byId("sc-mode").querySelector('[data-mode="live"]').disabled = true;
+        byId("sc-mode").querySelector('[data-from="live"]').disabled = true;
         status(res.needs_token ? `${res.error || "The broker token has expired."} Simulated prices work meanwhile.` : (res.hint || ""));
       } else {
-        byId("sc-mode").querySelector('[data-mode="live"]').disabled = false;
+        byId("sc-mode").querySelector('[data-from="live"]').disabled = false;
         status(`${sc.stocks.length} F&O stocks from ${res.source}. Type one and press Show chain.`);
       }
     } catch (e) {
@@ -178,17 +178,78 @@
 
   function start() {
     if (!window.deskApp || !byId("sc-card")) { setTimeout(start, 50); return; }
-    for (const b of byId("sc-mode").querySelectorAll("button")) b.addEventListener("click", () => { if (!b.disabled) { setMode(b.dataset.mode); if (sc.view) show(); } });
+    for (const b of byId("sc-mode").querySelectorAll("button")) b.addEventListener("click", () => { if (!b.disabled) { setMode(b.dataset.from); if (sc.view) show(); } });
     byId("sc-go").addEventListener("click", () => show());
     byId("sc-symbol").addEventListener("keydown", (e) => { if (e.key === "Enter") show(); });
     byId("sc-symbol").addEventListener("focus", loadStocks);
     byId("sc-expiry").addEventListener("change", () => { if (sc.view) show(); });
     byId("sc-strikes").addEventListener("change", () => { if (sc.view) show(); });
     setMode("live");
+    startGtt();
     // the list loads when the card first shows (or the box gets focus)
     const io = new IntersectionObserver((entries) => { if (entries.some((x) => x.isIntersecting)) { loadStocks(); io.disconnect(); } });
     io.observe(byId("sc-card"));
   }
+  // ---- GTT entries on the Stocks simulator: the contract comes from the stock's own chain
+  const sg = { view: null, asked: "", timer: null, busy: 0 };
+  const sgNote = (text) => { byId("sg-note").textContent = text; };
+  async function sgLoad(expiry) {
+    const symbol = byId("sg-symbol").value.trim().toUpperCase();
+    if (!symbol) { sg.view = null; sg.asked = ""; sgNote("Type a stock to load its strikes."); return; }
+    const mine = ++sg.busy;
+    sgNote(`Loading ${symbol}…`);
+    try {
+      const q = new URLSearchParams({ symbol, strikes: "25" });
+      if (expiry) q.set("expiry", expiry);
+      const v = await app().getJson(`/data/stock_chain?${q}`);
+      if (mine !== sg.busy) return;
+      sg.view = v;
+      sg.asked = symbol;
+      const opt = (value, text) => { const o = el("option", "", text); o.value = value; return o; };
+      const keep = byId("sg-strike").value;
+      byId("sg-expiry").replaceChildren(...(v.expiries || []).map((e) => opt(e, niceDate(e))));
+      byId("sg-expiry").value = v.expiry;
+      byId("sg-strike").replaceChildren(...(v.rows || []).map((r) => opt(String(r.strike), num(r.strike, r.strike % 1 ? 2 : 0))));
+      const near = (v.rows || []).reduce((a, r) => (a === null || Math.abs(r.strike - v.spot) < Math.abs(a - v.spot) ? r.strike : a), null);
+      byId("sg-strike").value = expiry && (v.rows || []).some((r) => String(r.strike) === keep) ? keep : String(near);
+      sgPrice();
+    } catch (e) {
+      if (mine !== sg.busy) return;
+      sg.view = null;
+      sgNote(/Type .*price/.test(e.message) ? "Live strikes need INDstocks connected. Without it, open the Option chain with simulated prices, press B or S and tick Open it later." : e.message);
+    }
+  }
+  const sgLeg = () => {
+    const r = sg.view && (sg.view.rows || []).find((x) => String(x.strike) === byId("sg-strike").value);
+    return r ? r[byId("sg-kind").value.toLowerCase()] : null;
+  };
+  function sgPrice() {
+    const l = sgLeg(), v = sg.view;
+    if (v) sgNote(`${v.symbol} at ${num(v.spot)}. ${l ? `This option is at ${num(l.ltp)} now${isNum(v.lot_size) ? `, a lot is ${num(v.lot_size, 0)}` : ""}.` : "This strike has no such option."}`);
+  }
+  async function sgPlace() {
+    const symbol = byId("sg-symbol").value.trim().toUpperCase();
+    if (symbol && symbol !== sg.asked) await sgLoad();
+    const l = sgLeg(), at = Number(byId("sg-trigger").value), lots = Math.max(1, Math.round(Number(byId("sg-lots").value) || 1));
+    if (!l || !l.instrument) { sgNote(sg.view ? "This strike has no such option. Pick another." : byId("sg-note").textContent || "Type a stock first."); return; }
+    if (!(at > 0)) { sgNote("Type the price that should open it."); return; }
+    const side = byId("sg-side").value, rupees = (id) => (byId(id).value.trim() === "" ? null : Math.abs(Number(byId(id).value)));
+    try {
+      const lot = Number(l.instrument.lot_size) || Number(sg.view.lot_size) || 1;
+      await app().stockCall({ action: "place_gtt", title: `${side === "buy" ? "Buy" : "Sell"} ${l.instrument.name || l.instrument.symbol}`, trigger_type: byId("sg-trigger-type").value, trigger_value: at,
+        instrument: Object.assign({}, l.instrument, { lot_size: lot }), side, qty: lots * lot, sl_gd: rupees("sg-sl"), target_gd: rupees("sg-target"), trailing_sl: byId("sg-trail").checked });
+      byId("sg-trigger").value = "";
+      sgNote("Placed. It opens when the price is reached.");
+    } catch (e) { sgNote(e.message); }
+  }
+  function startGtt() {
+    byId("sg-symbol").addEventListener("focus", loadStocks);
+    byId("sg-symbol").addEventListener("change", () => sgLoad());
+    byId("sg-expiry").addEventListener("change", () => sgLoad(byId("sg-expiry").value));
+    for (const id of ["sg-strike", "sg-kind"]) byId(id).addEventListener("change", sgPrice);
+    byId("sg-place").addEventListener("click", sgPlace);
+  }
+
   // areas.js: the chain of a stock from its breakout row
   window.deskStocks = {
     open(symbol) {

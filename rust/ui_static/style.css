@@ -1563,7 +1563,7 @@ table.sc-table .sc-chg { display: block; font-size: 11px; }
 .sl-top { display: flex; flex-direction: column; gap: 12px; }
 .sl-switches { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
 .sl-top .tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.sl-top #simlab-whatif { padding: 10px 12px; border-radius: 10px; background: var(--wash); }
+.sl-top .sl-whatif { padding: 10px 12px; border-radius: 10px; background: var(--wash); }
 .sl-baskets .card-head { align-items: center; }
 .sl-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sl-toolbar [hidden] { display: none; }
@@ -1580,8 +1580,11 @@ table.sc-table .sc-chg { display: block; font-size: 11px; }
 @media (max-width: 700px) {
   .sl-baskets .card-head { flex-direction: column; align-items: stretch; }
   .sl-toolbar button { flex: 1 1 auto; }
+  .sl-baskets .card-head > * { min-width: 0; max-width: 100%; }
+  #simlab-book-tabs { display: flex; }
+  #simlab-book-tabs button { flex: 1 1 auto; padding-inline: 4px; white-space: nowrap; font-size: 13px; }
 }
-#simlab-whatif[hidden], #simlab-archive-panel[hidden], #simlab-pnl-hero[hidden] { display: none; }
+.sl-whatif[hidden], #simlab-archive-panel[hidden], #simlab-pnl-hero[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- the order box (trade.js) */
 
@@ -1783,8 +1786,14 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 [data-area-nav] { display: flex; flex-direction: column; gap: 2px; }
 .dock, .only-phone, .ico-close { display: none; }
 #brk-page, #trd-page, #models-page { display: flex; flex-direction: column; gap: 14px; }
-/* these pages read stocks, not one index */
-.app[data-current="breakouts"] .desk-switch, .app[data-current="optiontrades"] .desk-switch, .app[data-current="stockchain"] .desk-switch { display: none; }
+/* the Stocks side reads stocks, not one index: no index switch on any page opened from it */
+.app[data-area="stocks"] .desk-switch { display: none; }
+/* the simulator is one page with two books: what only one of them has */
+.app[data-area="stocks"] [data-side="fno"], .app[data-area="fno"] [data-side="stocks"] { display: none; }
+.app[data-area="stocks"][data-current="simulation"] #index-strip, .app[data-area="stocks"][data-current="simulation"] #mdl-pos-card { display: none; }
+.sg-note, #sg-note { grid-column: 1 / -1; }
+.simlab-pos.fresh { box-shadow: 0 0 0 2px var(--accent); }
+.typed-px { width: 6em; padding: 2px 6px; text-align: right; }
 
 /* phone: the menu button and the title stay on top, every page is in the left menu, Stocks | F&O sits at the bottom */
 @media (max-width: 959px) {

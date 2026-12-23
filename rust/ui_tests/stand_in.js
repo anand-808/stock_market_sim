@@ -74,9 +74,16 @@ function opening(body) {
 
 // The stock picker with a broker connected, and the two books' trades. state.picks: "live"; state.books: true.
 function picks() {
+  // each leg is a contract with a code, whose quote is its price here
+  const contract = (symbol, l) => {
+    const id = `${symbol}${l.strike}${l.option_type}`;
+    state.quotes[`NFO:${id}`] = state.quotes[`NFO:${id}`] || { ltp: l.price };
+    return { id, symbol: `${symbol}-Jan2027-${l.strike}-${l.option_type}`, name: `${symbol} 27 JAN ${l.strike} ${l.option_type === "CE" ? "CALL" : "PUT"}`, segment: "FNO", exchange: "NSE", instrument_type: "OPT", expiry: "2027-01-27",
+      strike: l.strike, option_type: l.option_type, ws_code: `NFO:${id}`, rest_code: `NFO_${id}`, lot_size: 500 };
+  };
   const leg = (side, strike, option_type, price) => ({ side, strike, option_type, price, instrument: {} });
   const p = (rank, symbol, sector, direction, close, atr, trade, legs, lots, risk, blocked, reason) => ({ rank, symbol, sector, direction, close, atr, score: 1.2 - rank / 10, confidence: 0.5, stock_stop: close - atr, stock_target: close + 2 * atr,
-    lot_size: 500, expiry: "2027-01-27", chain: "live", choice: { trade, legs, reason: reason || "" }, size: { lots, risk, outlay: risk * 2 }, blocked: blocked || [], can_trade: trade !== "none" && !(blocked || []).length });
+    lot_size: 500, expiry: "2027-01-27", chain: "live", choice: { trade, legs: legs.map((l) => Object.assign({}, l, { instrument: contract(symbol, l) })), reason: reason || "" }, size: { lots, risk, outlay: risk * 2 }, blocked: blocked || [], can_trade: trade !== "none" && !(blocked || []).length });
   const day = new Date().toISOString().slice(0, 10);
   const rule = [p(1, "BSE", "Exchanges", "up", 2814, 88, "long_call", [leg("buy", 2800, "CE", 68.4)], 1, 1180), p(2, "TATACHEM", "Chemicals", "down", 798, 16.8, "put_debit_spread", [leg("buy", 790, "PE", 17.2), leg("sell", 760, "PE", 6.9)], 1, 1240),
     p(3, "MCX", "Exchanges", "up", 10240, 305, "long_call", [leg("buy", 10200, "CE", 312)], 1, 2750), p(4, "KALYANKJIL", "Consumer", "up", 498, 14, "none", [], 0, 0, [], "in the F&O ban list")];

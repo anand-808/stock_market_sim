@@ -206,7 +206,7 @@
     if (tr.busy) return;
     tr.busy = true;
     try {
-      const [picks, lab, log, f] = await Promise.all([soft("/data/stock_picks" + (refresh ? "?refresh=1" : "")), soft("/data/simlab"), soft("/data/recorder/picker"), stockFacts()]);
+      const [picks, lab, log, f] = await Promise.all([soft("/data/stock_picks" + (refresh ? "?refresh=1" : "")), soft("/data/simlab?book=stocks"), soft("/data/recorder/picker"), stockFacts()]);
       tr.data = { picks, lab, log, f };
       drawTrades();
     } catch (e) {
@@ -319,16 +319,11 @@
     }
     if (!b.dataset.trade) return;
     const k = b.dataset.ranking, src = k === "rule" ? tr.data.picks.picks : tr.data.picks.learned.picks, p = src.find((x) => x.symbol === b.dataset.trade);
-    if (!window.confirm(`Open ${TRADES[p.choice.trade] || p.choice.trade.replace(/_/g, " ")} on ${p.symbol}, ${plural(p.size.lots, "lot")}, in the simulator's ${k === "rule" ? "rule" : "learned ranking"} book?`)) return;
-    b.disabled = true;
-    try {
-      const r = await get("/data/stock_picks", { action: "trade", symbol: p.symbol, ranking: k });
-      window.deskApp.setNotice(`${r.title}: ${plural(r.lots, "lot")} opened in the simulator. ${(r.notes || []).join(" ")}`);
-      await showTrades(false);
-    } catch (err) {
-      window.deskApp.setNotice(err.message);
-      b.disabled = false;
-    }
+    // the same order box as everywhere else, filled with the pick's trade; it lands in that ranking's own book
+    const legs = (p.choice.legs || []).map((l) => ({ instrument: l.instrument, side: l.side, units: p.size.lots }));
+    const label = p.choice.trade.replace(/_/g, " ");
+    window.deskTrade.openStock({ legs, lot: p.lot_size, title: `${p.symbol}: ${TRADES[p.choice.trade] || label}`, source: "pick", holding: "swing", trailing: false,
+      tradeTitle: `${BOOKS[k].prefix}${p.symbol} · ${p.sector} · ${label}`, advice: { via: k === "rule" ? "picker" : "learned picker", why: p.why, side: p.direction } });
   });
 
   // ------------------------------------------------------------------ Models

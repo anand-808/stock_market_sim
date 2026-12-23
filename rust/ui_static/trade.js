@@ -283,14 +283,15 @@
   // ---------------------------------------------------------------- the order box
 
   // One box for every order. kind "index": option legs on the desk's own index, priced from its chain, judged by the
-  // entry evaluator, sent to the simulator, the basket or Groww. kind "other": one stock, stock option or another
-  // index's option, priced by its own quote, simulator only. Both read their price again while the box is open, say
+  // entry evaluator, sent to the simulator, the basket or Groww. kind "stock": shares or options on one stock, each leg
+  // priced by its own quote, with its margin, levels and chances worked out by the server, sent to the Stocks simulator
+  // only. kind "other": another index's option, priced by its own quote, simulator only. All read their price again while the box is open, say
   // how old it is, and take the stop and the target in rupees on the whole order.
   const gw = { kind: "index", legs: [], title: "", source: "", inst: null, lot: 1, lotKnown: true, unitWord: "Lots",
     sl: null, target: null, preview: null, verdict: null, busy: false, seq: 0, open: 0, quote: null, quoteTimer: null,
     ageTimer: null, quoting: false, failedAt: 0, failText: "", previewAt: 0, fromBasket: false, rows: [] };
   const HOLDS = ["intraday", "btst", "swing", "expiry"];
-  const QUOTE_EVERY = { index: 5000, other: 3000 };
+  const QUOTE_EVERY = { index: 5000, other: 3000, stock: 3000 };
   const OLD_AFTER_S = 30;      // a price older than this, by the server's clock, is an old price
   const BLOCK_AFTER_S = 20;    // with no fresh price for this long, an order needs a price you typed
 
@@ -299,6 +300,15 @@
   const clock = (ts) => { const m = String(ts || "").match(/T(\d\d:\d\d:\d\d)/); return m ? m[1] : ""; };
   const nowClock = (ms) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour12: false });
   const isOther = () => gw.kind === "other";
+  const isStock = () => gw.kind === "stock";
+  // Shares, or an option or future on a stock: these trades are the Stocks side's (the server decides the same way).
+  function stockSide(r) {
+    const kind = instrumentKind(r);
+    if (kind === "index" || /^(MCX|NCDEX|CDS|BCD|NCO|BCO)$/i.test(String(r.exchange || ""))) return false;
+    if (kind === "stock") return true;
+    const name = String(r.underlying || r.symbol || r.name || "").toUpperCase().split(/[\s-]/)[0];
+    return !indexOf(name) && !/^(NIFTYNXT|SENSEX50|BANKEX|INDIAVIX)/.test(name);
+  }
   const buying = (l) => l.side === "direct";
 
   // The exchange's hours by India's clock; the server's own word wins when it says.
@@ -350,6 +360,9 @@
     byId("gw-sl").value = "";
     byId("gw-target").value = "";
     gwAlert("");
+    const spot = isStock() ? "Stock price" : `${desk.label} spot`;
+    const when = byId("gw-gtt-type");
+    [`${spot} ≥`, `${spot} ≤`, isStock() ? "Its price ≥" : "Premium ≥", isStock() ? "Its price ≤" : "Premium ≤"].forEach((t, i) => { when.options[i].textContent = t; });
     byId("gw-backdrop").hidden = false;
     document.body.classList.add("modal-open");
     renderBox();
@@ -393,8 +406,46 @@
     quoteNow().finally(() => refreshGateway());
   }
 
+  // An order on a stock: shares, an option, or a pick's spread. legs: [{ instrument, side, units }].
+  async function openStock(order) {
+    const inst = order.legs[0].instrument;
+    const kind = instrumentKind(inst);
+    gw.kind = "stock";
+    gw.inst = inst;
+    gw.legs = order.legs.map((l) => ({ side: l.side === "sell" || l.side === "inverse" ? "inverse" : "direct", units: Math.max(1, Math.round(Number(l.units) || 1)), entry: 0, inst: l.instrument, side0: l.side === "sell" || l.side === "inverse" ? "inverse" : "direct",
+      name: l.instrument.name || l.instrument.symbol || "?" }));
+    gw.title = order.title || inst.name || inst.symbol || "Order";
+    gw.tradeTitle = order.tradeTitle || null;
+    gw.advice = order.advice || null;
+    gw.source = order.source || "search";
+    gw.exit = null;
+    gw.sl = null;
+    gw.target = null;
+    gw.fromBasket = false;
+    const lot = kind === "stock" ? 1 : pos(order.lot) || pos(inst.lot_size) || pos(inst.lot);
+    gw.lot = lot || 1;
+    gw.lotKnown = !!lot;
+    gw.unitWord = kind === "stock" ? "Shares" : lot ? "Lots" : "Quantity";
+    const a = app();
+    const hold = order.holding || (a && a.orderHold ? a.orderHold() : "intraday");
+    byId("gw-hold").value = HOLDS.includes(hold) ? hold : "intraday";
+    openBox();
+    const mine = gw.open;
+    if (order.trailing === false) byId("gw-trail").checked = false;
+    quoteNow().finally(() => { if (mine === gw.open) refreshGateway(); });
+    if (lot) return;
+    const found = await lotFor(inst);
+    if (mine !== gw.open || !found) return;
+    gw.lot = found;
+    gw.lotKnown = true;
+    gw.unitWord = "Lots";
+    renderBox();
+    refreshGateway();
+  }
+
   // A stock, a stock option or another index's option from search, the stock option chain or a chart.
   async function openOutright(r, side) {
+    if (stockSide(r)) return openStock({ legs: [{ instrument: r, side }] });
     gw.kind = "other";
     gw.inst = r;
     const kind = instrumentKind(r);
@@ -461,11 +512,11 @@
   async function quoteNow(again) {
     const a = app();
     if (!a || !gw.legs.length || gw.quoting) return;
-    if (!isOther() && a.ui.mode === "stored") { gw.quote = { mode: "stored" }; drawQuote(); drawFoot(); return; }
+    if (!isOther() && !isStock() && a.ui.mode === "stored") { gw.quote = { mode: "stored" }; drawQuote(); drawFoot(); return; }
     gw.quoting = true;
     const mine = gw.open;
     try {
-      const moved = isOther() ? await quoteOther(mine) : await quoteIndex(mine);
+      const moved = isStock() ? await quoteStock(mine) : isOther() ? await quoteOther(mine) : await quoteIndex(mine);
       if (mine !== gw.open) return;
       gw.failedAt = 0;
       gw.failText = "";
@@ -501,6 +552,30 @@
     const l = gw.legs[0];
     const moved = !l.entry_typed && l.entry !== x.price;
     if (!l.entry_typed) l.entry = x.price;
+    return moved;
+  }
+
+  // Every leg of a stock order by its own quote. The oldest leg says how old the prices are.
+  async function quoteStock(mine) {
+    const legs = gw.legs;
+    const got = await Promise.all(legs.map((l) => {
+      const code = l.inst.ws_code || l.inst.rest_code || l.inst.id;
+      if (!code) throw new Error("the broker gives no price for it");
+      return app().getJson(`/data/quote?code=${encodeURIComponent(code)}`).then((q) => ({ q, x: readQuote(q), sim: String(code).startsWith("SIM") }));
+    }));
+    if (mine !== gw.open || legs !== gw.legs) return false;
+    if (got.some((g) => !g.x.price)) throw new Error("no price came back");
+    const age = ({ q }) => { const t = Date.parse(q.ts), s = Date.parse(q.now); return isNum(t) ? Math.max(0, ((isNum(s) ? s : Date.now()) - t) / 1000) : 0; };
+    const oldest = got.reduce((a, b) => (age(b) > age(a) ? b : a));
+    let moved = false;
+    got.forEach(({ x }, i) => {
+      const l = legs[i];
+      Object.assign(l, { bid: x.bid, ask: x.ask, last: x.last, market: x.price });
+      if (!l.entry_typed && l.entry !== x.price) { l.entry = x.price; moved = true; }
+    });
+    const one = legs.length === 1 ? got[0].x : {};
+    gw.quote = { mode: got.every((g) => g.sim) ? "sim" : "live", ts: oldest.q.ts, readAt: Date.now(), age: age(oldest), onlyClose: got.some((g) => g.q.stream === "close"),
+      open: marketOpen(oldest.q), price: one.price || null, bid: one.bid, ask: one.ask, last: one.last };
     return moved;
   }
 
@@ -554,14 +629,18 @@
     const other = isOther();
     const l = gw.legs[0] || {};
     const one = gw.legs.length === 1;
-    const kind = other ? instrumentKind(gw.inst) : "option";
-    byId("gw-title").textContent = one && !other ? `${desk.symbol} ${expLabel(l.expiry)} ${num(l.strike)} ${KINDS[l.kind]}` : gw.title;
+    const stk = isStock();
+    const kind = other || stk ? instrumentKind(gw.inst) : "option";
+    byId("gw-title").textContent = one && !other && !stk ? `${desk.symbol} ${expLabel(l.expiry)} ${num(l.strike)} ${KINDS[l.kind]}` : gw.title;
     const word = { stock: "Stock", option: "Option", future: "Future", index: "Index" }[kind] || "Instrument";
     const lotLine = kind === "stock" ? "" : gw.lotKnown ? `1 lot is ${num(gw.lot)}` : "Lot size not known here, so check the quantity";
-    byId("gw-sub").textContent = (other ? [word, gw.inst.exchange, gw.inst.expiry ? `expires ${expLabel(String(gw.inst.expiry).slice(0, 10))}` : "", lotLine]
+    byId("gw-sub").textContent = (other || stk ? [one ? (stk && kind === "option" ? "Stock option" : word) : `${gw.legs.length} legs`, gw.inst.exchange, gw.inst.expiry ? `expires ${expLabel(String(gw.inst.expiry).slice(0, 10))}` : "", lotLine]
       : [one ? "Index option" : `${gw.legs.length} legs`, gw.source === "basket" || gw.source === "algo" ? gw.title : "", lotLine]).filter(Boolean).join(" · ");
-    for (const id of ["gw-hold-wrap", "gw-trail-wrap", "gw-gtt-wrap", "gw-basket", "gw-groww", "gw-levels-more"]) byId(id).hidden = other;
-    byId("gw-options-label").textContent = other ? "Add a note for the journal" : "Open it later, or add a note";
+    for (const id of ["gw-hold-wrap", "gw-trail-wrap", "gw-gtt-wrap", "gw-levels-more"]) byId(id).hidden = other;
+    // stock orders are practice trades: no index basket and no real order from here
+    for (const id of ["gw-basket", "gw-groww"]) byId(id).hidden = other || stk;
+    if (stk && !one) byId("gw-gtt-wrap").hidden = true;
+    byId("gw-options-label").textContent = other ? "Add a note for the journal" : stk && !one ? "Add a note for the journal" : "Open it later, or add a note";
     const a = app();
     const groww = a && a.ui.groww && a.ui.groww.status;
     const g = byId("gw-groww");
@@ -627,7 +706,7 @@
         return b;
       };
       seg.append(mk("direct", "Buy"), mk("inverse", "Sell"));
-      const name = el("div", "gw-leg-name", isOther() ? l.name : `${expLabel(l.expiry)} ${num(l.strike)} ${KINDS[l.kind]}`);
+      const name = el("div", "gw-leg-name", isOther() || isStock() ? l.name : `${expLabel(l.expiry)} ${num(l.strike)} ${KINDS[l.kind]}`);
       // quantity
       const qty = el("label", "gw-field");
       qty.append(el("span", "", gw.unitWord));
@@ -706,6 +785,7 @@
     gw.sl = null;
     gw.target = null;
     gw.fromBasket = false;
+    if (isStock()) gw.tradeTitle = gw.legs.length && gw.tradeTitle && gw.legs.every((l) => l.side === l.side0) ? gw.tradeTitle : null;
     if (isOther()) { byId("gw-sl").value = ""; byId("gw-target").value = ""; }
     renderBox();
     if (!isOther()) refreshGateway();
@@ -766,11 +846,23 @@
     risk.replaceChildren(statRow([
       ["Most you can make", isNum(p.max_profit) ? rs(p.max_profit, 0) : "No limit"],
       ["Most you can lose", isNum(p.max_loss) ? rs(Math.abs(p.max_loss), 0) : "No limit"],
-      ["Margin, estimated", rs(p.margin_required, 0)]].concat(gapRow)));
+      ["Margin, estimated", rs(p.margin_required, 0)]].concat(isStock() ? stockBreakEven() : [], gapRow)));
+  }
+
+  // The price of the stock at which a one-option order ends level.
+  function stockBreakEven() {
+    const l = gw.legs[0];
+    if (gw.legs.length !== 1 || instrumentKind(l.inst) !== "option" || !pos(l.entry) || !Number(l.inst.strike)) return [];
+    return [["Breaks even at", num(Number(l.inst.strike) + (String(l.inst.option_type).toUpperCase() === "CE" ? 1 : -1) * l.entry, 2)]];
   }
 
   function levelsNow() {
     const p = gw.preview || {};
+    if (isStock()) {
+      // 0: "None" was picked, so there is no stop (or target)
+      const of = (own, given) => (own === 0 ? null : own !== null ? own : isNum(given) ? given : null);
+      return { sl_gd: of(gw.sl, p.sl_gd), target_gd: of(gw.target, p.target_gd), trailing_sl: byId("gw-trail").checked };
+    }
     const sl = -Math.abs(Number(byId("gw-sl").value)) || (isOther() ? null : p.sl_gd);
     const tg = Math.abs(Number(byId("gw-target").value)) || (isOther() ? null : p.target_gd);
     return { sl_gd: isNum(sl) ? sl : null, target_gd: isNum(tg) ? tg : null, trailing_sl: byId("gw-trail").checked };
@@ -790,7 +882,7 @@
     const tg = byId("gw-target");
     const other = isOther();
     if (!other) {
-      const show = (v) => (isNum(v) ? String(Math.round(Math.abs(v))) : "");
+      const show = (v) => (isNum(v) && (v !== 0 || !isStock()) ? String(Math.round(Math.abs(v))) : "");
       if (document.activeElement !== sl) sl.value = show(gw.sl !== null ? gw.sl : p && p.sl_gd);
       if (document.activeElement !== tg) tg.value = show(gw.target !== null ? gw.target : p && p.target_gd);
       byId("gw-levels-note").textContent = p ? (gw.fromBasket && (gw.sl !== null || gw.target !== null) ? "SL and target as the basket showed them. " : "") + levelsNote(p) : "";
@@ -800,20 +892,27 @@
     const total = Math.abs((Number(l.entry) || 0) * legQty(l));
     const chips = (id, fracs, input, key) => {
       const box = byId(id);
-      if (!other || !total) { box.replaceChildren(); return; }
+      if (!(other || isStock()) || !total) { box.replaceChildren(); return; }
+      const none = () => {
+        input.value = "";
+        if (!isStock()) { setLevel(key); return; }
+        gw[key] = 0;
+        drawLevels();
+        levelsEdited();
+      };
       box.replaceChildren(...fracs.map((f) => btn(`${num(f * 100)}%`, () => { input.value = String(Math.round(total * f)); setLevel(key); }, "gw-chip", `${rs(total * f, 0)}, ${num(f * 100)}% of the order's value`)),
-        btn("None", () => { input.value = ""; setLevel(key); }, "gw-chip"));
+        btn("None", none, "gw-chip"));
     };
-    const isStock = other && instrumentKind(gw.inst) === "stock";
-    const sig = `${gw.open}|${total}|${other}`;
+    const shares = (other || isStock()) && instrumentKind(gw.inst) === "stock";
+    const sig = `${gw.open}|${total}|${gw.kind}`;
     if (sig !== gw.chipSig) {
       gw.chipSig = sig;
-      chips("gw-sl-chips", isStock ? [0.02, 0.05] : [0.25, 0.5], sl, "sl");
-      chips("gw-target-chips", isStock ? [0.05, 0.1] : [0.5, 1], tg, "target");
+      chips("gw-sl-chips", shares ? [0.02, 0.05] : [0.25, 0.5], sl, "sl");
+      chips("gw-target-chips", shares ? [0.05, 0.1] : [0.5, 1], tg, "target");
     }
     const at = (id, gd, what) => {
       const n = byId(id);
-      if (gd === null) { n.textContent = other ? `No ${what}: only you close it.` : ""; return; }
+      if (gd === null) { n.textContent = other || (isStock() && gw.legs.some((l) => pos(l.entry))) ? `No ${what}: only you close it.` : ""; return; }
       const x = priceAt(gd);
       n.textContent = x === null ? "" : x <= 0 ? "That is past a price of zero, so it can't be reached." : `At a price of ${rs(x, 2)}.`;
     };
@@ -836,10 +935,13 @@
     if (!l) return `Suggested from the most you can make and lose: a stop at ${signed(p.sl_gd)} and a target at ${signed(p.target_gd)} rupees on the whole order. Change them before you send.`;
     const over = l.to_expiry ? "by expiry" : { intraday: l.next_session ? "in the next session" : "in what is left of today",
       btst: l.next_session ? "by the end of the session after next" : "by tomorrow's close", swing: "over the next 3 sessions" }[l.holding];
-    const swing = `${desk.label} normally moves about ${num(l.swing_points)} points either way ${over}. `;
+    const name = isStock() ? "the stock" : desk.label;
+    const Name = isStock() ? "The stock" : desk.label;
+    const places = isStock() && l.spot < 1000 ? 1 : 0;
+    const swing = `${Name} normally moves about ${num(l.swing_points, isStock() && l.swing_points < 10 ? 1 : 0)} ${isStock() ? "rupees" : "points"} either way ${over}${l.usual_iv ? ", taking a usual 30% a year because there is no option price to read it from" : ""}. `;
     const oneWay = isNum(l.nifty_sl) && isNum(l.nifty_target);
     const why = oneWay
-      ? `The stop, ${signed(p.sl_gd)} (${desk.label} near ${num(l.nifty_sl)}), is half of what that move costs if it goes against you. The target, ${signed(p.target_gd)} (${desk.label} near ${num(l.nifty_target)}), is what it makes if it goes your way. `
+      ? `The stop, ${signed(p.sl_gd)} (${name} near ${num(l.nifty_sl, places)}), is half of what that move costs if it goes against you. The target, ${signed(p.target_gd)} (${name} near ${num(l.nifty_target, places)}), is what it makes if it goes your way. `
       : `The stop, ${signed(p.sl_gd)}, is half of the worst result between that move and a quiet market. The target, ${signed(p.target_gd)}, is the best result. `;
     return `${swing}${why}Charges and slippage are about ₹${num(l.costs)}. You can type your own.`;
   }
@@ -851,6 +953,7 @@
       box.append(el("div", "note", "The desk's checker only reads options on the index you are on, so it has no answer here. Judge this one by the figures above."));
       return;
     }
+    if (isStock()) { renderOdds(box); return; }
     const v = gw.verdict;
     if (!v) { box.append(el("div", "note", "Checking the order…")); return; }
     if (v.error) { box.append(el("div", "note", v.error)); return; }
@@ -864,6 +967,21 @@
     ]));
     const why = [...new Set([].concat(v.breaches || [], (!v.take && v.reasons) || []))].slice(0, 4);
     if (why.length) { const ul = el("ul", "gw-why-list"); for (const w of why) ul.append(el("li", "", w)); box.append(ul); }
+  }
+
+  // A stock order's chances. No model says yes or no to one, and the box says so.
+  function renderOdds(box) {
+    const p = gw.preview;
+    if (!p) { box.append(el("div", "note", "Working out the chances…")); return; }
+    if (!p.odds) { box.append(el("div", "note", p.why || "There are no chances to show for this order.")); return; }
+    const o = p.odds, lv = levelsNow();
+    const money = (v) => (isNum(v) ? `${v < 0 ? "−" : "+"}${rs(Math.abs(v), 0)}` : "–");
+    box.append(statRow([
+      ["Chance of profit", `${num(o.prob_profit * 100)}%`],
+      ["Chance the stop hits", lv.sl_gd === null ? "No stop" : `${num(o.prob_sl * 100)}%`],
+      ["Average result", money(o.expected_value)],
+      ["Worst in 100", money(o.worst_case)],
+    ]), el("div", "note", `No model has passed the test for stocks, so there is no yes or no here. These chances come from ${p.levels && p.levels.usual_iv ? "a usual move of 30% a year" : "the option's own IV"} over the time you picked, after charges.`));
   }
 
   // Can it be placed now? The reason when it cannot.
@@ -907,6 +1025,7 @@
     }
     const rules = gw.exit || {};
     const holding = byId("gw-hold").value || "intraday";
+    if (isStock()) { await refreshStock(seq, quiet); return; }
     const preview = await a.getJson("/data/simlab", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "preview_basket", legs: gw.legs, unit_multiple: gw.lot, holding, sl_multiple: rules.sl_multiple, target_fraction: rules.target_fraction }),
@@ -917,6 +1036,23 @@
     drawRisk();
     drawLevels();
     await refreshVerdict(seq);
+  }
+
+  const stockOrderLegs = () => gw.legs.map((l) => ({ instrument: Object.assign({}, l.inst, gw.lotKnown && gw.unitWord === "Lots" ? { lot_size: gw.lot } : {}), side: buying(l) ? "buy" : "sell", qty: legQty(l), entry: l.entry, entry_typed: !!l.entry_typed }));
+
+  // A stock order's margin, limits, suggested levels and chances, from the server. The chances are for the levels shown.
+  async function refreshStock(seq) {
+    if (!gw.legs.every((l) => pos(l.entry))) return;
+    const body = { action: "preview", legs: stockOrderLegs(), holding: byId("gw-hold").value || "intraday" };
+    if (gw.sl) body.sl_gd = gw.sl;
+    if (gw.target) body.target_gd = gw.target;
+    const p = await app().askStocks(body).catch((e) => ({ error: e.message }));
+    if (seq !== gw.seq) return;
+    gw.preview = p.error ? null : p;
+    gwAlert(p.error ? "Could not work out the risk: " + p.error : "", "err");
+    drawRisk();
+    drawLevels();
+    renderVerdict();
   }
 
   // The verdict: the desk's entry evaluator on these legs as a custom strategy, on their own expiry, judged on the SL
@@ -954,6 +1090,7 @@
 
   // The SL or target was typed over: judge the order again on them.
   function levelsEdited() {
+    if (isStock()) { refreshStock(++gw.seq); return; }
     if (!gw.preview) return;
     gw.verdict = null;
     renderVerdict();
@@ -965,12 +1102,14 @@
     const v = gw.verdict || {};
     const n = v.numbers || {};
     const p = gw.preview || {};
-    const out = { via: "gateway" };
+    const out = Object.assign({ via: "gateway" }, isStock() && gw.advice ? gw.advice : {});
     if (isNum(lv.sl_gd)) out.sl_gd = lv.sl_gd;
     if (isNum(lv.target_gd)) out.target_gd = lv.target_gd;
     const why = byId("gw-why").value.trim();
     if (why) out.why = why;
-    if (v.error) out.verdict_error = String(v.error);
+    if (isStock()) {
+      for (const [k, x] of Object.entries(p.odds || {})) if (["prob_profit", "prob_sl", "expected_value", "worst_case"].includes(k) && isNum(x)) out[k] = x;
+    } else if (v.error) out.verdict_error = String(v.error);
     else if (typeof v.take === "boolean") {
       out.take = v.take;
       if (v.side) out.side = v.side;
@@ -1002,6 +1141,30 @@
     app().setNotice(`${side === "buy" ? "Bought" : "Sold"} ${num(qty)} ${gw.title} in the simulator at ${rs(p.entry, 2)}.`);
   }
 
+  async function placeStock(lv) {
+    const a = app();
+    // pressed before the suggested stop and target came: wait for them, so the trade is not left without a stop unasked
+    if (!gw.preview) { await refreshStock(++gw.seq); lv = levelsNow(); }
+    const l = gw.legs[0];
+    const one = gw.legs.length === 1;
+    const side = buying(l) ? "buy" : "sell";
+    const title = gw.tradeTitle || (one ? `${side === "buy" ? "Buy" : "Sell"} ${l.name}` : gw.title);
+    if (one && byId("gw-use-gtt").checked) {
+      const val = Number(byId("gw-gtt-value").value);
+      if (!Number.isFinite(val) || val <= 0) { byId("gw-options").open = true; throw new Error("type the price that should open it"); }
+      const s = stockOrderLegs()[0];
+      await a.stockCall({ action: "place_gtt", title, trigger_type: byId("gw-gtt-type").value, trigger_value: val, instrument: s.instrument, side, qty: s.qty,
+        sl_gd: lv.sl_gd, target_gd: lv.target_gd, trailing_sl: lv.trailing_sl, advice: adviceNow(lv) });
+      a.setNotice(`${title} will open in the Stocks simulator when the price is reached.`);
+      return;
+    }
+    const res = await a.stockCall({ action: "execute", title, legs: stockOrderLegs(), sl_gd: lv.sl_gd, target_gd: lv.target_gd, trailing_sl: lv.trailing_sl, advice: adviceNow(lv) });
+    a.ui.stockFresh = res.trade_id;
+    a.ui.simlabBook = "open";
+    const p = res.positions.find((x) => x.trade_id === res.trade_id);
+    a.setNotice(one && p ? `${side === "buy" ? "Bought" : "Sold"} ${num(p.legs[0].qty)} ${l.name} in the Stocks simulator at ${rs(p.legs[0].entry, 2)}.` : `${title} is open in the Stocks simulator.`);
+  }
+
   async function placeIndex(lv) {
     const a = app();
     const live = a.orderLive ? a.orderLive() : a.ui.mode === "live";
@@ -1027,12 +1190,17 @@
     gwAlert("");
     drawFoot();
     try {
-      if (other) await placeOther(lv); else await placeIndex(lv);
+      const stk = isStock();
+      if (stk) await placeStock(lv); else if (other) await placeOther(lv); else await placeIndex(lv);
       gw.busy = false;
       if (gw.source === "basket" && app().clearBasket) app().clearBasket();
       closeGateway();
+      // the trade is in its own side's simulator, wherever the order was opened from
+      const notice = byId("notice").textContent;
+      if (window.deskSetArea) window.deskSetArea(stk ? "stocks" : "fno");
       if (window.deskShowPage) window.deskShowPage("simulation");
-      if (other) showOutrights();
+      if (notice) app().setNotice(notice);
+      if (stk) showStockTrade(); else if (other) showOutrights();
     } catch (e) {
       gw.busy = false;
       gwAlert("It was not placed: " + e.message, "err");
@@ -1099,6 +1267,14 @@
     ox.failed = "";
     renderOutrights(res.outrights);
     return res;
+  }
+
+  function showStockTrade() {
+    app().loadStockLab();   // drawn again with the new trade marked
+    setTimeout(() => {
+      const card = byId("simlab-pos-" + app().ui.stockFresh);
+      if (card && card.offsetParent !== null) card.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 60);
   }
 
   function showOutrights() {
@@ -1217,8 +1393,12 @@
   function renderOutrights(v) {
     const card = byId("ox-card");
     if (!card) return;
+    // stock trades have the Stocks simulator; here are the other indices' options
+    const mine = ((v && v.positions) || []).filter((p) => p.book !== "stocks");
+    const sum = (st) => mine.filter((p) => (p.status === "open") === st).reduce((a, p) => a + p.pnl, 0);
+    if (v) v = Object.assign({}, v, { positions: mine, open_count: mine.filter((p) => p.status === "open").length, open_pnl: sum(true), realized_pnl: sum(false) });
     ox.view = v;
-    const rows = ((v && v.positions) || []).slice().reverse();
+    const rows = mine.slice().reverse();
     card.hidden = !rows.length;
     clearInterval(ox.timer);
     ox.timer = null;
@@ -1251,7 +1431,7 @@
 
   // isNiftyOption: the older name of isDeskOption, kept for callers.
   window.deskTrade = { openGateway, openChart, legText, parseOptionQuery, isDeskOption, isNiftyOption: isDeskOption, instrumentKind,
-    desk, deskReady, openOutright, renderOutrights };
+    desk, deskReady, openOutright, openStock, renderOutrights };
 
   function start() {
     if (!window.deskApp) { setTimeout(start, 50); return; }

@@ -75,14 +75,17 @@
     app.dataset.area = a;
     document.querySelectorAll("[data-area]").forEach((b) => { if (b !== app) b.setAttribute("aria-selected", String(b.dataset.area === a)); });
     document.querySelectorAll("[data-area-nav]").forEach((g) => { g.hidden = g.dataset.areaNav !== a; });
+    document.dispatchEvent(new CustomEvent("desk-area", { detail: a }));   // app.js: the simulator shows that side's book
   }
+  window.deskSetArea = setArea;
   setArea(area);
   document.querySelectorAll("button[data-area]").forEach((b) => b.addEventListener("click", () => {
     const a = b.dataset.area;
     // with the phone's menu open the switch only changes the menu's first group
     const onlyMenu = phone() && app.classList.contains("nav-open");
     setArea(a);
-    if (onlyMenu || AREAS[a].includes(page)) return;
+    // each side has its own simulator: the switch stays on that page and changes the book
+    if (onlyMenu || AREAS[a].includes(page) || page === "simulation") return;
     const last = store(`desk-area-${a}`);
     showPage(AREAS[a].includes(last) ? last : AREAS[a][0]);
   }));

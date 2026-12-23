@@ -632,6 +632,9 @@ impl DeskState {
                 req["sl_price"] = num((leg["at_stop"].as_f64().unwrap_or(0.0) * 20.0).round() / 20.0);
                 req["target_price"] = num((leg["at_target"].as_f64().unwrap_or(0.0) * 20.0).round() / 20.0);
             }
+            if let Some(first) = opened.first() {
+                req["basket"] = json!(first);
+            }
             let mut res = self.simlab_action_impl(&req);
             if res.is_err() && single {
                 // the live price moved past a level since the scan: open it without levels and say so
@@ -658,7 +661,7 @@ impl DeskState {
             }
         }
         if !single {
-            notes.push("A spread's legs carry no stop or target in the simulator yet: close both legs together.".into());
+            notes.push("A spread opens with no stop or target. Set them on the basket in the simulator.".into());
         }
         let now = self.now();
         self.inner.lock().note(&now, "info", &format!("Stock picker: {title}, {lots} lot(s) in the simulator"), vec![]);

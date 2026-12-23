@@ -50,6 +50,7 @@
     gttLoadedLegs: null,
     gttLoadedTitle: "",
     simlab: null,
+    stockLab: null,
     simIndices: null,  // the Simulation tab's index box (from /data/indices)
     simlabPrevMode: "synthetic",
     groww: null,
@@ -2325,7 +2326,7 @@
 
   function renderCharts() {
     if (ui.mode === "simlab") {
-      if (ui.simlab) drawSimlabChart(ui.simlab);
+      if (bookNow()) drawSimlabChart(bookNow());
       return;
     }
     const d = ui.data;
@@ -3207,7 +3208,7 @@
   // shell.js shows one page at a time: charts drawn while their page was hidden are redrawn when it shows.
   window.deskRedraw = renderCharts;
   // trade.js (search, order gateway) uses these.
-  window.deskApp = { ui, getJson, simlabCall, requestBody, setNotice, previewGrowwBasket, setMode, refresh,
+  window.deskApp = { ui, getJson, simlabCall, stockCall, askStocks, onStocks, loadStockLab, requestBody, setNotice, previewGrowwBasket, setMode, refresh,
     loadBasket, clearBasket, renderBasket, expiryLabel, num, signed, quoteLegs, applyQuotes, orderLive, orderHold,
     setOrderHold, HOLD_CHOICES };
 
@@ -3587,7 +3588,7 @@
         }
         if (msg.simlab) {
           ui.simlab = msg.simlab;
-          updateSimlabBadge(msg.simlab);
+          updateSimlabBadge();
           if (ui.mode === "simlab" && msg.simlab.live_mode) {
             renderSimlab(msg.simlab, { tick: true });
           }
@@ -3913,6 +3914,98 @@
     }
   }
 
+  // The Simulation page has two books: the index baskets on the F&O side (ui.simlab) and the stock trades on the Stocks
+  // side (ui.stockLab). The buttons of the page work on the one of the side you are on; nothing crosses over.
+  function onStocks() { return byId("app").dataset.area === "stocks"; }
+  function bookNow() { return onStocks() ? ui.stockLab : ui.simlab; }
+  function bookCall(payload) { return onStocks() ? stockCall(payload) : simlabCall(payload); }
+
+  // One call to the stock book. The main desk holds it whichever index is picked (the server reads book=stocks).
+  async function askStocks(payload) {
+    return getJson("/data/simlab?book=stocks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ book: "stocks" }, payload)),
+    });
+  }
+  // A read that was on its way while something was changed may hold the book from before it: it is dropped, so the page
+  // never goes back to old figures. Of two changes the later one stands.
+  let stockActs = 0, stockActsDone = 0, stockActsWaiting = 0;
+  async function readStocks(ask) {
+    const at = stockActs, busy = stockActsWaiting;
+    const res = await ask();
+    if (!busy && at === stockActs) ui.stockLab = res;
+  }
+  async function stockCall(payload) {
+    const n = ++stockActs;
+    stockActsWaiting += 1;
+    try {
+      const res = await askStocks(payload).finally(() => { stockActsWaiting -= 1; });
+      if (n < stockActsDone) return res;
+      stockActsDone = n;
+      ui.stockLab = res;
+      ui.stockFailed = "";
+      renderSimlab(res);
+      return res;
+    } catch (err) {
+      setNotice("Stocks simulator: " + err.message);
+      throw err;
+    }
+  }
+  // Stock trades follow their prices every 15 seconds while the page shows; the server watches their stops all the time.
+  let stockTickBusy = false;
+  async function stockTick() {
+    const s = ui.stockLab;
+    if (stockTickBusy || document.hidden || ui.mode !== "simlab" || !onStocks()) return;
+    if (!s || !(s.has_open || (s.gtts || []).some((g) => g.status === "pending"))) return;
+    stockTickBusy = true;
+    try {
+      await readStocks(() => askStocks({ action: "refresh" }));
+      ui.stockFailed = "";
+    } catch (err) {
+      ui.stockFailed = err.message;
+    } finally {
+      stockTickBusy = false;
+    }
+    if (onStocks()) renderSimlab(ui.stockLab, { tick: true });
+  }
+  setInterval(stockTick, 15000);
+
+  async function loadStockLab() {
+    try {
+      await readStocks(() => getJson("/data/simlab?book=stocks"));
+      if (!ui.stockLab) return;   // the change on its way draws it
+      updateSimlabBadge();
+      if (ui.mode === "simlab" && onStocks()) {
+        renderSimlab(ui.stockLab);
+        stockTick();   // what the server last read first, then the prices now
+      }
+    } catch (err) {
+      if (ui.mode === "simlab" && onStocks()) setNotice("Could not load the Stocks simulator: " + err.message);
+    }
+  }
+
+  // The words of the page that name Nifty say the stock on the Stocks side (data-stk holds the other text).
+  function sideTexts() {
+    const stk = onStocks();
+    byId("simlab-panel").querySelectorAll("[data-stk]").forEach((e) => {
+      if (e.dataset.fno === undefined) e.dataset.fno = e.textContent;
+      e.textContent = stk ? e.dataset.stk : window.DESK ? window.DESK.text(e.dataset.fno) : e.dataset.fno;
+    });
+  }
+  document.addEventListener("desk-area", () => {
+    sideTexts();
+    ui.simlabBook = null;
+    ui.simlabCurve = "all";
+    ui.simlabDragSpot = null;
+    byId("xgtt-note").textContent = "";
+    updateSimlabBadge();
+    if (ui.mode !== "simlab") { if (onStocks() && !ui.stockLab) loadStockLab(); return; }
+    delete posBoxEl.dataset.shapes;
+    if (bookNow()) renderSimlab(bookNow()); else posBoxEl.replaceChildren(div("note sl-empty", "Loading…"));
+    loadSimlab();
+  });
+
   async function loadSimIndices() {
     try {
       ui.simIndices = await getJson("/data/indices?for=simlab");
@@ -3922,9 +4015,10 @@
     if (ui.mode === "simlab") drawIndexStrip(null);
   }
   // Every 5 seconds while the Simulation tab is open (and the page is visible), like the live market's box.
-  setInterval(() => { if (ui.mode === "simlab" && !document.hidden) loadSimIndices(); }, 5000);
+  setInterval(() => { if (ui.mode === "simlab" && !document.hidden && !onStocks()) loadSimIndices(); }, 5000);
 
   async function loadSimlab() {
+    if (onStocks()) { await loadStockLab(); return; }
     loadSimIndices();
     try {
       const res = await getJson(`/data/simlab?source_mode=${encodeURIComponent(ui.simlabPrevMode)}`);
@@ -4006,8 +4100,9 @@
   });
 
   // The left menu's count: the baskets open now (closed and archived baskets are not counted).
-  function updateSimlabBadge(s) {
+  function updateSimlabBadge() {
     const badge = byId("simlab-tab-badge");
+    const s = bookNow();
     const n = s && s.archive && isNum(s.archive.open_count) ? s.archive.open_count
       : s && s.positions ? s.positions.filter((p) => p.status === "open" || (p.legs || []).some((l) => l.status === "open")).length : 0;
     badge.textContent = String(n);
@@ -4052,31 +4147,50 @@
 
   function renderSimlab(s, opts) {
     if (!s) return;
+    const stk = s.book === "stocks";
+    updateSimlabBadge();
+    if (!stk && window.deskTrade && window.deskTrade.renderOutrights && !(opts && opts.tick)) window.deskTrade.renderOutrights(s.outrights);
+    if (stk !== onStocks()) return;   // an answer for the other side's book
     if (opts && opts.tick && simlabPointerDown) { simlabDeferred = s; return; }
-    updateSimlabBadge(s);
-    if (window.deskTrade && window.deskTrade.renderOutrights && !(opts && opts.tick)) window.deskTrade.renderOutrights(s.outrights);
     const isLive = !!s.live_mode;
     byId("simlab-price-mode").querySelectorAll("[data-price]").forEach((b) => {
       b.setAttribute("aria-selected", String((b.dataset.price === "live") === isLive));
     });
     byId("simlab-auto-exit").checked = s.auto_exit_on_levels !== false;
     if (ui.mode === "simlab") {
-      byId("stamp").textContent = isLive
+      byId("stamp").textContent = stk ? `Stocks simulator · ${isLive ? "live prices" : "what-if"}` : isLive
         ? `Simulator · live market · ${IXL} ${num(s.sim_spot, 2)}`
         : `Simulator · what-if · entry ${IXL} ${num(s.base_spot, 2)}`;
     }
-    byId("simlab-source-badge").textContent = isLive
+    byId("simlab-source-badge").textContent = stk
+      ? (!isLive ? "What-if on the last prices" : s.last_live_ts ? `Live · ${s.last_live_ts.slice(11, 19)}` : "No live price yet")
+      : isLive
       ? `Live · ${s.last_live_ts ? s.last_live_ts.slice(11, 19) : stamp(s.base_ts)}`
       : `What-if from ${s.source_mode} (${stamp(s.base_ts)})`;
-    byId("simlab-seed-note").textContent = (isLive
+    byId("simlab-seed-note").textContent = (stk
+      ? (isLive ? "Practice trades on stocks and their options. Each follows its own price."
+        : "What-if: move every stock, their options' IV or the days below to see the P and L. Stops, targets and GTTs still wait for real prices.")
+        + (ui.stockFailed ? ` Prices could not be read again: ${ui.stockFailed}.` : "")
+      : isLive
       ? `Live market: prices follow real-time ticks and SLs trail by themselves.`
       : `What-if: move ${IXL}, VIX or days forward below to see the P and L. Entry ${IXL} ${num(s.base_spot, 2)}, VIX ${num(s.base_vix, 2)}, lot size ${s.unit_multiple}.`)
       + " No day rules: no loss limit, no profit stop, no limit on trades.";
 
     // the what-if controls only show in what-if mode
-    byId("simlab-whatif").hidden = isLive;
+    byId("simlab-whatif").hidden = isLive || stk;
+    byId("stk-whatif").hidden = isLive || !stk;
+    if (stk && !isLive) {
+      const put = (id, v) => { const e = byId(id); if (document.activeElement !== e) e.value = String(v || 0); };
+      put("stk-move", s.move_pct);
+      put("stk-move-range", s.move_pct);
+      put("stk-iv", s.iv_points);
+      byId("stk-days").max = String(Math.max(1, Math.ceil(s.max_days_forward || 10)));
+      put("stk-days", s.days_forward);
+      byId("stk-days-label").textContent = num(s.days_forward, 2);
+      byId("stk-reset").disabled = !s.move_pct && !s.iv_points && !s.days_forward;
+    }
     byId("simlab-spot-label").textContent = `Simulated ${IXL} spot`;
-    if (!isLive) {
+    if (!isLive && !stk) {
       const spotMin = Math.max(100, Math.round(s.base_spot * 0.9 / 50) * 50);
       const spotMax = Math.round(s.base_spot * 1.1 / 50) * 50;
       const spotRange = byId("simlab-spot-range");
@@ -4150,7 +4264,15 @@
       hero.replaceChildren(mainDiv, subDiv);
     }
     const g = s.net_greeks || {};
-    byId("simlab-tiles").replaceChildren(
+    if (stk) {
+      const names = [...new Set(bk.open.map((p) => p.underlying))];
+      byId("simlab-tiles").replaceChildren(
+        isLive ? tile("Stocks held", String(names.length), names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : ""))
+          : tile("Stocks moved by", `${signed(s.move_pct, 1)}%`, `IV ${signed(s.iv_points, 0)} points, ${num(s.days_forward, 1)} days on`),
+        tile("If every stock rises 1%", fmtInr(g.one_percent || 0), "Your open trades together, now"),
+        tile("Theta a day", signed(g.theta), `Vega ${signed(g.vega)}`),
+      );
+    } else byId("simlab-tiles").replaceChildren(
       tile(isLive ? `Live ${IXL}` : `Simulated ${IXL}`, num(s.sim_spot, 2), `${signed(s.spot_change, 2)} pts (${signed(s.spot_change_pct, 2)}%) from entry`),
       tile("Net delta", signed(g.delta, 1), `Gamma ${num(g.gamma, 4)}`),
       tile("Theta a day", signed(g.theta), `Vega ${signed(g.vega)}`),
@@ -4164,7 +4286,7 @@
     const scrolling = opts && opts.tick && Date.now() - simlabScrollAt < SIMLAB_SCROLL_QUIET_MS;
     if (scrolling) {
       clearTimeout(simlabScrollTimer);
-      simlabScrollTimer = setTimeout(() => { if (ui.mode === "simlab" && ui.simlab) renderSimlab(ui.simlab, { tick: true }); },
+      simlabScrollTimer = setTimeout(() => { if (ui.mode === "simlab" && bookNow()) renderSimlab(bookNow(), { tick: true }); },
         SIMLAB_SCROLL_QUIET_MS);
     }
     if (!scrolling) drawBaskets(s, book, bk, isLive, editingLevel);
@@ -4177,13 +4299,13 @@
   // What makes a basket card change shape. With the same shape a tick only updates the numbers in place, so the
   // card's buttons stay the same buttons and a press always lands.
   function basketShape(p, isLive) {
-    return [p.trade_id, p.archived, isLive, p.trailing_sl, p.auto_exit_armed, p.level_status, p.legs.map((l) => l.leg_id + l.status).join(",")].join("|");
+    return [p.trade_id, p.archived, isLive, p.trailing_sl, p.auto_exit_armed, p.level_status, p.legs.map((l) => l.leg_id + l.status + (l.price_source || "")).join(",")].join("|");
   }
 
   function drawBaskets(s, book, bk, isLive, editingLevel) {
     const posBox = posBoxEl;
     const shown = bk[book];
-    const shapes = shown.map((p) => basketShape(p, isLive)).join("/");
+    const shapes = shown.map((p) => basketShape(p, isLive)).join("/") + (ui.stockFresh || "");
     const sameShape = posBox.dataset.book === book && posBox.dataset.shapes === shapes && shown.length;
     if (sameShape || (editingLevel && shown.length)) {
       for (const p of shown) {
@@ -4199,7 +4321,7 @@
     posBox.dataset.shapes = shapes;
     if (!shown.length) {
       const empty = book === "open"
-        ? (s.positions || []).length ? "No open baskets." : "No baskets yet. Build a strategy or click an option price, add it to the order basket and press Execute in Simulation."
+        ? (s.positions || []).length ? "No open baskets." : s.book === "stocks" ? "No stock trades yet. Press B or S on the option chain, Trade on a pick, or search a stock at the top." : "No baskets yet. Build a strategy or click an option price, add it to the order basket and press Execute in Simulation."
         : book === "closed" ? "Nothing closed today." : "Nothing archived yet. Baskets you close move here the next day.";
       posBox.append(div("note sl-empty", empty));
       return;
@@ -4212,7 +4334,26 @@
     }
   }
 
+  // How sure a stock leg's price is: read now, simulated, typed in, or too old to trust (its stop waits).
+  function legFresh(l) {
+    const s = ui.stockLab || {};
+    const at = l.last_ts ? l.last_ts.slice(11, 19) : "";
+    if (!s.live_mode) return "What-if price";
+    if (l.price_source === "sim") return `Simulated price, ${at}`;
+    if (l.price_source !== "live") return `Price typed at ${at}`;
+    if (!s.market_open) return `Last price, ${at}`;
+    return (Date.parse(s.now) - Date.parse(l.last_ts)) / 1000 > 60 ? `Old price, from ${at}` : `Live price, ${at}`;
+  }
+  const rsPx = (v) => `₹${num(v, 2)}`;
+
   function basketInfo(p) {
+    if (p.underlying !== undefined) {
+      const l = p.legs.find((x) => x.status === "open");
+      const levels = l && p.legs.length === 1 ? [isNum(l.sl_price) ? `Stop at ${rsPx(l.sl_price)}` : "", isNum(l.target_price) ? `Target at ${rsPx(l.target_price)}` : ""] : [];
+      return [p.archived && p.archived_on ? `Closed ${p.archived_on}` : "", `Opened ${stamp(p.opened_at)}`, isNum(p.spot_at_entry) ? `Entry ${p.underlying} ${num(p.spot_at_entry, 2)}` : p.underlying,
+        l && isNum(p.spot) ? `now ${num(p.spot, 2)}` : "", `Margin ₹${num(p.margin_required)}`, `Max profit ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"}`,
+        `Max loss ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"}`, ...levels, l ? legFresh(l) : ""].filter(Boolean).join(" · ");
+    }
     return (p.archived && p.archived_on ? `Closed ${p.archived_on} · ` : "")
       + `Opened ${stamp(p.opened_at)} · Entry ${IXL} ${num(p.spot_at_entry, 2)} · Margin ₹${num(p.margin_required)} · `
       + `Max profit ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"} · Max loss ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"}`;
@@ -4228,7 +4369,8 @@
   function basketCard(p, isLive) {
     const open = simIsOpen(p);
     const anyExited = p.legs.some((l) => l.status === "exited");
-    const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss") + (p.archived ? " pos-archived" : ""));
+    const stk = p.underlying !== undefined;
+    const card = div("simlab-pos " + (p.total_pnl >= 0 ? "pos-profit" : "pos-loss") + (p.archived ? " pos-archived" : "") + (stk && ui.stockFresh === p.trade_id ? " fresh" : ""));
     card.id = "simlab-pos-" + p.trade_id;
     const head = div("simlab-pos-head");
     const title = div("simlab-pos-title");
@@ -4259,10 +4401,11 @@
     if (open) {
       const levelsBar = div("simlab-levels");
       const draft = simLevelDraft[p.trade_id] || {};
-      const slIn = numberInput({ step: 100, aria: `${p.trade_id} SL` }, draft.sl !== undefined ? draft.sl : p.sl_gd,
+      const none = stk ? "none" : "";
+      const slIn = numberInput({ step: 100, placeholder: none, aria: `${p.trade_id} SL` }, draft.sl !== undefined ? draft.sl : isNum(p.sl_gd) || !stk ? p.sl_gd : "",
         (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).sl = v; });
       slIn.dataset.f = "sl";
-      const tgtIn = numberInput({ step: 100, min: 1, aria: `${p.trade_id} target` }, draft.tgt !== undefined ? draft.tgt : p.target_gd,
+      const tgtIn = numberInput({ step: 100, min: 1, placeholder: none, aria: `${p.trade_id} target` }, draft.tgt !== undefined ? draft.tgt : isNum(p.target_gd) || !stk ? p.target_gd : "",
         (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).tgt = v; });
       tgtIn.dataset.f = "tgt";
       const trailChk = document.createElement("input");
@@ -4295,13 +4438,22 @@
       tr.dataset.leg = l.leg_id;
       if (l.status === "exited") tr.className = "leg-exited";
       addTd(tr, l.action, l.action === "BUY" ? "text act-buy" : "text act-sell");
-      addTd(tr, `${l.expiry} · ${num(l.strike)} ${l.option_type}`, "text");
-      addTd(tr, `${l.units} (${l.qty})`);
+      addTd(tr, stk ? [l.expiry, p.legs.some((x) => x.underlying !== l.underlying) ? l.underlying : "", l.name].filter(Boolean).join(" · ") : `${l.expiry} · ${num(l.strike)} ${l.option_type}`, "text");
+      addTd(tr, isNum(l.units) || !stk ? `${num(l.units, l.units % 1 ? 2 : 0)} (${num(l.qty)})` : num(l.qty));
       addTd(tr, num(l.entry, 2));
-      addTd(tr, num(l.status === "open" ? l.mark : l.exit_price, 2)).dataset.f = "mark";
+      const mark = addTd(tr, num(l.status === "open" ? l.mark : l.exit_price, 2));
+      mark.dataset.f = "mark";
+      if (stk && isLive && l.status === "open" && l.price_source === "manual") {
+        // no live price for it: type the one you see elsewhere
+        const inp = document.createElement("input");
+        Object.assign(inp, { type: "number", step: "0.05", min: "0.05", className: "typed-px", value: String(l.mark) });
+        inp.setAttribute("aria-label", `Price of ${p.title} now`);
+        Object.assign(inp.dataset, { act: "set_price", trade: p.trade_id, leg: l.leg_id });
+        mark.replaceChildren(inp);
+      }
       addTd(tr, ivPct(l.iv)).dataset.f = "iv";
       addTd(tr, signed(l.pnl), l.pnl >= 0 ? "gd-pos" : "gd-neg").dataset.f = "lpnl";
-      addTd(tr, l.status === "open" ? "Open" : `Exited (${IXL} ${num(l.exit_spot, 0)})`, l.status === "open" ? "text status-open" : "text");
+      addTd(tr, l.status === "open" ? "Open" : stk ? `${{ stop: "Stop", target: "Target", gtt: "GTT exit" }[l.exit_reason] || "Exited"}${isNum(l.exit_spot) ? ` (${l.underlying} ${num(l.exit_spot, 2)})` : ""}` : `Exited (${IXL} ${num(l.exit_spot, 0)})`, l.status === "open" ? "text status-open" : "text");
       const btnTd = tr.insertCell();
       if (p.archived) continue;
       if (l.status === "open") {
@@ -4339,13 +4491,15 @@
     const draft = simLevelDraft[p.trade_id] || {};
     for (const [f, val, key] of [["sl", p.sl_gd, "sl"], ["tgt", p.target_gd, "tgt"]]) {
       const inp = card.querySelector(`input[data-f="${f}"]`);
-      if (inp && document.activeElement !== inp && draft[key] === undefined && isNum(val)) inp.value = String(Math.round(val * 100) / 100);
+      if (inp && document.activeElement !== inp && draft[key] === undefined && (isNum(val) || p.underlying !== undefined)) inp.value = isNum(val) ? String(Math.round(val * 100) / 100) : "";
     }
     for (const l of p.legs) {
       const tr = card.querySelector(`tr[data-leg="${l.leg_id}"]`);
       if (!tr) continue;
       const cell = (f) => tr.querySelector(`[data-f="${f}"]`);
-      if (cell("mark")) cell("mark").textContent = num(l.status === "open" ? l.mark : l.exit_price, 2);
+      const typed = cell("mark") && cell("mark").querySelector("input");
+      if (typed) { if (document.activeElement !== typed) typed.value = String(l.mark); }
+      else if (cell("mark")) cell("mark").textContent = num(l.status === "open" ? l.mark : l.exit_price, 2);
       if (cell("iv")) cell("iv").textContent = ivPct(l.iv);
       const lp = cell("lpnl");
       if (lp) { lp.textContent = signed(l.pnl); lp.className = l.pnl >= 0 ? "gd-pos" : "gd-neg"; }
@@ -4356,26 +4510,38 @@
   // tick never leaves a press without an answer.
   async function basketAction(el) {
     const tid = el.dataset.trade;
-    const p = ((ui.simlab && ui.simlab.positions) || []).find((x) => x.trade_id === tid);
+    const p = ((bookNow() && bookNow().positions) || []).find((x) => x.trade_id === tid);
     const a = el.dataset.act;
     try {
-      if (a === "exit_position") await simlabCall({ action: "exit_position", trade_id: tid });
-      else if (a === "exit_leg") await simlabCall({ action: "exit_leg", trade_id: tid, leg_id: el.dataset.leg });
-      else if (a === "reopen_leg") await simlabCall({ action: "reopen_leg", trade_id: tid, leg_id: el.dataset.leg });
-      else if (a === "reopen_position") await simlabCall({ action: "reopen_position", trade_id: tid });
+      if (a === "exit_position") await bookCall({ action: "exit_position", trade_id: tid });
+      else if (a === "exit_leg") await bookCall({ action: "exit_leg", trade_id: tid, leg_id: el.dataset.leg });
+      else if (a === "reopen_leg") await bookCall({ action: "reopen_leg", trade_id: tid, leg_id: el.dataset.leg });
+      else if (a === "reopen_position") await bookCall({ action: "reopen_position", trade_id: tid });
       else if (a === "gtt_exit") prefillExitGtt(tid);
-      else if (a === "trail") await simlabCall({ action: "set_levels", trade_id: tid, trailing_sl: el.checked });
+      else if (a === "trail") await bookCall({ action: "set_levels", trade_id: tid, trailing_sl: el.checked });
+      else if (a === "set_price") { el.blur(); await bookCall({ action: "set_price", trade_id: tid, leg_id: el.dataset.leg, price: Number(el.value) }); }
       else if (a === "remove_position") {
         if (!p) return;
         const ask = simIsOpen(p)
           ? `Remove ${p.trade_id} (${p.title})? It is still open: it is deleted without an exit, its P and L is not kept, and Undo cannot bring it back.`
           : `Remove ${p.trade_id} (${p.title}) from the list? Undo cannot bring it back.`;
-        if (window.confirm(ask)) await simlabCall({ action: "remove_position", trade_id: tid });
+        if (window.confirm(ask)) await bookCall({ action: "remove_position", trade_id: tid });
       } else if (a === "save_levels") {
         const card = el.closest(".simlab-pos");
         const slIn = card.querySelector('input[data-f="sl"]');
         const tgtIn = card.querySelector('input[data-f="tgt"]');
         const trail = card.querySelector('input[data-act="trail"]');
+        if (onStocks()) {
+          // an empty box takes that level off; a stop typed as 1500 is a loss of 1500 unless the trade is already above it
+          const read = (inp) => (inp.value.trim() === "" ? "" : Number(inp.value));
+          let [sl, tgt] = [read(slIn), read(tgtIn)];
+          if (sl !== "" && sl > 0 && sl >= (p ? p.total_pnl : 0)) sl = -sl;
+          if (document.activeElement) document.activeElement.blur();
+          await bookCall({ action: "set_levels", trade_id: tid, sl_gd: sl, target_gd: tgt, trailing_sl: !!(trail && trail.checked) });
+          delete simLevelDraft[tid];
+          setNotice(`${tid}: ${sl === "" ? "no SL" : `SL ${signed(sl)}`}, ${tgt === "" ? "no target" : `target ${signed(tgt)}`}.`);
+          return;
+        }
         let sl = Number(slIn.value);
         const tgt = Number(tgtIn.value);
         if (slIn.value.trim() === "" || !Number.isFinite(sl)) { setNotice("Type the SL first: the basket's P and L at which it closes, e.g. -1500."); return; }
@@ -4387,18 +4553,18 @@
           sl = -sl;
         }
         if (document.activeElement) document.activeElement.blur();
-        await simlabCall({ action: "set_levels", trade_id: tid, sl_gd: sl, target_gd: tgt, trailing_sl: !!(trail && trail.checked) });
+        await bookCall({ action: "set_levels", trade_id: tid, sl_gd: sl, target_gd: tgt, trailing_sl: !!(trail && trail.checked) });
         delete simLevelDraft[tid];
         setNotice(`${tid}: SL ${signed(sl)}, target ${signed(tgt)}.` + (trail && trail.checked ? " The SL trails up as the basket gains." : ""));
       }
-    } catch (e) { /* simlabCall showed the error */ }
+    } catch (e) { /* the call showed the error */ }
   }
   posBoxEl.addEventListener("click", (e) => {
     const el = e.target.closest("button[data-act]");
     if (el && posBoxEl.contains(el) && !el.disabled) basketAction(el);
   });
   posBoxEl.addEventListener("change", (e) => {
-    const el = e.target.closest('input[data-act="trail"]');
+    const el = e.target.closest('input[data-act="trail"], input[data-act="set_price"]');
     if (el) { el.blur(); basketAction(el); }
   });
   posBoxEl.addEventListener("keydown", (e) => {
@@ -4412,7 +4578,7 @@
     const b = e.target.closest("[data-book]");
     if (!b) return;
     ui.simlabBook = b.dataset.book;
-    if (ui.simlab) renderSimlab(ui.simlab);
+    if (bookNow()) renderSimlab(bookNow());
   });
 
   function renderArchivePanel(arc, archivedPos, book) {
@@ -4458,8 +4624,9 @@
 
   function xgttLabels() {
     const w = XGTT_WATCH[byId("xgtt-watch").value] || XGTT_WATCH.pnl;
-    byId("xgtt-stop-label").textContent = w.low;
-    byId("xgtt-target-label").textContent = w.high;
+    const side = (t) => (onStocks() ? t.replace(IXL, "the stock") : t);
+    byId("xgtt-stop-label").textContent = side(w.low);
+    byId("xgtt-target-label").textContent = side(w.high);
     const ltp = byId("xgtt-watch").value === "ltp";
     byId("xgtt-stop").placeholder = byId("xgtt-watch").value === "pnl" ? "e.g. -2000" : "optional";
     byId("xgtt-target").placeholder = "optional";
@@ -4475,7 +4642,7 @@
     if (p) {
       for (const l of p.legs) {
         if (l.status !== "open") continue;
-        legSel.append(new Option(`${l.action} ${num(l.strike)} ${l.option_type} (${l.expiry})`, l.leg_id));
+        legSel.append(new Option(l.name ? `${l.action} ${l.name}${l.expiry ? ` (${l.expiry})` : ""}` : `${l.action} ${num(l.strike)} ${l.option_type} (${l.expiry})`, l.leg_id));
       }
     }
     if ([...legSel.options].some((o) => o.value === keep)) legSel.value = keep;
@@ -4491,6 +4658,7 @@
     if (!open.length) byId("xgtt-note").textContent = "Open a trade in the simulator first; then put a stop and a target on it here.";
     fillXgttLegs(s);
     xgttLabels();
+    const spotName = s.book === "stocks" ? "Stock" : IXL;
     const tbl = byId("simlab-xgtt-table");
     tbl.replaceChildren();
     const list = s.exit_gtts || [];
@@ -4503,24 +4671,24 @@
       addTd(tr, g.gtt_id + (g.oco ? " (pair)" : ""), "text");
       addTd(tr, `${g.trade_id} · ${g.title || ""}`, "text");
       addTd(tr, g.applies_to || (g.leg_id ? g.leg_id : "whole trade"), "text");
-      addTd(tr, (XGTT_TEXT[g.trigger_type] || g.trigger_type + " ") + num(g.trigger_value, 2), "text");
-      const st = g.status === "triggered" ? `Fired${g.triggered_spot ? ` at ${IXL} ` + num(g.triggered_spot, 0) : ""}`
+      addTd(tr, (XGTT_TEXT[g.trigger_type] || g.trigger_type + " ").replace(IXL, spotName) + num(g.trigger_value, 2), "text");
+      const st = g.status === "triggered" ? `Fired${g.triggered_spot ? ` at ${spotName} ` + num(g.triggered_spot, s.book === "stocks" ? 2 : 0) : ""}`
         : g.status === "pending" ? "Waiting" : "Cancelled";
       addTd(tr, st + (g.note ? ` · ${g.note}` : ""), g.status === "pending" ? "text status-open" : "text");
       const bt = tr.insertCell();
-      if (g.status === "pending") bt.append(button("Cancel", () => simlabCall({ action: "cancel_exit_gtt", gtt_id: g.gtt_id }), "quiet row-btn"));
+      if (g.status === "pending") bt.append(button("Cancel", () => bookCall({ action: "cancel_exit_gtt", gtt_id: g.gtt_id }), "quiet row-btn"));
     }
   }
 
   function prefillExitGtt(tradeId) {
-    if (ui.simlab) renderExitGtts(ui.simlab);
+    if (bookNow()) renderExitGtts(bookNow());
     byId("xgtt-trade").value = tradeId;
-    if (ui.simlab) fillXgttLegs(ui.simlab);
+    if (bookNow()) fillXgttLegs(bookNow());
     byId("simlab-exit-gtt-card").scrollIntoView({ behavior: "smooth", block: "start" });
     byId("xgtt-stop").focus({ preventScroll: true });
   }
 
-  byId("xgtt-trade").addEventListener("change", () => { if (ui.simlab) fillXgttLegs(ui.simlab); });
+  byId("xgtt-trade").addEventListener("change", () => { if (bookNow()) fillXgttLegs(bookNow()); });
   byId("xgtt-watch").addEventListener("change", xgttLabels);
   byId("xgtt-place").addEventListener("click", async () => {
     const w = XGTT_WATCH[byId("xgtt-watch").value] || XGTT_WATCH.pnl;
@@ -4541,7 +4709,7 @@
       return;
     }
     try {
-      await simlabCall({ action: "place_exit_gtt", trade_id: tid, leg_id: byId("xgtt-leg").value || null, triggers });
+      await bookCall({ action: "place_exit_gtt", trade_id: tid, leg_id: byId("xgtt-leg").value || null, triggers });
       byId("xgtt-stop").value = "";
       byId("xgtt-target").value = "";
       note.textContent = triggers.length === 2 ? "Placed as a pair: when one fires, the other is cancelled."
@@ -4579,7 +4747,7 @@
     const b = e.target.closest("[data-curve]");
     if (!b) return;
     ui.simlabCurve = b.dataset.curve;
-    if (ui.simlab) { drawCurvePick(ui.simlab); drawSimlabChart(ui.simlab); }
+    if (bookNow()) { drawCurvePick(bookNow()); drawSimlabChart(bookNow()); }
   });
 
   function interp(xs, ys, x) {
@@ -4602,12 +4770,13 @@
   };
 
   function renderGttSection(s) {
+    const stk = s.book === "stocks";
     const strikeIn = byId("gtt-strike");
-    if (!strikeIn.value && isNum(s.sim_spot)) {
+    if (stk) { /* its own fields: stocks.js */ } else if (!strikeIn.value && isNum(s.sim_spot)) {
       strikeIn.value = String(Math.round(s.sim_spot / 50) * 50);
     }
     const expIn = byId("gtt-expiry");
-    if (!expIn.value && ui.data && ui.data.expiry) {
+    if (stk) { /* its own fields */ } else if (!expIn.value && ui.data && ui.data.expiry) {
       expIn.value = ui.data.expiry;
     } else if (!expIn.value && s.positions && s.positions[0] && s.positions[0].legs[0]) {
       expIn.value = s.positions[0].legs[0].expiry;
@@ -4628,20 +4797,20 @@
       const tr = tb.insertRow();
       addTd(tr, g.gtt_id, "text");
       const legsText = g.legs.map((l) => `${l.side === "direct" ? "BUY" : "SELL"} ${l.units || 1}×${num(l.strike)} ${KINDS[l.kind] || l.kind}`).join(", ");
-      addTd(tr, `${g.title} (${legsText})`, "text");
-      addTd(tr, `${GTT_LABELS[g.trigger_type] || g.trigger_type}${num(g.trigger_value, 2)}`, "text");
-      const slTxt = g.sl_gd !== null && g.sl_gd !== undefined ? `SL ${num(g.sl_gd)}` : "auto SL";
-      const tgtTxt = g.target_gd !== null && g.target_gd !== undefined ? `Tgt ${num(g.target_gd)}` : "auto Tgt";
+      addTd(tr, stk ? g.order_text : `${g.title} (${legsText})`, "text");
+      addTd(tr, `${(GTT_LABELS[g.trigger_type] || g.trigger_type).replace(IXL, stk ? "Stock" : IXL)}${num(g.trigger_value, 2)}`, "text");
+      const slTxt = g.sl_gd !== null && g.sl_gd !== undefined ? `SL ${num(g.sl_gd)}` : stk ? "no SL" : "auto SL";
+      const tgtTxt = g.target_gd !== null && g.target_gd !== undefined ? `Tgt ${num(g.target_gd)}` : stk ? "no Tgt" : "auto Tgt";
       addTd(tr, `${slTxt} · ${tgtTxt}`, "text");
       const stText = g.status === "triggered"
-        ? `TRIGGERED → ${g.trade_id} @ spot ${num(g.triggered_spot, 0)}`
-        : g.status.toUpperCase();
+        ? `TRIGGERED → ${g.trade_id} @ spot ${num(g.triggered_spot, stk ? 2 : 0)}`
+        : g.status.toUpperCase() + (stk && g.note ? ` · ${g.note}` : "");
       addTd(tr, stText, g.status === "triggered" ? "text gd-pos" : (g.status === "pending" ? "text status-open" : "text"));
       const btnTd = tr.insertCell();
       if (g.status === "pending") {
-        btnTd.append(button("Cancel", () => simlabCall({ action: "cancel_gtt", gtt_id: g.gtt_id }), "quiet row-btn"));
+        btnTd.append(button("Cancel", () => bookCall({ action: "cancel_gtt", gtt_id: g.gtt_id }), "quiet row-btn"));
       } else if (g.status === "cancelled") {
-        btnTd.append(button("Re-arm", () => simlabCall({ action: "rearm_gtt", gtt_id: g.gtt_id }), "quiet row-btn"));
+        btnTd.append(button("Re-arm", () => bookCall({ action: "rearm_gtt", gtt_id: g.gtt_id }), "quiet row-btn"));
       }
     }
   }
@@ -4713,19 +4882,30 @@
   });
 
   function drawSimlabChart(s) {
+    const stk = s.book === "stocks";
     legend(byId("simlab-legend"), [
       { label: "At expiry", series: 1, mark: "line" },
-      { label: `At simulated VIX / +${num(s.days_forward, 1)}d`, series: 2, mark: "line" },
+      { label: !stk ? `At simulated VIX / +${num(s.days_forward, 1)}d` : s.iv_points || s.days_forward ? `IV ${signed(s.iv_points, 0)} / +${num(s.days_forward, 1)}d` : "Now", series: 2, mark: "line" },
     ]);
     const box = byId("simlab-chart");
     const c = s.curve || {};
-    const xs = c.prices || [];
+    const missing = byId("simlab-no-spot");
+    missing.hidden = !stk || !(s.no_spot || []).length;
+    if (!missing.hidden) missing.textContent = `No price of ${s.no_spot.join(", ")} itself has come in yet, so ${s.no_spot.length > 1 ? "their options stay" : "its options stay"} at the P and L now on this chart.`;
+    if (stk && !s.has_open) { box.replaceChildren(); byId("simlab-drag-read").textContent = "The payoff shows here once a stock trade is open."; return; }
     const pick = ui.simlabCurve && ui.simlabCurve !== "all" && s.position_curves ? s.position_curves[ui.simlabCurve] : null;
+    // the axis: Nifty's level, one stock's price, or (all stock trades together) a move of every stock in percent
+    const pct = stk && !(pick && pick.prices);
+    const xs = (stk && pick && pick.prices) || c.prices || [];
+    const at = !stk ? s.sim_spot : pct ? s.move_pct : pick.at;
+    const what = !stk ? IXL : pct ? "Every stock" : pick.underlying;
+    const places = !stk ? 0 : pct ? 1 : at < 1000 ? 1 : 0;
+    const level = (v) => (pct ? `${signed(v, 1)}%` : num(v, places));
     const hs = pick ? pick.at_expiry || [] : c.at_expiry || [];
     const ts = pick ? pick.now || [] : c.now || [];
     if (!xs.length) { box.replaceChildren(); byId("simlab-drag-read").textContent = ""; return; }
     const narrow = box.clientWidth < 520;
-    const { svg, w, h } = newChart(box, pick ? `Payoff of ${ui.simlabCurve} across ${IXL} spot` : `Simulated portfolio payoff across ${IXL} spot`, 0.42, narrow ? 200 : 220, 320);
+    const { svg, w, h } = newChart(box, pick ? `Payoff of ${ui.simlabCurve} across ${what} ${stk ? "price" : "spot"}` : stk ? "Payoff of all stock trades across a move of every stock" : `Simulated portfolio payoff across ${IXL} spot`, 0.42, narrow ? 200 : 220, 320);
     const pad = { l: narrow ? 46 : 56, r: 10, t: 18, b: 30 };
     const vals = hs.concat(ts).filter(isNum);
     let lo = Math.min(0, ...vals);
@@ -4743,11 +4923,11 @@
     }
     if (!yt.includes(0)) svgEl("line", { x1: pad.l, x2: w - pad.r, y1: y(0), y2: y(0), class: "axis-line" }, svg);
     for (const t of niceTicks(xs[0], xs[xs.length - 1], Math.max(2, Math.floor((w - pad.l - pad.r) / 90)))) {
-      svgText(svg, x(t), h - pad.b + 16, num(t), { "text-anchor": "middle" });
+      svgText(svg, x(t), h - pad.b + 16, pct ? `${num(t, t % 1 ? 1 : 0)}%` : num(t), { "text-anchor": "middle" });
     }
-    const sx = x(s.sim_spot);
+    const sx = x(at);
     svgEl("line", { x1: sx, x2: sx, y1: pad.t - 6, y2: h - pad.b, class: "marker-line" }, svg);
-    svgText(svg, sx + 4, pad.t - 4, `Sim ${num(s.sim_spot, 0)}`, { "text-anchor": "start", class: "label-strong" });
+    svgText(svg, sx + 4, pad.t - 4, stk ? `${s.live_mode ? "Now" : "What-if"} ${level(at)}` : `Sim ${num(s.sim_spot, 0)}`, { "text-anchor": "start", class: "label-strong" });
     svgEl("path", { d: linePath(xs, ts, x, y), class: "line l2" }, svg);
     svgEl("path", { d: linePath(xs, hs, x, y), class: "line l1" }, svg);
 
@@ -4772,10 +4952,10 @@
       d1.setAttribute("cx", px); d1.setAttribute("cy", y(a));
       d2.setAttribute("cx", px); d2.setAttribute("cy", y(n));
       handle.setAttribute("x", px - 8);
-      read.textContent = `${IXL} ${num(spot, 0)} (${signed(((spot / s.sim_spot) - 1) * 100, 2)}% from now): ` +
-        `now ${signed(n)} · at expiry ${signed(a)}` + (live ? " · live market on, so the marker only reads" : ` · drag and let go to move the simulated ${IXL} here`);
+      read.textContent = (pct ? `${what} ${level(spot)}: ` : `${what} ${num(spot, places)} (${signed(((spot / at) - 1) * 100, 2)}% from now): `) +
+        `now ${signed(n)} · at expiry ${signed(a)}` + (stk ? (live ? " · pick What-if to move the stocks here" : " · drag and let go to move the stocks here") : live ? " · live market on, so the marker only reads" : ` · drag and let go to move the simulated ${IXL} here`);
     };
-    place(ui.simlabDragSpot && ui.simlabDragKeep ? ui.simlabDragSpot : s.sim_spot);
+    place(ui.simlabDragSpot !== null && ui.simlabDragSpot !== undefined && ui.simlabDragKeep ? Math.min(xs[xs.length - 1], Math.max(xs[0], ui.simlabDragSpot)) : at);
     ui.simlabDragKeep = false;
     let dragging = false;
     const svgX = (ev) => {
@@ -4799,8 +4979,13 @@
     const finish = (ev) => {
       if (!dragging) return;
       dragging = false;
-      const sp = Math.round(spotAt(svgX(ev)));
-      if (!live) {
+      const raw = spotAt(svgX(ev));
+      const sp = Math.round(raw);
+      if (!live && stk) {
+        ui.simlabDragKeep = false;
+        const by = pct ? raw : (raw / pick.spot - 1) * 100;
+        stockCall({ action: "set_market", move_pct: Math.round(by * 10) / 10 }).catch(() => {});
+      } else if (!live) {
         ui.simlabDragKeep = false;
         simlabCall({ action: "set_market", spot: sp });
       } else {
@@ -4843,34 +5028,57 @@
     const b = e.target.closest("[data-price]");
     if (!b) return;
     const want = b.dataset.price === "live";
-    if (ui.simlab && !!ui.simlab.live_mode === want) return;
+    if (bookNow() && !!bookNow().live_mode === want) return;
     try {
       setNotice("");
-      await simlabCall({ action: "set_live_mode", live_mode: want });
+      await bookCall({ action: "set_live_mode", live_mode: want });
     } catch (err) {
       setNotice(err.message);
     }
   });
   byId("simlab-auto-exit").addEventListener("change", () => {
-    simlabCall({ action: "set_auto_exit", auto_exit: byId("simlab-auto-exit").checked });
+    bookCall({ action: "set_auto_exit", auto_exit: byId("simlab-auto-exit").checked });
   });
   byId("simlab-reset-market").addEventListener("click", () => simlabCall({ action: "reset_market" }));
   byId("simlab-reseed").addEventListener("click", () => simlabCall({ action: "seed", source_mode: ui.simlabPrevMode }));
-  const quietCall = (payload) => simlabCall(payload).catch(() => { /* simlabCall showed the error */ });
+  const quietCall = (payload) => bookCall(payload).catch(() => { /* the call showed the error */ });
+  // the Stocks side's what-if
+  let stkMarketTimer = null;
+  const moveStocks = (patch) => {
+    clearTimeout(stkMarketTimer);
+    stkMarketTimer = setTimeout(() => stockCall(Object.assign({ action: "set_market" }, patch)).catch(() => {}), 80);
+  };
+  const stkNumber = (id, key, lo, hi) => byId(id).addEventListener("input", () => {
+    const v = byId(id).value.trim() === "" ? NaN : Number(byId(id).value);
+    if (!(v >= lo && v <= hi)) return;
+    if (id === "stk-move-range") byId("stk-move").value = String(v);
+    if (id === "stk-days") byId("stk-days-label").textContent = num(v, 2);
+    moveStocks({ [key]: v });
+  });
+  stkNumber("stk-move", "move_pct", -50, 50);
+  stkNumber("stk-move-range", "move_pct", -50, 50);
+  stkNumber("stk-iv", "iv_points", -50, 100);
+  stkNumber("stk-days", "days_forward", 0, 180);
+  byId("stk-nudges").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-by]");
+    if (b) moveStocks({ move_pct: Math.min(50, Math.max(-50, ((ui.stockLab && ui.stockLab.move_pct) || 0) + Number(b.dataset.by))) });
+  });
+  byId("stk-reset").addEventListener("click", () => stockCall({ action: "reset_market" }).catch(() => {}));
   byId("simlab-exit-all").addEventListener("click", () => {
-    const n = ui.simlab ? simBuckets(ui.simlab).open.length : 0;
+    const n = bookNow() ? simBuckets(bookNow()).open.length : 0;
     if (n && window.confirm(`Exit all ${n} open basket${n === 1 ? "" : "s"} at the current prices?`)) quietCall({ action: "exit_all" });
   });
   byId("simlab-undo").addEventListener("click", () => quietCall({ action: "undo_exit" }));
   byId("simlab-undo-all").addEventListener("click", () => quietCall({ action: "undo_all_exits" }));
   byId("simlab-clear").addEventListener("click", () => {
-    const bk = ui.simlab ? simBuckets(ui.simlab) : { open: [], closed: [] };
+    const bk = bookNow() ? simBuckets(bookNow()) : { open: [], closed: [] };
+    const picked = bk.open.concat(bk.closed).filter((p) => /^(Learned picker|Picker) · /.test(p.title)).length;
     const ask = `Clear the current baskets: ${bk.open.length} open and ${bk.closed.length} closed today, and every pending GTT?`
-      + (bk.open.length ? " Open baskets are deleted without an exit." : "") + " The archive stays as it is.";
+      + (bk.open.length ? " Open baskets are deleted without an exit." : "") + (onStocks() && picked ? ` ${picked} of them came from the daily picks, so the Option trades page loses them too.` : "") + " The archive stays as it is.";
     if (window.confirm(ask)) quietCall({ action: "clear" });
   });
   byId("simlab-clear-archive").addEventListener("click", () => {
-    const n = ui.simlab ? simBuckets(ui.simlab).archive.length : 0;
+    const n = bookNow() ? simBuckets(bookNow()).archive.length : 0;
     if (n && window.confirm(`Delete the archive: ${n} basket${n === 1 ? "" : "s"} closed on earlier days? This cannot be undone. Today's baskets stay.`)) {
       quietCall({ action: "clear_archive" });
     }
