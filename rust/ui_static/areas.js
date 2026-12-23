@@ -208,8 +208,12 @@
     if (tr.busy) return;
     tr.busy = true;
     try {
-      const [picks, lab, log, f] = await Promise.all([soft("/data/stock_picks" + (refresh ? "?refresh=1" : "")), soft("/data/simlab?book=stocks"), soft("/data/recorder/picker"), stockFacts()]);
-      tr.data = { picks, lab, log, f };
+      // the scan of every F&O stock can take several seconds: the open trades and the saved picks do not wait for it
+      const scan = soft("/data/stock_picks" + (refresh ? "?refresh=1" : ""));
+      const [lab, log, f] = await Promise.all([soft("/data/simlab?book=stocks"), soft("/data/recorder/picker"), stockFacts()]);
+      tr.data = { picks: tr.data ? tr.data.picks : { reading: true }, lab, log, f };
+      if (!refresh) drawTrades();
+      tr.data.picks = await scan;
       drawTrades();
     } catch (e) {
       box.innerHTML = empty("The desk could not read the picks", esc(e.message));
@@ -275,7 +279,7 @@
   function drawTrades() {
     const { picks, lab, log, f } = tr.data, t = bookTotals(lab), learned = picks.learned || {};
     const any = t.rule.mine.length + t.learned.mine.length, total = t.rule.pnl + t.learned.pnl;
-    const s = picks.settings || {}, every = s.every_pick !== 0;
+    const s = picks.settings || {}, every = !picks.reading && s.every_pick !== 0;
     const lead = !any ? "No stock option trades yet" : Math.abs(total) < 1 ? "Stock options are level so far" : `Stock options are ${total > 0 ? "up" : "down"} ₹${n(Math.abs(total))} so far`;
     const open = openTrades(t), count = (k) => ({ open: open.filter((x) => x.k === k).length, done: new Set(t[k].mine.filter((p) => p.status !== "open").map((p) => p.title + String(p.opened_at).slice(0, 16))).size });
     const tiles = Object.keys(BOOKS).map((k) => `<div><span class="eyebrow">${BOOKS[k].name}</span><span class="v ${cls(t[k].pnl)}">${t[k].mine.length ? rs(t[k].pnl) : "–"}</span><span class="note">${t[k].mine.length ? `${n(count(k).open)} open, ${n(count(k).done)} closed` : "Nothing opened yet"}</span>${soFar(log, k)}</div>`).join("");
@@ -289,14 +293,14 @@
     const none = !rule.length && !model.length;
     const sw = phone() && !none ? `<div class="seg half" role="tablist">${Object.keys(BOOKS).map((k) => `<button type="button" role="tab" data-book="${k}" aria-selected="${tr.which === k}">${BOOKS[k].name}</button>`).join("")}</div>` : "";
     const hint = live ? `Read at ${clock(picks.at)} from ${n(picks.scanned)} F&amp;O stocks. ${both.size ? `${plural(both.size, "stock")} on both lists.` : ""}`
-      : `${esc(picks.failed || picks.hint || "Connect INDstocks in Settings to see the option trade for each pick.")}${none ? "" : ` These are the picks saved on ${dayMon(log.day)}.`}`;
+      : `${esc(picks.reading ? "Reading the option trade for each pick…" : picks.failed || picks.hint || "Connect INDstocks in Settings to see the option trade for each pick.")}${none ? "" : ` These are the picks saved on ${dayMon(log.day)}.`}`;
     const inp = (id, label, v, a) => `<label class="inp"><span>${label}</span><input id="sp-${id}" type="number" ${a} value="${esc(v)}"></label>`;
     const html = `<section class="card flat"><p class="lead">${lead}</p><p class="sub">Simulator only. Two ways of picking run side by side, each with its own book, so you can see which one earns its place.${every ? " Every trading day at 9:20 one lot of each pick opens by itself, with no limit on how many." : ""}</p></section>
       <div class="bk">${tiles}</div>
       <div class="note">The percentages follow every pick with the same simple trade on the stock: stop one normal day away, target two, out after 5 sessions. 1R is what it risks. Neither ranking has passed the strategy reviewer, so neither can place real orders.</div>
       ${open.length ? `<section class="card"><div class="card-head"><div class="h2">Open now <span class="muted">${open.length}</span></div><button type="button" class="quiet" data-go="simulation">Manage</button></div><div class="apos-grid">${open.map((x) => tradeCard(x, f)).join("")}</div></section>` : ""}
       <div class="brk-head"><div><div class="h2">Latest picks</div><div class="note">${hint}</div></div>${live ? `<button type="button" class="quiet" data-scan="1">Scan now</button>` : ""}</div>
-      ${none ? empty("No picks yet", "The rule needs INDstocks connected. The learned ranking runs after the market closes.") : sw + (phone() ? (tr.which === "rule" ? L : R) : `<div class="cols">${L}${R}</div>`)}
+      ${none ? picks.reading ? "" : empty("No picks yet", "The rule needs INDstocks connected. The learned ranking runs after the market closes.") : sw + (phone() ? (tr.which === "rule" ? L : R) : `<div class="cols">${L}${R}</div>`)}
       ${isNum(s.bucket) ? `<section class="card">${fold("How many to take", `<div class="seg half" id="sp-every"><button type="button" data-every="1" aria-pressed="${every}">Every pick, one lot</button><button type="button" data-every="0" aria-pressed="${!every}">Within limits</button></div>
         <div class="note">${every ? `Each trade closes at its stop or target, or after ${n(s.hold_days || 5)} sessions. A two-part trade has no stop and closes after its sessions. Stocks in the F&amp;O ban list or with results due are left out.` : "Nothing opens by itself. You open a pick with Trade, sized to these limits."}</div><div class="sc-controls" ${every ? "hidden" : ""}>${inp("bucket", "Money in each book, ₹", s.bucket, 'min="0" step="1000"')}${inp("risk", "Risk per trade, %", s.risk_pct, 'min="0" max="10" step="0.1"')}${inp("maxopen", "Open trades, most", s.max_open, 'min="1" step="1"')}${inp("persector", "Per sector, most", s.per_sector, 'min="1" step="1"')}${inp("topn", "Picks shown", s.top_n, 'min="1" max="30" step="1"')}<button type="button" data-save="1">Save</button></div><div class="note" id="sp-settings-note"></div>`, byId("sp-bucket") && byId("sp-bucket").closest("details").open)}</section>` : ""}`;
     keep(() => { byId("trd-page").innerHTML = html; });
@@ -487,11 +491,14 @@
   // ------------------------------------------------------------------ Today: before the open, stocks to watch, dates
   // in this order; 1: up is not good news, so its change gets no colour
   const CUES = { gift_nifty: 0, spx: 0, ndx: 0, us_vix: 1, nikkei: 0, hangseng: 0, brent: 1, usdinr: 1 };
-  const td = { cues: null, lists: null, f: null };
+  const td = { cues: null, at: 0, lists: null, f: null };
 
   me.loadToday = async function () {
     const [cues, lists, f] = await Promise.all([soft("/data/recorder/cues"), loadLists(), stockFacts()]);
-    Object.assign(td, { cues, lists, f });
+    // one failed read does not take the morning's readings off the page; after 10 minutes of them it says so
+    if (!cues.failed) td.at = me.clock();
+    const keepOld = cues.failed && td.cues && td.cues.ready && me.clock() - td.at < 600000;
+    Object.assign(td, { cues: keepOld ? td.cues : cues, lists, f });
     drawWatch();
   };
   function drawWatch() {
@@ -520,6 +527,8 @@
     const sub = pt === null ? "" : pt >= lo && pt <= hi ? "That is inside a usual night." : "That is a bigger gap than 9 in 10 nights. Stops on trades held overnight may fill at a worse price.";
     const list = (c.cues || []).filter((q) => q.name in CUES).sort((a, b) => Object.keys(CUES).indexOf(a.name) - Object.keys(CUES).indexOf(b.name));
     const cues = list.length ? `<div class="eyebrow">World markets, ${c.is_today ? "" : `${dayMon(c.day)}, `}${clock(list[0].at)}</div><div class="cues">${list.map((q) => `<div class="cue"><span>${esc(q.label)}</span><b>${n(q.value, q.value < 1000 ? 2 : 0)}<i class="${CUES[q.name] ? "muted" : cls(q.change_pct)}">${sg(q.change_pct, 2)}</i></b></div>`).join("")}</div>`
+      : !td.cues ? `<div class="note">Reading the world markets…</div>`
+      : c.failed ? empty("The desk could not read the world markets", "It tries again every 20 seconds.")
       : empty("No overnight readings yet", "They start with the first morning after the data recorders go live. Until then this shows only the usual range for the open.");
     const open = `<div class="range ${pt === null ? "short" : ""}"><div class="axis"></div><div class="band" style="left:${x(lo)}%;width:${x(hi) - x(lo)}%"></div><div class="pin" style="left:${x(0)}%"></div>${pt === null ? "" : `<div class="dot" style="left:${x(pt)}%"></div><span class="t up" style="left:${x(pt)}%"><b>GIFT Nifty points to ${n(close + pt)}</b></span>`}
       <span class="t dn" style="left:${x(0)}%">Close ${n(close)}</span><span class="t dn" style="left:${x(lo)}%">${n(close + lo)}</span><span class="t dn" style="left:${x(hi)}%">${n(close + hi)}</span></div>`;
