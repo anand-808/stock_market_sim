@@ -8,7 +8,7 @@ What changes:
   multi-day models of its own in `python/optionselling/trained/<index>/algo_models`.
 - **BTST v2 on Bank Nifty**, on both desks (built into the program). Nifty's models and Bank Nifty's other models are the same files as before.
 - These models did not pass the strategy reviewer (the three indices' profiles failed it; the new BTST v2 models were not put
-  through it). They run by Anand's choice, and the Models page says so.
+  through it). They run by choice, and the Models page says so.
 - Pages: overnight readings on the first load, open stock trades shown before the scan, the opening card's words after the close.
 - The quotes and stock algo recorders no longer show "failed" for a second start after the close.
 - Entry, stop and target messages name their own index.
@@ -35,3 +35,8 @@ Go on only after `SERVER 2 DONE`, `SERVER DONE` and `DEPLOY OK`. Restart Bharat'
 
 The two "to roll back later" lines of the deploy, and on server 2 the old model folders from `backup-<stamp>/trained-<index>`.
 To stop only the new indices' trading: move `algo_models` out of `trained/<index>` on server 2 and restart that engine.
+
+## Also in this release
+
+- The morning breakout plan: `deploy/BREAKOUT_PLAN_READY.md` has its own steps, checks and undo.
+- Only the servers' program (x86_64) was rebuilt. The aarch64 and Windows programs are still 23 Dec's.
