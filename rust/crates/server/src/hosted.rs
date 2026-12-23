@@ -68,7 +68,7 @@ pub fn desk_index(cookie: Option<&str>) -> Option<String> {
 /// picker and one option chain, so none of it depends on the index switch.
 pub fn stays_here(target: &str) -> bool {
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    matches!(path, "/data/fno_stocks" | "/data/stock_chain" | "/data/stock_picks") || query.split('&').any(|kv| kv == "book=stocks")
+    matches!(path, "/data/fno_stocks" | "/data/stock_chain" | "/data/stock_chart" | "/data/stock_picks") || query.split('&').any(|kv| kv == "book=stocks")
 }
 
 /// Compares two secrets without stopping at the first difference.

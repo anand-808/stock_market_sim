@@ -115,7 +115,7 @@ run([
     await click(q, "[data-book=learned]"); ok(/PERSISTENT/.test(await text(q, ".pk")), "the other list"); q.close();
   }],
   ["models: every model with its health, and one opened", async () => {
-    const p = await page(PC); await go(p, "models"); await p.until(`document.querySelectorAll(".mrow").length>=15`, "the models");
+    const p = await page(PC); await go(p, "models"); await p.until(`document.querySelectorAll(".mrow").length>=12`, "the models");
     ok((await p.js(`return document.querySelectorAll(".mrow .strip").length`)) >= 9, "strips");
     ok(/Usual range, losing/.test(await text(p, "#models-page")), "a losing model is not painted green");
     await click(p, "[data-model=intraday]"); await p.until(`document.querySelector(".sheet .path svg")`, "its chart");
@@ -123,14 +123,18 @@ run([
     ok(["Now", "Usual", "Where the desk uses it", "How it's built", "What it learned from", "Score when it was trained"].every((x) => s.includes(x)), s.slice(0, 300));
     await p.js(`document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))`); ok(!(await p.js(`return !!document.querySelector(".sheet")`)), "Escape closes it");
     await click(p, "[data-model=btst]"); await go(p, "today"); ok(!(await p.js(`return !!document.querySelector(".sheet")`)), "another page closes it"); await go(p, "models"); await sleep(300);
-    for (const k of ["stock_forecaster", "picker_learned", "master_manager"]) { await click(p, `[data-model=${k}]`); await p.until(`/What it learned from/.test(document.querySelector(".sheet").innerText)`, k); ok(/Did not pass the strategy reviewer/.test(await text(p, ".sheet")), k); await click(p, ".sheet [data-close]"); }
+    ok(!(await p.js(`return document.querySelectorAll("[data-model=stock_forecaster]").length`)), "the stock models are on the Stocks side");
+    for (const k of ["master_manager", "stock_forecaster", "picker_learned"]) { if (k === "stock_forecaster") { await p.js(`deskSetArea("stocks")`); await p.until(`document.querySelector("[data-model=stock_forecaster]") && !document.querySelector("[data-model=intraday]")`, "the stock models"); } await click(p, `[data-model=${k}]`); await p.until(`/What it learned from/.test(document.querySelector(".sheet").innerText)`, k); ok(/Did not pass the strategy reviewer/.test(await text(p, ".sheet")), k); await click(p, ".sheet [data-close]"); }
     ok(!p.errors.length, p.errors.join()); p.close();
   }],
   ["models: every card says how the model was built, and fits a phone", async () => {
-    const p = await page(PHONE); await go(p, "models"); await p.until(`document.querySelectorAll("#models-page [data-model]").length>=18`, "the models");
-    const keys = await p.js(`return [...new Set([...document.querySelectorAll("#models-page [data-model]")].map((x) => x.dataset.model))]`);
-    ok(keys.length >= 18, keys.join());
+    const p = await page(PHONE); await go(p, "models"); await p.until(`document.querySelectorAll("#models-page [data-model]").length>=14`, "the models");
+    const list = () => p.js(`return [...new Set([...document.querySelectorAll("#models-page [data-model]")].map((x) => x.dataset.model))]`);
+    const fno = await list(); await p.js(`deskSetArea("stocks")`); await p.until(`!document.querySelector("[data-model=intraday]") && document.querySelector("[data-model=stock_algo]")`, "the stock models"); const keys = await list();
+    ok(fno.length + keys.length >= 18 && !fno.some((k) => keys.includes(k)), `every model on one side: ${fno} / ${keys}`);
+    await p.js(`deskSetArea("fno")`); await p.until(`document.querySelector("[data-model=intraday]")`, "the index models"); keys.unshift(...fno);
     for (const k of keys) {
+      if (k === keys[fno.length]) { await p.js(`deskSetArea("stocks")`); await p.until(`document.querySelector("[data-model=${k}]")`, k); }
       await p.js(`document.querySelector('#models-page [data-model="${k}"]').click()`);
       await p.until(`document.querySelectorAll(".sheet .built > div").length===8`, k);
       const r = await p.js(`const s = document.querySelector(".sheet"); return { parts: [...s.querySelectorAll(".built dt")].map((x) => x.textContent).join(), empty: [...s.querySelectorAll(".built dd")].some((x) => !x.textContent.trim()), open: s.querySelector(".built").closest("details").open, wide: s.scrollWidth - s.clientWidth }`);
@@ -182,7 +186,7 @@ run([
   }],
   ["the first day, before any recorder has run", async () => {
     const p = await page(PHONE, { routes: NONE }); await p.js(`deskAreas.clock=()=>Date.parse("2026-12-22T08:46:00+05:30")`);
-    for (const [name, sel, want] of [["breakouts", "#brk-page", /No lists yet/], ["optiontrades", "#trd-page", /No picks yet/], ["models", "#models-page", /All models/], ["market", "#flow-card", /Nothing recorded yet/], ["algo", "#mm-card", /Nothing to compare yet/], ["today", "#open-card", /No overnight readings yet/]]) {
+    for (const [name, sel, want] of [["breakouts", "#brk-page", /No lists yet/], ["optiontrades", "#trd-page", /No picks yet/], ["models", "#models-page", /Stock models: \d/], ["market", "#flow-card", /Nothing recorded yet/], ["algo", "#mm-card", /Nothing to compare yet/], ["today", "#open-card", /No overnight readings yet/]]) {
       await go(p, name); await p.until(`${want}.test(document.querySelector(${JSON.stringify(sel)}).innerText)`, `${name}: ${want}`, 6000);
       ok(!/undefined|NaN|null/.test(await text(p, sel)), `${name} shows a hole`);
     }

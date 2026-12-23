@@ -11,7 +11,7 @@
 //! "Now" is injectable: [`DeskOptions::clock`] (the market's local time), `mono` (Python's
 //! `time.monotonic`) and `wall` (`time.time`).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
@@ -258,6 +258,8 @@ pub struct DeskState {
     pub(crate) stock_equity_list: Mutex<Option<(NaiveDate, std::collections::HashMap<String, serde_json::Value>)>>,
     /// the stock pick books' last finished part of the day: (day, the morning's opening or the afternoon's closing)
     pub(crate) picker_done: Mutex<Option<(NaiveDate, bool)>>,
+    /// a stock page's graphs, by code and range, with when they were read (`stock_chains`)
+    pub(crate) graphs: Mutex<HashMap<(String, String), (std::time::Instant, Value)>>,
     pub(crate) picker_busy: AtomicBool,
     /// the ban list and results dates the picks are checked against, as last read
     pub(crate) picker_dates: Mutex<Option<serde_json::Value>>,
@@ -409,6 +411,7 @@ impl DeskState {
             outright_checking: AtomicBool::new(false),
             stock_equity_list: Mutex::new(None),
             picker_done: Mutex::new(None),
+            graphs: Mutex::new(HashMap::new()),
             picker_busy: AtomicBool::new(false),
             picker_dates: Mutex::new(None),
             session_path: Mutex::new(None),
@@ -560,6 +563,11 @@ impl DeskState {
             }
         }
     }
+}
+
+/// Marks a line of "While you were away" as the Stocks side's own ([`Inner::note`]'s `extra`).
+pub fn on_stocks() -> (&'static str, Value) {
+    ("book", json!("stocks"))
 }
 
 impl Inner {

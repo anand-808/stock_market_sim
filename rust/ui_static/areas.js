@@ -60,6 +60,18 @@
     if (r && r.days_away >= 0 && r.days_away <= 7) out.push(tag(`Results ${dayMon(r.day)}`, "warn"));
     return out.join("");
   }
+  // what the desk knows of one stock, for its page (stocks.js): [what, value, "pos" | "neg"]
+  me.aboutStock = async function (sym) {
+    const [f, l] = await Promise.all([stockFacts(), loadLists()]), out = [];
+    for (const [list, word, c] of [[l.up, "jump", "pos"], [l.down, "drop", "neg"]]) {
+      const r = list.find((x) => x.instrument === sym);
+      if (r) out.push([`Could ${word} in 5 sessions`, `${pct(r.value)}, number ${r.extra.rank} of ${list.length}`, c]);
+    }
+    const r = f.results.get(sym);
+    if (r && r.days_away >= 0) out.push(["Results", dayMon(r.day)]);
+    if (f.banned.has(sym)) out.push(["F&O ban", "No new option trade", "neg"]);
+    return out;
+  };
   const rowsUrl = (target, extra) => `/data/recorder/prediction_rows?model=stock_forecaster&target=${target}&${extra}`;
 
   // ------------------------------------------------------------------ Breakouts
@@ -178,21 +190,11 @@
     else if (b.dataset.all) br.all[b.dataset.all] = true;
     else if (b.dataset.more) br.more = true;
     else if (b.dataset.act === "chain") { window.deskStocks.open(b.dataset.sym); return; }
-    else if (b.dataset.act === "chart") { stockChart(b.dataset.sym); return; }
+    else if (b.dataset.act === "chart") { window.deskStocks.open(b.dataset.sym, "graph"); return; }
     else return;
     drawBreakouts();
   });
 
-  async function stockChart(sym) {
-    try {
-      const v = await get("/data/search?q=" + encodeURIComponent(sym));
-      const hit = (v.results || []).find((r) => r.symbol === sym && !r.option_type && r.segment !== "FNO");
-      if (!hit) throw new Error(`No chart for ${sym}: the broker's list has no such stock.`);
-      window.deskTrade.openChart(hit);
-    } catch (e) {
-      window.deskApp.setNotice(e.message);
-    }
-  }
 
   // ------------------------------------------------------------------ Option trades: today's rule beside the learned ranking
   const BOOKS = { rule: { name: "Today's rule", prefix: "Picker · ", about: "Stocks moving more than usual today, scored by a fixed rule." },
@@ -242,7 +244,7 @@
     const p = legs[0], one = legs.length === 1, c = f.costs.get(sym);
     const at = one && isNum(p.sl_price) && isNum(p.target_price) ? Math.min(100, Math.max(0, ((p.last - p.sl_price) / (p.target_price - p.sl_price)) * 100)) : null;
     const meter = at === null ? "" : `<div class="apos-meter"><div class="apos-track"><span class="apos-mark" style="left:${at.toFixed(1)}%"></span></div><div class="apos-ends"><span class="neg">Stop ₹${px(p.sl_price)}</span><span class="pos">Target ₹${px(p.target_price)}</span></div></div>`;
-    return `<article class="apos"><div class="apos-top"><div class="apos-name"><b>${esc(sym)}</b> <span class="apos-dir ${up ? "up" : "down"}">${up ? "Up" : "Down"}</span><div class="note">${legs.map((x) => `${x.side === "buy" ? "Buy" : "Sell"} ${optName(x.instrument)}, ₹${n(x.entry, 2)} now ₹${n(x.last, 2)}`).join("<br>")}</div></div>
+    return `<article class="apos"><div class="apos-top"><div class="apos-name" role="button" tabindex="0" data-chain="${esc(sym)}" aria-label="Option chain of ${esc(sym)}"><b>${esc(sym)}</b> <span class="chev"></span> <span class="apos-dir ${up ? "up" : "down"}">${up ? "Up" : "Down"}</span><div class="note">${legs.map((x) => `${x.side === "buy" ? "Buy" : "Sell"} ${optName(x.instrument)}, ₹${n(x.entry, 2)} now ₹${n(x.last, 2)}`).join("<br>")}</div></div>
       <div class="apos-pnl ${cls(pnl)}">${rs(pnl)}</div></div>${meter}
       <div class="costline">Cost to trade: ${c && isNum(c.cost_per_lot) ? `₹${n(c.cost_per_lot)} a lot, ${n(c.atm_spread_pct, 1)}% of the price` : "guessed, not recorded yet"}</div>
       <div class="note">${BOOKS[k].name}, ${n(p.qty)} shares, opened ${when(p.opened_at)}</div></article>`;
@@ -254,13 +256,13 @@
     const cost = f.costs.get(p.symbol);
     const facts = [trade && z.lots ? plural(z.lots, "lot") : "", trade && isNum(z.risk) ? `risk ₹${n(z.risk)}` : "", cost && isNum(cost.atm_spread_pct) ? `costs ${n(cost.atm_spread_pct, 1)}% to trade` : ""].filter(Boolean).join(", ");
     const why = [...(p.blocked || []), !trade && c.reason ? c.reason : ""].filter(Boolean).join("; ");
-    return `<div class="pk"><span class="no">${p.rank}</span><div class="pk-main"><div class="nm">${esc(p.symbol)} <span class="apos-dir ${p.direction}">${p.direction === "up" ? "Up" : "Down"}</span>${both.has(p.symbol) ? tag("In both") : ""}${stockTags(p.symbol, f)}</div>
+    return `<div class="pk"><span class="no">${p.rank}</span><div class="pk-main" role="button" tabindex="0" data-chain="${esc(p.symbol)}" aria-label="Option chain of ${esc(p.symbol)}"><div class="nm">${esc(p.symbol)} <span class="chev"></span> <span class="apos-dir ${p.direction}">${p.direction === "up" ? "Up" : "Down"}</span>${both.has(p.symbol) ? tag("In both") : ""}${stockTags(p.symbol, f)}</div>
       ${legs ? `<div class="pk-legs">${esc(legs)}${p.expiry ? `, ${dayMon(p.expiry)}` : ""}</div>` : ""}<div class="note">${esc(why ? `No trade: ${why}` : facts)}</div></div>
       ${p.can_trade ? `<button type="button" class="chain-bs buy" data-trade="${esc(p.symbol)}" data-ranking="${k}">Trade</button>` : ""}</div>`;
   }
   function loggedRow(x, f, both) {
     const up = x.side > 0;
-    return `<div class="pk"><span class="no">${x.rank}</span><div class="pk-main"><div class="nm">${esc(x.symbol)} <span class="apos-dir ${up ? "up" : "down"}">${up ? "Up" : "Down"}</span>${both.has(x.symbol) ? tag("In both") : ""}${stockTags(x.symbol, f)}</div>
+    return `<div class="pk"><span class="no">${x.rank}</span><div class="pk-main" role="button" tabindex="0" data-chain="${esc(x.symbol)}" aria-label="Option chain of ${esc(x.symbol)}"><div class="nm">${esc(x.symbol)} <span class="chev"></span> <span class="apos-dir ${up ? "up" : "down"}">${up ? "Up" : "Down"}</span>${both.has(x.symbol) ? tag("In both") : ""}${stockTags(x.symbol, f)}</div>
       <div class="note">${isNum(x.close) ? `closed at ${px(x.close)}` : ""}${isNum(x.atr) ? `, a normal day is ${px(x.atr)}` : ""}</div></div></div>`;
   }
   // How the picks have done, both rankings on the same yardstick (the standard trade on the stock, in R).
@@ -307,8 +309,10 @@
       byId("sp-settings-note").textContent = "Saved.";
     } catch (err) { byId("sp-settings-note").textContent = err.message; }
   }
+  byId("trd-page").addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset.chain) { e.preventDefault(); e.target.click(); } });
   byId("trd-page").addEventListener("click", async (e) => {
-    const b = e.target.closest("button");
+    const b = e.target.closest("button"), at = e.target.closest("[data-chain]");
+    if (!b && at) window.deskStocks.open(at.dataset.chain, "chain");
     if (!b) return;
     if (b.dataset.book) { tr.which = b.dataset.book; drawTrades(); return; }
     if (b.dataset.scan) { b.disabled = true; b.textContent = "Scanning…"; await showTrades(true); return; }
@@ -335,8 +339,9 @@
     picker_learned(l) { const a = ((l.so_far || {}).picker_learned || [])[0], b = ((l.so_far || {}).picker_rule || [])[0]; return a && a.n ? `Live: ${sg(a.mean_r, 2, "R")} a pick, today's rule ${b ? sg(b.mean_r, 2, "R") : "–"} (${n(a.n)} picks)` : "Better than today's rule in every test year, but it could still be luck"; },
     master_manager(l, m) { return m && m.closed && m.closed.trades ? `Live: ${sg(m.closed.manager_r, 1, "R")} with its advice, ${sg(m.closed.today_r, 1, "R")} as traded (${plural(m.closed.trades, "closed trade")})` : "Cut losses in tests, but did not pass the reviewer"; },
   };
+  // the last field: a stock model
   const LEFT_OUT = [["Stock forecasts added up into Nifty", "No better than the index model alone"],
-    ["Chart picture model", "Weaker than the stock forecaster, and added nothing to it"], ["Half size on bank results nights", "Only 17 such nights since 2024, too few to trust"]];
+    ["Chart picture model", "Weaker than the stock forecaster, and added nothing to it", true], ["Half size on bank results nights", "Only 17 such nights since 2024, too few to trust"]];
 
   const show = (v, u) => (!isNum(v) ? "–" : u === "%" ? pct(v).replace("-", "−") : u === "x" ? `${n(v, 1)}x` : u === "R" ? sg(v, 2, "R") : n(v, 2));
   const losing = (s) => !!s && s.unit === "R" && isNum(s.value) && s.value < 0;
@@ -362,8 +367,9 @@
   }
 
   // What the models say now, in words a person can act on. Only the ones whose output reads on its own.
+  const onStocks = () => byId("app").dataset.area === "stocks";
   function saysNow() {
-    const m = md.data.market || {}, out = [], p = md.data.log;
+    const m = onStocks() ? {} : md.data.market || {}, out = [], p = md.data.log;
     const add = (say, so, from, go, label) => out.push(`<div class="say"><p>${say}</p><span class="so">${so}</span><div class="ft"><span>${from}</span><button type="button" class="link" data-go="${go}">${label}</button></div></div>`);
     const v = m.volatility, move = (x) => `${n(x * Math.sqrt((v.sessions || 1) / 252) * 100, 1)}%`, ix = window.IXL || "Nifty";
     if (v && isNum(v.to_expiry)) {
@@ -375,8 +381,12 @@
     if (r && r.regime) add(`The market is ${esc(r.regime)}`, r.regime === "calm" ? "Strategies that sell options suit days like this." : r.regime === "stressed" ? "Selling options is riskier on days like this." : `The model is ${pct(r.probability)} sure.`, "Market regime", "strategies", "Strategies");
     const g = m.gap && m.gap.quantiles_pct;
     if (g) add(`${esc(ix)} should open between ${sg(g.q05)} and ${sg(g.q95)}`, "9 in 10 nights like this one opened there.", "Overnight gap", "today", "Today");
-    const l = md.data.lists;
+    const l = onStocks() ? md.data.lists : null;
     if (l && (l.up.length || l.down.length)) add(`${plural(l.up.length, "stock")} could jump and ${n(l.down.length)} could drop`, l.up.length > 1 ? `${esc(l.up[0].instrument)} and ${esc(l.up[1].instrument)} are on top of the list.` : `From ${dayMon(p.day)}'s close.`, "Stock forecaster", "breakouts", "Breakouts");
+    if (onStocks()) {
+      const s6 = ((md.data.algo || {}).sims || []).find((s) => s.id === "s6"), open = s6 ? (s6.positions || []).length : 0;
+      if (s6) add(open ? `The stock algo holds ${plural(open, "trade")}` : "The stock algo holds nothing now", `Its Profile 6 is ${Math.abs(s6.net || 0) < 1 ? "level" : `${s6.net > 0 ? "up" : "down"} ₹${n(Math.abs(s6.net))}`} on ${plural(s6.trades || 0, "closed trade")}.`, "Stock algo", "stockalgo", "Stock algo");
+    }
     const f = m.fall;
     if (f && f.is_fall && f.text) add(esc(f.text), `Nifty moved ${sg(f.move_pct, 1)} on the day.`, "Fall response", "market", "Market");
     return out.slice(0, 3).join("");
@@ -386,27 +396,29 @@
     const box = byId("models-page");
     if (!box.innerHTML) box.innerHTML = `<div class="note">Loading…</div>`;
     try {
-      const [list, desk, lists, mm] = await Promise.all([get("/data/models/list"), soft("/data/models"), loadLists(), soft("/data/master_manager")]);
-      md.data = { list, market: desk.market, lists, log: lists.p, mm };
+      const [list, desk, lists, mm, algo] = await Promise.all([get("/data/models/list"), soft("/data/models"), loadLists(), soft("/data/master_manager"), soft("/data/recorder/stock_algo")]);
+      md.data = { list, market: desk.market, lists, log: lists.p, mm, algo };
       drawModels();
     } catch (e) {
       box.innerHTML = empty("The desk could not read the models", esc(e.message));
     }
   }
   function drawModels() {
-    const { list } = md.data, all = list.models || [], run = all.filter((m) => m.used), off = all.filter((m) => !m.used);
-    const c = list.counts || {}, bad = [c.drifted ? `${c.drifted} drifted` : "", c.watch ? `${c.watch} weaker than usual` : ""].filter(Boolean).join(", ") || "none drifted";
+    // each side lists the models that trade or read its own market
+    const { list } = md.data, stocks = onStocks(), all = (list.models || []).filter((m) => (m.group === "Stocks") === stocks), run = all.filter((m) => m.used), off = all.filter((m) => !m.used);
+    const c = { drifted: run.filter((m) => m.state === "drifted").length, watch: run.filter((m) => m.state === "watch").length }, bad = [c.drifted ? `${c.drifted} drifted` : "", c.watch ? `${c.watch} weaker than usual` : ""].filter(Boolean).join(", ") || "none drifted";
     const checked = list.checked_at ? `Last checked ${when(list.checked_at)}, every Saturday, against how each one usually does.` : "Checked every Saturday against how each one usually does. The first live check is still to come, so these scores are from past data.";
     const says = saysNow();
     const of = (run.find((m) => m.score) || { score: {} }).score.of || "Nifty 50";
     const grp = (g) => { const l = run.filter((m) => m.group === g).sort((a, b) => losing(b.score) - losing(a.score)); return l.length ? `<section class="card mlist"><div class="card-head"><div class="h2">${GROUPS[g] || esc(g)}</div>${g === "Trades" ? `<span class="note">Average result of a trade. 1R is what it risks at its stop.</span>` : ""}</div>${l.map(mrow).join("")}</section>` : ""; };
+    const left = [...off.map((m) => [m.name, m.why, m.key]), ...LEFT_OUT.filter((x) => !!x[2] === stocks).map(([a, b]) => [a, b])];
     const groups = [...new Set([...Object.keys(GROUPS), ...run.map((m) => m.group)])];
     keep(() => {
       byId("models-page").innerHTML = `${says ? `<section class="card flat"><p class="lead">What the models say now</p></section><div class="says">${says}</div>` : ""}
-      <section class="card flat"><p class="lead">All models: ${n(run.length)} running, ${bad}</p><p class="sub">${checked} These figures are for ${esc(of)}. Tap a model to see how it works.</p></section>
-      <div class="legend3"><div>${strip(0.9, 0.7, 0.3, 0.1)}<p><b>Green:</b> as good as usual. The line is its usual score.</p></div><div>${strip(0.2, 0.7, 0.3, 0.1)}<p><b>Yellow:</b> weaker than 19 in 20 past stretches.</p></div><div>${strip(0.02, 0.7, 0.3, 0.1)}<p><b>Red:</b> worse than ever, two weeks running. That is drift.</p></div></div>
+      <section class="card flat"><p class="lead">${stocks ? "Stock models" : "All models"}: ${n(run.length)} running, ${bad}</p><p class="sub">${checked}${stocks ? "" : ` These figures are for ${esc(of)}.`} Tap a model to see how it works.</p></section>
+      ${run.some((m) => hasBand(m.score)) ? `<div class="legend3"><div>${strip(0.9, 0.7, 0.3, 0.1)}<p><b>Green:</b> as good as usual. The line is its usual score.</p></div><div>${strip(0.2, 0.7, 0.3, 0.1)}<p><b>Yellow:</b> weaker than 19 in 20 past stretches.</p></div><div>${strip(0.02, 0.7, 0.3, 0.1)}<p><b>Red:</b> worse than ever, two weeks running. That is drift.</p></div></div>` : ""}
       ${groups.map(grp).join("")}
-      <section class="card leftout">${fold(`<span>Tried and left out <span class="muted">${off.length + LEFT_OUT.length}</span></span>`, [...off.map((m) => [m.name, m.why, m.key]), ...LEFT_OUT].map(([a, b, k]) => { const s = `<b>${esc(a)}</b><span>${esc(b)}</span>`; return k ? `<button type="button" class="ln2" data-model="${esc(k)}">${s}<span class="chev"></span></button>` : `<div class="ln2">${s}</div>`; }).join(""))}</section>`;
+      <section class="card leftout">${fold(`<span>Tried and left out <span class="muted">${left.length}</span></span>`, left.map(([a, b, k]) => { const s = `<b>${esc(a)}</b><span>${esc(b)}</span>`; return k ? `<button type="button" class="ln2" data-model="${esc(k)}">${s}<span class="chev"></span></button>` : `<div class="ln2">${s}</div>`; }).join(""))}</section>`;
     });
   }
 
@@ -483,12 +495,14 @@
     drawWatch();
   };
   function drawWatch() {
-    const l = td.lists, mini = (a, c) => a.slice(0, 3).map((r) => `<div class="ln2"><b>${esc(r.instrument)}</b><b class="${c}">${pct(r.value)}</b></div>`).join("") || `<div class="note">None</div>`;
+    const l = td.lists, mini = (a, c) => a.slice(0, 3).map((r) => `<button type="button" class="ln2 tap" data-stock="${esc(r.instrument)}"><b>${esc(r.instrument)}</b><b class="${c}">${pct(r.value)}</b></button>`).join("") || `<div class="note">None</div>`;
     const any = l && (l.up.length || l.down.length);
     byId("td-watch-card").querySelector("[data-go]").textContent = any ? `All ${l.up.length + l.down.length}` : "Breakouts";
     byId("td-watch").innerHTML = any ? `<div class="watch"><div><div class="eyebrow">Could jump</div>${mini(l.up, "pos")}</div><div><div class="eyebrow">Could drop</div>${mini(l.down, "neg")}</div></div><div class="note">The chance of a big move in 5 sessions, from ${dayMon(l.p.day)}'s close.</div>`
       : empty("The first lists come after the next close", "The model reads the day once the market shuts.");
   }
+
+  byId("td-watch").addEventListener("click", (e) => { const b = e.target.closest("[data-stock]"); if (b) window.deskStocks.open(b.dataset.stock, "chain"); });
 
   me.drawOpen = function (m) {
     const box = byId("open-card"), closed = !inSession(), g = m && m.gap, close = m && m.spot;
@@ -515,16 +529,44 @@
       ${fold("How the desk uses this", `<p class="note">The green range comes from the overnight gap model. The world markets are for you to read. They are saved every morning, and join the model only if tests show they make it better.</p>`, was)}`;
     });
   };
-  me.dates = function () {
+  me.stockMood = () => (td.lists && td.f ? { up: td.lists.up.length, down: td.lists.down.length, banned: td.f.banned.size } : {});
+  me.dates = function (stocks) {
     const f = td.f, out = [];
+    if (!stocks) {
+      const d = window.deskApp && window.deskApp.ui && window.deskApp.ui.data;
+      if (d && d.mode === "live" && d.expiry) out.push({ day: d.expiry, title: window.IXL || "Nifty", category: "Expiry" });
+      return out;
+    }
     if (!f) return out;
     const listed = new Set([...((td.lists || {}).up || []), ...((td.lists || {}).down || [])].map((r) => r.instrument));
-    for (const r of [...f.results.values()].filter((x) => x.days_away >= 0 && x.days_away <= 7).sort((a, b) => listed.has(b.symbol) - listed.has(a.symbol) || a.days_away - b.days_away).slice(0, 4)) out.push({ day: r.day, title: r.symbol, category: "Results" });
+    for (const r of [...f.results.values()].filter((x) => x.days_away >= 0 && x.days_away <= 7).sort((a, b) => listed.has(b.symbol) - listed.has(a.symbol) || a.days_away - b.days_away).slice(0, 7)) out.push({ day: r.day, title: r.symbol, category: "Results" });
     if (f.banned.size) out.push({ day: f.cal.session, title: [...f.banned].slice(0, 3).join(", ") + (f.banned.size > 3 ? ` and ${f.banned.size - 3} more` : ""), category: "F&O ban" });
-    const d = window.deskApp && window.deskApp.ui && window.deskApp.ui.data;
-    if (d && d.mode === "live" && d.expiry) out.push({ day: d.expiry, title: window.IXL || "Nifty", category: "Expiry" });
     return out;
   };
+
+  // ------------------------------------------------------------------ News on the Stocks side: results, bans and stock headlines
+  async function showStockNews() {
+    if (!onStocks()) return;
+    const box = byId("stock-news");
+    if (!box.innerHTML) box.innerHTML = `<div class="note">Loading…</div>`;
+    const [f, l] = await Promise.all([stockFacts(), loadLists().catch(() => null)]);
+    const listed = new Map([...((l || {}).up || []).map((r) => [r.instrument, "up"]), ...((l || {}).down || []).map((r) => [r.instrument, "down"])]);
+    const coming = [...f.results.values()].filter((r) => r.days_away >= 0).sort((a, b) => a.days_away - b.days_away || listed.has(b.symbol) - listed.has(a.symbol) || a.symbol.localeCompare(b.symbol));
+    const days = [...new Set(coming.map((r) => r.day))], ban = [...f.banned].sort();
+    const name = (s) => `<button type="button" class="link" data-stock="${esc(s)}">${esc(s)}</button>${listed.has(s) ? tag(listed.get(s) === "up" ? "Could jump" : "Could drop", listed.get(s) === "up" ? "good" : "crit") : ""}`;
+    const ui = window.deskApp && window.deskApp.ui, items = (ui && ui.data && ui.data.news && ui.data.news.items) || [];
+    const words = new Set([...f.results.keys(), ...f.costs.keys(), ...listed.keys(), ...ban]);
+    const mine = items.filter((it) => it.topic === "results" || String(it.headline).toUpperCase().split(/[^A-Z0-9&-]+/).some((w) => w.length > 2 && words.has(w))).slice(0, 20);
+    const off = f.cal.failed ? `The desk could not read them: ${esc(f.cal.failed)}` : "The desk saves the results calendar and the ban list each morning.";
+    keep(() => {
+      box.innerHTML = `<section class="card"><div class="card-head"><div class="h2">Results in the next two weeks <span class="muted">${coming.length || ""}</span></div></div>${days.length
+        ? days.map((d) => `<div class="ln2 res"><span>${dayName(d)}, ${dayMon(d)}</span><div class="names">${coming.filter((r) => r.day === d).map((r) => `<span>${name(r.symbol)}</span>`).join("")}</div></div>`).join("") : empty("No results dates to show", off)}</section>
+      <section class="card"><div class="card-head"><div class="h2">F&amp;O ban <span class="muted">${ban.length || ""}</span></div>${f.cal.session ? `<span class="note">For ${dayMon(f.cal.session)}</span>` : ""}</div>${ban.length ? `<div class="names">${ban.map((s) => `<span>${name(s)}</span>`).join("")}</div><div class="note">No new option trade is allowed on these until the ban ends.</div>` : `<div class="note">${f.cal.ready ? "No stock is in the ban list." : off}</div>`}</section>
+      <section class="card"><div class="card-head"><div class="h2">Stock headlines</div></div>${mine.length ? mine.map((it) => `<div class="news-row${it.major ? " major" : ""}"><div>${esc(clock(it.ts))}</div><div>${esc(it.topic)}</div><div class="aff ${it.sentiment < -0.05 ? "neg" : it.sentiment > 0.05 ? "pos" : ""}">${sg(it.sentiment, 2, "")}</div><div class="head">${esc(it.headline)}</div></div>`).join("")
+        : `<div class="note">No headline about a stock right now.</div>`}</section>`;
+    });
+  }
+  byId("stock-news").addEventListener("click", (e) => { const b = e.target.closest("[data-stock]"); if (b) window.deskStocks.open(b.dataset.stock, "graph"); });
 
   // ------------------------------------------------------------------ Market: option flow
   async function showFlow() {
@@ -571,6 +613,7 @@
   also("breakouts", showBreakouts);
   also("optiontrades", () => showTrades(false));
   also("models", showModels);
+  also("news", showStockNews);
   also("market", showFlow);
   also("algo", showManager);
   const now = () => byId("app").dataset.current;

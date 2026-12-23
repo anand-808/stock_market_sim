@@ -31,6 +31,9 @@ const GROUP_LABELS: [(&str, &str); 4] = [
     ("algo", "Algo books (the models' own trades)"),
 ];
 
+const STOCK_GROUPS: [(&str, &str); 3] =
+    [("own", "Your own trades"), ("pick", "Trades from the daily picks"), ("algo", "Stock algo books (its own trades)")];
+
 #[derive(Default)]
 struct Tally {
     trades: i64,
@@ -77,14 +80,72 @@ fn kind_text(k: Kind) -> &'static str {
 }
 
 impl DeskState {
-    /// GET /data/journal?days=30
-    pub fn journal_impl(&self, days: i64) -> Result<Value, DeskError> {
+    /// GET /data/journal?days=30, and with book=stocks the Stocks side's: its simulator and the stock algo's books.
+    pub fn journal_impl(&self, days: i64, stocks: bool) -> Result<Value, DeskError> {
         if !(1..=366).contains(&days) {
             return Err(DeskError::bad("days must be 1 to 366"));
         }
         let zone = market_zone(&self.cfg);
         let today = self.now().with_timezone(&zone).date_naive();
         let since = today - Duration::days(days - 1);
+        let (entries, note) = if stocks { self.stock_entries(since, today) } else { self.fno_entries(since, today) };
+        Ok(summed(days, since, today, entries, note, if stocks { &STOCK_GROUPS } else { &GROUP_LABELS }))
+    }
+
+    /// The closed stock trades: the Stocks simulator's, and the stock algo's from the server it runs on.
+    fn stock_entries(&self, since: NaiveDate, today: NaiveDate) -> (Vec<Value>, Value) {
+        let zone = market_zone(&self.cfg);
+        let on = |closed: &str| NaiveDate::parse_from_str(closed.get(..10).unwrap_or(""), "%Y-%m-%d").ok().filter(|d| (since..=today).contains(d));
+        let mut out = vec![];
+        for mut t in self.inner.lock().simlab.closed_stock_trades() {
+            let Some(day) = t["closed"].as_str().and_then(on) else { continue };
+            let text = |k: &str| t["advice"].get(k).cloned().unwrap_or(json!(""));
+            let (why, note, title) = (text("why"), text("note"), t["title"].clone());
+            // a pick's title says which list it came from: that is its signal, the rest is the stock
+            let signal = title.as_str().and_then(|x| x.split_once(" · ")).map(|x| json!(x.0)).unwrap_or(json!("Your own trades"));
+            let more = json!({"source": "simulator", "book": "Stocks simulator", "signal": signal, "day": date_iso(day), "net": py_round(t["net"].as_f64().unwrap_or(0.0), 0),
+                "why": why, "note": note, "group": if signal == "Your own trades" { "own" } else { "pick" }, "editable": true});
+            for (k, v) in more.as_object().into_iter().flatten() {
+                t[k] = v.clone();
+            }
+            out.push(t);
+        }
+        let v = self.recorder_impl("stock_algo", &Default::default()).unwrap_or_else(|e| json!({"error": e.to_string()}));
+        let at = |s: Option<i64>| s.and_then(|s| chrono::DateTime::from_timestamp(s, 0)).map(|t| t.with_timezone(&zone).format("%Y-%m-%d %H:%M").to_string());
+        let mut cut = false;
+        for b in v["sims"].as_array().into_iter().flatten() {
+            let book = format!("Stock algo {}", b["name"].as_str().unwrap_or(""));
+            let list = b["closed"].as_array().cloned().unwrap_or_default();
+            // a book gives its newest trades only: say so when the period reaches further back than they do
+            cut |= b["trades"].as_u64().unwrap_or(0) as usize > list.len() && list.last().and_then(|t| at(t["exit_ts"].as_i64())).is_some_and(|t| on(&t).is_some());
+            for t in list {
+                let Some(closed) = at(t["exit_ts"].as_i64()) else { continue };
+                let Some(day) = on(&closed) else { continue };
+                let legs: Vec<Value> = t["legs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|g| {
+                        let px = |k: &str| g[k].as_f64().map(|x| format!("{x:.2}")).unwrap_or_else(|| "—".into());
+                        json!(format!("{} {} {} {} @ {} → {}", if g["side"].as_i64() == Some(1) { "BUY" } else { "SELL" }, g["qty"].as_i64().unwrap_or(0), misc::util::format_g(g["strike"].as_f64().unwrap_or(0.0)), g["kind"].as_str().unwrap_or(""), px("in"), px("out")))
+                    })
+                    .collect();
+                out.push(json!({"id": format!("{}-{}", b["id"].as_str().unwrap_or(""), t["id"]), "source": "algo", "book": book, "title": t["name"], "signal": book, "legs": legs,
+                    "opened": at(t["entry_ts"].as_i64()), "closed": closed, "day": date_iso(day), "net": py_round(t["net"].as_f64().unwrap_or(0.0), 0),
+                    "exit_why": t["reason"], "why": t["signal"], "note": "", "advice": Value::Null, "group": "algo", "editable": false}));
+            }
+        }
+        let note = match v["error"].as_str() {
+            Some(e) => json!(format!("The stock algo's books could not be read: {}", e.chars().take(160).collect::<String>())),
+            None if cut => json!("The stock algo's older trades in this period are not listed: each book gives its last 60"),
+            None => Value::Null,
+        };
+        (out, note)
+    }
+
+    /// The index side's closed trades: the simulator's and the algo books'.
+    fn fno_entries(&self, since: NaiveDate, today: NaiveDate) -> (Vec<Value>, Value) {
+        let zone = market_zone(&self.cfg);
         let mut entries: Vec<Value> = vec![];
 
         // the simulator's closed trades
@@ -194,68 +255,67 @@ impl DeskState {
             }
             Err(err) => algo_note = json!(format!("algo books not read: {}", err.msg.chars().take(160).collect::<String>())),
         }
-        entries.sort_by(|a, b| {
-            let k = |v: &Value| v.get("closed").and_then(Value::as_str).unwrap_or("").to_string();
-            k(b).cmp(&k(a))
-        });
-
-        let mut total = Tally::default();
-        let mut by_day: BTreeMap<String, Tally> = BTreeMap::new();
-        let mut by_group: BTreeMap<&str, Tally> = BTreeMap::new();
-        let mut by_signal: BTreeMap<String, Tally> = BTreeMap::new();
-        let mut signal_source: BTreeMap<String, String> = BTreeMap::new();
-        for e in &entries {
-            let net = e["net"].as_f64().unwrap_or(0.0);
-            total.add(net);
-            by_day.entry(e["day"].as_str().unwrap_or("").to_string()).or_default().add(net);
-            let group = match e["group"].as_str().unwrap_or("none") {
-                "followed" => "followed",
-                "against" => "against",
-                "algo" => "algo",
-                _ => "none",
-            };
-            by_group.entry(group).or_default().add(net);
-            let sig = e["signal"].as_str().unwrap_or("").to_string();
-            signal_source.insert(sig.clone(), e["source"].as_str().unwrap_or("").to_string());
-            by_signal.entry(sig).or_default().add(net);
-        }
-        let days_view: Vec<Value> = by_day
-            .iter()
-            .rev()
-            .map(|(d, t)| {
-                let mut m = t.view();
-                m.insert("day".into(), json!(d));
-                Value::Object(m)
-            })
-            .collect();
-        let groups: Vec<Value> = GROUP_LABELS
-            .iter()
-            .filter_map(|(k, label)| {
-                by_group.get(k).map(|t| {
-                    let mut m = t.view();
-                    m.insert("group".into(), json!(k));
-                    m.insert("label".into(), json!(label));
-                    Value::Object(m)
-                })
-            })
-            .collect();
-        let mut signals: Vec<(String, &Tally)> = by_signal.iter().map(|(k, t)| (k.clone(), t)).collect();
-        signals.sort_by(|a, b| b.1.net.partial_cmp(&a.1.net).unwrap_or(std::cmp::Ordering::Equal));
-        let signals: Vec<Value> = signals
-            .into_iter()
-            .map(|(k, t)| {
-                let mut m = t.view();
-                m.insert("source".into(), json!(signal_source.get(&k).cloned().unwrap_or_default()));
-                m.insert("name".into(), json!(k));
-                Value::Object(m)
-            })
-            .collect();
-        Ok(json!({
-            "days": days, "from": date_iso(since), "to": date_iso(today),
-            "total": Value::Object(total.view()), "by_day": days_view, "advice": groups, "by_signal": signals,
-            "entries": entries, "note": algo_note,
-        }))
+        (entries, algo_note)
     }
+}
+
+/// The entries, newest first, and what they add up to: by day, by group and by signal.
+fn summed(days: i64, since: NaiveDate, today: NaiveDate, mut entries: Vec<Value>, note: Value, labels: &[(&str, &str)]) -> Value {
+    entries.sort_by(|a, b| {
+        let k = |v: &Value| v.get("closed").and_then(Value::as_str).unwrap_or("").to_string();
+        k(b).cmp(&k(a))
+    });
+
+    let mut total = Tally::default();
+    let mut by_day: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut by_group: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut by_signal: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut signal_source: BTreeMap<String, String> = BTreeMap::new();
+    for e in &entries {
+        let net = e["net"].as_f64().unwrap_or(0.0);
+        total.add(net);
+        by_day.entry(e["day"].as_str().unwrap_or("").to_string()).or_default().add(net);
+        by_group.entry(e["group"].as_str().unwrap_or("none").to_string()).or_default().add(net);
+        let sig = e["signal"].as_str().unwrap_or("").to_string();
+        signal_source.insert(sig.clone(), e["source"].as_str().unwrap_or("").to_string());
+        by_signal.entry(sig).or_default().add(net);
+    }
+    let days_view: Vec<Value> = by_day
+        .iter()
+        .rev()
+        .map(|(d, t)| {
+            let mut m = t.view();
+            m.insert("day".into(), json!(d));
+            Value::Object(m)
+        })
+        .collect();
+    let groups: Vec<Value> = labels
+        .iter()
+        .filter_map(|(k, label)| {
+            by_group.get(*k).map(|t| {
+                let mut m = t.view();
+                m.insert("group".into(), json!(k));
+                m.insert("label".into(), json!(label));
+                Value::Object(m)
+            })
+        })
+        .collect();
+    let mut signals: Vec<(String, &Tally)> = by_signal.iter().map(|(k, t)| (k.clone(), t)).collect();
+    signals.sort_by(|a, b| b.1.net.partial_cmp(&a.1.net).unwrap_or(std::cmp::Ordering::Equal));
+    let signals: Vec<Value> = signals
+        .into_iter()
+        .map(|(k, t)| {
+            let mut m = t.view();
+            m.insert("source".into(), json!(signal_source.get(&k).cloned().unwrap_or_default()));
+            m.insert("name".into(), json!(k));
+            Value::Object(m)
+        })
+        .collect();
+    json!({
+        "days": days, "from": date_iso(since), "to": date_iso(today),
+        "total": Value::Object(total.view()), "by_day": days_view, "advice": groups, "by_signal": signals,
+        "entries": entries, "note": note,
+    })
 }
 
 #[cfg(test)]

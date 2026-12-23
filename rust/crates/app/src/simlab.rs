@@ -459,7 +459,7 @@ impl DeskState {
 
     /// Prices the open trades on other instruments and closes those whose stop or target is crossed. Quotes are read
     /// without the desk's lock held. Returns a line for each trade it closed, with its result.
-    pub(crate) fn refresh_outrights(&self, most: usize) -> Vec<(String, Option<f64>)> {
+    pub(crate) fn refresh_outrights(&self, most: usize) -> Vec<(String, Option<f64>, bool)> {
         let (mut insts, open_before, waiting_before, gtts, names) = {
             let g = self.inner.lock();
             let open: Vec<String> = g.simlab.outrights.iter().filter(|p| p.status == "open").map(|p| p.trade_id.clone()).collect();
@@ -515,14 +515,14 @@ impl DeskState {
         }
         g.simlab.check_stocks();
         let opened = g.simlab.stocks.gtts.iter().filter(|x| waiting_before.contains(&x.gtt_id) && x.status != "pending").map(|x| match &x.trade_id {
-            Some(t) => (format!("Stock GTT {} reached its price: {} opened as {t}.", x.gtt_id, x.title), None),
-            None => (format!("Stock GTT {} reached its price but did not trade: {}.", x.gtt_id, x.note.as_deref().unwrap_or("no price")), None),
+            Some(t) => (format!("Stock GTT {} reached its price: {} opened as {t}.", x.gtt_id, x.title), None, true),
+            None => (format!("Stock GTT {} reached its price but did not trade: {}.", x.gtt_id, x.note.as_deref().unwrap_or("no price")), None, true),
         });
         let closed = g.simlab
             .outrights
             .iter()
             .filter(|p| p.status == "closed" && open_before.contains(&p.trade_id))
-            .map(|p| (format!("SimLab {} ({}) closed at its {}, {:.2}.", p.trade_id, p.title, if p.exit_reason == "gtt" { "GTT exit" } else { &p.exit_reason }, p.exit_price.unwrap_or(p.last)), Some(p.pnl())));
+            .map(|p| (format!("SimLab {} ({}) closed at its {}, {:.2}.", p.trade_id, p.title, if p.exit_reason == "gtt" { "GTT exit" } else { &p.exit_reason }, p.exit_price.unwrap_or(p.last)), Some(p.pnl()), sim::stocklab::is_stock_trade(p)));
         closed.chain(opened).collect()
     }
 
@@ -568,8 +568,12 @@ impl DeskState {
         }
         let me = self.arc();
         let run = move || {
-            for (text, gd) in me.refresh_outrights(OUTRIGHT_CHECK_MOST) {
-                me.inner.lock().note(&now, "simlab", &text, gd.map(|x| vec![("gd", fnum(x))]).unwrap_or_default());
+            for (text, gd, stocks) in me.refresh_outrights(OUTRIGHT_CHECK_MOST) {
+                let mut extra: Vec<(&str, Value)> = gd.map(|x| ("gd", fnum(x))).into_iter().collect();
+                if stocks {
+                    extra.push(crate::state::on_stocks());
+                }
+                me.inner.lock().note(&now, "simlab", &text, extra);
                 me.notify_text("trades", &text, None, None);
             }
             me.mark_dirty();

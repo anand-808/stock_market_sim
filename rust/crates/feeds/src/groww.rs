@@ -446,6 +446,23 @@ impl OrderRequest {
     }
 }
 
+/// One leg of a stock order as the desk has it: shares, or an option on the stock (expiry, strike, a call).
+#[derive(Clone, Debug)]
+pub struct StockOrderLeg {
+    pub underlying: String,
+    pub contract: Option<(NaiveDate, f64, bool)>,
+    pub buy: bool,
+    pub quantity: i64,
+    pub price: Option<f64>,
+}
+
+/// An order ready to go, and how the page shows it.
+#[derive(Clone, Debug)]
+pub struct ReadyOrder {
+    pub req: OrderRequest,
+    pub view: Value,
+}
+
 /// `modify_order` keyword arguments.
 #[derive(Clone, Debug, Default)]
 pub struct ModifyRequest {
@@ -661,20 +678,14 @@ impl GrowwTrader {
 
     // ---- instrument master -----------------------------------------------------------------
 
-    pub fn ensure_instruments(&self, now: Option<&Dt>, force: bool) -> FeedResult<Arc<FnoIndex>> {
-        let today = localize(now.copied().unwrap_or_else(|| self.now()), &self.cfg).date_naive();
-        {
-            let st = self.st.lock();
-            if !force && !st.fno_index.is_empty() && st.fno_day == Some(today) {
-                return Ok(st.fno_index.clone());
-            }
-        }
+    /// Groww's instrument list of the day, from the day's file when it was fetched already.
+    fn instruments_csv(&self, today: NaiveDate, force: bool) -> FeedResult<String> {
         let cache_file = self.cache_dir.join(format!("groww_instruments_{}.csv", date_iso(today)));
         let mut csv_text: Option<String> = None;
         if !force && cache_file.exists() {
             csv_text = std::fs::read(&cache_file).ok().and_then(|b| String::from_utf8(b).ok());
         }
-        let csv_text = match csv_text {
+        Ok(match csv_text {
             Some(t) => t,
             None => {
                 let t = (self.get_text)(GROWW_INSTRUMENT_CSV_URL)?;
@@ -683,7 +694,18 @@ impl GrowwTrader {
                 }
                 t
             }
-        };
+        })
+    }
+
+    pub fn ensure_instruments(&self, now: Option<&Dt>, force: bool) -> FeedResult<Arc<FnoIndex>> {
+        let today = localize(now.copied().unwrap_or_else(|| self.now()), &self.cfg).date_naive();
+        {
+            let st = self.st.lock();
+            if !force && !st.fno_index.is_empty() && st.fno_day == Some(today) {
+                return Ok(st.fno_index.clone());
+            }
+        }
+        let csv_text = self.instruments_csv(today, force)?;
         let unit = self.cfg.unit_multiple;
         let mut index: FnoIndex = HashMap::new();
         let mut intern: HashMap<String, Arc<str>> = HashMap::new();
@@ -1018,6 +1040,121 @@ impl GrowwTrader {
         Ok(prepared)
     }
 
+    /// The orders of a stock trade: shares on the cash segment, or options on one stock. The lot is Groww's own, and an
+    /// order that is not whole lots of it is refused, so a wrong lot size here can't change what is bought.
+    pub fn prepare_stock_orders(&self, legs: &[StockOrderLeg], product: &str, order_type: &str) -> FeedResult<Vec<ReadyOrder>> {
+        let bad = |t: String| Err(BrokerError::Value(t));
+        if legs.is_empty() {
+            return bad("The order has no legs.".into());
+        }
+        let otype = py_strip(order_type).to_uppercase();
+        if otype != "MARKET" && otype != "LIMIT" {
+            return bad(format!("Unsupported order_type {}", misc::util::py_repr_str(order_type)));
+        }
+        let prod = py_strip(product).to_uppercase();
+        let shares = legs[0].contract.is_none();
+        if legs.iter().any(|l| l.contract.is_none() != shares) || (shares && legs.len() > 1) {
+            return bad("Shares and options go to Groww as separate orders.".into());
+        }
+        let allowed: &[&str] = if shares { &["CNC", "MIS"] } else { &["NRML", "MIS"] };
+        if !allowed.contains(&prod.as_str()) {
+            return bad(format!("The product must be {}.", allowed.join(" or ")));
+        }
+        let mut out = vec![];
+        for l in legs {
+            let name = py_strip(&l.underlying).to_uppercase();
+            if l.quantity <= 0 {
+                return bad(format!("The quantity of {name} must be above zero."));
+            }
+            let txn = if l.buy { "BUY" } else { "SELL" };
+            let (contract, option_type) = match &l.contract {
+                None => (Arc::new(self.cash_instrument(&name, l.buy)?), "EQ"),
+                Some((expiry, strike, call)) => {
+                    let opt = if *call { "CE" } else { "PE" };
+                    let idx = self.ensure_instruments(None, false)?;
+                    let k: FnoKey = (Arc::from(name.as_str()), *expiry, strike_bits(py_round(*strike, 2)), opt);
+                    let Some(c) = idx.get(&k).cloned() else {
+                        return Err(BrokerError::Broker(format!("Groww's list has no {name} {} {} {opt}.", date_iso(*expiry), format_g(*strike))));
+                    };
+                    (c, opt)
+                }
+            };
+            let lot = contract.lot_size.max(1);
+            if l.quantity % lot != 0 {
+                return bad(format!("One lot of {} on Groww is {lot}, and this order is for {}. Nothing was sent.", contract.trading_symbol, l.quantity));
+            }
+            let mut price = None;
+            if otype == "LIMIT" {
+                let Some(p) = l.price.filter(|p| p.is_finite() && *p > 0.0) else {
+                    return bad(format!("Limit order for {} requires a positive price", contract.trading_symbol));
+                };
+                let tick = if contract.tick_size > 0.0 { contract.tick_size } else { 0.05 };
+                price = Some(py_round(py_round0(p / tick).max(1.0) * tick, 2));
+            }
+            let mut req = OrderRequest::new(&contract.trading_symbol, l.quantity, txn);
+            req.order_type = otype.clone();
+            req.product = prod.clone();
+            req.exchange = contract.exchange.to_string();
+            req.segment = contract.segment.to_string();
+            req.price = price;
+            let view = json!({"trading_symbol": req.trading_symbol, "exchange": req.exchange, "segment": req.segment, "transaction_type": txn, "quantity": l.quantity,
+                "units": l.quantity / lot, "lot_size": lot, "product": prod, "order_type": otype, "price": price, "validity": "DAY", "underlying": name,
+                "strike": l.contract.map(|c| c.1), "expiry": l.contract.map(|c| date_iso(c.0)), "option_type": option_type});
+            out.push(ReadyOrder { req, view });
+        }
+        out.sort_by_key(|o| if o.req.transaction_type == "BUY" { 0 } else { 1 });
+        Ok(out)
+    }
+
+    /// A share of Groww's list, on NSE.
+    fn cash_instrument(&self, symbol: &str, buy: bool) -> FeedResult<GrowwContract> {
+        let today = localize(self.now(), &self.cfg).date_naive();
+        let csv_text = self.instruments_csv(today, false)?;
+        let mut reader = DictRecords::new(&csv_text);
+        while let Some(row) = reader.next_rec() {
+            let g = |k: &str| py_strip(row.get(k).unwrap_or("")).to_uppercase();
+            if g("segment") != "CASH" || g("exchange") != "NSE" || g("instrument_type").starts_with("ID") || g("trading_symbol") != symbol {
+                continue;
+            }
+            if g(if buy { "buy_allowed" } else { "sell_allowed" }) == "0" {
+                return Err(BrokerError::Broker(format!("Groww does not allow {symbol} to be {} now.", if buy { "bought" } else { "sold" })));
+            }
+            return Ok(GrowwContract {
+                exchange: Arc::from("NSE"),
+                segment: Arc::from("CASH"),
+                trading_symbol: symbol.into(),
+                master: None,
+                lot_size: 1,
+                tick_size: py_float_str(&g("tick_size")).filter(|t| *t > 0.0).unwrap_or(0.05),
+            });
+        }
+        Err(BrokerError::Broker(format!("Groww's list has no share {symbol} on NSE.")))
+    }
+
+    /// Margin check of a stock order. Nothing is placed.
+    pub fn preview_stock_orders(&self, orders: &[ReadyOrder]) -> FeedResult<Value> {
+        let segment = orders.first().map(|o| o.req.segment.as_str()).unwrap_or("FNO");
+        let payload: Vec<Value> = orders
+            .iter()
+            .map(|o| {
+                let mut m = json!({"trading_symbol": o.req.trading_symbol, "transaction_type": o.req.transaction_type, "quantity": o.req.quantity, "product": o.req.product,
+                    "order_type": o.req.order_type, "exchange": o.req.exchange, "segment": o.req.segment});
+                if let Some(p) = o.req.price {
+                    m["price"] = json!(p);
+                }
+                m
+            })
+            .collect();
+        let has_sell = orders.iter().any(|o| o.req.transaction_type == "SELL");
+        let product = orders.first().map(|o| o.req.product.as_str()).unwrap_or("");
+        self.margin_view(&payload, segment, has_sell, product, orders.iter().map(|o| o.view.clone()).collect())
+    }
+
+    /// Places a stock order: BUY legs first, and a failed BUY skips every SELL leg.
+    pub fn place_stock_orders(&self, orders: &[ReadyOrder]) -> FeedResult<Value> {
+        self.place_each(orders)
+    }
+
     /// Margin check of a basket before it is placed.
     pub fn preview_basket(&self, raw_legs: &[Map<String, Value>], o: &BasketOptions) -> FeedResult<Value> {
         let orders = self.prepare_basket_orders(raw_legs, o)?;
@@ -1037,10 +1174,16 @@ impl GrowwTrader {
                 Value::Object(m)
             })
             .collect();
+        let has_sell = orders.iter().any(|p| p.transaction_type == "SELL");
+        self.margin_view(&margin_payload, "FNO", has_sell, "", orders.iter().map(PreparedOrder::to_json).collect())
+    }
+
+    /// What Groww says the orders need, against what the account has.
+    fn margin_view(&self, margin_payload: &[Value], segment: &str, has_sell: bool, product: &str, orders: Vec<Value>) -> FeedResult<Value> {
         let mut required = json!({});
         let mut available = json!({});
         let mut margin_error: Option<String> = None;
-        match self.margin_required(&margin_payload, "FNO") {
+        match self.margin_required(margin_payload, segment) {
             Ok(r) => required = r,
             Err(e) if e.is_broker_error() => margin_error = Some(e.to_string()),
             Err(e) => return Err(e),
@@ -1054,11 +1197,16 @@ impl GrowwTrader {
             }
             Err(e) => return Err(e),
         }
-        let has_sell = orders.iter().any(|p| p.transaction_type == "SELL");
+        let cash = segment == "CASH";
         let empty = Map::new();
         let req = required.as_object().unwrap_or(&empty);
         let mut req_amt: Option<f64> = None;
-        for k in ["total_requirement", "total_margin_required"] {
+        let own: &[&str] = match (cash, product) {
+            (true, "MIS") => &["total_requirement", "cash_mis_margin_required"],
+            (true, _) => &["total_requirement", "cash_cnc_margin_required"],
+            _ => &["total_requirement", "total_margin_required"],
+        };
+        for k in own.iter().copied() {
             if let Some(v) = req.get(k).filter(|v| !v.is_null()) {
                 if let Some(x) = py_float(v) {
                     req_amt = Some(x);
@@ -1078,11 +1226,13 @@ impl GrowwTrader {
             }
         }
         let avail = available.as_object().unwrap_or(&empty);
-        let fno = match avail.get("fno_margin_details") {
+        let fno = match avail.get(if cash { "equity_margin_details" } else { "fno_margin_details" }) {
             Some(Value::Object(m)) => m,
             _ => &empty,
         };
-        let preferred = if has_sell { "option_sell_balance_available" } else { "option_buy_balance_available" };
+        let preferred = if cash {
+            if product == "MIS" { "mis_balance_available" } else { "cnc_balance_available" }
+        } else if has_sell { "option_sell_balance_available" } else { "option_buy_balance_available" };
         let mut avail_amt: Option<f64> = None;
         for (src, key) in [(fno, preferred), (avail, "clear_cash")] {
             if let Some(v) = src.get(key).filter(|v| !v.is_null()) {
@@ -1134,7 +1284,7 @@ impl GrowwTrader {
             "reason": reason,
         });
         Ok(json!({
-            "orders": orders.iter().map(PreparedOrder::to_json).collect::<Vec<_>>(),
+            "orders": orders,
             "required_margin": required,
             "user_margin": available,
             "margin_summary": margin_summary,
@@ -1142,47 +1292,53 @@ impl GrowwTrader {
         }))
     }
 
-    fn place_prepared(&self, p: &PreparedOrder, txn: &str) -> FeedResult<Value> {
-        let mut req = OrderRequest::new(&p.trading_symbol, p.quantity, txn);
-        req.order_type = p.order_type.clone();
-        req.product = p.product.clone();
-        req.exchange = p.exchange.clone();
-        req.segment = p.segment.clone();
-        req.price = p.price;
-        self.place_order(&req)
-    }
-
     /// Place a basket: BUY legs first; a failed BUY skips every SELL leg.
     pub fn place_basket(&self, raw_legs: &[Map<String, Value>], o: &BasketOptions) -> FeedResult<Value> {
-        let orders = self.prepare_basket_orders(raw_legs, o)?;
+        let orders: Vec<ReadyOrder> = self
+            .prepare_basket_orders(raw_legs, o)?
+            .iter()
+            .map(|p| {
+                let mut req = OrderRequest::new(&p.trading_symbol, p.quantity, p.transaction_type);
+                req.order_type = p.order_type.clone();
+                req.product = p.product.clone();
+                req.exchange = p.exchange.clone();
+                req.segment = p.segment.clone();
+                req.price = p.price;
+                ReadyOrder { req, view: p.to_json() }
+            })
+            .collect();
+        self.place_each(&orders)
+    }
+
+    fn place_each(&self, orders: &[ReadyOrder]) -> FeedResult<Value> {
         let mut results: Vec<Value> = vec![];
         let ok_count = |results: &[Value]| results.iter().filter(|r| r["ok"] == json!(true)).count();
-        for p in orders.iter().filter(|p| p.transaction_type == "BUY") {
-            match self.place_prepared(p, "BUY") {
+        for p in orders.iter().filter(|p| p.req.transaction_type == "BUY") {
+            match self.place_order(&p.req) {
                 Ok(res) => {
                     let id = res.get("groww_order_id").cloned().unwrap_or(Value::Null);
-                    results.push(json!({"order": p.to_json(), "ok": true, "response": res, "groww_order_id": id}));
+                    results.push(json!({"order": p.view, "ok": true, "response": res, "groww_order_id": id}));
                 }
                 Err(err) => {
-                    results.push(json!({"order": p.to_json(), "ok": false, "error": err.to_string()}));
+                    results.push(json!({"order": p.view, "ok": false, "error": err.to_string()}));
                     return Ok(json!({
                         "ok": false,
                         "aborted_before_sell": true,
                         "placed_count": ok_count(&results),
                         "total_count": orders.len(),
-                        "error": format!("BUY hedge leg {} failed ({err}); skipped SELL legs for safety.", p.trading_symbol),
+                        "error": format!("BUY hedge leg {} failed ({err}); skipped SELL legs for safety.", p.req.trading_symbol),
                         "results": results,
                     }));
                 }
             }
         }
-        for p in orders.iter().filter(|p| p.transaction_type == "SELL") {
-            match self.place_prepared(p, "SELL") {
+        for p in orders.iter().filter(|p| p.req.transaction_type == "SELL") {
+            match self.place_order(&p.req) {
                 Ok(res) => {
                     let id = res.get("groww_order_id").cloned().unwrap_or(Value::Null);
-                    results.push(json!({"order": p.to_json(), "ok": true, "response": res, "groww_order_id": id}));
+                    results.push(json!({"order": p.view, "ok": true, "response": res, "groww_order_id": id}));
                 }
-                Err(err) => results.push(json!({"order": p.to_json(), "ok": false, "error": err.to_string()})),
+                Err(err) => results.push(json!({"order": p.view, "ok": false, "error": err.to_string()})),
             }
         }
         let first_error = results.iter().find(|r| r["ok"] != json!(true)).map(|r| r["error"].clone());

@@ -196,7 +196,16 @@
     left.append(el("b", "", r.name || r.symbol || "?"),
       el("span", "muted", [kind, r.exchange, r.expiry ? `exp ${String(r.expiry).slice(0, 10)}` : "", r.local ? "from the chain" : ""].filter(Boolean).join(" · ")));
     const acts = el("div", "gs-acts");
-    acts.append(btn("Chart", () => { closeSearch(); openChart(r); }, "quiet small-btn"));
+    // a stock, or an option on one, opens on the stock's own page: its graph, or its option chain
+    const stk = !r.local && stockSide(r) && (kind === "stock" || kind === "option") && window.deskStocks;
+    const symbol = stk ? stockName(r) : "";
+    const see = (what) => { closeSearch(); window.deskStocks.show(kind === "stock" ? { symbol, name: r.name, inst: r, what } : { symbol, what, contract: what === "graph" ? r : undefined, expiry: String(r.expiry || "").slice(0, 10) || undefined }); };
+    acts.append(btn("Chart", () => { if (stk) see("graph"); else { closeSearch(); openChart(r); } }, "quiet small-btn"));
+    if (stk) acts.append(btn("Chain", () => see("chain"), "quiet small-btn"));
+    else if (isDeskOption(r) || (kind === "index" && indexOf(r.symbol || r.name) === desk.symbol)) {
+      acts.append(btn("Chain", () => { closeSearch(); if (window.deskShowPage) window.deskShowPage("market"); const c = byId("chain-wrap"); if (c) c.closest(".card").scrollIntoView({ block: "start" }); }, "quiet small-btn"));
+    }
+    if (stk) { left.classList.add("tap"); left.addEventListener("click", () => see(kind === "stock" ? "graph" : "chain")); }
     if (kind === "option" || kind === "stock") {
       const trade = async (side) => {
         closeSearch();
@@ -275,6 +284,7 @@
       strike: isNum(Number(inst.strike)) && inst.strike !== null ? Number(inst.strike) : null,
       option_type: inst.option_type || null,
       underlying: inst.underlying || "",
+      inst: r.local ? null : inst,
     };
     if (window.deskCharts) window.deskCharts.open(spec);
     if (window.deskShowPage) window.deskShowPage("charts");
@@ -285,7 +295,7 @@
   // One box for every order. kind "index": option legs on the desk's own index, priced from its chain, judged by the
   // entry evaluator, sent to the simulator, the basket or Groww. kind "stock": shares or options on one stock, each leg
   // priced by its own quote, with its margin, levels and chances worked out by the server, sent to the Stocks simulator
-  // only. kind "other": another index's option, priced by its own quote, simulator only. All read their price again while the box is open, say
+  // or to Groww. kind "other": another index's option, priced by its own quote, simulator only. All read their price again while the box is open, say
   // how old it is, and take the stop and the target in rupees on the whole order.
   const gw = { kind: "index", legs: [], title: "", source: "", inst: null, lot: 1, lotKnown: true, unitWord: "Lots",
     sl: null, target: null, preview: null, verdict: null, busy: false, seq: 0, open: 0, quote: null, quoteTimer: null,
@@ -309,6 +319,8 @@
     const name = String(r.underlying || r.symbol || r.name || "").toUpperCase().split(/[\s-]/)[0];
     return !indexOf(name) && !/^(NIFTYNXT|SENSEX50|BANKEX|INDIAVIX)/.test(name);
   }
+  // The stock's own name in a contract's symbol: "BAJAJ-AUTO-Dec2026-9000-CE" is on BAJAJ-AUTO.
+  const stockName = (r) => String(r.underlying || r.symbol || r.name || "").toUpperCase().split(/\s/)[0].replace(/-(?=\d{1,2}[A-Z]{3}|[A-Z]{3}\d{4}).*$/, "").replace(/-EQ$/, "");
   const buying = (l) => l.side === "direct";
 
   // The exchange's hours by India's clock; the server's own word wins when it says.
@@ -637,15 +649,19 @@
     byId("gw-sub").textContent = (other || stk ? [one ? (stk && kind === "option" ? "Stock option" : word) : `${gw.legs.length} legs`, gw.inst.exchange, gw.inst.expiry ? `expires ${expLabel(String(gw.inst.expiry).slice(0, 10))}` : "", lotLine]
       : [one ? "Index option" : `${gw.legs.length} legs`, gw.source === "basket" || gw.source === "algo" ? gw.title : "", lotLine]).filter(Boolean).join(" · ");
     for (const id of ["gw-hold-wrap", "gw-trail-wrap", "gw-gtt-wrap", "gw-levels-more"]) byId(id).hidden = other;
-    // stock orders are practice trades: no index basket and no real order from here
-    for (const id of ["gw-basket", "gw-groww"]) byId(id).hidden = other || stk;
+    // the basket holds index options only
+    byId("gw-basket").hidden = other || stk;
+    byId("gw-groww").hidden = other;
     if (stk && !one) byId("gw-gtt-wrap").hidden = true;
     byId("gw-options-label").textContent = other ? "Add a note for the journal" : stk && !one ? "Add a note for the journal" : "Open it later, or add a note";
     const a = app();
     const groww = a && a.ui.groww && a.ui.groww.status;
     const g = byId("gw-groww");
-    g.disabled = !(groww && groww.connected);
-    g.title = groww && groww.connected ? "Checks margin on Groww and shows the orders. Nothing is placed until you confirm there." : "Groww is not connected. Connect it on the Groww orders page.";
+    // on a stock order the button says why when it can't go: a phone shows no title
+    g.classList.toggle("plain", stk);
+    g.textContent = stk ? "Send to Groww, real money" : "Send to Groww";
+    g.disabled = !stk && !(groww && groww.connected);
+    g.title = stk ? "Checks it with Groww first. Nothing is placed until you confirm there." : groww && groww.connected ? "Checks margin on Groww and shows the orders. Nothing is placed until you confirm there." : "Groww is not connected. Connect it on the Groww orders page.";
     drawQuote();
     renderLegs();
     drawRisk();
@@ -1208,7 +1224,38 @@
     }
   }
 
+  // Why this stock order can't go to Groww as it stands.
+  function growwStop() {
+    const st = priceState();
+    if (st.key === "sim") return "This is a made-up price, so it can't go to Groww. Open the live option chain.";
+    if (byId("gw-use-gtt").checked) return "Groww gets the order at once. Untick \"open it later\" to send it, or keep it in the simulator.";
+    if (instrumentKind(gw.inst) === "option" && !gw.lotKnown) return "The lot size isn't known here, so this can't go to Groww.";
+    const why = notReady();
+    return why ? `${why}, then send it to Groww.` : "";
+  }
+
+  // A stock order to Groww: its connection is asked again each time, and the Groww window checks the margin and shows
+  // the order. Nothing is placed until Confirm there, and the server takes no order unless real orders are on.
+  async function stockToGroww() {
+    const a = app();
+    const stop = growwStop();
+    if (stop) { gwAlert(stop, "err"); return; }
+    const mine = gw.open;
+    gwAlert("Asking Groww…", "ok");
+    const st = await a.getJson("/data/groww?book=stocks").then((v) => v.status).catch((e) => ({ error: e.message }));
+    if (mine !== gw.open) return;
+    if (!st || !st.connected) {
+      gwAlert(st && st.error ? `Groww could not be asked: ${st.error}. Nothing was sent.` : "Groww is not connected. Connect it in Settings, then send this again. Nothing was sent.", "err");
+      return;
+    }
+    const l = gw.legs[0];
+    const job = { legs: stockOrderLegs(), shares: instrumentKind(gw.inst) === "stock", title: gw.legs.length === 1 ? `${buying(l) ? "Buy" : "Sell"} ${l.name}` : gw.title };
+    closeGateway();
+    a.openGrowwWindow(job);
+  }
+
   function executeGroww() {
+    if (isStock()) { stockToGroww(); return; }
     const a = app();
     const st = a.ui.groww && a.ui.groww.status;
     if (!st || !st.connected) {
@@ -1220,7 +1267,7 @@
     // shows the orders. Nothing is placed until you press Confirm there.
     a.loadBasket(gw.legs, gw.title, gw.exit, lv);
     closeGateway();
-    a.previewGrowwBasket();
+    a.openGrowwWindow(null);
   }
 
   function setupGateway() {
@@ -1431,7 +1478,7 @@
 
   // isNiftyOption: the older name of isDeskOption, kept for callers.
   window.deskTrade = { openGateway, openChart, legText, parseOptionQuery, isDeskOption, isNiftyOption: isDeskOption, instrumentKind,
-    desk, deskReady, openOutright, openStock, renderOutrights };
+    desk, deskReady, openOutright, openStock, stockSide, stockName, renderOutrights };
 
   function start() {
     if (!window.deskApp) { setTimeout(start, 50); return; }

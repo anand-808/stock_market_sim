@@ -329,3 +329,82 @@ fn a_big_book_is_priced_in_one_call_and_every_stop_is_read_each_time() {
     assert_eq!((find(36.0), find(29.1), find(31.0)), (1, 1, 1), "{v:?}");
     assert_eq!(v.iter().filter(|p| p.1 == "closed").count(), 1, "{v:?}");
 }
+
+/// INDstocks' candles as it gives them: flat 100 a share, up a paisa each candle, from Jan 2024 on, weekdays only. A call
+/// for more than its most in one go is refused, as the real one's page says.
+struct Broker {
+    calls: parking_lot::Mutex<Vec<(String, i64, i64)>>,
+}
+
+impl store::history_days::BrokerGet for Broker {
+    fn get_json(&self, path: &str, params: &[(&str, String)], _t: f64) -> Result<Value, String> {
+        let get = |k: &str| params.iter().find(|p| p.0 == k).unwrap().1.clone();
+        let interval = path.rsplit('/').next().unwrap().to_string();
+        let (a, b) = (get("start_time").parse::<i64>().unwrap() / 1000, get("end_time").parse::<i64>().unwrap() / 1000);
+        self.calls.lock().push((interval.clone(), a, b));
+        let (most, step) = match interval.as_str() {
+            "1minute" => (7, 60),
+            "15minute" => (7, 900),
+            "60minute" => (15, 3600),
+            "1week" => (365, 7 * 86400),
+            _ => (365, 86400),
+        };
+        if b - a > most * 86400 {
+            return Err(format!("{interval}: more than {most} days"));
+        }
+        let born = at(2024, 1, 1, 0, 0).timestamp();
+        let mut c = vec![];
+        let mut t = a.max(born).div_euclid(step) * step;
+        while t < b {
+            let ist = chrono::DateTime::from_timestamp(t + 19800, 0).unwrap();
+            let (min, week) = (chrono::Timelike::num_seconds_from_midnight(&ist) as i64 / 60, chrono::Datelike::weekday(&ist).num_days_from_monday());
+            if t >= a.max(born) && week < 5 && (step >= 86400 || (555..930).contains(&min)) {
+                let x = 100.0 + (t - born) as f64 / 1e6;
+                c.push(json!({"ts": t, "o": x, "h": x + 1.0, "l": x - 1.0, "c": x}));
+            }
+            t += step;
+        }
+        Ok(json!({"success": true, "data": {get("scrip-codes"): {"candles": if c.is_empty() { Value::Null } else { json!(c) }}}}))
+    }
+}
+
+#[test]
+fn a_stock_pages_graph_is_read_in_the_brokers_windows() {
+    let dir = TmpDir::new("stock-graph");
+    let clock = TestClock::new(at(2026, 12, 21, 11, 0)); // a Monday
+    let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
+    // no broker: an empty graph and what it needs
+    let v = get(&d, "/data/stock_chart?symbol=RELIANCE&range=1D");
+    assert!(v["bars"] == json!([]) && v["connected"] == false && s(&v["note"]).contains("INDstocks"), "{v}");
+
+    let frame = practice_frame(&d);
+    d.with_inner(|g| g.live_feed = Some(Arc::new(StockFeed { frame })));
+    let b = Arc::new(Broker { calls: Default::default() });
+    *d.history_feed_override.lock() = Some(b.clone());
+    let ask = |r: &str| {
+        b.calls.lock().clear();
+        let v = get(&d, &format!("/data/stock_chart?symbol=RELIANCE&range={r}"));
+        assert_eq!(v["note"], "", "{r}: {v}");
+        (v, b.calls.lock().len())
+    };
+    // the day so far, measured from Friday's last price
+    let (v, n) = ask("1D");
+    assert_eq!((s(&v["code"]), s(&v["day"]), s(&v["from"]), n), ("NSE_2885", "2026-12-21", "2026-12-21", 1));
+    let bars = v["bars"].as_array().unwrap();
+    assert_eq!(bars.len(), 105);
+    assert!(f(&v["prev_close"]) < f(&bars[0][4]) && v["has_options"] == true && f(&v["lot_size"]) == 500.0);
+    // asked again at once, the broker is left alone
+    assert_eq!(ask("1D").1, 0);
+    let (v, n) = ask("1W");
+    assert_eq!((s(&v["from"]), n), ("2026-12-15", 2));
+    assert_eq!(ask("1M").1, 3);
+    assert_eq!(ask("1Y").1, 1);
+    // everything: back to the first price the broker has, and one window more to know it
+    let (v, n) = ask("ALL");
+    assert!(s(&v["from"]).starts_with("2024-01") && n == 4, "{} in {n}", v["from"]);
+    // an option on it by its code, and what isn't a range
+    let v = get(&d, "/data/stock_chart?code=NFO:80006&name=RELIANCE%202960%20CE&range=1D");
+    assert!(v["name"] == "RELIANCE 2960 CE" && v["code"] == "NFO_80006" && !v["bars"].as_array().unwrap().is_empty());
+    assert_eq!(call(&d, "GET", "/data/stock_chart?symbol=RELIANCE&range=5Y", None).0, 400);
+    assert_eq!(call(&d, "GET", "/data/stock_chart?code=NSE%201;drop&range=1D", None).0, 400);
+}

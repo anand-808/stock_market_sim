@@ -25,6 +25,8 @@
     return t;
   }
 
+  const onStocks = () => document.getElementById("app").dataset.area === "stocks";
+
   function drawTiles(d) {
     const box = byId("journal-tiles");
     box.replaceChildren();
@@ -37,7 +39,8 @@
       tile("Win rate", pct(t.win_rate)),
       tile("Average trade", inr(t.avg), tone(t.avg)),
       tile("Best · worst", `${inr(t.best)} · ${inr(t.worst)}`),
-      tile("Followed vs against", `${followed ? inr(followed.net) : "–"} · ${against ? inr(against.net) : "–"}`),
+      onStocks() ? tile("Yours · picks · algo", ["own", "pick", "algo"].map((g) => ((d.advice || []).find((x) => x.group === g) || {}).net).map(inr).join(" · "))
+        : tile("Followed vs against", `${followed ? inr(followed.net) : "–"} · ${against ? inr(against.net) : "–"}`),
     );
   }
 
@@ -83,6 +86,8 @@
     against: ["Against the gateway", "warn"],
     none: ["No verdict", ""],
     algo: ["Algo", ""],
+    own: ["Your own", "ok"],
+    pick: ["Daily pick", ""],
   };
 
   function shown(e) {
@@ -117,8 +122,11 @@
     const right = el("div", "journal-entry-net " + tone(e.net), inr(e.net));
     head.append(left, right);
     row.append(head);
-    const times = el("div", "note", `${String(e.opened || "").slice(11, 16) || e.opened || ""} to ${String(e.closed || "").slice(11, 16)}`
-      + (e.exit_why ? " · closed: " + e.exit_why : ""));
+    // a trade held over nights says the day it opened
+    const from = String(e.opened || ""), same = from.slice(0, 10) === String(e.day);
+    const day = onStocks() && !same && !isNaN(new Date(from.slice(0, 10))) ? new Date(from.slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + " " : "";
+    const why = ((window.deskAlgoCards || {}).EXIT || {})[e.exit_why] || e.exit_why;
+    const times = el("div", "note", `${day}${from.slice(11, 16) || e.opened || ""} to ${String(e.closed || "").slice(11, 16)}` + (why ? " · closed: " + why : ""));
     row.append(times);
     if (e.legs && e.legs.length) row.append(el("div", "journal-legs", e.legs.join("   ·   ")));
     if (e.why) row.append(el("div", "journal-why", (e.source === "algo" ? "Model's reason: " : "Your reason: ") + e.why));
@@ -136,8 +144,9 @@
       save.addEventListener("click", async () => {
         save.disabled = true;
         try {
-          await window.deskApp.getJson("/data/simlab", { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "journal_note", trade_id: e.id, note: inp.value }) });
+          const book = e.book === "Stocks simulator" ? { book: "stocks" } : {};
+          await window.deskApp.getJson("/data/simlab" + (book.book ? "?book=stocks" : ""), { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(Object.assign({ action: "journal_note", trade_id: e.id, note: inp.value }, book)) });
           e.note = inp.value.trim();
           save.textContent = "Saved";
           setTimeout(() => { save.textContent = "Save note"; }, 1500);
@@ -162,7 +171,8 @@
     box.replaceChildren();
     const entries = (d.entries || []).filter(shown);
     if (!entries.length) {
-      box.append(el("div", "note", state.show === "all" ? "No closed trades in this period yet. Trades you close in the simulator and the algo books' trades show up here."
+      box.append(el("div", "note", state.show === "all" ? (onStocks() ? "No closed stock trade in this period yet. Trades you close in the Stocks simulator and the stock algo's show up here."
+        : "No closed trades in this period yet. Trades you close in the simulator and the algo books' trades show up here.")
         : "Nothing matches this filter in this period."));
       return;
     }
@@ -198,19 +208,21 @@
     drawAdvice(d);
     drawSignals(d);
     drawDays(d);
-    byId("journal-note").textContent = (d.note ? d.note + ". " : "") + `From ${d.from} to ${d.to}. Groww orders are not in the journal; the simulator and algo books are.`;
+    byId("journal-note").textContent = (d.note ? d.note + ". " : "") + `From ${d.from} to ${d.to}. Groww orders are not in the journal; the ${onStocks() ? "Stocks simulator and the stock algo's books" : "simulator and algo books"} are.`;
   }
 
   async function load() {
     if (state.busy || !window.deskApp) return;
     state.busy = true;
+    const stocks = onStocks();
     try {
-      state.data = await window.deskApp.getJson("/data/journal?days=" + state.days);
-      draw();
+      const got = await window.deskApp.getJson(`/data/journal?days=${state.days}${stocks ? "&book=stocks" : ""}`);
+      if (stocks === onStocks()) { state.data = got; draw(); }
     } catch (err) {
       byId("journal-note").textContent = "Could not load the journal: " + err.message;
     } finally {
       state.busy = false;
+      if (stocks !== onStocks()) load();   // the side changed while it was reading
     }
   }
 
@@ -244,6 +256,14 @@
   // Load when the page is shown, and every minute while it stays on screen.
   const visible = () => card.classList.contains("page-on");
   new MutationObserver(() => { if (visible()) load(); }).observe(card, { attributes: true, attributeFilter: ["class"] });
+  let side = onStocks();
+  document.addEventListener("desk-area", () => {
+    if (side === onStocks()) return;
+    side = onStocks();
+    state.open.clear();
+    if (state.show === "against") byId("journal-filter").querySelector("[data-show=all]").click();
+    if (visible()) load();
+  });
   setInterval(() => { if (visible() && !document.hidden) load(); }, 60000);
   if (visible()) load();
 })();

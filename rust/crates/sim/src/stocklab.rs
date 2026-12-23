@@ -1116,6 +1116,39 @@ impl SimulationSession {
         n
     }
 
+    /// The trader's own note on a trade, kept with what the order gateway said, for the journal.
+    pub fn set_stock_note(&mut self, id: &str, note: &str) -> LabResult<()> {
+        let i = self.stock_legs(id)?[0];
+        let a = &mut self.outrights[i].advice;
+        if !a.is_object() {
+            *a = json!({});
+        }
+        a["note"] = json!(note);
+        Ok(())
+    }
+
+    /// A closed trade as the journal lists it: its P and L, when its last leg closed and what each leg did.
+    pub fn closed_stock_trades(&self) -> Vec<Value> {
+        let rows = self.stock_baskets().into_iter().filter(|(_, legs)| !self.stock_open(legs));
+        rows.map(|(id, legs)| {
+            let first = &self.outrights[legs[0]];
+            let at = |t: Dt| localize(t, &self.cfg).format("%Y-%m-%d %H:%M").to_string();
+            let last = legs.iter().map(|&i| &self.outrights[i]).max_by_key(|p| p.closed_at);
+            let note = self.stocks.baskets.get(&id).map(|b| b.sl_note.clone()).unwrap_or_default();
+            let hit = self.stocks.baskets.get(&id).is_some_and(|b| b.level_status != "ok");
+            let why = last.map(|p| p.exit_reason.clone()).unwrap_or_default();
+            json!({
+                "id": id, "title": first.title, "net": fnum(py_round(self.stock_pnl(&legs), 2)), "opened": at(first.opened_at),
+                "closed": last.and_then(|p| p.closed_at).map(at), "exit_why": if hit && !note.is_empty() { note } else { why }, "advice": first.advice,
+                "sl_gd": onum(self.stock_levels(&id, &legs).0), "target_gd": onum(self.stock_levels(&id, &legs).1),
+                "legs": legs.iter().map(|&i| {
+                    let p = &self.outrights[i];
+                    format!("{} {} {} @ {:.2} → {}", if p.side == "sell" { "SELL" } else { "BUY" }, fnum(p.qty), leg_name(p), p.entry, p.exit_price.map(|x| format!("{x:.2}")).unwrap_or_else(|| "—".into()))
+                }).collect::<Vec<_>>(),
+            })
+        }).collect()
+    }
+
     /// Takes over the stock trades of another index's desk, each once. Everything about a trade stays as it was but its
     /// number, which is this book's next one. Returns the ids there that are in this book now.
     pub fn take_over_stocks(&mut self, from: &str, trades: &[Value]) -> Vec<String> {

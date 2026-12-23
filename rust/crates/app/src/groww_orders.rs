@@ -1,8 +1,10 @@
 //! The order half of `DeskState.groww_action`: sync, baskets and single orders on a connected Groww client.
 
-use feeds::groww::{BasketOptions, GrowwTrader, ModifyRequest, OrderRequest};
-use serde_json::{Map, Value};
+use feeds::groww::{BasketOptions, GrowwTrader, ModifyRequest, OrderRequest, StockOrderLeg};
+use serde_json::{json, Map, Value};
 use server::DeskError;
+use sim::simlab::outright_kind;
+use sim::stocklab::{is_stock, sim_spot, underlying_of};
 
 use crate::helpers::{float_of, int_of, opt_float, opt_int, str_or};
 use crate::live::broker_err;
@@ -40,15 +42,74 @@ fn int_or_zero(b: &Value, name: &str) -> Result<i64, DeskError> {
 }
 
 fn with_execution(trader: &GrowwTrader, segment: &str, res: Value) -> Result<Value, DeskError> {
-    let mut snap = trader.account_snapshot(segment).map_err(broker_err)?;
+    // the orders went in: a failed read of the account after them must not read as a failed order
+    let mut snap = trader.account_snapshot(segment).unwrap_or_else(|e| json!({"status": trader.status(), "snapshot_error": e.to_string()}));
     if let Some(m) = snap.as_object_mut() {
         m.insert("execution".into(), res);
     }
     Ok(snap)
 }
 
+/// The legs of a stock order from the order gateway: `[{instrument, side, qty, entry}]`. Only shares and options on
+/// stocks at a real price: an index goes through the F&O side, and a simulated contract doesn't exist on Groww.
+fn stock_legs(b: &Value) -> Result<Vec<StockOrderLeg>, DeskError> {
+    let raw = b.get("legs").and_then(Value::as_array).filter(|a| !a.is_empty()).ok_or_else(|| DeskError::bad("The order has no legs."))?;
+    raw.iter()
+        .map(|l| {
+            let inst = l.get("instrument").filter(|v| v.is_object()).ok_or_else(|| DeskError::bad("Each leg needs its instrument."))?;
+            let kind = outright_kind(inst);
+            let name = underlying_of(inst);
+            if !is_stock(inst, &kind) {
+                return Err(DeskError::bad(format!("{name} is not a stock: send it from the F&O side.")));
+            }
+            let code = inst.get("ws_code").and_then(Value::as_str).unwrap_or("");
+            if sim_spot(inst).is_some() || code.to_uppercase().starts_with("SIM") {
+                return Err(DeskError::bad(format!("{name}: this is a simulated price, so it can't go to Groww. Open the live option chain.")));
+            }
+            let contract = match kind.as_str() {
+                "stock" => None,
+                "option" => {
+                    let expiry = inst.get("expiry").and_then(Value::as_str).and_then(|e| dcore::clock::parse_date(e.get(..10)?));
+                    let strike = opt_float(inst.get("strike"))?;
+                    let call = match str_or(inst, "option_type", "").to_uppercase().as_str() {
+                        "CE" => Some(true),
+                        "PE" => Some(false),
+                        _ => None,
+                    };
+                    Some(expiry.zip(strike).zip(call).map(|((e, k), c)| (e, k, c)).ok_or_else(|| DeskError::bad(format!("{name}: the option's strike or expiry is missing.")))?)
+                }
+                _ => return Err(DeskError::bad("Only shares and options on stocks can go to Groww from here.")),
+            };
+            let qty = opt_float(l.get("qty"))?.filter(|q| q.is_finite() && *q > 0.0 && q.fract() == 0.0).ok_or_else(|| DeskError::bad("The quantity must be a whole number above zero."))?;
+            let buy = match str_or(l, "side", "").to_lowercase().as_str() {
+                "buy" => true,
+                "sell" => false,
+                _ => return Err(DeskError::bad("Each leg must say buy or sell.")),
+            };
+            Ok(StockOrderLeg { underlying: name, contract, buy, quantity: qty as i64, price: opt_float(l.get("entry"))? })
+        })
+        .collect()
+}
+
+/// A stock order (`"book": "stocks"`): its margin check, or the order itself. `groww_action` has already refused to
+/// place anything with real orders off or without the confirmation.
+fn stock_order(trader: &GrowwTrader, place: bool, b: &Value) -> Result<Value, DeskError> {
+    let legs = stock_legs(b)?;
+    let product = str_or(b, "product", if legs[0].contract.is_none() { "CNC" } else { "NRML" });
+    let orders = trader.prepare_stock_orders(&legs, &product, &str_or(b, "order_type", "LIMIT")).map_err(broker_err)?;
+    if !place {
+        return trader.preview_stock_orders(&orders).map_err(broker_err);
+    }
+    let segment = orders[0].req.segment.clone();
+    let res = trader.place_stock_orders(&orders).map_err(broker_err)?;
+    with_execution(trader, &segment, res)
+}
+
 pub fn groww_order_action(trader: &GrowwTrader, action: &str, body: &Map<String, Value>, segment: &str) -> Result<Value, DeskError> {
     let b = &Value::Object(body.clone());
+    if b.get("book").and_then(Value::as_str) == Some("stocks") && matches!(action, "preview_basket" | "place_basket") {
+        return stock_order(trader, action == "place_basket", b);
+    }
     match action {
         "sync" => trader.account_snapshot(segment).map_err(broker_err),
         "preview_basket" => trader.preview_basket(&legs(b)?, &basket_options(b)?).map_err(broker_err),

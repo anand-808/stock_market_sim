@@ -227,16 +227,20 @@ impl DeskState {
                     "cancel_gtt" => lab.switch_stock_gtt(&str_get(body, "gtt_id", ""), false).map_err(lab_err)?,
                     "rearm_gtt" => lab.switch_stock_gtt(&str_get(body, "gtt_id", ""), true).map_err(lab_err)?,
                     "cancel_exit_gtt" => lab.cancel_stock_exit_gtt(&str_get(body, "gtt_id", "")).map_err(lab_err)?,
+                    "journal_note" => {
+                        let note: String = str_get(body, "note", "").chars().take(500).collect();
+                        lab.set_stock_note(&id, note.trim()).map_err(lab_err)?
+                    }
                     "remove_position" => {
                         let title = lab.remove_stock(&id).map_err(lab_err)?;
-                        g.note(&now, "simlab", &format!("Stock trade {id} ({title}) removed."), vec![]);
+                        g.note(&now, "simlab", &format!("Stock trade {id} ({title}) removed."), vec![crate::state::on_stocks()]);
                     }
                     "clear" => {
                         lab.clear_stocks();
                     }
                     "clear_archive" => {
                         let n = lab.clear_stock_archive();
-                        g.note(&now, "simlab", &format!("The stock simulator's archive was cleared ({n} baskets)."), vec![]);
+                        g.note(&now, "simlab", &format!("The stock simulator's archive was cleared ({n} baskets)."), vec![crate::state::on_stocks()]);
                     }
                     other => return Err(wrong(&format!("unknown stock simulator action {other:?}"))),
                 }
@@ -412,7 +416,7 @@ impl DeskState {
             if before > 0 {
                 let text = format!("{before} stock trade{} opened while {} was picked moved into the Stocks simulator, unchanged.", if before == 1 { "" } else { "s" }, h.label);
                 let now = self.now();
-                self.inner.lock().note(&now, "simlab", &text, vec![]);
+                self.inner.lock().note(&now, "simlab", &text, vec![crate::state::on_stocks()]);
             }
         }
         came

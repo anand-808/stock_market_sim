@@ -1234,32 +1234,6 @@
     }
   }
 
-  // The row whose Buy and Sell are open (kept over redraws), and where the page stood when it was opened.
-  const chainSel = { strike: null, top: 0, page: 0 };
-  let chainShown = "";
-
-  function closeChainRow() {
-    if (chainSel.strike === null) return;
-    chainSel.strike = null;
-    const wrap = byId("chain-wrap");
-    byId("chain").querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
-    byId("chain").querySelectorAll("tr.gc-actrow").forEach((x) => {
-      const above = x.offsetTop < wrap.scrollTop ? x.offsetHeight : 0;   // the rows on screen stay where they are
-      x.remove();
-      if (above) wrap.scrollTop -= above;
-    });
-  }
-
-  function setupChainRows() {
-    const wrap = byId("chain-wrap");
-    const moved = () => {
-      if (Math.abs(wrap.scrollTop - chainSel.top) > 12 || Math.abs(window.scrollY - chainSel.page) > 12) closeChainRow();
-    };
-    wrap.addEventListener("scroll", moved, { passive: true });
-    window.addEventListener("scroll", moved, { passive: true });
-    document.addEventListener("click", (e) => { if (!e.target.closest("#chain .gc-row, #chain .gc-actrow")) closeChainRow(); });
-  }
-
   // The gap between the buying and the selling price, in percent of the price between them: what getting in and out costs.
   const WIDE_GAP = 1.2;
   function priceGap(c) {
@@ -1267,197 +1241,230 @@
     return ((c.ask - c.bid) / ((c.ask + c.bid) / 2)) * 100;
   }
   // both options at the money, in and out once, for one lot
-  function gapNote(d, rows) {
+  function gapNote(d, rows, lot) {
     const mid = d.chain_central_strike !== undefined ? d.chain_central_strike : d.central_strike;
-    const r = rows.find((x) => x.strike === mid), lot = (window.DESK && window.DESK.lot) || (d.settings && d.settings.unit_multiple);
+    const r = rows.find((x) => x.strike === mid);
     if (!r || !lot || priceGap(r.upper) === null || priceGap(r.lower) === null) return "";
     const cost = (r.upper.ask - r.upper.bid + r.lower.ask - r.lower.bid) * lot;
     return `Gap is the difference between the buying and the selling price. Getting in and out of one lot of the ${num(mid)} call and put costs about ₹${inrWhole(cost)} in gaps. `;
   }
   const inrWhole = (v) => Math.round(v).toLocaleString("en-IN");
 
-  function drawGrowwChain(d) {
-    const table = byId("chain");
-    const wrap = byId("chain-wrap");
-    // the strike at the top of the list now, to come back to it when strikes were added or the spot line moved
-    const headH = table.tHead ? table.tHead.offsetHeight : 0;
-    const topRow = [...table.querySelectorAll("tr.gc-row")].find((x) => x.offsetTop + x.offsetHeight > wrap.scrollTop + headH);
-    const anchor = topRow ? { strike: topRow.dataset.strike, off: topRow.offsetTop - wrap.scrollTop } : null;
-    const narrow = wrap.parentElement.clientWidth < 548;
-    wrap.classList.toggle("bleed", narrow);
-    byId("chain-expiries").parentElement.classList.toggle("in-head", narrow);
-    table.className = "num gchain" + (narrow ? " narrow" : "");
-    const exp = d.chain_expiry || d.expiry;
-    const exps = d.chain_expiries || d.expiries || [exp];
-    // a refresh keeps the header, so an open expiry list on a phone stays open
-    const headKey = `${narrow}|${exp}|${exps.join()}`;
-    if (table.tHead && table.tHead.dataset.key === headKey) {
-      [...table.tBodies].forEach((b) => b.remove());
-    } else {
-      table.replaceChildren();
-      const head = table.createTHead().insertRow();
-      table.tHead.dataset.key = headKey;
-      if (narrow) {
-        addTh(head, "Call Price");
-        addTh(head, "");
-        addTh(head, "Put Price");
-        const pick = document.createElement("select");
-        pick.className = "gc-expiry";
-        pick.setAttribute("aria-label", "Expiry");
-        pick.append(...exps.map((e) => new Option(expiryLabel(e), e, e === exp, e === exp)));
-        pick.addEventListener("change", () => chooseChainExpiry(pick.value));
-        head.cells[1].append(pick);
-      } else {
-        for (const h of ["Call OI", "Call LTP", `${deskSym()} · ${expiryLabel(exp)}`, "Put LTP", "Put OI"]) addTh(head, h);
-      }
-    }
-    const rows = chainRows(d);
-    const maxOi = Math.max(1, ...rows.flatMap((r) => [r.upper && r.upper.oi, r.lower && r.lower.oi].filter(isNum)));
-    const inr = (v, n) => (isNum(v) ? v.toLocaleString("en-IN", { minimumFractionDigits: n, maximumFractionDigits: n }) : "–");
-    const change = (td, pct) => {
-      if (!isNum(pct)) return;
-      const sub = document.createElement("small");
-      const flat = Math.abs(pct) < 0.005;
-      sub.className = "gc-chg " + (flat ? "muted" : (pct > 0 ? "up" : "down"));
-      sub.textContent = flat ? "0.00%" : `${signed(pct, 2)}%`;
-      td.append(sub);
-    };
-    const body = table.createTBody();
-    const spot = d.spot;
-    const f = d.chain_walls || d.features || {};
-    let spotTr = null;
-    const spotRow = () => {
-      spotTr = body.insertRow();
-      spotTr.className = "gchain-spot";
-      const td = spotTr.insertCell();
-      td.colSpan = narrow ? 3 : 5;
-      const tag = document.createElement("span");
-      const ix = ((d.indices && d.indices.items) || []).find((x) => x.key === deskSym());
-      const move = ix && isNum(ix.change) && isNum(ix.change_pct) ? `${signed(ix.change, 2)} (${num(Math.abs(ix.change_pct), 2)}%)` : "";
-      tag.textContent = move ? `${num(spot, 2)} ${narrow ? "\u2002" : " | "} ${move}` : `${deskLabel()} ${num(spot, 2)}`;
-      td.append(tag);
-    };
-    const actsFor = (r, kind, c) => {
-      const acts = document.createElement("span");
-      acts.className = "chain-acts";
-      const name = `${deskSym()} ${num(r.strike)} ${KINDS[kind]}`;
-      const mk = (text, cls, title, fn) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = `chain-bs ${cls}`;
-        b.textContent = text;
-        b.title = title;
-        b.setAttribute("aria-label", title);
-        b.addEventListener("click", (e) => { e.stopPropagation(); closeChainRow(); fn(); });
-        return b;
-      };
-      acts.append(
-        mk(narrow ? "Buy" : "B", "buy", `Buy ${name}`, () => chainTrade(d, r.strike, kind, c, "direct")),
-        mk(narrow ? "Sell" : "S", "sell", `Sell ${name}`, () => chainTrade(d, r.strike, kind, c, "inverse")),
-        mk(narrow ? "Chart" : "↗", "chart", `Chart of ${name}`, () => chainChart(d, r.strike, kind)),
-      );
-      return acts;
-    };
-    const edgeCell = (tr, r, kind, c, wall) => {
-      const td = tr.insertCell();
-      td.className = `gc-edge ${kind === "U" ? "call" : "put"}`;
-      const val = document.createElement("span");
-      val.className = "gc-oi" + (wall ? " wall" : "");
-      val.textContent = c ? inr(c.oi, 0) : "–";
-      const box = document.createElement("div");
-      box.className = "gc-oibox";
-      box.append(val);
-      if (c) change(box, c.day_oi_change_pct);
-      td.append(box);
-      if (c) td.append(actsFor(r, kind, c));
-    };
-    // a phone's Buy, Sell and Chart: a line under the tapped strike, calls left and puts right
-    const actRow = (tr, r) => {
-      const x = body.insertRow(tr.sectionRowIndex + 1);
-      x.className = "gc-actrow";
-      const td = x.insertCell();
-      td.colSpan = 3;
-      const box = document.createElement("div");
-      for (const [kind, c] of [["U", r.upper], ["L", r.lower]]) {
-        const half = document.createElement("div");
-        if (c) {
-          const name = document.createElement("small");
-          name.textContent = `${num(r.strike)} ${KINDS[kind]}`;
-          half.append(name, actsFor(r, kind, c));
-        }
-        box.append(half);
-      }
-      td.append(box);
-    };
-    const ltpCell = (tr, c) => {
-      const td = tr.insertCell();
-      td.className = "gc-ltp";
-      if (!c) { td.textContent = "–"; return; }
-      const val = document.createElement("span");
-      val.className = "gc-val";
-      const price = isNum(c.ltp) ? c.ltp : c.value;
-      val.textContent = "₹" + inr(price, 2);
-      td.append(val);
-      change(td, c.day_change_pct);
-      const g = priceGap(c);
-      if (g !== null) {
-        const sub = document.createElement("small");
-        sub.className = "gc-gap" + (g > WIDE_GAP ? " wide" : "");
-        sub.textContent = `${g > WIDE_GAP ? "wide gap" : "gap"} ${num(g, 1)}%`;
-        td.append(sub);
-      }
-    };
-    const oiBars = (td, r) => {
-      const box = document.createElement("div");
-      box.className = "gc-bars";
-      for (const [c, cls] of [[r.upper, "call"], [r.lower, "put"]]) {
-        const half = document.createElement("span");
-        const bar = document.createElement("i");
-        bar.className = cls;
-        bar.style.width = `${c && isNum(c.oi) ? Math.max(c.oi > 0 ? 2 : 0, (100 * c.oi) / maxOi).toFixed(1) : 0}%`;
-        half.append(bar);
-        box.append(half);
-      }
-      td.append(box);
-    };
-    for (const r of rows) {
-      if (!spotTr && isNum(spot) && r.strike > spot) spotRow();
-      const tr = body.insertRow();
-      tr.className = "gc-row" + (r.strike === chainSel.strike ? " sel" : "");
-      tr.dataset.strike = r.strike;
-      if (!narrow) edgeCell(tr, r, "U", r.upper, r.strike === f.call_wall);
-      ltpCell(tr, r.upper);
-      const st = tr.insertCell();
-      st.className = "strike-cell";
-      st.textContent = num(r.strike);
-      oiBars(st, r);
-      ltpCell(tr, r.lower);
-      if (!narrow) edgeCell(tr, r, "L", r.lower, r.strike === f.put_wall);
-      if (narrow && r.strike === chainSel.strike) actRow(tr, r);
-      tr.addEventListener("click", () => {
-        const was = chainSel.strike === r.strike;
-        closeChainRow();
-        if (was) return;
-        Object.assign(chainSel, { strike: r.strike, top: wrap.scrollTop, page: window.scrollY });
-        tr.classList.add("sel");
-        if (narrow) actRow(tr, r);
+  // One chain table in the Prices layout: the index's on Market, a stock's on its page (stocks.js). `o` says where it is
+  // drawn and what its Buy, Sell, Chart and expiry picker do.
+  function priceChain(o) {
+    const { table, wrap } = o;
+    // The row whose Buy and Sell are open (kept over redraws), and where the page stood when it was opened.
+    const sel = { strike: null, top: 0, page: 0 };
+    let chainShown = "";
+
+    function closeRow() {
+      if (sel.strike === null) return;
+      sel.strike = null;
+      table.querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
+      table.querySelectorAll("tr.gc-actrow").forEach((x) => {
+        const above = x.offsetTop < wrap.scrollTop ? x.offsetHeight : 0;   // the rows on screen stay where they are
+        x.remove();
+        if (above) wrap.scrollTop -= above;
       });
     }
-    if (!spotTr && isNum(spot)) spotRow();
-    // A new expiry or market opens with the spot in the middle; a refresh stays where you scrolled to.
-    const shown = `${d.mode}|${d.chain_expiry || d.expiry}`;
-    if (shown !== chainShown && wrap.clientHeight && spotTr) {
-      chainShown = shown;
-      closeChainRow();
-      wrap.scrollTop = spotTr.offsetTop - wrap.clientHeight / 2;
-    } else if (anchor) {
-      const back = table.querySelector(`tr.gc-row[data-strike="${anchor.strike}"]`);
-      if (back) wrap.scrollTop = back.offsetTop - anchor.off;
-      if (chainSel.strike !== null) chainSel.top = wrap.scrollTop;
+    const moved = () => {
+      if (Math.abs(wrap.scrollTop - sel.top) > 12 || Math.abs(window.scrollY - sel.page) > 12) closeRow();
+    };
+    wrap.addEventListener("scroll", moved, { passive: true });
+    window.addEventListener("scroll", moved, { passive: true });
+    document.addEventListener("click", (e) => { if (!(table.contains(e.target) && e.target.closest(".gc-row, .gc-actrow"))) closeRow(); });
+
+    function draw(d) {
+      // the strike at the top of the list now, to come back to it when strikes were added or the spot line moved
+      const headH = table.tHead ? table.tHead.offsetHeight : 0;
+      const topRow = [...table.querySelectorAll("tr.gc-row")].find((x) => x.offsetTop + x.offsetHeight > wrap.scrollTop + headH);
+      const anchor = topRow ? { strike: topRow.dataset.strike, off: topRow.offsetTop - wrap.scrollTop } : null;
+      const narrow = wrap.parentElement.clientWidth < 548;
+      wrap.classList.toggle("bleed", narrow);
+      o.expiryRow.classList.toggle("in-head", narrow);
+      table.className = "num gchain" + (narrow ? " narrow" : "");
+      const exp = d.chain_expiry || d.expiry;
+      const exps = d.chain_expiries || d.expiries || [exp];
+      // a refresh keeps the header, so an open expiry list on a phone stays open
+      const headKey = `${narrow}|${exp}|${exps.join()}`;
+      if (table.tHead && table.tHead.dataset.key === headKey) {
+        [...table.tBodies].forEach((b) => b.remove());
+      } else {
+        table.replaceChildren();
+        const head = table.createTHead().insertRow();
+        table.tHead.dataset.key = headKey;
+        if (narrow) {
+          addTh(head, "Call Price");
+          addTh(head, "");
+          addTh(head, "Put Price");
+          const pick = document.createElement("select");
+          pick.className = "gc-expiry";
+          pick.setAttribute("aria-label", "Expiry");
+          pick.append(...exps.map((e) => new Option(expiryLabel(e), e, e === exp, e === exp)));
+          pick.addEventListener("change", () => o.choose(pick.value));
+          head.cells[1].append(pick);
+        } else {
+          for (const h of ["Call OI", "Call LTP", `${o.sym()} · ${expiryLabel(exp)}`, "Put LTP", "Put OI"]) addTh(head, h);
+        }
+      }
+      const rows = chainRows(d);
+      const maxOi = Math.max(1, ...rows.flatMap((r) => [r.upper && r.upper.oi, r.lower && r.lower.oi].filter(isNum)));
+      const inr = (v, n) => (isNum(v) ? v.toLocaleString("en-IN", { minimumFractionDigits: n, maximumFractionDigits: n }) : "–");
+      const change = (td, pct) => {
+        if (!isNum(pct)) return;
+        const sub = document.createElement("small");
+        const flat = Math.abs(pct) < 0.005;
+        sub.className = "gc-chg " + (flat ? "muted" : (pct > 0 ? "up" : "down"));
+        sub.textContent = flat ? "0.00%" : `${signed(pct, 2)}%`;
+        td.append(sub);
+      };
+      const body = table.createTBody();
+      const spot = d.spot;
+      const f = d.chain_walls || d.features || {};
+      let spotTr = null;
+      const spotRow = () => {
+        spotTr = body.insertRow();
+        spotTr.className = "gchain-spot";
+        const td = spotTr.insertCell();
+        td.colSpan = narrow ? 3 : 5;
+        const tag = document.createElement("span");
+        const ix = o.move(d);
+        const move = ix && isNum(ix.change) && isNum(ix.change_pct) ? `${signed(ix.change, 2)} (${num(Math.abs(ix.change_pct), 2)}%)` : "";
+        tag.textContent = move ? `${num(spot, 2)} ${narrow ? "\u2002" : " | "} ${move}` : `${o.label()} ${num(spot, 2)}`;
+        td.append(tag);
+      };
+      const actsFor = (r, kind, c) => {
+        const acts = document.createElement("span");
+        acts.className = "chain-acts";
+        const name = `${o.sym()} ${num(r.strike)} ${KINDS[kind]}`;
+        const mk = (text, cls, title, fn) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `chain-bs ${cls}`;
+          b.textContent = text;
+          b.title = title;
+          b.setAttribute("aria-label", title);
+          b.addEventListener("click", (e) => { e.stopPropagation(); closeRow(); fn(); });
+          return b;
+        };
+        acts.append(
+          mk(narrow ? "Buy" : "B", "buy", `Buy ${name}`, () => o.trade(d, r.strike, kind, c, "direct")),
+          mk(narrow ? "Sell" : "S", "sell", `Sell ${name}`, () => o.trade(d, r.strike, kind, c, "inverse")),
+          mk(narrow ? "Chart" : "↗", "chart", `Chart of ${name}`, () => o.chart(d, r.strike, kind, c)),
+        );
+        return acts;
+      };
+      const edgeCell = (tr, r, kind, c, wall) => {
+        const td = tr.insertCell();
+        td.className = `gc-edge ${kind === "U" ? "call" : "put"}`;
+        const val = document.createElement("span");
+        val.className = "gc-oi" + (wall ? " wall" : "");
+        val.textContent = c ? inr(c.oi, 0) : "–";
+        const box = document.createElement("div");
+        box.className = "gc-oibox";
+        box.append(val);
+        if (c) change(box, c.day_oi_change_pct);
+        td.append(box);
+        if (c) td.append(actsFor(r, kind, c));
+      };
+      // a phone's Buy, Sell and Chart: a line under the tapped strike, calls left and puts right
+      const actRow = (tr, r) => {
+        const x = body.insertRow(tr.sectionRowIndex + 1);
+        x.className = "gc-actrow";
+        const td = x.insertCell();
+        td.colSpan = 3;
+        const box = document.createElement("div");
+        for (const [kind, c] of [["U", r.upper], ["L", r.lower]]) {
+          const half = document.createElement("div");
+          if (c) {
+            const name = document.createElement("small");
+            name.textContent = `${num(r.strike)} ${KINDS[kind]}`;
+            half.append(name, actsFor(r, kind, c));
+          }
+          box.append(half);
+        }
+        td.append(box);
+      };
+      const ltpCell = (tr, c) => {
+        const td = tr.insertCell();
+        td.className = "gc-ltp";
+        if (!c) { td.textContent = "–"; return; }
+        const val = document.createElement("span");
+        val.className = "gc-val";
+        const price = isNum(c.ltp) ? c.ltp : c.value;
+        val.textContent = "₹" + inr(price, 2);
+        td.append(val);
+        change(td, c.day_change_pct);
+        const g = priceGap(c);
+        if (g !== null) {
+          const sub = document.createElement("small");
+          sub.className = "gc-gap" + (g > WIDE_GAP ? " wide" : "");
+          sub.textContent = `${g > WIDE_GAP ? "wide gap" : "gap"} ${num(g, 1)}%`;
+          td.append(sub);
+        }
+      };
+      const oiBars = (td, r) => {
+        const box = document.createElement("div");
+        box.className = "gc-bars";
+        for (const [c, cls] of [[r.upper, "call"], [r.lower, "put"]]) {
+          const half = document.createElement("span");
+          const bar = document.createElement("i");
+          bar.className = cls;
+          bar.style.width = `${c && isNum(c.oi) ? Math.max(c.oi > 0 ? 2 : 0, (100 * c.oi) / maxOi).toFixed(1) : 0}%`;
+          half.append(bar);
+          box.append(half);
+        }
+        td.append(box);
+      };
+      for (const r of rows) {
+        if (!spotTr && isNum(spot) && r.strike > spot) spotRow();
+        const tr = body.insertRow();
+        tr.className = "gc-row" + (r.strike === sel.strike ? " sel" : "");
+        tr.dataset.strike = r.strike;
+        if (!narrow) edgeCell(tr, r, "U", r.upper, r.strike === f.call_wall);
+        ltpCell(tr, r.upper);
+        const st = tr.insertCell();
+        st.className = "strike-cell";
+        st.textContent = num(r.strike);
+        oiBars(st, r);
+        ltpCell(tr, r.lower);
+        if (!narrow) edgeCell(tr, r, "L", r.lower, r.strike === f.put_wall);
+        if (narrow && r.strike === sel.strike) actRow(tr, r);
+        tr.addEventListener("click", () => {
+          const was = sel.strike === r.strike;
+          closeRow();
+          if (was) return;
+          Object.assign(sel, { strike: r.strike, top: wrap.scrollTop, page: window.scrollY });
+          tr.classList.add("sel");
+          if (narrow) actRow(tr, r);
+        });
+      }
+      if (!spotTr && isNum(spot)) spotRow();
+      // A new expiry or market opens with the spot in the middle; a refresh stays where you scrolled to.
+      const shown = `${d.mode}|${d.chain_expiry || d.expiry}`;
+      if (shown !== chainShown && wrap.clientHeight && spotTr) {
+        chainShown = shown;
+        closeRow();
+        wrap.scrollTop = spotTr.offsetTop - wrap.clientHeight / 2;
+      } else if (anchor) {
+        const back = table.querySelector(`tr.gc-row[data-strike="${anchor.strike}"]`);
+        if (back) wrap.scrollTop = back.offsetTop - anchor.off;
+        if (sel.strike !== null) sel.top = wrap.scrollTop;
+      }
+      o.note.textContent = gapNote(d, rows, o.lot(d)) + (narrow ? "Tap a strike to buy, sell or see its chart; tap it again or scroll to close. The bars show OI, calls left and puts right."
+        : "Hover a strike for B (buy), S (sell) and ↗ (chart). The bars show OI, calls left and puts right; bold OI marks the call and put walls.")
+        + " Scroll the list for further strikes.";
     }
-    byId("chain-note").textContent = gapNote(d, rows) + (narrow ? "Tap a strike to buy, sell or see its chart; tap it again or scroll to close. The bars show OI, calls left and puts right."
-      : "Hover a strike for B (buy), S (sell) and ↗ (chart). The bars show OI, calls left and puts right; bold OI marks the call and put walls.")
-      + " Scroll the list for further strikes.";
+    return { draw, close: closeRow };
+  }
+
+  let indexChain = null;
+  function drawGrowwChain(d) {
+    indexChain = indexChain || priceChain({ table: byId("chain"), wrap: byId("chain-wrap"), note: byId("chain-note"), expiryRow: byId("chain-expiries").parentElement, sym: deskSym, label: deskLabel,
+      choose: chooseChainExpiry, trade: chainTrade, chart: chainChart, move: (d) => ((d.indices && d.indices.items) || []).find((x) => x.key === deskSym()),
+      lot: (d) => (window.DESK && window.DESK.lot) || (d.settings && d.settings.unit_multiple) });
+    indexChain.draw(d);
   }
 
   function drawChain(d) {
@@ -2428,7 +2435,6 @@
     }
   }
 
-  setupChainRows();
   function chooseChainExpiry(exp) {
     if (!ui.data) return;
     ui.chainExpiry = exp === ui.data.expiry ? null : exp;
@@ -3208,7 +3214,7 @@
   // shell.js shows one page at a time: charts drawn while their page was hidden are redrawn when it shows.
   window.deskRedraw = renderCharts;
   // trade.js (search, order gateway) uses these.
-  window.deskApp = { ui, getJson, simlabCall, stockCall, askStocks, onStocks, loadStockLab, requestBody, setNotice, previewGrowwBasket, setMode, refresh,
+  window.deskApp = { ui, getJson, simlabCall, stockCall, askStocks, onStocks, loadStockLab, requestBody, setNotice, openGrowwWindow, loadGroww, priceChain, expiryLabel, setMode, refresh,
     loadBasket, clearBasket, renderBasket, expiryLabel, num, signed, quoteLegs, applyQuotes, orderLive, orderHold,
     setOrderHold, HOLD_CHOICES };
 
@@ -5091,6 +5097,13 @@
     return !!(ui.groww && ui.groww.status && ui.groww.status.live_orders);
   }
 
+  // The Stocks side always asks this desk: another index's engine has no Groww connection to show.
+  const growwUrl = (stocks, query = "") => "/data/groww" + [stocks || onStocks() ? "book=stocks" : "", query].filter(Boolean).map((q, i) => (i ? "&" : "?") + q).join("");
+  // Groww keeps index and stock options in one list. Each side of the desk shows its own.
+  const INDEX_SYMBOL = /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|NIFTYNXT50|SENSEX|SENSEX50|BANKEX)\d/;
+  const ofIndex = (o) => String(o.segment || "").toUpperCase() !== "CASH" && INDEX_SYMBOL.test(String(o.trading_symbol || "").toUpperCase());
+  const growwSegment = () => (onStocks() ? byId("groww-segment").value || "FNO" : "FNO");
+
   function refreshRealExecButton() {
     const btn = byId("exec-real");
     if (!btn) return;
@@ -5109,7 +5122,11 @@
     const badge = byId("groww-badge");
     const tabBadge = byId("groww-tab-badge");
     const noteEl = byId("groww-conn-note");
-    const orders = snap.orders || [];
+    const stocks = onStocks();
+    const mine = (list) => (list || []).filter((o) => ofIndex(o) !== stocks);
+    const orders = mine(snap.orders);
+    const away = (snap.orders || []).length - orders.length;
+    byId("groww-other-side").textContent = away ? `${away} ${stocks ? "index" : "stock"} order${away === 1 ? " is" : "s are"} on the ${stocks ? "F&O" : "Stocks"} side.` : "";
     const openOrdCount = orders.filter((o) => ["OPEN", "PENDING", "TRIGGER_PENDING", "AFTER_MARKET_ORDER_REQ_RECEIVED"].includes(String(o.order_status || "").toUpperCase())).length;
     tabBadge.textContent = String(openOrdCount);
     tabBadge.hidden = openOrdCount === 0;
@@ -5139,7 +5156,16 @@
     const fno = m.fno_margin_details || {};
     const availOptBuy = isNum(fno.option_buy_balance_available) ? fno.option_buy_balance_available : m.clear_cash;
     const availOptSell = isNum(fno.option_sell_balance_available) ? fno.option_sell_balance_available : m.clear_cash;
-    byId("groww-margin-tiles").replaceChildren(
+    const eq = m.equity_margin_details || {};
+    const money = (v) => (isNum(v) ? `₹${num(v)}` : "–");
+    if (stocks) byId("groww-margin-tiles").replaceChildren(
+      tile("Clear cash", money(m.clear_cash), ""),
+      tile("For shares, delivery", money(isNum(eq.cnc_balance_available) ? eq.cnc_balance_available : m.clear_cash), ""),
+      tile("For shares, intraday", money(isNum(eq.mis_balance_available) ? eq.mis_balance_available : m.clear_cash), ""),
+      tile("To buy stock options", money(availOptBuy), ""),
+      tile("To sell stock options", money(availOptSell), ""),
+    );
+    else byId("groww-margin-tiles").replaceChildren(
       tile("Clear cash", isNum(m.clear_cash) ? `₹${num(m.clear_cash)}` : "–", isNum(m.adhoc_margin) ? `Adhoc ₹${num(m.adhoc_margin)}` : ""),
       tile("F&O net margin used", isNum(fno.net_fno_margin_used) ? `₹${num(fno.net_fno_margin_used)}` : (isNum(m.net_margin_used) ? `₹${num(m.net_margin_used)}` : "–"), isNum(fno.span_margin_used) ? `SPAN ₹${num(fno.span_margin_used)} · ELM ₹${num(fno.exposure_margin_used || 0)}` : ""),
       tile("Option buy avail", isNum(availOptBuy) ? `₹${num(availOptBuy)}` : "–", "F&O buy balance"),
@@ -5181,7 +5207,7 @@
               action: "modify_order",
               confirm: true,
               groww_order_id: o.groww_order_id,
-              segment: o.segment || byId("groww-segment").value || "FNO",
+              segment: o.segment || growwSegment(),
               price: pStr.trim() ? Number(pStr) : undefined,
               quantity: qStr.trim() ? Number(qStr) : undefined,
               order_type: pStr.trim() ? "LIMIT" : o.order_type,
@@ -5193,7 +5219,7 @@
               action: "cancel_order",
               confirm: true,
               groww_order_id: o.groww_order_id,
-              segment: o.segment || byId("groww-segment").value || "FNO",
+              segment: o.segment || growwSegment(),
             });
           }, "quiet row-btn"));
         }
@@ -5202,7 +5228,7 @@
 
     const posTbl = byId("groww-positions-table");
     posTbl.replaceChildren();
-    const positions = snap.positions || [];
+    const positions = mine(snap.positions);
     if (!positions.length) {
       const hr = posTbl.createTHead().insertRow();
       addTh(hr, "No open/closed Groww positions for this segment.", 0, "text");
@@ -5230,7 +5256,7 @@
               trading_symbol: p.trading_symbol,
               quantity: netQty,
               exchange: p.exchange || "NSE",
-              segment: p.segment || byId("groww-segment").value || "FNO",
+              segment: p.segment || growwSegment(),
               product: p.product || "NRML",
             });
           }, "quiet row-btn"));
@@ -5262,7 +5288,7 @@
   async function growwCall(payload) {
     try {
       setNotice("");
-      const res = await getJson("/data/groww", {
+      const res = await getJson(growwUrl(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -5278,21 +5304,46 @@
   // sync: also ask Groww for its orders. Not while it isn't connected: the desk would answer that with a 400.
   async function loadGroww(sync = false, pressed = false) {
     try {
-      const seg = encodeURIComponent(byId("groww-segment").value || "FNO");
-      const kept = await getJson(`/data/groww?sync=0&segment=${seg}`);
+      const seg = encodeURIComponent(growwSegment());
+      const kept = await getJson(growwUrl(false, `sync=0&segment=${seg}`));
       renderGroww(kept);
       if (!sync) return;
       if ((kept.status || {}).token_status !== "active") {
         if (pressed) setNotice("Connect Groww in Settings first: its orders can't be read without it.");
         return;
       }
-      renderGroww(await getJson(`/data/groww?sync=1&segment=${seg}`));
+      renderGroww(await getJson(growwUrl(false, `sync=1&segment=${seg}`)));
     } catch (err) {
       if (sync) setNotice("Groww sync: " + err.message);
     }
   }
 
   let growwModalPlacing = false;
+  let growwChecks = 0;
+  // What the Groww window holds: null for the index basket, or a stock order from the order box ({legs, title, shares}).
+  let growwJob = null;
+
+  // The same question to Groww for the check and for the order, so what is sent is what was shown.
+  function growwAsk(action, more) {
+    const own = growwJob ? { book: "stocks", legs: growwJob.legs }
+      : { legs: ui.basket, unit_multiple: (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75 };
+    return getJson(growwUrl(!!growwJob), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ action, product: byId("groww-product").value, order_type: byId("groww-order-type").value }, own, more || {})),
+    });
+  }
+
+  function openGrowwWindow(job) {
+    growwJob = job || null;
+    const products = growwJob && growwJob.shares ? [["CNC", "Delivery (CNC)"], ["MIS", "Intraday (MIS)"]] : [["NRML", "NRML"], ["MIS", "MIS"]];
+    byId("groww-product").replaceChildren(...products.map(([v, t]) => new Option(t, v)));
+    // a stock option can have a wide gap, so its order goes at the price shown unless you change it
+    byId("groww-order-type").value = growwJob ? "LIMIT" : "MARKET";
+    byId("groww-modal-title").textContent = growwJob ? `${growwJob.title} on Groww` : "Confirm Real Order Execution (Groww)";
+    byId("groww-modal-note").textContent = growwJob ? "Real money. Groww gets the entry order only: your stop and target are not sent there." : "Entry orders only (no automatic SL/Target is placed on Groww). Buy hedge legs execute first.";
+    return previewGrowwBasket();
+  }
 
   function setGrowwModalAlert(msg, kind = "err") {
     const el = byId("groww-modal-error");
@@ -5325,7 +5376,7 @@
       addTd(tr, String(idx + 1));
       addTd(tr, o.transaction_type, o.transaction_type === "BUY" ? "text act-buy" : "text act-sell");
       addTd(tr, o.trading_symbol, "text");
-      addTd(tr, `${o.quantity} (${o.units} lot)`);
+      addTd(tr, o.segment === "CASH" ? num(o.quantity) : `${o.quantity} (${o.units} lot)`);
       addTd(tr, o.product, "text");
       addTd(tr, o.order_type, "text");
       addTd(tr, isNum(o.price) ? num(o.price, 2) : "MARKET");
@@ -5345,7 +5396,7 @@
     const statsEl = byId("groww-modal-stats");
     const placeBtn = byId("groww-modal-place");
     const prevTbl = byId("groww-preview-table");
-    const mult = (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75;
+    const check = ++growwChecks;
     backdrop.hidden = false;
     placeBtn.hidden = true;
     placeBtn.disabled = false;
@@ -5354,17 +5405,8 @@
     statsEl.replaceChildren(tile("Margin check", "Checking…", "Querying Groww balance & required margin"));
     prevTbl.replaceChildren();
     try {
-      const res = await getJson("/data/groww", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "preview_basket",
-          legs: ui.basket,
-          product: byId("groww-product").value,
-          order_type: byId("groww-order-type").value,
-          unit_multiple: mult,
-        }),
-      });
+      const res = await growwAsk("preview_basket");
+      if (check !== growwChecks) return;   // asked again since, with another product or order type
       ui.growwPreview = res;
       renderGrowwModalTable(res.orders || []);
       const ms = res.margin_summary || {};
@@ -5400,7 +5442,7 @@
 
       if (!liveOrdersOn()) {
         placeBtn.hidden = true;
-        setGrowwModalAlert("Real orders are off, so this is a margin check only. To place orders, restart the desk with --allow-live-orders.", "err");
+        setGrowwModalAlert(growwJob ? "Real orders are off on this desk, so this only checked it with Groww. Nothing was sent." : "Real orders are off, so this is a margin check only. To place orders, restart the desk with --allow-live-orders.", growwJob ? "ok" : "err");
       } else if (sufficient) {
         placeBtn.hidden = false;
         setGrowwModalAlert("");
@@ -5408,7 +5450,11 @@
         placeBtn.hidden = true;
         setGrowwModalAlert(ms.reason || res.margin_error || "Insufficient funds in Groww — order execution is disabled.", "err");
       }
+      if (growwJob && growwJob.shares && res.orders[0].transaction_type === "SELL" && res.orders[0].product === "CNC" && !byId("groww-modal-error").textContent) {
+        setGrowwModalAlert("Delivery sells shares you already hold on Groww. To sell without holding them, pick Intraday.", "ok");
+      }
     } catch (err) {
+      if (check !== growwChecks) return;
       statsEl.replaceChildren();
       placeBtn.hidden = true;
       setGrowwModalAlert("Could not verify Groww margin/symbols: " + err.message, "err");
@@ -5453,7 +5499,7 @@
       setNotice("Connect your Groww Trading API token (or API Key + Secret) to execute real orders.");
       return;
     }
-    previewGrowwBasket();
+    openGrowwWindow(null);
   });
   byId("groww-product").addEventListener("change", previewGrowwBasket);
   byId("groww-order-type").addEventListener("change", previewGrowwBasket);
@@ -5473,21 +5519,9 @@
     closeBtn.disabled = true;
     cancelBtn.disabled = true;
     placeBtn.textContent = "Placing orders on Groww…";
-    setGrowwModalAlert("Submitting orders to Groww (BUY hedge legs first)…", "ok");
-    const mult = (ui.data && ui.data.settings && ui.data.settings.unit_multiple) || 75;
+    setGrowwModalAlert(growwJob && growwJob.legs.length === 1 ? "Sending the order to Groww…" : "Submitting orders to Groww (BUY hedge legs first)…", "ok");
     try {
-      const snap = await getJson("/data/groww", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "place_basket",
-          confirm: true,
-          legs: ui.basket,
-          product: byId("groww-product").value,
-          order_type: byId("groww-order-type").value,
-          unit_multiple: mult,
-        }),
-      });
+      const snap = await growwAsk("place_basket", { confirm: true });
       renderGroww(snap);
       const ex = snap.execution || {};
       const ids = (ex.results || []).filter((r) => r.ok && r.groww_order_id).map((r) => r.groww_order_id);
@@ -5498,11 +5532,14 @@
         growwModalPlacing = false;
         byId("groww-modal-backdrop").hidden = true;
         setGrowwModalAlert("");
-        ui.basket = [];
-        ui.basketExitRules = null;
-        ui.basketSLOverride = null;
-        ui.basketTargetOverride = null;
-        renderBasket();
+        if (growwJob) byId("groww-segment").value = growwJob.shares ? "CASH" : "FNO";
+        else {
+          ui.basket = [];
+          ui.basketExitRules = null;
+          ui.basketSLOverride = null;
+          ui.basketTargetOverride = null;
+          renderBasket();
+        }
         setNotice(`Placed ${ex.placed_count}/${ex.total_count} real Groww orders${ids.length ? " (" + ids.join(", ") + ")" : ""}.`);
         setMode("groww");
       } else {
@@ -5538,6 +5575,12 @@
   renderBasket();
   loadBroker();
   loadGroww(false);
+  let growwSide = onStocks();
+  document.addEventListener("desk-area", () => {
+    if (growwSide === onStocks()) return;
+    growwSide = onStocks();
+    loadGroww(ui.mode === "groww");
+  });
   loadSimlab();
   ensureStream();
   // Put back the controls that only change when clicked, then reopen the tab you were on.

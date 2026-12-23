@@ -384,7 +384,7 @@ impl DeskState {
                 Ok(lines) => {
                     *me.picker_done.lock() = Some(part);
                     for t in lines {
-                        me.inner.lock().note(&now, "simlab", &t, vec![]);
+                        me.inner.lock().note(&now, "simlab", &t, vec![crate::state::on_stocks()]);
                     }
                     me.mark_dirty();
                 }
@@ -664,7 +664,7 @@ impl DeskState {
             notes.push("A spread opens with no stop or target. Set them on the basket in the simulator.".into());
         }
         let now = self.now();
-        self.inner.lock().note(&now, "info", &format!("Stock picker: {title}, {lots} lot(s) in the simulator"), vec![]);
+        self.inner.lock().note(&now, "info", &format!("Stock picker: {title}, {lots} lot(s) in the simulator"), vec![crate::state::on_stocks()]);
         Ok(json!({"opened": opened, "title": title, "lots": lots, "qty": qty, "notes": notes,
                   "outrights": self.inner.lock().simlab.outrights_view()}))
     }

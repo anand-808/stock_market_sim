@@ -989,29 +989,13 @@ impl DeskState {
             return Ok(empty("Charts of other instruments come from INDstocks history: set a valid INDstocks token in Settings. The Groww link still opens the chart there."));
         };
         let now = self.now();
-        let start = now - Duration::days(if interval.ends_with("minute") { days + 4 } else { days + days / 2 + 7 });
-        let params = [
-            ("scrip-codes", code.clone()),
-            ("start_time", (start.timestamp() * 1000).to_string()),
-            ("end_time", (now.timestamp() * 1000).to_string()),
-        ];
-        let body = match feed.get_json(&format!("/market/historical/{interval}"), &params, 20.0) {
-            Ok(b) => b,
+        // the broker's most in one call: 7 days of short candles, 15 of hourly ones, a year of daily ones
+        let window = if interval == "60minute" { 15 } else if interval.ends_with("minute") { 7 } else { 365 };
+        let back = if interval.ends_with("minute") { days + 4 } else { days + days / 2 + 7 };
+        let mut bars: Vec<(i64, Value)> = match crate::stock_chains::walk_candles(feed.as_ref(), &code, &interval, &now, back, window) {
+            Ok(b) => b.into_iter().map(|b| (b[0].as_i64().unwrap_or(0), b)).collect(),
             Err(e) => return Ok(empty(&format!("The broker did not return history for this instrument: {e}"))),
         };
-        let candles = body.get("data").and_then(|d| d.get(&code)).and_then(|c| c.get("candles")).and_then(|c| c.as_array()).cloned().unwrap_or_default();
-        let f = |c: &Value, k: &str| c.get(k).and_then(|v| v.as_f64()).map(Value::from).unwrap_or(Value::Null);
-        let mut bars: Vec<(i64, Value)> = candles
-            .iter()
-            .filter_map(|c| {
-                let ts = c.get("ts").and_then(|v| v.as_f64())?;
-                // seconds (the broker's minute bars) or milliseconds
-                let ts = if ts > 1e11 { (ts / 1000.0) as i64 } else { ts as i64 };
-                Some((ts, json!([ts, f(c, "o"), f(c, "h"), f(c, "l"), f(c, "c")])))
-            })
-            .collect();
-        bars.sort_by_key(|b| b.0);
-        bars.dedup_by_key(|b| b.0);
         // keep the last `days` trading days of intraday bars
         if interval.ends_with("minute") {
             let mut seen: Vec<NaiveDate> = bars

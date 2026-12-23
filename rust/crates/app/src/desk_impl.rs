@@ -84,6 +84,9 @@ impl Desk for DeskState {
     fn fno_stocks(&self) -> DeskResult {
         self.fno_stocks_impl()
     }
+    fn stock_chart(&self, query: &Query) -> DeskResult {
+        self.stock_chart_impl(query)
+    }
     fn stock_chain(&self, query: &Query) -> DeskResult {
         self.stock_chain_impl(query)
     }
@@ -111,8 +114,8 @@ impl Desk for DeskState {
     fn day_rules_save(&self, req: &Value) -> DeskResult {
         self.day_rules_save_impl(req)
     }
-    fn journal(&self, days: i64) -> DeskResult {
-        self.journal_impl(days)
+    fn journal(&self, days: i64, stocks: bool) -> DeskResult {
+        self.journal_impl(days, stocks)
     }
     fn algo_report(&self, sim_id: &str) -> DeskResult {
         self.algo_report_impl(sim_id)

@@ -146,6 +146,10 @@ pub trait Desk: Send + Sync + 'static {
     fn stock_chain(&self, _query: &Query) -> DeskResult {
         Err(DeskError::bad("stock option chains are not available on this desk"))
     }
+    /// GET /data/stock_chart?symbol=RELIANCE&range=1W (or code= and name=): a stock page's graph.
+    fn stock_chart(&self, _query: &Query) -> DeskResult {
+        Err(DeskError::bad("stock graphs are not available on this desk"))
+    }
     /// GET /data/stock_picks?refresh=1: the stock options picker's scan of every F&O stock, an option trade for each
     /// pick, its size and room in the stock options book (simulator only).
     fn stock_picks(&self, _refresh: bool) -> DeskResult {
@@ -166,8 +170,8 @@ pub trait Desk: Send + Sync + 'static {
     fn model_cards(&self, _what: &str, _query: &Query) -> DeskResult {
         Err(DeskError::bad("the model cards are not available on this desk"))
     }
-    /// GET /data/journal?days=30: closed trades with the gateway's advice, and what they add up to.
-    fn journal(&self, _days: i64) -> DeskResult {
+    /// GET /data/journal?days=30 (with book=stocks, the Stocks side's): closed trades with the gateway's advice, and what they add up to.
+    fn journal(&self, _days: i64, _stocks: bool) -> DeskResult {
         Err(DeskError::bad("the trade journal is not available on this desk"))
     }
     /// GET /data/portfolio_risk: margin and greeks of every book on every desk, added up (`misc::portfolio_risk`),
@@ -456,6 +460,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             }
             "/data/instrument_chart" => return Ok((200, state.instrument_chart(&query)?)),
             "/data/fno_stocks" => return Ok((200, state.fno_stocks()?)),
+            "/data/stock_chart" => return Ok((200, state.stock_chart(&query)?)),
             "/data/stock_chain" => return Ok((200, state.stock_chain(&query)?)),
             "/data/stock_picks" => {
                 let refresh = matches!(first("refresh"), Some("1") | Some("true") | Some("yes"));
@@ -469,7 +474,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             "/data/master_manager" => return Ok((200, state.master_manager()?)),
             "/data/journal" => {
                 let days = int_arg(first("days").unwrap_or("30"))?;
-                return Ok((200, state.journal(days)?));
+                return Ok((200, state.journal(days, first("book") == Some("stocks"))?));
             }
             "/data/algo/report" => {
                 return Ok((200, state.algo_report(first("sim").unwrap_or(""))?));

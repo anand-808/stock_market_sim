@@ -278,3 +278,36 @@ fn stock_trades_left_in_another_indexs_engine_come_over_once_and_whole() {
     srv.server_close();
     let _ = thread.join();
 }
+
+/// The Stocks side's journal is the Stocks simulator and the stock algo, and the F&O side's has none of it.
+#[test]
+fn each_side_has_its_own_journal() {
+    let dir = TmpDir::new("stock-journal");
+    let clock = TestClock::new(at(2026, 12, 21, 11, 0));
+    let (d, prices) = live_desk(&dir, &clock);
+    let buy = |title: &str, advice: Value| {
+        let v = post(&d, "/data/simlab?book=stocks", &json!({"action": "execute", "book": "stocks", "title": title, "advice": advice, "legs": [{"instrument": share(), "side": "buy", "qty": 10, "entry": 1400.0}]}));
+        s(&v["trade_id"]).to_string()
+    };
+    let mine = buy("Buy RELIANCE", json!({"why": "breakout"}));
+    let pick = buy("Learned picker · RELIANCE · Energy · long call", json!({}));
+    assert_eq!(get(&d, "/data/journal?days=7&book=stocks")["entries"], json!([]), "open trades wait");
+    prices.lock().insert("NSE:2885".into(), 1420.0);
+    for id in [&mine, &pick] {
+        post(&d, "/data/simlab?book=stocks", &json!({"action": "exit_position", "book": "stocks", "trade_id": id}));
+    }
+    post(&d, "/data/simlab?book=stocks", &json!({"action": "journal_note", "book": "stocks", "trade_id": mine, "note": "sold too early"}));
+    let j = get(&d, "/data/journal?days=7&book=stocks");
+    let e = j["entries"].as_array().unwrap();
+    assert_eq!(e.len(), 2, "{j}");
+    let a = e.iter().find(|x| x["id"] == mine.as_str()).unwrap();
+    assert!(a["why"] == "breakout" && a["note"] == "sold too early" && a["group"] == "own" && a["day"] == "2026-12-21" && a["editable"] == true, "{a}");
+    let b = e.iter().find(|x| x["id"] == pick.as_str()).unwrap();
+    assert!(b["group"] == "pick" && b["signal"] == "Learned picker", "{b}");
+    assert_eq!(f(&j["total"]["net"]), f(&a["net"]) + f(&b["net"]));
+    assert!(get(&d, "/data/journal?days=7")["entries"].as_array().unwrap().iter().all(|x| x["source"] != "simulator"));
+    // and what happened while away says which side it is on
+    post(&d, "/data/simlab?book=stocks", &json!({"action": "remove_position", "book": "stocks", "trade_id": pick}));
+    d.with_inner(|g| assert!(g.away_log.last().unwrap()["book"] == "stocks"));
+    d.close();
+}

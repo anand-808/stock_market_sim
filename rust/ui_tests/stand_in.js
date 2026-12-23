@@ -25,7 +25,7 @@ const start = () => ({
   step: 0,           // added to every price at each read
   fail: "",          // every quote fails with this text
   old: 0,            // the quote's time is this many seconds ago
-  market_open: true, stream: "rest", reads: 0, sent: [], view: null, routes: {},
+  market_open: true, stream: "rest", reads: 0, sent: [], asked: [], view: null, routes: {},
 });
 let state = start();
 
@@ -103,6 +103,35 @@ function books() {
   return { positions, open_count: 5, open_pnl: sum("open"), realized_pnl: sum("closed"), total_pnl: sum("open") + sum("closed"), market_open: true, now: ist(Date.now()) };
 }
 
+// A stock page's graph. state.graph: "off" (no broker), "fail" (the broker's error), "yesterday" (the market has not opened).
+function graph(q) {
+  const range = q.get("range"), symbol = q.get("symbol") || "", now = Math.floor(Date.now() / 60000) * 60, midnight = Math.floor((now + 19800) / 86400) * 86400 - 19800;
+  const base = { symbol, name: q.get("name") || (symbol === "RELIANCE" ? stock.name : symbol), code: q.get("code") || "NSE_2885", range, bars: [], prev_close: null, from: null, day: null, note: "", tz_offset_seconds: 19800,
+    instrument: symbol === "RELIANCE" ? stock : null, lot_size: symbol === "RELIANCE" ? 500 : null, has_options: symbol === "RELIANCE", connected: state.graph !== "off" };
+  if (state.graph === "off") return Object.assign(base, { note: "The graph needs INDstocks: save today's token in Settings." });
+  if (state.graph === "fail") return Object.assign(base, { note: "INDstocks did not send this graph: too many requests" });
+  const [step, count] = { "1D": [60, 375], "1W": [900, 125], "1M": [3600, 150], "3M": [86400, 64], "6M": [86400, 126], "1Y": [86400, 250], ALL: [604800, 152] }[range];
+  const end = range === "1D" ? midnight + (state.graph === "yesterday" ? -86400 : 0) + 555 * 60 + (count - 1) * step : midnight + 930 * 60;
+  const last = q.get("code") && q.get("code") !== "NSE_2885" ? 31.5 : 2955;
+  let x = 1;
+  const walk = Array.from({ length: count }, (_, i) => { x *= 1 + 0.0016 * Math.sin(i / 7) * Math.cos(i / 23) + 0.0009 * Math.sin(i * 1.7) + 0.0001; return x; });
+  const r = (v) => Math.round(v * 20) / 20;
+  base.bars = walk.map((v, i) => { const c = r((last * v) / x), o = r((last * (walk[i - 1] || v * 0.999)) / x); return [end - (count - 1 - i) * step, o, r(Math.max(o, c) * 1.0006), r(Math.min(o, c) * 0.9994), c]; });
+  const day = (t) => new Date((t + 19800) * 1000).toISOString().slice(0, 10);
+  return Object.assign(base, { prev_close: range === "1D" ? r(base.bars[0][4] * 0.991) : null, from: day(base.bars[0][0]), day: day(end) });
+}
+
+// Groww, answered here: nothing leaves this machine. state.groww: { live_orders, orders }; what was asked is kept in state.sent.
+function groww(b) {
+  const g = state.groww, status = { connected: true, token_status: "active", token_masked: "tok…", live_orders: !!g.live_orders };
+  if (b) state.sent.push(Object.assign({ to: "groww" }, b));
+  const view = (l) => { const o = l.instrument.option_type; return { trading_symbol: o ? `RELIANCE26DEC${l.instrument.strike}${o}` : "RELIANCE", transaction_type: l.side.toUpperCase(), quantity: l.qty, units: o ? l.qty / 500 : l.qty, lot_size: o ? 500 : 1, product: b.product, order_type: b.order_type, price: b.order_type === "LIMIT" ? l.entry : null, segment: o ? "FNO" : "CASH" }; };
+  if (b && b.action === "preview_basket") return { orders: b.legs.map(view), required_margin: {}, margin_summary: { sufficient: true, available_amount: 125000, required_amount: 15750, clear_cash: 125000, surplus: 109250 } };
+  if (b && b.action === "place_basket") g.orders = (g.orders || []).concat(b.legs.map((l, i) => Object.assign(view(l), { groww_order_id: `GMK${i + 1}`, order_status: "OPEN" })));
+  return { status, margin: { clear_cash: 125000, equity_margin_details: { cnc_balance_available: 90000, mis_balance_available: 400000 }, fno_margin_details: { option_buy_balance_available: 125000, option_sell_balance_available: 110000 } }, orders: g.orders || [],
+    positions: [], holdings: [], execution: b && b.action === "place_basket" ? { ok: true, placed_count: b.legs.length, total_count: b.legs.length, results: b.legs.map((l, i) => ({ ok: true, groww_order_id: `GMK${i + 1}` })) } : undefined };
+}
+
 const send = (res, code, body, type) => { res.writeHead(code, { "Content-Type": type || "application/json", "Cache-Control": "no-store" }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
 const ist = (ms) => new Date(ms + 330 * 60000).toISOString().slice(0, 19) + "+05:30";
 const read = (req) => new Promise((ok) => { const b = []; req.on("data", (c) => b.push(c)); req.on("end", () => ok(Buffer.concat(b))); });
@@ -128,6 +157,9 @@ http.createServer(async (req, res) => {
   }
   if (url.pathname === "/data/search") return send(res, 200, { results: state.results.filter((r) => url.searchParams.get("q").toUpperCase().split(/\s+/).every((t) => (r.name + " " + r.symbol).toUpperCase().includes(t))) });
   if (url.pathname === "/data/fno_stocks") return send(res, 200, { live: true, count: 1, stocks: [{ symbol: "RELIANCE", name: "RELIANCE INDUSTRIES LTD", lot_size: 500 }] });
+  if (/^\/data\/stock_ch/.test(url.pathname)) state.asked.push(req.url);
+  if (url.pathname === "/data/groww" && state.groww) return send(res, 200, groww(body.length ? JSON.parse(body.toString()) : null));
+  if (url.pathname === "/data/stock_chart" && !state.routes[url.pathname]) return send(res, 200, graph(url.searchParams));
   if (url.pathname === "/data/quote") {
     const code = url.searchParams.get("code");
     if (!code.startsWith("SIM")) {

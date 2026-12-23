@@ -47,7 +47,7 @@ run([
     await p.search("RELIANCE 2960", "buy");
     await p.until(`document.querySelector("${PRICE}").value === "31.5"`, "the price");
     // the same box as on the F&O side: holding time, trailing stop, open it later. No basket and no Groww: practice only
-    assert.deepEqual(await p.js(`return ["gw-hold-wrap","gw-trail-wrap","gw-gtt-wrap","gw-sl","gw-target","gw-basket","gw-groww"].map((id) => document.getElementById(id).getClientRects().length > 0 || (id === "gw-gtt-wrap" && !document.getElementById(id).hidden))`), [true, true, true, true, true, false, false]);
+    assert.deepEqual(await p.js(`return ["gw-hold-wrap","gw-trail-wrap","gw-gtt-wrap","gw-sl","gw-target","gw-basket","gw-groww"].map((id) => document.getElementById(id).getClientRects().length > 0 || (id === "gw-gtt-wrap" && !document.getElementById(id).hidden))`), [true, true, true, true, true, false, true]);
     assert.ok(/^Stock price/.test(await p.js(`return document.getElementById("gw-gtt-type").options[0].textContent`)), "the trigger names the stock");
     await p.click("#gw-legs .gw-step button:last-child");
     assert.ok((await p.text("gw-foot-sum")).includes("31,500"), "2 lots of 500 at 31.50");

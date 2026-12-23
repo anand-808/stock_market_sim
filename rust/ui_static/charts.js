@@ -246,6 +246,7 @@
     const pill = byId("chart-status");
     try {
       if (inst) { await loadInstrument(fit); return; }
+      if (onStocks()) return;   // waiting for a stock to be picked
       const rule = st.bt ? `&rule=${encodeURIComponent(st.bt)}` : "";
       const res = await fetch(`/data/chart?days=${Math.min(st.days, 20)}${rule}`, { cache: "no-store" });
       const body = await res.json();
@@ -297,10 +298,12 @@
   }
 
   function drawHead() {
-    const bar = byId("chart-inst-bar");
-    byId("chart-title").textContent = inst ? inst.name : `${IXN}`;
+    const bar = byId("chart-inst-bar"), stock = isStockSpec(inst);
+    byId("chart-title").textContent = inst ? inst.name : onStocks() ? "Pick a stock" : `${IXN}`;
     byId("chart-sub").hidden = !!inst;
     bar.hidden = !inst;
+    byId("chart-back").hidden = onStocks();
+    byId("chart-chain").hidden = !stock;
     // Algo overlays belong to the Nifty chart only.
     byId("chart-bt").closest(".inp").hidden = !!inst;
     byId("chart-shadow").closest(".inp").hidden = !!inst;
@@ -308,11 +311,12 @@
       byId("chart-groww").href = GROWW_NIFTY;
       return;
     }
-    const tradable = isNiftyOptionSpec(inst);
+    const tradable = isNiftyOptionSpec(inst) || (stock && !!inst.inst);
     byId("chart-buy").hidden = !tradable;
     byId("chart-sell").hidden = !tradable;
     byId("chart-inst-note").textContent = tradable
-      ? "Buy or Sell opens the order gateway: the desk's verdict, a suggested stop and target, then the simulator or Groww."
+      ? stock ? "Buy or Sell opens the order gateway, for the simulator or Groww."
+      : "Buy or Sell opens the order gateway: the desk's verdict, a suggested stop and target, then the simulator or Groww."
       : `The simulator and the order gateway trade ${(window.deskTrade && window.deskTrade.desk && window.deskTrade.desk.label) || "Nifty"} options on this desk; for this one the chart and the Groww link are here.`;
     byId("chart-groww").href = growwLink(inst);
     byId("chart-tv").href = tvLink(inst);
@@ -357,6 +361,7 @@
       inst = Object.assign({}, spec);
     }
     data = null;
+    if (isStockSpec(inst) && inst.kind === "stock") { try { localStorage.setItem(LAST, window.deskTrade.stockName({ symbol: inst.symbol, name: inst.name })); } catch (e) { /* private mode */ } }
     if (inst && st.tf === 1 && st.days > 5) st.days = 5;
     syncControls();
     drawHead();
@@ -365,9 +370,48 @@
   }
   window.deskCharts = { open: openInstrument };
 
+  // Each side of the desk keeps its own chart: F&O the index or an option on it, Stocks the stock you last looked at.
+  function onStocks() { return app.dataset.area === "stocks"; }
+  function isStockSpec(spec) { return !!(spec && window.deskTrade && window.deskTrade.stockSide(spec)); }
+  const LAST = "desk.charts.stock";
+  async function pickStock(symbol) {
+    const sym = String(symbol || "").trim().toUpperCase();
+    if (!sym) return;
+    try {
+      const v = await window.deskApp.getJson("/data/search?q=" + encodeURIComponent(sym));
+      const hit = (v.results || []).find((r) => window.deskTrade.instrumentKind(r) === "stock" && window.deskTrade.stockName(r) === sym);
+      if (!hit) throw new Error(`The broker's list has no stock called ${sym}.`);
+      if (onStocks() && app.dataset.current === "charts") window.deskTrade.openChart(hit);
+    } catch (e) {
+      byId("chart-note").textContent = e.message;
+      byId("chart-status").textContent = "No data";
+    }
+  }
+  function sideChart() {
+    if (app.dataset.current !== "charts") return;
+    if (!onStocks()) { if (isStockSpec(inst)) openInstrument(null); else drawHead(); return; }
+    if (isStockSpec(inst)) return;
+    let last = null;
+    try { last = localStorage.getItem(LAST) || (JSON.parse(localStorage.getItem("desk.stocks.recent") || "[]")[0]); } catch (e) { /* private mode */ }
+    inst = null;
+    data = { bars: [], markers: [], levels: [], backtest: [] };
+    drawHead();
+    draw(true);
+    byId("chart-legend").textContent = "";
+    byId("chart-status").textContent = last ? "Loading" : "No stock yet";
+    byId("chart-note").textContent = last ? "" : "Type a stock above to see its chart.";
+    if (last) pickStock(last);
+  }
+  document.addEventListener("desk-area", sideChart);
+  byId("chart-pick").addEventListener("change", (e) => { pickStock(e.target.value); e.target.value = ""; });
+  byId("chart-chain").addEventListener("click", () => {
+    if (inst) window.deskStocks.show({ symbol: window.deskTrade.stockName({ underlying: inst.underlying, symbol: inst.symbol, name: inst.name }), what: "chain", expiry: inst.expiry || undefined });
+  });
+
   byId("chart-back").addEventListener("click", () => openInstrument(null));
   const trade = (side) => {
     if (!inst || !window.deskTrade) return;
+    if (isStockSpec(inst)) { window.deskTrade.openOutright(inst.inst, side === "direct" ? "buy" : "sell"); return; }
     const kind = String(inst.option_type).toUpperCase() === "CE" ? "U" : "L";
     window.deskTrade.openGateway({ title: `${side === "direct" ? "Buy" : "Sell"} ${inst.name}`, source: "chart",
       legs: [{ kind, side, strike: Number(inst.strike), expiry: inst.expiry, units: 1, entry: 0, entry_iv: null }] });
@@ -416,8 +460,8 @@
     clearTimeout(timer);
     timer = setTimeout(async () => { if (onPage()) await load(false); schedule(); }, 60000);
   }
-  new MutationObserver(() => { if (onPage()) { load(!data); schedule(); } })
+  new MutationObserver(() => { if (onPage()) { sideChart(); load(!data); schedule(); } })
     .observe(app, { attributes: true, attributeFilter: ["data-current"] });
   document.addEventListener("visibilitychange", () => { if (onPage()) load(false); });
-  if (onPage()) { load(true); schedule(); }
+  if (onPage()) { sideChart(); load(true); schedule(); }
 })();

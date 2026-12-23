@@ -41,7 +41,7 @@
       <button type="button" class="nav-item" data-go="opening"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><span>Opening prices</span></button>
       <button type="button" class="nav-item" data-go="footprint"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18M12 6v12M18 4v14"/><path d="M4 8h4M10 10h4M16 7h4"/></svg><span>Footprint</span></button>
       </div>
-      <div class="nav-group">Both</div>
+      <div class="nav-group"><span data-side="fno">More on F&amp;O</span><span data-side="stocks">More on stocks</span></div>
       <button type="button" class="nav-item" data-go="today"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4v4H7z"/></svg><span>Today</span></button>
       <button type="button" class="nav-item" data-go="simulation"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><span>Simulation <span id="simlab-tab-badge" class="badge-count" hidden>0</span></span></button>
       <button type="button" class="nav-item" data-go="positions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Journal</span></button>
@@ -471,14 +471,15 @@
     <section class="card">
       <div class="card-head">
         <div class="h2" role="heading" aria-level="2">Groww orders today</div>
-        <label class="field">Segment
+        <label class="field" data-side="stocks">Show
           <select id="groww-segment">
-            <option value="FNO" selected>FNO (Options &amp; Futures)</option>
-            <option value="CASH">CASH (Equity)</option>
+            <option value="FNO" selected>Stock options</option>
+            <option value="CASH">Shares</option>
           </select>
         </label>
       </div>
       <div class="table-wrap"><table id="groww-orders-table" class="num"></table></div>
+      <div class="note" id="groww-other-side"></div>
     </section>
 
     <section class="card">
@@ -488,7 +489,7 @@
       <div class="table-wrap"><table id="groww-positions-table" class="num"></table></div>
     </section>
 
-    <section class="card" data-fold="groww-holdings">
+    <section class="card" data-fold="groww-holdings" data-side="stocks">
       <div class="card-head">
         <div class="h2" role="heading" aria-level="2">Groww holdings</div>
       </div>
@@ -498,8 +499,16 @@
 
   <div class="layout" id="desk-layout">
     <main id="main">
-      <section class="card" id="open-card" data-page="today" aria-label="Before the open" hidden></section>
-      <section class="today-hero" id="td-hero" data-page="today" aria-label="Market now">
+      <section class="card" id="open-card" data-side="fno" data-page="today" aria-label="Before the open" hidden></section>
+      <section class="today-hero" id="ts-hero" data-side="stocks" data-page="today" aria-label="Your stock trades today">
+        <div class="today-hero-main">
+          <div class="today-hero-label">Your stock trades today</div>
+          <div class="today-hero-spot" id="ts-pnl">—</div>
+          <div class="today-hero-sub" id="ts-sub"></div>
+        </div>
+        <div class="today-hero-facts" id="ts-facts"></div>
+      </section>
+      <section class="today-hero" id="td-hero" data-side="fno" data-page="today" aria-label="Market now">
         <div class="today-hero-main">
           <div class="today-hero-label">Nifty 50</div>
           <div class="today-hero-spot" id="td-spot">—</div>
@@ -521,7 +530,7 @@
           <div id="td-positions" class="td-positions"></div>
         </section>
 
-        <section class="card" id="td-watch-card">
+        <section class="card" id="td-watch-card" data-side="stocks">
           <div class="card-head">
             <div class="h2" role="heading" aria-level="2">Stocks to watch</div>
             <button type="button" class="quiet" data-go="breakouts">All of them</button>
@@ -574,43 +583,13 @@
         <div class="note" id="chain-note"></div>
       </section>
       <section class="card" id="sc-card" data-page="stockchain">
-        <div class="card-head">
-          <div>
-            <div class="h2" role="heading" aria-level="2">Stock option chain</div>
-            <div class="note" id="sc-note">The option chain of any F&amp;O stock. Buy or sell from it to open a practice trade in the simulator; nothing is sent to the broker.</div>
-          </div>
-          <div class="seg small" id="sc-mode" role="tablist" aria-label="Prices">
-            <button type="button" role="tab" data-from="live" aria-selected="true">Live</button>
-            <button type="button" role="tab" data-from="sim" aria-selected="false">Simulated</button>
-          </div>
-        </div>
-        <div class="sc-controls">
-          <label class="inp sc-stock">
-            <span>Stock</span>
-            <input id="sc-symbol" list="sc-stocks" type="search" autocomplete="off" placeholder="RELIANCE, TCS, HDFCBANK…" aria-label="F&amp;O stock">
-            <datalist id="sc-stocks"></datalist>
-          </label>
-          <label class="inp">
-            <span>Expiry</span>
-            <select id="sc-expiry"><option value="">Nearest</option></select>
-          </label>
-          <label class="inp">
-            <span>Strikes each side</span>
-            <select id="sc-strikes"><option>10</option><option selected>15</option><option>25</option><option>50</option></select>
-          </label>
-          <label class="inp sc-sim">
-            <span>Stock price</span>
-            <input id="sc-spot" type="number" step="any" min="0" placeholder="live price if blank">
-          </label>
-          <label class="inp sc-sim">
-            <span>IV %</span>
-            <input id="sc-iv" type="number" step="any" min="5" max="300" value="30">
-          </label>
-          <button type="button" id="sc-go">Show chain</button>
-        </div>
-        <div class="note" id="sc-status"></div>
-        <div class="table-wrap chain-wrap" id="sc-wrap" hidden><table id="sc-table" class="num sc-table"></table></div>
+        <label class="inp sc-stock"><span>Find a stock</span>
+          <input id="sc-symbol" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RELIANCE, TCS, HDFCBANK…" aria-label="F&amp;O stock"></label>
+        <datalist id="sc-stocks"></datalist>
+        <div class="note" id="sc-note"></div>
+        <div id="sc-list"></div>
       </section>
+      <section id="stk-page" data-page="stock" aria-label="Stock"></section>
       <section class="card" data-fold="mkt-tiles" data-page="market">
         <div class="card-head"><div class="h2" role="heading" aria-level="2">All market figures</div></div>
         <div class="tiles" id="tiles" aria-label="Market state"></div>
@@ -782,8 +761,9 @@
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Trade journal</div>
-            <div class="note">Every closed trade from the simulator and the algo books, with why it was taken, what the order
-              gateway advised and whether you followed it. Over a few weeks this shows which signals actually make money.</div>
+            <div class="note"><span data-side="fno">Every closed trade from the simulator and the algo books, with why it was taken, what the order
+              gateway advised and whether you followed it. Over a few weeks this shows which signals actually make money.</span><span data-side="stocks">Every closed
+              stock trade: yours, the daily picks' and the stock algo's, and which of them make money.</span></div>
           </div>
           <div class="seg" id="journal-days" role="tablist" aria-label="Period">
             <button type="button" role="tab" data-days="1" aria-selected="false">Today</button>
@@ -793,7 +773,7 @@
           </div>
         </div>
         <div class="algo-tiles" id="journal-tiles"></div>
-        <div class="h3">Did following the gateway pay?</div>
+        <div class="h3"><span data-side="fno">Did following the gateway pay?</span><span data-side="stocks">Who picked the trade</span></div>
         <div class="table-wrap"><table class="num" id="journal-advice"></table></div>
         <div class="h3">What makes money: by strategy and signal</div>
         <div class="table-wrap"><table class="num" id="journal-signals"></table></div>
@@ -802,13 +782,13 @@
           <button type="button" role="tab" data-show="all" aria-selected="true">All</button>
           <button type="button" role="tab" data-show="simulator" aria-selected="false">Simulator</button>
           <button type="button" role="tab" data-show="algo" aria-selected="false">Algo books</button>
-          <button type="button" role="tab" data-show="against" aria-selected="false">Against the advice</button>
+          <button type="button" role="tab" data-show="against" data-side="fno" aria-selected="false">Against the advice</button>
         </div>
         <div id="journal-days-list" class="journal-days"></div>
         <div class="note" id="journal-note"></div>
       </section>
 
-      <section class="card" id="paper-fold" data-page="positions">
+      <section class="card" id="paper-fold" data-side="fno" data-page="positions">
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Older paper trader</div>
@@ -819,7 +799,7 @@
         </div>
       </section>
 
-      <section class="card paper-old" id="sim-card" data-page="positions">
+      <section class="card paper-old" id="sim-card" data-side="fno" data-page="positions">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">Paper trader</div>
           <div class="muted" id="sim-mode"></div>
@@ -898,7 +878,7 @@
           <div id="sim-journal" class="journal-list"></div>
         </details>
       </section>
-      <section class="card" data-fold="journal-history" id="history-card" data-page="positions">
+      <section class="card" data-fold="journal-history" id="history-card" data-side="fno" data-page="positions">
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Trade history</div>
@@ -910,7 +890,8 @@
         <div class="table-wrap"><table id="history-table" class="num"></table></div>
       </section>
 
-      <section class="card" id="news-card" hidden data-page="news">
+      <section id="stock-news" data-side="stocks" data-page="news" aria-label="Stock news"></section>
+      <section class="card" id="news-card" hidden data-side="fno" data-page="news">
         <div class="card-head">
           <div class="h2" role="heading" aria-level="2">News and calendar</div>
           <div class="muted" id="news-window"></div>
@@ -933,7 +914,7 @@
         <div class="news-list" id="news-list"></div>
         <div class="note">News only reduces risk here: a major headline tightens SLs for a while, pauses new trades and makes the evaluator skip. It never opens a trade.</div>
       </section>
-      <div id="news-empty" class="notice" data-page="news">No news panel for this market yet. It shows on the practice and live markets once the desk has headlines or calendar events.</div>
+      <div id="news-empty" class="notice" data-side="fno" data-page="news">No news panel for this market yet. It shows on the practice and live markets once the desk has headlines or calendar events.</div>
 
       <!-- Algo: today's result and the book you pick first; everything else folded below -->
       <section class="card ah-card" data-page="algo">
@@ -1061,9 +1042,13 @@
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2" id="chart-title">Nifty 50</div>
-            <div class="note" id="chart-sub">Candles with the indicators the algo reads. Arrows mark the algo's paper trades (blue: book, light blue: shadow), gold marks a rule's backtest trades; dashed lines are open trades' stops and targets.</div>
+            <div class="note" id="chart-sub" data-side="fno">Candles with the indicators the algo reads. Arrows mark the algo's paper trades (blue: book, light blue: shadow), gold marks a rule's backtest trades; dashed lines are open trades' stops and targets.</div>
           </div>
           <span id="chart-status" class="status-pill">Loading</span>
+        </div>
+        <div class="chart-inst-bar" data-side="stocks">
+          <label class="inp"><input id="chart-pick" list="sc-stocks" type="search" autocomplete="off" placeholder="Pick a stock, like TCS" aria-label="Stock to chart"></label>
+          <button type="button" id="chart-chain" class="quiet">Option chain</button>
         </div>
         <div class="chart-inst-bar" id="chart-inst-bar" hidden>
           <button type="button" id="chart-back" class="quiet">← Back to Nifty 50</button>
@@ -1144,7 +1129,7 @@
 
       <section id="models-page" data-page="models" aria-label="Models"></section>
 
-      <section class="card" data-fold="models-now" data-page="models">
+      <section class="card" data-fold="models-now" data-side="fno" data-page="models">
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">The figures behind it</div>
@@ -1157,7 +1142,7 @@
         <div id="mdl-events" class="note"></div>
       </section>
 
-      <section class="card" data-fold="models-pos" data-page="models simulation" id="mdl-pos-card">
+      <section class="card" data-fold="models-pos" data-side="fno" data-page="models simulation" id="mdl-pos-card">
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Your SimLab positions, through the models</div>
@@ -1170,7 +1155,7 @@
         <div id="mdl-pos-notes" class="note"></div>
       </section>
 
-      <section class="card" data-fold="models-track" data-page="models" id="track-card">
+      <section class="card" data-fold="models-track" data-side="fno" data-page="models" id="track-card">
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Track record: did the models get it right?</div>
@@ -1186,7 +1171,7 @@
         <div class="note" id="track-status"></div>
       </section>
 
-      <section class="card" data-fold="models-trained" data-page="models">
+      <section class="card" data-fold="models-trained" data-side="fno" data-page="models">
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">Trained models</div>
@@ -1197,7 +1182,7 @@
         <div id="mdl-cards" class="mdl-cards"></div>
       </section>
 
-      <section class="card" data-fold="models-where" data-page="models">
+      <section class="card" data-fold="models-where" data-side="fno" data-page="models">
         <div class="card-head">
           <div>
             <div class="h2" role="heading" aria-level="2">What runs where</div>
@@ -1415,7 +1400,7 @@
       <div class="modal-head">
         <div>
           <div id="groww-modal-title" class="h2">Confirm Real Order Execution (Groww)</div>
-          <div class="note">Entry orders only (no automatic SL/Target is placed on Groww). Buy hedge legs execute first.</div>
+          <div class="note" id="groww-modal-note">Entry orders only (no automatic SL/Target is placed on Groww). Buy hedge legs execute first.</div>
         </div>
         <button id="groww-modal-close" type="button" class="quiet modal-x" aria-label="Close popup">✕</button>
       </div>

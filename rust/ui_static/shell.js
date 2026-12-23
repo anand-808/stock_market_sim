@@ -11,10 +11,10 @@
     today: "Today", market: "Market", strategies: "Strategies", positions: "Journal", simulation: "Simulation",
     models: "Models", charts: "Charts", algo: "Algo",
     orders: "Groww orders", footprint: "Footprint", opening: "Opening prices", news: "News", settings: "Settings",
-    breakouts: "Breakouts", optiontrades: "Option trades", stockalgo: "Stock algo", stockchain: "Option chain",
+    breakouts: "Breakouts", optiontrades: "Option trades", stockalgo: "Stock algo", stockchain: "Option chain", stock: "Stock",
   };
-  // The two areas of the desk. Every other page belongs to both, so the switch leaves it alone.
-  const AREAS = { stocks: ["breakouts", "optiontrades", "stockalgo", "stockchain"], fno: ["market", "strategies", "algo", "opening", "footprint"] };
+  // The two areas of the desk. Every other page has a version for each side: the switch stays on it and shows the other.
+  const AREAS = { stocks: ["breakouts", "optiontrades", "stockalgo", "stockchain", "stock"], fno: ["market", "strategies", "algo", "opening", "footprint"] };
   const AREA_KEY = "desk-area";
   const PAGE_MODE = { simulation: "simlab", orders: "groww" };
   const MARKET_MODES = ["synthetic", "live", "stored"];
@@ -70,12 +70,14 @@
 
   let area = store(AREA_KEY) === "stocks" ? "stocks" : "fno";
   function setArea(a) {
+    const turned = area !== a && page;
     area = a;
     store(AREA_KEY, a);
     app.dataset.area = a;
     document.querySelectorAll("[data-area]").forEach((b) => { if (b !== app) b.setAttribute("aria-selected", String(b.dataset.area === a)); });
     document.querySelectorAll("[data-area-nav]").forEach((g) => { g.hidden = g.dataset.areaNav !== a; });
     document.dispatchEvent(new CustomEvent("desk-area", { detail: a }));   // app.js: the simulator shows that side's book
+    if (turned && !AREAS.stocks.concat(AREAS.fno).includes(page) && onShow[page]) onShow[page]();
   }
   window.deskSetArea = setArea;
   setArea(area);
@@ -84,8 +86,7 @@
     // with the phone's menu open the switch only changes the menu's first group
     const onlyMenu = phone() && app.classList.contains("nav-open");
     setArea(a);
-    // each side has its own simulator: the switch stays on that page and changes the book
-    if (onlyMenu || AREAS[a].includes(page) || page === "simulation") return;
+    if (onlyMenu || AREAS[a].includes(page) || !AREAS.stocks.concat(AREAS.fno).includes(page)) return;
     const last = store(`desk-area-${a}`);
     showPage(AREAS[a].includes(last) ? last : AREAS[a][0]);
   }));
@@ -94,9 +95,11 @@
     if (!PAGES[name]) name = "today";
     if (typeof placeModelCard === "function") placeModelCard(name);
     const o = opts || {};
+    // a stock's page is opened from another one, which stays the menu's own and the one to come back to
+    const place = name === "stock" ? o.from || "stockchain" : name;
     page = name;
-    store(PAGE_KEY, name);
-    for (const a of Object.keys(AREAS)) if (AREAS[a].includes(name)) { setArea(a); store(`desk-area-${a}`, name); }
+    if (name !== "stock") store(PAGE_KEY, name);
+    for (const a of Object.keys(AREAS)) if (AREAS[a].includes(name)) { setArea(a); if (name !== "stock") store(`desk-area-${a}`, name); }
     // Pages that are app.js data sources switch the source; the others need a market source.
     if (PAGE_MODE[name]) clickMode(PAGE_MODE[name]);
     else if (!MARKET_MODES.includes(currentMode())) clickMode(store(MARKET_KEY) || "live");   // Live market is the first source
@@ -104,7 +107,7 @@
       el.classList.toggle("page-on", el.dataset.page.split(" ").includes(name));
     });
     document.querySelectorAll("[data-go]").forEach((b) => {
-      if (b.dataset.go === name) b.setAttribute("aria-current", "page");
+      if (b.dataset.go === place) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
     });
     byId("page-title").textContent = PAGES[name];
@@ -117,7 +120,7 @@
     if (window.deskRedraw) requestAnimationFrame(() => window.deskRedraw());
   }
 
-  window.deskShowPage = (name) => showPage(name);   // trade.js and charts.js move to a page
+  window.deskShowPage = (name, opts) => showPage(name, opts);   // trade.js and charts.js move to a page
 
   function openNav() {
     app.classList.add("nav-open");
@@ -565,6 +568,20 @@
     `<div class="td-row"><div>${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ""}</div><b>${value}</b></div>`;
   let awaySince = 0;
   let awayItems = [];
+  const onStocks = () => area === "stocks";
+  const dayOf = (x) => (Number(x.today) || 0) + (Number(x.open_pnl) || 0);
+
+  // the Stocks side: its own trades and the stock algo's in place of the index and its models
+  function drawStocksHero(lab, algo) {
+    const a = lab.archive || {}, v = a.active_total_pnl || 0, any = (a.open_count || 0) + (a.closed_today_count || 0);
+    byId("ts-pnl").textContent = any ? rupees(v) : "No trade today";
+    byId("ts-pnl").className = "today-hero-spot " + (any ? cls(v) : "");
+    byId("ts-sub").textContent = any ? `${a.open_count || 0} open, ${a.closed_today_count || 0} closed today, in the simulator` : "Trades you open on stocks and their options show here.";
+    const s6 = ((algo || {}).sims || []).find((s) => s.id === "s6"), mood = window.deskAreas ? window.deskAreas.stockMood() : {};
+    const facts = [["Stock algo today", s6 ? rupees(dayOf(s6)) : "Not started"], ["Could jump", mood.up === undefined ? "—" : String(mood.up)], ["Could drop", mood.down === undefined ? "—" : String(mood.down)],
+      ["In F&O ban", mood.banned === undefined ? "—" : String(mood.banned)]];
+    byId("ts-facts").innerHTML = facts.map(([k, x]) => `<div class="td-fact"><span>${esc(k)}</span><b>${esc(x)}</b></div>`).join("");
+  }
 
   function drawTodayHero(m, lab) {
     byId("td-spot").textContent = m.spot === undefined ? "—" : fmt(m.spot, 2);
@@ -588,11 +605,13 @@
     const open = (lab.positions || []).filter((p) => p.status === "open");
     const insight = Object.fromEntries((models.positions || []).map((p) => [p.trade_id, p]));
     const watching = new Set((guard && guard.watching) || []);
-    byId("td-pos-note").textContent = open.length
+    const stocks = lab.book === "stocks";
+    byId("td-pos-note").textContent = stocks ? (open.length ? `${open.length} open stock trade${open.length > 1 ? "s" : ""}, ${rupees(open.reduce((a, p) => a + (p.total_pnl || 0), 0))} in all.` : "Your open trades on stocks and stock options, with their stop and target.")
+      : open.length
       ? `${open.length} open SimLab position${open.length > 1 ? "s" : ""}. Total P and L ${rupees(open.reduce((a, p) => a + (p.total_pnl || 0), 0))}.`
       : "Open SimLab positions with their SL, target and what the models see for them.";
     if (!open.length) {
-      box.innerHTML = `<div class="td-empty">No open position. Pick one on Strategies and execute it in Simulation.</div>`;
+      box.innerHTML = `<div class="td-empty">${stocks ? "No open stock trade. Tap a stock on Option trades or Breakouts to see its option chain." : "No open position. Pick one on Strategies and execute it in Simulation."}</div>`;
       return;
     }
     box.innerHTML = open.map((p) => {
@@ -600,7 +619,7 @@
       const o = i.overnight || {};
       const e = i.expiry_odds || {};
       const legs = (p.legs || []).filter((l) => l.status === "open")
-        .map((l) => `${l.action} ${fmt(l.strike, 0)} ${l.option_type} ×${l.units}`).join(" · ");
+        .map((l) => (stocks ? `${l.action} ${fmt(l.qty, 0)} ${l.name} at ₹${fmt(l.entry)}, now ₹${fmt(l.mark)}` : `${l.action} ${fmt(l.strike, 0)} ${l.option_type} ×${l.units}`)).join(" · ");
       const badges = [
         watching.has(p.trade_id) ? `<span class="chip">exit guard watching</span>` : "",
         p.trailing_sl ? `<span class="chip">trailing SL</span>` : "",
@@ -623,17 +642,24 @@
   }
 
   function drawTodayEvents(m) {
-    const more = window.deskAreas ? window.deskAreas.dates() : [];
-    const ev = (m.events_ahead || []).concat(more).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).slice(0, 8);
+    const more = window.deskAreas ? window.deskAreas.dates(onStocks()) : [];
+    const ev = (onStocks() ? [] : m.events_ahead || []).concat(more).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).slice(0, 8);
     byId("td-events").innerHTML = ev.length
       ? ev.map((e) => tdRow(e.title, esc(dayLabel(e.day)) + (e.at ? " " + esc(e.at) : ""), e.category)).join("")
-      : `<div class="td-empty">Nothing scheduled in the next three weeks.</div>`;
+      : `<div class="td-empty">${onStocks() ? "No results or bans in the coming week." : "Nothing scheduled in the next three weeks."}</div>`;
   }
 
-  function drawTodayDesk(models, broker, auto) {
+  function drawTodayDesk(models, broker, auto, lab, algo) {
     const rows = [];
     if (broker) rows.push(tdRow("Data broker", esc(broker.connected ? (broker.stream_active ? "live stream" : "connected") : "not connected"),
       broker.label + (broker.token_status && broker.token_status !== "active" ? ` · token ${broker.token_status}` : "")));
+    if (onStocks()) {
+      const s = (algo && algo.status) || {}, sims = (algo && algo.sims) || [];
+      rows.push(tdRow("Stops and targets", lab.auto_exit_on_levels === false ? "off" : "watched", "the desk checks your stock trades itself"));
+      rows.push(tdRow("Stock algo", esc(algo && algo.ready ? s.state || "waiting" : "not started"), algo && algo.ready ? `${sims.reduce((a, x) => a + (x.open || 0), 0)} open in its books` : "it starts at 8:50 AM on a trading day"));
+      byId("td-desk").innerHTML = rows.join("");
+      return;
+    }
     const g = models.exit_guard || {};
     rows.push(tdRow("Exit guard", esc(g.running ? "running" : "not running"), g.running ? g.status : "the desk checks SL and target itself"));
     if (auto) rows.push(tdRow("Paper trader", `${auto.open_trades} open`, `closed P and L ${rupees(auto.realized_total)}`));
@@ -643,7 +669,8 @@
   }
 
   function drawTodayAway() {
-    const items = awayItems.slice(-8).reverse();
+    // each side's own news; what went wrong with the desk itself shows on both
+    const items = awayItems.filter((e) => e.kind === "error" || (e.book === "stocks") === onStocks()).slice(-8).reverse();
     byId("td-away").innerHTML = items.length
       ? items.map((e) => `<div class="td-away-item"><time>${esc(String(e.wall || "").slice(5, 16).replace("T", " "))}</time>${esc(e.text)}</div>`).join("")
       : `<div class="td-empty">Nothing new.</div>`;
@@ -653,29 +680,32 @@
   async function loadToday() {
     if (todayBusy) return;
     todayBusy = true;
+    const stocks = onStocks();
     try {
-      const [models, lab, auto, broker] = await Promise.all([
-        api("/data/models"), api("/data/simlab").catch(() => ({ positions: [] })),
+      const [models, algo, lab, auto, broker] = await Promise.all([
+        stocks ? {} : api("/data/models"), stocks ? api("/data/recorder/stock_algo").catch(() => null) : null, api(stocks ? "/data/simlab?book=stocks" : "/data/simlab").catch(() => ({ positions: [] })),
         api("/data/autorun?since=" + awaySince).catch(() => null), api("/data/broker").catch(() => null),
         window.deskAreas ? window.deskAreas.loadToday().catch(() => null) : null]);
-      placeKept(() => drawToday(models, lab, auto, broker));
+      if (stocks === onStocks()) placeKept(() => drawToday(models, lab, auto, broker, algo));
     } catch (err) {
       byId("td-positions").innerHTML = `<div class="note error">${esc(err.message)}</div>`;
     } finally {
       todayBusy = false;
+      if (stocks !== onStocks() && page === "today") loadToday();   // the side changed while it was reading
     }
   }
-  function drawToday(models, lab, auto, broker) {
+  function drawToday(models, lab, auto, broker, algo) {
     const m = models.market || {};
-    drawTodayHero(m, lab);
+    if (onStocks()) drawStocksHero(lab, algo);
+    else drawTodayHero(m, lab);
     drawTodayPositions(lab, models, models.exit_guard);
-    if (window.deskAreas) window.deskAreas.drawOpen(m);
+    if (window.deskAreas && !onStocks()) window.deskAreas.drawOpen(m);
     drawTodayEvents(m);
     if (auto && auto.events) {
       awayItems = awayItems.concat(auto.events).slice(-50);
       awaySince = auto.seq || awaySince;
     }
-    drawTodayDesk(models, broker, auto);
+    drawTodayDesk(models, broker, auto, lab, algo);
     drawTodayAway();
   }
   onShow.today = loadToday;
