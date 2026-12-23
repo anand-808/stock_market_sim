@@ -21,8 +21,10 @@ ENGINES_HOST=$S2 bash deploy/deploy_oracle.sh $S1          # server 2 first, the
 ```
 
 Before it, note the open trades on F&O Simulation (baskets and "Stocks and other options") for each index that has some. Go on only
-after `SERVER 2 DONE`, `SERVER DONE` and `DEPLOY OK`, and save the two "to roll back later" lines. Restart Bharat's desk
-(`sudo systemctl restart <its service>`): it runs the same program.
+after `SERVER 2 DONE`, `SERVER DONE` and `DEPLOY OK`, and save the two "to roll back later" lines.
+
+Bharat's desk runs the same program. Restart it (`sudo systemctl restart <its service>`) **only after** the check below shows every
+stock trade on Anand's desk: a desk that is served by the same engines would otherwise take over the ones not moved yet.
 
 ## Check
 
