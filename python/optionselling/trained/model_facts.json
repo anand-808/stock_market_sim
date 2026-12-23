@@ -6493,6 +6493,39 @@
     "scores": [],
     "used": true,
     "benchmarks": {}
+   },
+   "SENSEX": {
+    "trained": true,
+    "file": "optionselling/trained/sensex/algo_models/intraday.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 326972,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "FINNIFTY": {
+    "trained": true,
+    "file": "optionselling/trained/finnifty/algo_models/intraday.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 334682,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "MIDCPNIFTY": {
+    "trained": true,
+    "file": "optionselling/trained/midcpnifty/algo_models/intraday.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 194804,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
    }
   },
   "btst": {
@@ -6658,6 +6691,39 @@
     "scores": [],
     "used": true,
     "benchmarks": {}
+   },
+   "SENSEX": {
+    "trained": true,
+    "file": "optionselling/trained/sensex/algo_models/btst.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 92736,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "FINNIFTY": {
+    "trained": true,
+    "file": "optionselling/trained/finnifty/algo_models/btst.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 93180,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "MIDCPNIFTY": {
+    "trained": true,
+    "file": "optionselling/trained/midcpnifty/algo_models/btst.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 57024,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
    }
   },
   "btst_v2": {
@@ -6812,6 +6878,50 @@
       }
      }
     }
+   },
+   "BANKNIFTY": {
+    "trained": true,
+    "file": "optionselling/trained/banknifty/algo_models/btst_v2.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 316704,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "SENSEX": {
+    "trained": true,
+    "file": "optionselling/trained/sensex/algo_models/btst_v2.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 279966,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "FINNIFTY": {
+    "trained": true,
+    "file": "optionselling/trained/finnifty/algo_models/btst_v2.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 281280,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "MIDCPNIFTY": {
+    "trained": true,
+    "file": "optionselling/trained/midcpnifty/algo_models/btst_v2.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 172818,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
    }
   },
   "multiday": {
@@ -6906,6 +7016,39 @@
     "from": null,
     "to": "2026-12-12",
     "rows": 376257,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "SENSEX": {
+    "trained": true,
+    "file": "optionselling/trained/sensex/algo_models/multiday.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 163531,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "FINNIFTY": {
+    "trained": true,
+    "file": "optionselling/trained/finnifty/algo_models/multiday.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 244356,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "MIDCPNIFTY": {
+    "trained": true,
+    "file": "optionselling/trained/midcpnifty/algo_models/multiday.json",
+    "at": "2026-12-12",
+    "from": null,
+    "to": "2026-12-12",
+    "rows": 163204,
     "scores": [],
     "used": true,
     "benchmarks": {}
@@ -7089,6 +7232,17 @@
     "from": "2015-01-01",
     "to": "2026-12-10",
     "rows": 504035,
+    "scores": [],
+    "used": true,
+    "benchmarks": {}
+   },
+   "SENSEX": {
+    "trained": true,
+    "file": "optionselling/trained/sensex/option_estimator.json",
+    "at": null,
+    "from": "2023-05-15",
+    "to": "2026-12-18",
+    "rows": 174815,
     "scores": [],
     "used": true,
     "benchmarks": {}

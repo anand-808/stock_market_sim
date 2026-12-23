@@ -6,11 +6,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import build_new_indices as bni  # noqa: E402
-from optionselling import reviewer, underlyings  # noqa: E402
+from optionselling import live_models, reviewer, underlyings  # noqa: E402
 
 PROBE = """
 from datetime import date, timedelta
@@ -52,3 +55,22 @@ def test_ranker_picks_become_a_reviewer_result():
     rv = reviewer.review(res, bootstrap_runs=200)
     assert rv["verdict"] in ("pass", "warn", "incomplete", "fail")
     json.dumps(rv, default=float)
+
+
+@pytest.mark.parametrize("key", ["banknifty", "sensex", "finnifty", "midcpnifty"])
+def test_every_traded_index_has_the_models_profiles_1_to_5_use(key):
+    """Intraday, BTST, BTST v2 and multi-day load, score rows and were fitted on the index's own history."""
+    u = underlyings.ALL[key]
+    folder = u.trained_dir / "algo_models"
+    names = ["intraday", "btst", "btst_v2", "multiday"]
+    other = live_models.load("btst_v2", folder).meta.get("average_with")
+    for name in names + ([other] if other else []):
+        m = live_models.load(name, folder)
+        assert m is not None, (key, name)
+        X = np.random.default_rng(1).normal(size=(50, len(m.features))).astype(np.float32)
+        p = m.predict(X)
+        assert np.isfinite(p).all() and p.std() > 0, (key, name)
+        nifty = live_models.load(name, underlyings.NIFTY.trained_dir / "algo_models")
+        if nifty is not None and nifty.features == m.features:
+            assert not np.allclose(nifty.predict(X), p), (key, name)      # not a copy of Nifty's
+    assert (u.trained_dir / "option_estimator.json").exists()             # strikes and prices for the paper trades

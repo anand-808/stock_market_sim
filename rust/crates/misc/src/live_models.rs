@@ -39,9 +39,9 @@ macro_rules! embedded_models {
 }
 
 embedded_models!(embedded_nifty, "", "intraday", "btst", "btst_v2", "multiday", "multiday_v2", "chart");
-// Bank Nifty: no BTST v2 or second multi-day model (both were built and tested on Nifty only).
+// Bank Nifty: no second multi-day model (built and tested on Nifty only). Its BTST v2 is trained on its own history.
 // Both have the chart model (opening::chart_live; not a LiveModel, read with `raw_parts`).
-embedded_models!(embedded_banknifty, "banknifty/", "intraday", "btst", "multiday", "chart");
+embedded_models!(embedded_banknifty, "banknifty/", "intraday", "btst", "btst_v2", "btst_v2_tree", "multiday", "chart");
 
 /// The built-in copy for the process's underlying.
 fn embedded(name: &str) -> Option<(&'static str, &'static [u8])> {

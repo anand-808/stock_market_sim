@@ -68,10 +68,10 @@ fn bank_nifty_trained_files() {
         assert_eq!(m, want, "{name}");
     }
     assert!(dcore::trained::read_file("events_history.csv").is_some(), "shared events file");
-    // nothing passed the playbook gate for Bank Nifty, and there is no BTST v2 model
+    // nothing passed the playbook gate for Bank Nifty; its BTST v2 model is its own
     assert!(dcore::trained::read_file("algo_playbook.json").is_none());
-    assert!(live_models::cached("btst_v2").is_none());
-    assert_eq!(DATA["btst_v2_present"], json!(false));
+    assert!(live_models::cached("btst_v2").is_some());
+    assert_eq!(DATA["btst_v2_present"], json!(true));
     // the live models are Bank Nifty's own files, not Nifty's
     let bank_intraday = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/banknifty/algo_models/intraday.json")).unwrap();
     let nifty_intraday = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/algo_models/intraday.json")).unwrap();

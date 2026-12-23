@@ -204,20 +204,20 @@
    "group": "Trades",
    "question": "Is this intraday signal worth taking, and how?",
    "plain": "Six chart rules raise signals through the day. The model gives each one an expected result and picks the instrument, target and trail that suit it best.",
-   "architecture": "LightGBM: a few hundred small decision trees added up (158 for Nifty, 210 for Bank Nifty)",
+   "architecture": "LightGBM: a few hundred small decision trees added up (139 to 210, by index)",
    "inputs": "96 numbers: recent moves, distances to averages and levels, volatility, time of day and the trade's own terms",
    "built": [
-    {"part": "Type", "text": "LightGBM regression, 31 leaves a tree: 158 trees for Nifty, 210 for Bank Nifty."},
+    {"part": "Type", "text": "LightGBM regression, 31 leaves a tree: 158 trees for Nifty, 210 for Bank Nifty, 147 for Sensex, 206 for Fin Nifty, 139 for Midcap Select."},
     {"part": "Inputs", "text": "96 numbers: 66 on the market (1 to 60 minute returns, distance to VWAP, EMAs, pivots and opening range, RSI, ADX, MACD, ATR, VIX, time of day), then the side, the rule that fired, and the trade's style, instrument, target, trail, stop and risk."},
     {"part": "Target and loss", "text": "The simulated result after costs, in R (1R is the loss at the stop), clipped to -3 and +6. Loss: Huber with delta 1.5."},
-    {"part": "Data", "text": "From 2018 to 11 Dec 2026: every signal of 6 intraday and 4 daily rules, replayed minute by minute in every instrument and exit. 373,700 rows for Nifty, 381,044 for Bank Nifty. Estimated option prices where none were recorded."},
+    {"part": "Data", "text": "From 2018 to 11 Dec 2026: every signal of 6 intraday and 4 daily rules, replayed minute by minute in every instrument and exit. 373,700 rows for Nifty, 381,044 for Bank Nifty, 326,972 for Sensex, 334,682 for Fin Nifty, 194,804 for Midcap Select. Estimated option prices where none were recorded."},
     {"part": "Unseen test", "text": "Walk-forward: each period by a model fitted only on earlier days. Bars chosen on Jan 2025 to 7 Aug 2026, last test 10 Aug to 11 Dec 2026: AUC 0.603 on Nifty. A dense network and the average of both were tried and lost."},
     {"part": "Settings", "text": "Learning rate 0.03, at least 400 rows a leaf, 70% of features, 80% of rows, L2 10. Trees chosen by early stopping (100 rounds) on the last 365 days, then refitted on everything."},
     {"part": "Score to trade", "text": "When a rule fires, every instrument, target (2, 3 or 4R) and trail is scored and the best one kept. It trades if the expected R clears the profile's bar: 0 in Profiles 1 and 5, 0.3 in Profile 2, 0.1 in Profile 4. Then the risk book sizes it."},
-    {"part": "Live", "text": "Trees as flat arrays in intraday.npz (79 KB, Bank Nifty 105 KB), walked in Rust. Exported trees match LightGBM to 1e-6. Speed is not recorded."}
+    {"part": "Live", "text": "Trees as flat arrays in intraday.npz (79 KB, 71 to 105 KB for the others), walked in Rust. Exported trees match LightGBM to 1e-6. Speed is not recorded."}
    ],
    "used_in": ["Profile 1", "Profiles 2 and 4, beside the others", "Profile 5, on its own", "Profile 6, with the chart model's filter"],
-   "indices": ["NIFTY", "BANKNIFTY"],
+   "indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"],
    "training": {
     "file": "algo_models/intraday.json", "at": "trained_until", "to": "trained_until", "rows": "rows", "row_word": "ways to trade past signals",
     "how": "Scored on 10 Aug to 11 Dec 2026, fitted only on the days before",
@@ -225,7 +225,7 @@
      {"label": "Telling winners from losers (50% is a coin toss)", "value": 60.3, "unit": "%", "digits": 1, "n": 14328, "period": "10 Aug to 11 Dec 2026, unseen", "source": "reports/algo_test_2026/data.json"},
      {"label": "Its best tenth that won, against 33% overall", "value": 47.8, "unit": "%", "digits": 1, "n": 1433, "period": "10 Aug to 11 Dec 2026, unseen", "source": "reports/algo_test_2026/data.json"}]}
    },
-   "review": {"verdict": "not reviewed", "why": "Not put through the strategy reviewer for Nifty yet."},
+   "review": {"verdict": "not reviewed", "why": "Not put through the strategy reviewer for Nifty yet. Sensex, Fin Nifty and Midcap Select: Profiles 1 to 4 failed the strategy reviewer on 22 Dec 2026. They run there on paper by choice."},
    "benchmarks": [
     {"id": "per_trade", "label": "Average result of its trades", "help": "In R: 1R is what the trade risked at its stop. The same trade in several books counts once.", "targets": ["trade_r"], "metric": "mean_r", "unit": "R", "window": 60, "count": "results", "least": 25, "main": true, "reference": {"kind": "trades", "to": "2025-12-31", "NIFTY": {"report": "reports/profile1/data.json", "piece": "intraday"}}},
     {"id": "ranking", "label": "Telling winners from losers", "help": "How often a signal that won had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["signal_r", "choice_r"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}
@@ -245,14 +245,14 @@
     {"part": "Type", "text": "PyTorch dense net: 97 → 128 → 64 → 1, ReLU, dropout 0.2 in training. 20,865 weights a copy, 5 copies (seeds) averaged. One set for each index."},
     {"part": "Inputs", "text": "97 numbers at 15:20: the intraday model's 96 and the day's move so far. Standardised, clipped at ±8, missing set to 0."},
     {"part": "Target and loss", "text": "The simulated result after costs, in R, clipped to -3 and +6. Loss: Huber with delta 1.5."},
-    {"part": "Data", "text": "Every session from 2018 to 11 Dec 2026, both directions × 4 instruments × 3 targets × trail or not = 48 ways a day: 105,552 rows an index. Estimated option prices where none were recorded."},
+    {"part": "Data", "text": "Every session from 2018 to 11 Dec 2026, both directions × 4 instruments × 3 targets × trail or not = 48 ways a day: 105,552 rows for Nifty and Bank Nifty, 92,736 for Sensex, 93,180 for Fin Nifty, 57,024 for Midcap Select. Estimated option prices where none were recorded."},
     {"part": "Unseen test", "text": "Walk-forward by year, 2020 to 2026, each year by a model fitted on the years before. 2026 on Nifty: AUC 0.538."},
     {"part": "Settings", "text": "AdamW, learning rate 1e-3, weight decay 1e-4, batch 4,096, up to 40 epochs, patience 4 on the last 365 days, then refitted on everything for that many epochs. The number of epochs is not recorded."},
     {"part": "Score to trade", "text": "The 48 ways are scored and the best is taken if its expected R is above 0. Stop: half a daily ATR on the index. Target 2, 3 or 4R. Out by 15:15 the next session. Profile 3 may only buy."},
     {"part": "Live", "text": "Weights in btst.npz (467 KB, float64), multiplied out in Rust. No PyTorch on the desk. Speed is not recorded."}
    ],
    "used_in": ["Profiles 2, 3 and 4", "Profile 5, on its own", "Profile 6, with the chart model's filter"],
-   "indices": ["NIFTY", "BANKNIFTY"],
+   "indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"],
    "training": {
     "file": "algo_models/btst.json", "at": "trained_until", "to": "trained_until", "rows": "rows", "row_word": "ways to trade past evenings",
     "how": "Scored on 2026, fitted only on the years before",
@@ -260,7 +260,7 @@
      {"label": "Telling winners from losers (50% is a coin toss)", "value": 53.8, "unit": "%", "digits": 1, "n": 4032, "period": "2026, unseen", "source": "reports/algo_test_2026/data.json"},
      {"label": "Its best tenth that won, against 41% overall", "value": 47.3, "unit": "%", "digits": 1, "n": 403, "period": "2026, unseen", "source": "reports/algo_test_2026/data.json"}]}
    },
-   "review": {"verdict": "not reviewed", "why": "Only the second BTST model went through the strategy reviewer."},
+   "review": {"verdict": "not reviewed", "why": "Only the second BTST model went through the strategy reviewer. Sensex, Fin Nifty and Midcap Select: Profiles 1 to 4 failed the strategy reviewer on 22 Dec 2026. They run there on paper by choice."},
    "benchmarks": [
     {"id": "per_trade", "label": "Average result of its trades", "help": "In R: 1R is what the trade risked at its stop. The same trade in several books counts once.", "targets": ["trade_r"], "metric": "mean_r", "unit": "R", "window": 60, "count": "results", "least": 25, "main": true, "reference": {"kind": "trades", "to": "2025-12-31", "NIFTY": {"report": "reports/profile4/data.json", "piece": "btst"}}},
     {"id": "ranking", "label": "Telling winners from losers", "help": "How often a signal that won had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["signal_r", "choice_r"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}
@@ -274,20 +274,20 @@
    "group": "Trades",
    "question": "Which trade is worth holding overnight, out by 9:30?",
    "plain": "The BTST model with more to read: the last hour, support and resistance, the US and Japan markets, scheduled events and winning or losing streaks. It leaves by 9:30 the next morning.",
-   "architecture": "Neural network (dense layers), five copies averaged",
+   "architecture": "Neural network (dense layers), five copies averaged; some indices add or use small decision trees",
    "inputs": "167 numbers",
    "built": [
-    {"part": "Type", "text": "PyTorch dense net: 167 → 128 → 64 → 1, ReLU, dropout 0.2 in training. 29,825 weights a copy, 5 copies averaged. Nifty only."},
+    {"part": "Type", "text": "PyTorch dense net: 167 → 128 → 64 → 1, ReLU, dropout 0.2 in training. 29,825 weights a copy, 5 copies averaged. Nifty uses the network; Bank Nifty: the average of the network and LightGBM; Sensex: LightGBM; Fin Nifty, Midcap Select: the network."},
     {"part": "Inputs", "text": "167 numbers: the first BTST model's 97 and 70 new ones (last-hour candle, support and resistance zones, Fibonacci levels, US and Japan closes, events, winning and losing streaks, and which of the 3 entry times it is)."},
     {"part": "Target and loss", "text": "The simulated result after costs, in R, clipped to -3 and +6. Loss: Huber with delta 1.5."},
-    {"part": "Data", "text": "Every Nifty session from 2018 to 11 Dec 2026 at 3 entry times × 48 ways: 316,704 rows. Estimated option prices where none were recorded."},
-    {"part": "Unseen test", "text": "Walk-forward by year, 2020 to 2026. The network was picked over LightGBM and their average on 2020 to 2025. The strategy reviewer then failed it: 2026 lost Rs 130 a trade."},
+    {"part": "Data", "text": "Every session from 2018 to 11 Dec 2026 at 3 entry times × 48 ways: 316,704 rows for Nifty, 316,704 for Bank Nifty, 279,966 for Sensex, 281,280 for Fin Nifty, 172,818 for Midcap Select. Estimated option prices where none were recorded."},
+    {"part": "Unseen test", "text": "Walk-forward by year, 2020 to 2026. On Nifty the network was picked over LightGBM and their average on 2020 to 2025. The strategy reviewer then failed it: 2026 lost Rs 130 a trade."},
     {"part": "Settings", "text": "AdamW, learning rate 1e-3, weight decay 1e-4, batch 4,096, up to 40 epochs, patience 4 on the last 365 days, then refitted on everything. The number of epochs is not recorded."},
     {"part": "Score to trade", "text": "It looks at 15:00, 15:15 and 15:25 and takes the first time its best of 48 clears the bar of 0R. Stop: half a daily ATR. Out by 9:30 the next session. One trade a day."},
     {"part": "Live", "text": "Weights in btst_v2.npz (665 KB, float64), multiplied out in Rust. Speed is not recorded."}
    ],
    "used_in": ["A second book beside each of Profiles 2, 3, 4 and 6", "Profile 5, on its own"],
-   "indices": ["NIFTY"],
+   "indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"],
    "training": {
     "file": "algo_models/btst_v2.json", "at": "trained_until", "to": "trained_until", "rows": "rows", "row_word": "ways to trade past evenings",
     "how": "Each year fitted only on the years before it",
@@ -295,7 +295,7 @@
      {"label": "Trades that won, 2021 to Aug 2026", "value": 62.3, "unit": "%", "digits": 1, "n": 1203, "period": "1 Jan 2021 to 7 Aug 2026", "source": "reports/btst_v2/data.json"},
      {"label": "Trades that won, last test", "value": 54.2, "unit": "%", "digits": 1, "n": 59, "period": "10 Aug to 11 Dec 2026, unseen", "source": "reports/btst_v2/data.json"}]}
    },
-   "review": {"verdict": "failed", "why": "Failed the strategy reviewer on 16 Dec 2026: 2026 earned less a trade than 2021 to 2025, and its deepest fall could pass your limit. It runs in the simulator only.", "report": "reports/reviews/btst_v2.md"},
+   "review": {"verdict": "failed", "why": "Nifty: failed the strategy reviewer on 16 Dec 2026: 2026 earned less a trade than 2021 to 2025, and its deepest fall could pass your limit. It runs in the simulator only. The other indices' versions were not reviewed; they were added on 24 Dec 2026 by choice.", "report": "reports/reviews/btst_v2.md"},
    "benchmarks": [
     {"id": "per_trade", "label": "Average result of its trades", "help": "In R: 1R is what the trade risked at its stop. The same trade in several books counts once.", "targets": ["trade_r"], "metric": "mean_r", "unit": "R", "window": 60, "count": "results", "least": 25, "main": true, "reference": {"kind": "trades", "to": "2025-12-31", "NIFTY": {"report": "reports/btst_v2/data.json", "piece": "btst"}}},
     {"id": "ranking", "label": "Telling winners from losers", "help": "How often a signal that won had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["signal_r", "choice_r"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}
@@ -309,20 +309,20 @@
    "group": "Trades",
    "question": "Which of the 61 option strategies suits the days to expiry?",
    "plain": "Four times a day it rates all 61 registered strategies for the days until the expiry, and takes the best one that clears its bar.",
-   "architecture": "Neural network (dense layers): ten copies averaged on Nifty, five on Bank Nifty",
+   "architecture": "Neural network (dense layers): ten copies averaged on Nifty, five on the others",
    "inputs": "48 numbers: VIX, trend, gap, days left and what each strategy is exposed to",
    "built": [
-    {"part": "Type", "text": "PyTorch dense net: 48 → 128 → 64 → 4 outputs on Nifty, 1 on Bank Nifty, ReLU, dropout 0.2 in training. 14,593 live weights a copy. Nifty averages 10 copies (second version), Bank Nifty 5 (first version)."},
+    {"part": "Type", "text": "PyTorch dense net: 48 → 128 → 64 → 4 outputs on Nifty, 1 on the others, ReLU, dropout 0.2 in training. 14,593 live weights a copy. Nifty averages 10 copies (second version), the others 5 (first version)."},
     {"part": "Inputs", "text": "48 numbers: VIX, realised volatility at 3 lengths, trend, gap, regime, sessions left and events, daily RSI, EMAs and Donchian, the day so far, and the strategy's own shape (direction, volatility, time decay, width, risk). The strategy's name goes in as one code number."},
     {"part": "Target and loss", "text": "The result after costs, in R, clipped to -3 and +6. Loss: Huber with delta 1.5. Nifty's version learns four results at once, one for each kind of exit, and only the output for the live exits is kept."},
-    {"part": "Data", "text": "61 strategies opened at 9:20, 11:00, 13:00 and the close, held to the expiry, from Mar 2019 to 11 Dec 2026: 366,345 rows for Nifty, 376,257 for Bank Nifty. The close uses real option chains, the day's other times estimated prices."},
+    {"part": "Data", "text": "61 strategies opened at 9:20, 11:00, 13:00 and the close, held to the expiry, from Mar 2019 to 11 Dec 2026: 366,345 rows for Nifty, 376,257 for Bank Nifty, 163,531 for Sensex, 244,356 for Fin Nifty, 163,204 for Midcap Select. The close uses real option chains, the day's other times estimated prices."},
     {"part": "Unseen test", "text": "Walk-forward by year, 2021 to 2026. The second version was picked from 21 recipes on 2021 to 2025, with 2026 left out of the search. First version on 2026: AUC 0.631. The second has no AUC recorded and failed the strategy reviewer."},
     {"part": "Settings", "text": "AdamW, learning rate 1e-3, weight decay 1e-4, batch 4,096, up to 40 epochs, patience 4 on the last 250 days, then refitted on everything. The number of epochs is not recorded."},
-    {"part": "Score to trade", "text": "All 61 are scored and the best one trades above the bar. Profiles 2 and 4: 0.31R on Nifty, 0.25R on Bank Nifty. Profiles 3 and 5: 0. Stop 1R, target 2R, stop moved to cost after a close at +1.5R. On Nifty, strategies whose one lot fits the 2% risk go first."},
-    {"part": "Live", "text": "multiday_v2.npz (665 KB) on Nifty, multiday.npz (332 KB) on Bank Nifty, float64, multiplied out in Rust. Speed is not recorded."}
+    {"part": "Score to trade", "text": "All 61 are scored and the best one trades above the bar. Profiles 2 and 4: 0.31R on Nifty, 0.25R on the others. Profiles 3 and 5: 0. Stop 1R, target 2R, stop moved to cost after a close at +1.5R. On Nifty, strategies whose one lot fits the 2% risk go first."},
+    {"part": "Live", "text": "multiday_v2.npz (665 KB) on Nifty, multiday.npz (332 KB) on the others, float64, multiplied out in Rust. Speed is not recorded."}
    ],
    "used_in": ["Profiles 2, 3 and 4", "Profile 5, on its own", "Profile 6, with the chart model's filter"],
-   "indices": ["NIFTY", "BANKNIFTY"],
+   "indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"],
    "training": {
     "file": {"NIFTY": "algo_models/multiday_v2.json", "*": "algo_models/multiday.json"}, "at": "trained_until", "to": "trained_until", "rows": "rows", "row_word": "past strategy trades",
     "how": "Each year fitted only on the years before it. Nifty runs the second version since 15 Dec 2026; the scores below are the first version's, because the second was not scored this way.",
@@ -330,7 +330,7 @@
      {"label": "Telling winners from losers (50% is a coin toss)", "value": 63.1, "unit": "%", "digits": 1, "n": 15483, "period": "2026, unseen, first version", "source": "reports/algo_test_2026/data.json"},
      {"label": "Its best tenth that won, against 32% overall", "value": 54.0, "unit": "%", "digits": 1, "n": 1548, "period": "2026, unseen, first version", "source": "reports/algo_test_2026/data.json"}]}
    },
-   "review": {"verdict": "failed", "why": "Failed the strategy reviewer on 16 Dec 2026, and 13 of its 16 checks had nothing to go on yet. It runs in the simulator only.", "report": "reports/reviews/multiday_v2.md"},
+   "review": {"verdict": "failed", "why": "Nifty: failed the strategy reviewer on 16 Dec 2026, and 13 of its 16 checks had nothing to go on yet. It runs in the simulator only. Sensex, Fin Nifty and Midcap Select: Profiles 1 to 4 failed the strategy reviewer on 22 Dec 2026. They run there on paper by choice.", "report": "reports/reviews/multiday_v2.md"},
    "benchmarks": [
     {"id": "per_trade", "label": "Average result of its trades", "help": "In R: 1R is what the trade risked at its stop. The same trade in several books counts once.", "targets": ["trade_r"], "metric": "mean_r", "unit": "R", "window": 40, "count": "results", "least": 20, "main": true, "reference": {"kind": "trades", "to": "2025-12-31", "NIFTY": {"report": "reports/profile4/data.json", "piece": "multiday", "note": "the first version's trades"}}},
     {"id": "ranking", "label": "Telling winners from losers", "help": "How often a signal that won had been given a higher score than one that lost. 50% is a coin toss.", "targets": ["signal_r", "choice_r"], "metric": "ranking", "unit": "%", "window": 60, "least": 20, "main": false}

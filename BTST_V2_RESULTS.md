@@ -37,3 +37,8 @@ Server check: model loads with numpy only, predictions identical to the laptop's
 ## Notes
 * global_daily.csv (US and Nikkei closes) ends 9 Dec 2026; after about 5 days without new rows the model reads "no
   global data" (as on a few days in training). Refresh it with tools/fetch_market_history.py to keep those inputs live.
+
+## Bank Nifty, Sensex, Fin Nifty and Midcap Select (24 Dec 2026)
+Each index has a BTST v2 of its own, trained by the same lab on its own history (`OPTIONSELLING_UNDERLYING=<index>`,
+files in data/lab/<index>/btst_v2). They were not put through the strategy reviewer and run on paper by choice.
+Bank Nifty's is the average of the network and LightGBM (`btst_v2` and `btst_v2_tree`).

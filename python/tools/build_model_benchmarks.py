@@ -226,7 +226,7 @@ def facts(entry: dict, u, name: str | None = None) -> dict | None:
     day = lambda x: str(x)[:10] if x else None        # noqa: E731
     out = {
         "trained": path is not None,
-        "file": str(path.relative_to(ROOT)) if path else None,
+        "file": path.relative_to(ROOT).as_posix() if path else None,
         "at": day(dig(raw, t["at"])) if t.get("at") else None,
         "from": day(dig(raw, t["from"])) if t.get("from") else t.get("from_fixed"),
         "to": day(dig(raw, t["to"])) if t.get("to") else t.get("to_fixed"),

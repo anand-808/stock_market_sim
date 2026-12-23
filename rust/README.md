@@ -157,8 +157,8 @@ multi-day stop floor of 50 points, and its own default database (`data/telemetry
 `python/optionselling/trained/banknifty/` (built into the binary; a copy on disk wins as for Nifty): volatility
 (GJR-GARCH), regime, fall, gap and the option estimator, plus the live intraday, BTST and multi-day models the
 algo profiles use. Premium, move and ranker files are there too but their own files mark them as not used (no
-edge after costs). There is no Bank Nifty starter-rule playbook (nothing passed the gate), no BTST v2 model and no
-retrained opening model, so those parts stay off. Expiries come from the recorded bhavcopy calendar, then the
+edge after costs). There is no Bank Nifty starter-rule playbook (nothing passed the gate) and no
+retrained opening model, so those parts stay off. Its BTST v2 model was not put through the strategy reviewer and runs on paper by choice. Expiries come from the recorded bhavcopy calendar, then the
 last-Tuesday monthly rule. The live feed (INDstocks) asks for BANKNIFTY options and index 40000003, and the
 charts use Bank Nifty's own index candles.
 

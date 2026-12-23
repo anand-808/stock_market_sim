@@ -12,7 +12,8 @@ readings; the book takes the best choice each day (one BTST a day).
   python tools/run_btst_v2_lab.py report     # -> data/lab/btst_v2/report.json, with the first BTST model beside it
   python tools/run_btst_v2_lab.py final      # the live model: fitted on everything, exported for numpy
 
-Nothing here has been run yet: BTST v2 is built, not tested.
+Another index: set OPTIONSELLING_UNDERLYING (banknifty, ...); its files go to data/lab/<index>/btst_v2 and the model to
+its own algo_models folder. Results: BTST_V2_RESULTS.md.
 """
 
 from __future__ import annotations
@@ -26,6 +27,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from optionselling.underlyings import ACTIVE as _UNDERLYING  # noqa: E402
+
+LAB_DIR = _UNDERLYING.lab_dir   # data/lab for Nifty, data/lab/banknifty for Bank Nifty
+MODEL_DIR = _UNDERLYING.model_dir
+
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
@@ -37,8 +43,8 @@ from optionselling.trained import global_daily, history_events  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools"))
 import run_btst_lab as v1  # noqa: E402  (the book, summaries and cards are the same as the first BTST model's)
 
-OUT = ROOT / "data" / "lab" / "btst_v2"
-V1 = ROOT / "data" / "lab" / "btst"
+OUT = LAB_DIR / "btst_v2"
+V1 = LAB_DIR / "btst"
 FIRST, END = date(2018, 1, 1), date(2026, 12, 11)
 WINDOW = v1.WINDOW
 YEARS = range(2020, 2027)
@@ -186,7 +192,7 @@ def main(stage: str) -> None:
     elif stage == "fit":
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
-        inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
+        inputs = pd.read_parquet(MODEL_DIR / "inputs_full.parquet")
         X = design(out, cands, inputs, mkt)
         ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
         y = out["r"].to_numpy(dtype=float)
@@ -268,7 +274,7 @@ def main(stage: str) -> None:
         from optionselling import live_models as lm
         cands = pd.read_parquet(OUT / "cands.parquet")
         out = pd.read_parquet(OUT / "outcomes.parquet")
-        inputs = pd.read_parquet(ROOT / "data" / "model" / "inputs_full.parquet")
+        inputs = pd.read_parquet(MODEL_DIR / "inputs_full.parquet")
         X = design(out, cands, inputs, mkt)
         ts = pd.Series(mkt.ts[cands.loc[out["cand"].to_numpy(), "i"].to_numpy()])
         y = out["r"].to_numpy(dtype=float)
