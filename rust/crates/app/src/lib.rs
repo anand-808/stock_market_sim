@@ -10,6 +10,7 @@ pub mod groww_orders;
 pub mod simlab;
 pub mod journal;
 pub mod background;
+pub mod breakout_plan;
 pub mod pages;
 pub mod session;
 pub mod merge;
