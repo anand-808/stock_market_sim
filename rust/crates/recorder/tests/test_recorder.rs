@@ -478,7 +478,7 @@ fn a_refused_token_or_limit_costs_rounds_not_the_day() {
     let e = run("quotes", &s, &t.0, Options::default()).unwrap_err();
     assert!(e.contains("rounds missed: the broker said too many requests"), "{e}");
     // one refusal ends the round, with no second try within it (the last call is for the stocks' own day)
-    assert_eq!(s.count("/quotes/full"), s.count("/quotes/ltp") + 1);
+    assert_eq!((s.count("/quotes/full"), s.count("/quotes/ltp")), (3 + 1, 0));
     let v = views::status(&db::folder(&t.0.join("desk.db").to_string_lossy())).unwrap();
     assert_eq!((v["jobs"][0]["status"].as_str(), v["jobs"][0]["last_good"].is_null()), (Some("failed"), true));
 }

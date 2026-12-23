@@ -18,6 +18,7 @@
 //! | `stocks`      | 16:25, again 18:40            | the stock models' forecasts and both pickers, scored later    |
 //! | `stock_algo`  | 08:50 to 15:31                | the stock algo's paper books ([`stock_algo`])                 |
 //! | `benchmarks`  | Saturday 07:30                | how good every model is now, and whether it has drifted       |
+//! | `plan`        | by hand; else inside others   | the breakout plan for the next morning, if it has none ([`plan`]) |
 //! | `check`       | by hand                       | which sources answer from this machine                        |
 //!
 //! **Nothing here changes a trade of the desk's.** The stock algo keeps paper books of its own; the jobs write only their own files in `<database folder>/recorder/` and open
@@ -34,6 +35,7 @@ pub mod jobs;
 pub mod master;
 pub mod models;
 pub mod net;
+pub mod plan;
 pub mod predlog;
 pub mod quotes;
 pub mod stock_algo;

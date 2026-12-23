@@ -17,9 +17,9 @@ use crate::flow::{self, Chain};
 use crate::harvest::{self, Desk};
 use crate::net::{Fetch, Http};
 use crate::quotes::{self, Refused, PACE};
-use crate::{calendar, cues, db, master, models, predlog, stock_algo, stocks, text, Res};
+use crate::{calendar, cues, db, master, models, plan, predlog, stock_algo, stocks, text, Res};
 
-pub const JOBS: [&str; 10] = ["quotes", "flow", "cues", "calendar", "predictions", "stocks", "stock_algo", "benchmarks", "check", "log"];
+pub const JOBS: [&str; 11] = ["quotes", "flow", "cues", "calendar", "predictions", "stocks", "stock_algo", "plan", "benchmarks", "check", "log"];
 
 /// The recorders stop adding to the disk below this: the desk needs the room more.
 pub const MIN_FREE_MB: u64 = 700;
@@ -103,6 +103,7 @@ pub fn run(job: &str, c: &Ctx) -> Res<String> {
         "predictions" => predictions_job(c, &d),
         "stocks" => stocks_job(c, &row, &d),
         "stock_algo" => stock_algo_job(c, &row, &d),
+        "plan" => plan_job(c),
         "benchmarks" => benchmarks_job(c),
         "log" => log_job(c),
         _ => Err(format!("no job called {job:?}; there are {}", JOBS.join(", "))),
@@ -188,13 +189,33 @@ fn hm(h: u32, m: u32) -> NaiveTime {
 /// Seconds after the five-minute mark each round starts, clear of the desk's own chain capture at the mark.
 pub const OFFSET: i64 = 40;
 
+/// The next morning's breakout plan from what is saved here, when no evening has written it. A fault in it is said and
+/// leaves the job that asked for it alone.
+fn plan_if_missing(c: &Ctx) -> Option<String> {
+    match plan::ensure(&c.dir(), &c.holidays(), &c.now(), c.cfg) {
+        Ok(said) => said,
+        Err(e) => {
+            log::warn!("{e}");
+            Some(e)
+        }
+    }
+}
+
+fn plan_job(c: &Ctx) -> Res<End> {
+    Ok(match plan::ensure(&c.dir(), &c.holidays(), &c.now(), c.cfg)? {
+        Some(said) => End::Ok(said),
+        None => End::Idle("the next morning has its breakout plan already, or no forecast is logged for it".into()),
+    })
+}
+
 fn quotes_job(c: &Ctx, d: &mut Connection, row: &db::Run) -> Res<End> {
     let today = c.now().date_naive();
     if !c.o.now && !is_operating_day(today, &c.holidays()) {
         return Ok(End::Idle("no session today".into()));
     }
     c.room()?;
-    let dir = c.dir();
+    plan_if_missing(c);
+    let (dir, h) = (c.dir(), c.holidays());
     quotes::pack(&dir, Some(today))?;
     let (open, close) = session_bounds(today, c.cfg);
     if !c.o.now {
@@ -220,7 +241,13 @@ fn quotes_job(c: &Ctx, d: &mut Connection, row: &db::Run) -> Res<End> {
             }
             c.room()?;
             let mut out = quotes::open_day(&dir, today)?;
-            match quotes::round(c.f, &token, m.as_ref().expect("just loaded"), &c.now(), c.o.strikes, &mut out, c.sleep) {
+            let (now, mut own) = (c.now(), std::collections::HashMap::new());
+            let got = quotes::round(c.f, &token, m.as_ref().expect("just loaded"), &now, c.o.strikes, &mut out, &mut own, c.sleep);
+            // also when the options after them were refused: the stocks' own prices were read
+            if let Err(e) = plan::follow(&dir, today, &now.format("%H:%M").to_string(), &own, &h) {
+                log::warn!("breakout plan: {e}");
+            }
+            match got {
                 Ok(r) => Ok(r),
                 Err(e) => {
                     if let Refused::Busy(s) = &e {
@@ -480,6 +507,7 @@ fn universe(c: &Ctx, d: &Connection) -> (Option<master::Master>, BTreeSet<String
 fn calendar_job(c: &Ctx, d: &mut Connection) -> Res<End> {
     let (now, h) = (c.now(), c.holidays());
     let (mut said, mut bad) = (vec![], vec![]);
+    said.extend(plan_if_missing(c));
     match calendar::fetch_ban(c.f, d, &now) {
         Ok((day, n)) => said.push(format!("{n} stocks banned on {day}")),
         Err(e) => bad.push(format!("ban list: {e}")),
@@ -537,7 +565,8 @@ fn stocks_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
     let day = if closed { today } else { previous_operating_day(today, &h) };
     let mut l = predlog::open(&c.dir())?;
     if stocks::logged(&l, day) && !c.o.now {
-        return Ok(End::Idle(format!("{day} is logged already")));
+        let plan = plan_if_missing(c).map(|t| format!("; {t}")).unwrap_or_default();
+        return Ok(End::Idle(format!("{day} is logged already{plan}")));
     }
     if !closed && is_operating_day(today, &h) && now >= session_bounds(today, c.cfg).0 {
         // the next session has begun: a forecast for it now would not be one
@@ -561,13 +590,32 @@ fn stocks_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
     let models = opening::stock_forecaster::Models::built_in()?;
     let made = stocks::evening(&bars, &nifty, &vix, day, &models).and_then(|e| Ok((stocks::log(&tx, &e, &models, &at)?, e)));
     tx.commit().map_err(text)?;
+    let planned = breakout_plan(c, &bars, &nifty, day, made.as_ref().ok().map(|m| &m.1), &models);
     let mut said = vec![format!("{scored} earlier predictions scored{}", if lost > 0 { format!(", {lost} without an outcome") } else { String::new() })];
     let mut missing: Vec<String> = bad.into_iter().take(3).collect();
     match made {
         Ok((n, e)) => said.push(format!("{day}: {n} predictions for {} stocks, {} picks by the rule and {} by the learned ranking", e.all.len(), e.rule.len(), e.learned.len())),
         Err(e) => missing.push(e),
     }
+    match planned {
+        Ok(t) => said.push(t),
+        Err(e) => missing.push(format!("breakout plan: {e}")),
+    }
     finish(said, missing, "")
+}
+
+/// The day's end for the plans that run, and the next morning's.
+fn breakout_plan(c: &Ctx, bars: &stocks::ByCode, nifty: &[quant::stock_picker::DailyBar], day: NaiveDate, e: Option<&stocks::Evening>, m: &opening::stock_forecaster::Models) -> Res<String> {
+    let h = c.holidays();
+    let mut d = plan::open(&c.dir())?;
+    let tx = d.transaction().map_err(text)?;
+    let ended = plan::settle(&tx, bars, day, &h)?;
+    let n = match e {
+        Some(e) if c.now() < session_bounds(dcore::clock::next_operating_day(day, &h), c.cfg).0 => plan::write(&tx, day, &plan::facts(e, bars, nifty, m), &h, &c.at())?,
+        _ => None,
+    };
+    tx.commit().map_err(text)?;
+    Ok(format!("breakout plan: {ended} moved on, {}", n.map_or("nothing new to write".into(), |n| format!("{n} stocks for the next morning"))))
 }
 
 /// The stock algo's day: candles before the open, then a look every minute or five until the close.

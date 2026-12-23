@@ -1,6 +1,6 @@
 //! Live quotes of the F&O stocks' near-the-money options, every few minutes in the session, and what they cost.
 //!
-//! Each round reads every stock's price (one call), then the best bid and ask, volume and open interest of the
+//! Each round reads every stock's price and day's range (one call; the breakout plan follows them, `plan.rs`), then the best bid and ask, volume and open interest of the
 //! strikes nearest to it (`strikes` each side, calls and puts, the nearest expiry; the next month's too in the
 //! nearest one's last week). Readings go to one CSV a day (`quotes/quotes-YYYY-MM-DD.csv`, gzipped after the
 //! close). After the last round each stock gets one row in `quote_days`: the spread in percent and rupees, the
@@ -23,6 +23,7 @@ use serde::Deserialize;
 
 use crate::master::{Contract, Master, Stock};
 use crate::net::Fetch;
+use crate::plan::Look;
 use crate::{fin, median, quantile, rnd, text, Res};
 
 /// Codes in one call. INDstocks takes 1,000, but they travel in the address, and servers commonly cut an address
@@ -229,17 +230,37 @@ pub struct Round {
     pub written: usize,
 }
 
-/// Reads and writes one round. What came before a refusal is kept.
+/// The stocks' prices in one call: with the day's open, high and low, or the last price alone if that is refused.
+fn stock_prices(f: &dyn Fetch, token: &str, codes: &[&str], sleep: &dyn Fn(f64)) -> Result<HashMap<String, Quote>, Refused> {
+    match fetch(f, token, "full", codes) {
+        Ok(got) if got.values().any(|q| q.live_price.0 > 0.0) => Ok(got),
+        Err(e @ (Refused::Token | Refused::Busy(_))) => Err(e),
+        _ => {
+            sleep(PACE);
+            fetch(f, token, "ltp", codes)
+        }
+    }
+}
+
+/// Reads and writes one round. What came before a refusal is kept. `own` gets each stock's own prices, by symbol.
 #[allow(clippy::too_many_arguments)]
-pub fn round(f: &dyn Fetch, token: &str, m: &Master, now: &Dt, each_side: usize, out: &mut dyn Write, sleep: &dyn Fn(f64)) -> Result<Round, Refused> {
+pub fn round(f: &dyn Fetch, token: &str, m: &Master, now: &Dt, each_side: usize, out: &mut dyn Write, own: &mut HashMap<String, Look>, sleep: &dyn Fn(f64)) -> Result<Round, Refused> {
     let mut spots: HashMap<String, f64> = HashMap::new();
+    let mut full: HashMap<String, Quote> = HashMap::new();
     let codes: Vec<&str> = m.stocks.values().map(|s| s.code.as_str()).collect();
     for (i, part) in codes.chunks(BATCH).enumerate() {
         if i > 0 {
             sleep(PACE);
         }
-        spots.extend(fetch(f, token, "ltp", part)?.into_iter().map(|(k, q)| (k, q.live_price.0)));
+        full.extend(stock_prices(f, token, part, sleep)?);
     }
+    for s in m.stocks.values() {
+        if let Some(q) = full.get(&s.code) {
+            spots.insert(s.code.clone(), q.live_price.0);
+            own.insert(s.symbol.clone(), Look { open: q.day_open.0, high: q.day_high.0, low: q.day_low.0, last: q.live_price.0 });
+        }
+    }
+    drop(full);
     let today = now.date_naive();
     let mut wanted: Vec<(&Stock, f64, &Contract)> = vec![];
     let mut r = Round::default();

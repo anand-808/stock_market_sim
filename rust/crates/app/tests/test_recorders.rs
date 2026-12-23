@@ -317,7 +317,7 @@ fn the_desk_gives_out_what_the_recorders_saved() {
     let db = dir.join("desk.db");
     let desk = desk_with(&dir, 1, DeskOptions { skip_broker_restore: true, ..TestClock::new(at(2026, 12, 22, 8, 50)).options() });
     // nothing recorded yet: an answer that says so, never an error
-    for what in ["costs", "flow", "participants", "cues", "calendar", "predictions", "prediction_rows"] {
+    for what in ["costs", "flow", "participants", "cues", "calendar", "predictions", "prediction_rows", "breakout_plan"] {
         let v = get(&desk, &format!("/data/recorder/{what}"));
         assert!(v["ready"] == false && v["why"].as_str().unwrap().contains("machine"), "{what}: {v}");
     }
