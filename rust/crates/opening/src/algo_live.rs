@@ -2306,13 +2306,14 @@ impl LiveSims {
                 format!(
                     "{label} at {}: the {model} compared {n} choice{} this book may take and expected {pred_text}R from {what} \
                      (bar {}R); {lots} lot{}: 2% of this book's own capital at risk (at least one lot), loss at the stop Rs {}, \
-                     margin Rs {} (not checked for this independent book). Nifty {}, VIX {}.",
+                     margin Rs {} (not checked for this independent book). {} {}, VIX {}.",
                     from_minutes(m1.ts[ctx.i]).format("%H:%M"),
                     if n != 1 { "s" } else { "" },
                     format_g(bar),
                     plural(lots),
                     fmt(v.risk * lots as f64, ",.0f"),
                     fmt(v.margin * lots as f64, ",.0f"),
+                    dcore::underlyings::active().spoken(),
                     fmt(ctx.spot, ",.1f"),
                     fmt(ctx.vix, ".1f"),
                 )
@@ -2320,13 +2321,14 @@ impl LiveSims {
                 format!(
                 "{label} at {}: the {model} compared {n} choice{} this book may take and expected {pred_text}R from {what} \
                  (bar {}R); {lots} lot{} so the loss at the stop, Rs {}, stays within the risk per trade and the margin, Rs \
-                 {}, within the capital left. Nifty {}, VIX {}.",
+                 {}, within the capital left. {} {}, VIX {}.",
                 from_minutes(m1.ts[ctx.i]).format("%H:%M"),
                 if n != 1 { "s" } else { "" },
                 format_g(bar),
                 plural(lots),
                 fmt(v.risk * lots as f64, ",.0f"),
                 fmt(v.margin * lots as f64, ",.0f"),
+                dcore::underlyings::active().spoken(),
                 fmt(ctx.spot, ",.1f"),
                 fmt(ctx.vix, ".1f"),
             )
@@ -2868,7 +2870,8 @@ impl LiveSims {
                     reason = Some(if moved { "trail" } else { "stop" });
                     let lvl = if side > 0 { m1.l[k] } else { m1.h[k] };
                     why = format!(
-                        "Nifty's {} {} in the {hm_} minute crossed the {}stop {}.",
+                        "{}'s {} {} in the {hm_} minute crossed the {}stop {}.",
+                        dcore::underlyings::active().spoken(),
                         if side > 0 { "low" } else { "high" },
                         fmt1(lvl),
                         if moved { "trailing " } else { "" },
@@ -2880,7 +2883,8 @@ impl LiveSims {
                     reason = Some("target");
                     let lvl = if side > 0 { m1.h[k] } else { m1.l[k] };
                     why = format!(
-                        "Nifty's {} {} in the {hm_} minute reached the target {}.",
+                        "{}'s {} {} in the {hm_} minute reached the target {}.",
+                        dcore::underlyings::active().spoken(),
                         if side > 0 { "high" } else { "low" },
                         fmt1(lvl),
                         fmt1(target)
@@ -3037,9 +3041,10 @@ impl LiveSims {
             _ => None,
         };
         let why = format!(
-            "{why} Filled at the {} mid{}; Nifty {}.",
+            "{why} Filled at the {} mid{}; {} {}.",
             ctx.now.format("%H:%M:%S"),
             if stop_fill { " with stop slippage" } else { "" },
+            dcore::underlyings::active().spoken(),
             fmt(ctx.spot, ",.1f")
         );
         let trade = pos.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -3107,10 +3112,10 @@ impl LiveSims {
             let moved = rt(pos, "moved");
             if if side > 0 { u <= stop } else { u >= stop } {
                 reason = Some(if moved { "trail" } else { "stop" });
-                why = format!("Nifty {} at {hms} crossed the {}stop {}.", fmt(u, ",.1f"), if moved { "trailing " } else { "" }, fmt(stop, ",.1f"));
+                why = format!("{} {} at {hms} crossed the {}stop {}.", dcore::underlyings::active().spoken(), fmt(u, ",.1f"), if moved { "trailing " } else { "" }, fmt(stop, ",.1f"));
             } else if if side > 0 { u >= target } else { u <= target } {
                 reason = Some("target");
-                why = format!("Nifty {} at {hms} reached the target {}.", fmt(u, ",.1f"), fmt(target, ",.1f"));
+                why = format!("{} {} at {hms} reached the target {}.", dcore::underlyings::active().spoken(), fmt(u, ",.1f"), fmt(target, ",.1f"));
             } else if let (Some(ps), 1) = (rf(pos, "prem_stop"), legs.len()) {
                 let (px, q) = (gf(&legs[0], "now"), gf(&legs[0], "q"));
                 if (q > 0.0 && px <= ps) || (q < 0.0 && px >= ps) {

@@ -464,6 +464,10 @@ fn a_day_of_quotes() {
     let c = db::open(&dir).unwrap();
     let day: (i64, f64, f64) = c.query_row("SELECT COUNT(*), MAX(close), MAX(prev_close) FROM stock_days", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
     assert_eq!(day, (3, 1003.0, 1001.0));
+    // the timer's second start after the close is no failure, and the day's run stays the last good one
+    for job in ["quotes", "stock_algo"] {
+        assert_eq!(run(job, &s, &t.0, Options::default()).unwrap(), format!("{job}: idle. the session is over"));
+    }
 }
 
 #[test]

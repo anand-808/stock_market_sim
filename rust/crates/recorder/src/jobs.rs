@@ -62,6 +62,9 @@ pub enum End {
     Idle(String),
 }
 
+/// What a job of the session says when it starts after its last look.
+const OVER: &str = "the session is over";
+
 fn sleep(s: f64) {
     std::thread::sleep(std::time::Duration::from_secs_f64(s.max(0.0)));
 }
@@ -265,6 +268,8 @@ fn quotes_job(c: &Ctx, d: &mut Connection, row: &db::Run) -> Res<End> {
     }
     let t = format!("{rounds} rounds, {written} quotes of {stocks} stocks");
     match (rounds, problems.is_empty()) {
+        // the timer starts the job once more for a start that came while the day's run was still on
+        (0, true) => Ok(End::Idle(OVER.into())),
         (0, _) => Err(problems.join("; ")),
         (_, true) => Ok(End::Ok(t)),
         _ => Ok(End::Partly(format!("{t}; {}", problems.join("; ")))),
@@ -660,7 +665,8 @@ fn stock_algo_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
     status(&own, "waiting", "")?;
     let t = format!("{looks} looks at the stocks");
     match (looks, missed) {
-        (0, _) => Err(if last_error.is_empty() { "the session was over before it could start".into() } else { last_error }),
+        (0, _) if last_error.is_empty() => Ok(End::Idle(OVER.into())),
+        (0, _) => Err(last_error),
         (_, 0) => Ok(End::Ok(t)),
         _ => Ok(End::Partly(format!("{t}, {missed} missed: {last_error}"))),
     }

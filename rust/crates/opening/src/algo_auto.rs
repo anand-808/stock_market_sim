@@ -2183,7 +2183,7 @@ impl AlgoAuto {
             Some(m) => m,
             None => {
                 let status = json!({"state": "no data", "at": dt_iso_seconds(now),
-                    "message": "no Nifty minute bars: the INDstocks token is needed (Settings)"});
+                    "message": format!("no {} minute bars: the INDstocks token is needed (Settings)", dcore::underlyings::active().spoken())});
                 self.set_live_status(status.clone());
                 self.set_status(status);
                 self.watch_stale(&**state, now, None);

@@ -110,6 +110,15 @@ impl Underlying {
         self.key == "nifty"
     }
 
+    /// Its name inside a sentence: "Nifty", or the label ("Bank Nifty").
+    pub fn spoken(&self) -> &'static str {
+        if self.is_nifty() {
+            "Nifty"
+        } else {
+            self.label
+        }
+    }
+
     /// Trades on BSE (Sensex): index codes BIDX, options BFO.
     pub fn is_bse(&self) -> bool {
         self.exchange == "BSE"

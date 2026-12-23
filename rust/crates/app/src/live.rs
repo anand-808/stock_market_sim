@@ -1142,7 +1142,7 @@ impl DeskState {
                 items[at].insert("change_pct".into(), json!((spot - prev) / prev * 100.0));
             }
         }
-        let name = if und.is_nifty() { "Nifty" } else { und.label };
+        let name = und.spoken();
         let extra = if mode == "synthetic" {
             format!(" {name} here is the practice market's.")
         } else if mode == "simlab" && !items[at]["ltp"].is_null() {

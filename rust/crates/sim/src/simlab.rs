@@ -1245,8 +1245,8 @@ impl SimulationSession {
             self.exit_legs(&targets, true, None, None, None);
             let spot = self.sim_spot;
             let what = match g.trigger_type.as_str() {
-                "spot_above" => format!("Nifty at or above {}", format!("{:.2}", g.trigger_value)),
-                "spot_below" => format!("Nifty at or below {}", format!("{:.2}", g.trigger_value)),
+                "spot_above" => format!("{} at or above {}", dcore::underlyings::active().spoken(), format!("{:.2}", g.trigger_value)),
+                "spot_below" => format!("{} at or below {}", dcore::underlyings::active().spoken(), format!("{:.2}", g.trigger_value)),
                 "ltp_above" => format!("premium at or above {}", format!("{:.2}", g.trigger_value)),
                 "ltp_below" => format!("premium at or below {}", format!("{:.2}", g.trigger_value)),
                 "pnl_above" => format!("P&L at or above {}", format!("{:.0}", g.trigger_value)),

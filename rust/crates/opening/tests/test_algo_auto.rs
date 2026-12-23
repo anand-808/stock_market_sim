@@ -318,7 +318,9 @@ fn a_book_says_when_its_index_has_no_model() {
     let books = sims();
     let fresh = || json!({"sims": books.iter().map(|s| json!({"id": s.id})).collect::<Vec<_>>()});
     let u = |k: &str| dcore::underlyings::get(k).unwrap();
-    // Sensex today: nothing on file
+    // in a sentence, a stop names its own index
+    assert_eq!((u("nifty").spoken(), u("banknifty").spoken(), u("sensex").spoken()), ("Nifty", "Bank Nifty", "Sensex"));
+    // an index with nothing on file
     let mut v = fresh();
     mark_gaps(&mut v, &books, u("sensex"), &|_| false);
     assert_eq!(v["no_model"]["title"], "Sensex has no trade model");
@@ -329,7 +331,7 @@ fn a_book_says_when_its_index_has_no_model() {
     assert!(s(&v["no_model"]["text"]).contains("left out of trading by choice"));
     mark_gaps(&mut v, &books, u("niftynxt50"), &|p| p == "intraday");
     assert_eq!(v["no_model"], Value::Null);
-    // Bank Nifty: every model but the second BTST one
+    // every model but the second BTST one
     mark_gaps(&mut v, &books, u("banknifty"), &|p| p != "btst2");
     assert_eq!((&v["no_model"], &v["missing"]), (&Value::Null, &json!(["btst2"])));
     let gap = |id: &str| v["sims"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["gap"].clone();
