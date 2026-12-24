@@ -51,6 +51,9 @@ pub struct FakeDesk {
     /// trade_history raises (a session that cannot drive the desk)
     pub broken_trades: bool,
     pub closes: AtomicI64,
+    /// widget_status: how often it was asked, and whether it fails
+    pub widget_asks: AtomicI64,
+    pub widget_fails: bool,
 }
 
 impl FakeDesk {
@@ -259,6 +262,13 @@ impl Desk for FakeDesk {
     }
     fn notify(&self, category: &str, text: &str, _key: Option<&str>, cooldown: Option<f64>) {
         self.notes.lock().unwrap().push((category.into(), text.into(), cooldown));
+    }
+    fn widget_status(&self) -> Result<server::widget::WidgetStatus, DeskError> {
+        self.widget_asks.fetch_add(1, Ordering::SeqCst);
+        if self.widget_fails {
+            return Err(DeskError::internal("OperationalError", "unable to open /opt/optionselling/data/desk.db"));
+        }
+        Ok(server::widget::WidgetStatus { market_open: true, desk_running: true, updated_at: "2026-12-24T10:00:00+05:30".into() })
     }
     fn db_path(&self) -> Option<PathBuf> {
         None

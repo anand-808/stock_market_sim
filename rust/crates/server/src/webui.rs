@@ -195,6 +195,10 @@ pub trait Desk: Send + Sync + 'static {
     fn algo_report(&self, sim_id: &str) -> DeskResult;
     fn footprint_view(&self, query: &Query) -> DeskResult;
     fn health(&self) -> DeskResult;
+    /// GET /api/widget-summary, which anyone may read: see `crate::widget` before adding to it.
+    fn widget_status(&self) -> Result<crate::widget::WidgetStatus, DeskError> {
+        Err(DeskError::bad("no widget status on this desk"))
+    }
     /// `desk_merge.export_bundle(state, source)`
     fn export_bundle(&self, source: &str) -> DeskResult;
     fn trade_history(&self, limit: i64) -> DeskResult;
@@ -568,6 +572,8 @@ pub struct ServerOptions {
     /// Set on an engine of the selector: every request must carry this secret in
     /// [`crate::hosted::INTERNAL_HEADER`], so only the desk in front of it is answered.
     pub internal_key: Option<String>,
+    /// Answer GET /api/widget-summary to anyone, without a login (crate::widget). Off: the path is like any other.
+    pub widget_summary: bool,
 }
 
 impl Default for ServerOptions {
@@ -582,6 +588,7 @@ impl Default for ServerOptions {
             extra_headers: Vec::new(),
             hosted: None,
             internal_key: None,
+            widget_summary: false,
         }
     }
 }
@@ -644,6 +651,7 @@ pub struct Shared<D: Desk> {
     pub stop: AtomicBool,
     permits: Permits,
     conns: AtomicUsize,
+    widget: crate::widget::Widget,
 }
 
 impl<D: Desk> Shared<D> {
@@ -656,6 +664,7 @@ impl<D: Desk> Shared<D> {
             opts,
             stop: AtomicBool::new(false),
             conns: AtomicUsize::new(0),
+            widget: Default::default(),
         }
     }
 }
@@ -770,6 +779,39 @@ impl<D: Desk> Exchange<'_, D> {
             Payload::Json(v) => Ok(self.json(v, status, &[])?),
             Payload::NonFinite(x) => Err(HErr::Value(nonfinite_text(*x))),
         }
+    }
+
+    // -- the public widget summary (crate::widget)
+
+    fn is_widget(&self) -> bool {
+        self.sh.opts.widget_summary
+            && self.sh.opts.internal_key.is_none()
+            && self.req.path.split(['?', '#']).next() == Some(crate::widget::PATH)
+    }
+
+    /// Any method on the widget's path. Every answer is one of these few, and none names the program or its state.
+    fn widget_summary(&mut self) -> io::Result<()> {
+        self.out.hide_version = true;
+        self.close |= self.req.command != "GET";
+        let now = Instant::now();
+        let ip = crate::widget::client_ip(self.client.as_deref(), self.req);
+        let (code, extra, body) = if let Some(wait) = self.sh.widget.over_limit(ip, now) {
+            (429, Some(("Retry-After", wait.to_string())), br#"{"error":"too many requests"}"#.to_vec())
+        } else if self.req.command != "GET" {
+            (405, Some(("Allow", "GET".to_string())), br#"{"error":"method not allowed"}"#.to_vec())
+        } else {
+            match self.sh.widget.answer(now, || self.sh.desk.widget_status()) {
+                Some(b) => (200, None, b),
+                None => (503, None, br#"{"error":"unavailable"}"#.to_vec()),
+            }
+        };
+        let len = body.len().to_string();
+        let mut headers =
+            vec![("Content-Type", "application/json"), ("Content-Length", len.as_str()), ("Cache-Control", "no-store"), ("X-Robots-Tag", "noindex")];
+        if let Some((n, v)) = &extra {
+            headers.push((n, v));
+        }
+        self.send(code, &headers, if self.req.command == "HEAD" { b"" } else { &body })
     }
 
     // -- login
@@ -1194,7 +1236,7 @@ pub fn serve_connection<D: Desk>(sh: &Shared<D>, stream: TcpStream) {
         match read {
             ReadHead::Nothing => return,
             ReadHead::Error(e) => {
-                let mut out = Responder { stream: &mut write, bare: false, announce_close: false, head, last_code: 0, requestline: "" };
+                let mut out = Responder { hide_version: false, stream: &mut write, bare: false, announce_close: false, head, last_code: 0, requestline: "" };
                 let _ = out.send_error(e.code, Some(&e.message), e.explain.as_deref(), false);
                 return;
             }
@@ -1203,7 +1245,7 @@ pub fn serve_connection<D: Desk>(sh: &Shared<D>, stream: TcpStream) {
                     let _ = write.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
                 }
                 let out =
-                    Responder { stream: &mut write, bare: req.is_http09(), announce_close: false, head, last_code: 0, requestline: &req.requestline };
+                    Responder { hide_version: false, stream: &mut write, bare: req.is_http09(), announce_close: false, head, last_code: 0, requestline: &req.requestline };
                 let mut ex = Exchange {
                     sh,
                     reader: &mut reader,
@@ -1214,6 +1256,11 @@ pub fn serve_connection<D: Desk>(sh: &Shared<D>, stream: TcpStream) {
                     close: !req.keep_alive,
                 };
                 match req.command.as_str() {
+                    _ if ex.is_widget() => {
+                        if ex.widget_summary().is_err() {
+                            ex.close = true;
+                        }
+                    }
                     "GET" => ex.do_get(),
                     "POST" => ex.do_post(),
                     other => {

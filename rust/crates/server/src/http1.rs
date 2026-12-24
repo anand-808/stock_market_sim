@@ -338,6 +338,7 @@ pub fn status_text(code: u16) -> (&'static str, &'static str) {
         401 => ("Unauthorized", "No permission -- see authorization schemes"),
         404 => ("Not Found", "Nothing matches the given URI"),
         414 => ("URI Too Long", "URI is too long"),
+        405 => ("Method Not Allowed", "Specified method is invalid for this resource"),
         429 => ("Too Many Requests", "The user has sent too many requests in a given amount of time (\"rate limiting\")"),
         431 => (
             "Request Header Fields Too Large",
@@ -353,6 +354,8 @@ pub fn status_text(code: u16) -> (&'static str, &'static str) {
 
 /// Writes answers on one connection.
 pub struct Responder<'a> {
+    /// Leave the Server header (the program's name and version) out.
+    pub hide_version: bool,
     pub stream: &'a mut TcpStream,
     /// HTTP/0.9 request: body only, no status line or headers.
     pub bare: bool,
@@ -375,7 +378,11 @@ impl Responder<'_> {
         self.head.clear();
         if !self.bare {
             let h = &mut self.head;
-            let _ = write!(h, "HTTP/1.1 {code} {reason}\r\nServer: {SERVER_VERSION}\r\nDate: {}\r\n", http_date(now_secs()));
+            let _ = write!(h, "HTTP/1.1 {code} {reason}\r\n");
+            if !self.hide_version {
+                let _ = write!(h, "Server: {SERVER_VERSION}\r\n");
+            }
+            let _ = write!(h, "Date: {}\r\n", http_date(now_secs()));
             for (n, v) in headers {
                 h.extend_from_slice(n.as_bytes());
                 h.extend_from_slice(b": ");

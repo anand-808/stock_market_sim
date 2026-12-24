@@ -126,6 +126,15 @@ impl Desk for DeskState {
     fn health(&self) -> DeskResult {
         Ok(self.health_impl())
     }
+    fn widget_status(&self) -> Result<server::widget::WidgetStatus, DeskError> {
+        let now = self.now();
+        let holidays = self.store.holidays().map_err(|e| DeskError::internal("StoreError", e.to_string()))?;
+        Ok(server::widget::WidgetStatus {
+            market_open: dcore::clock::in_session(&now, &self.cfg, &holidays),
+            desk_running: self.is_background(),
+            updated_at: dcore::clock::dt_iso_seconds(&now),
+        })
+    }
     fn export_bundle(&self, source: &str) -> DeskResult {
         let view = crate::merge::MergeView(self);
         feeds::desk_merge::export_bundle(&view, source).map_err(DeskError::bad)

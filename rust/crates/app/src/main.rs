@@ -321,6 +321,11 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         std::process::exit(1)
     });
     let mut server_opts = ServerOptions { internal_key: internal_key.clone(), ..ServerOptions::default() };
+    // the public status for a phone widget: only when asked for, and never on an index engine
+    server_opts.widget_summary = internal_key.is_none() && std::env::var("OPTIONSELLING_WIDGET_SUMMARY").is_ok_and(|v| v.trim() == "1");
+    if server_opts.widget_summary {
+        println!("{} is open to anyone, without a login", server::widget::PATH);
+    }
     // One desk: the Nifty desk serves the selector's other indices behind it (Bank Nifty always, then --indices),
     // each in an engine of its own, and an engine never starts engines.
     let extra = dcore::underlyings::selector_extra();
