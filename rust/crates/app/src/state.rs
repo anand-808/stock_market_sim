@@ -261,6 +261,8 @@ pub struct DeskState {
     /// a stock page's graphs, by code and range, with when they were read (`stock_chains`)
     pub(crate) graphs: Mutex<HashMap<(String, String), (std::time::Instant, Value)>>,
     pub(crate) picker_busy: AtomicBool,
+    /// held while the live chain is fetched (`refresh_live_chain`): the last failure and when it ended
+    pub(crate) chain_failed: Mutex<Option<(std::time::Instant, feeds::feeds::BrokerError)>>,
     /// the minute of the day the breakout plan's messages were last looked at
     pub(crate) plan_minute: std::sync::atomic::AtomicI64,
     /// the ban list and results dates the picks are checked against, as last read
@@ -415,6 +417,7 @@ impl DeskState {
             picker_done: Mutex::new(None),
             graphs: Mutex::new(HashMap::new()),
             picker_busy: AtomicBool::new(false),
+            chain_failed: Mutex::new(None),
             plan_minute: std::sync::atomic::AtomicI64::new(-1),
             picker_dates: Mutex::new(None),
             session_path: Mutex::new(None),

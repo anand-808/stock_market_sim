@@ -76,6 +76,8 @@ impl Fetch for Http {
                 target = format!("{to}{rest}");
             }
         }
+        let token = headers.iter().find(|(k, _)| *k == "Authorization").map_or("", |(_, v)| *v);
+        feeds::pace::before(url, token);
         let mut req = self.agent.get(&target).timeout(Duration::from_secs_f64(timeout));
         for (k, v) in headers {
             req = req.set(k, v);
@@ -88,6 +90,7 @@ impl Fetch for Http {
         let status = res.status();
         let cookies = res.all("set-cookie").iter().filter_map(|c| c.split(';').next()).map(|c| c.trim().to_string()).collect();
         let retry_after = res.header("retry-after").and_then(|v| v.trim().parse().ok());
+        feeds::pace::after(url, token, status, retry_after);
         let mut body = vec![];
         res.into_reader().take(MAX_BODY).read_to_end(&mut body).map_err(|e| short(&e.to_string()))?;
         self.bytes.set(self.bytes.get() + body.len() as u64);

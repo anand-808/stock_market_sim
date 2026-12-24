@@ -927,6 +927,46 @@ impl DeskState {
         r.unwrap_or(false)
     }
 
+    /// Fetches the live chain when the one there is [`LIVE_CHAIN_TTL_SECONDS`] old (always with `force`). One fetch at a
+    /// time: pages, the simulator's checks and the algo that ask during it wait for it and take what it brought, a
+    /// failure too, instead of each asking the broker again.
+    pub(crate) fn refresh_live_chain(&self, feed: &dyn DeskFeed, now: &Dt, force: bool) -> Result<(), BrokerError> {
+        let stale = || {
+            let g = self.inner.lock();
+            g.live_frame.is_none() || ((self.mono)() - g.live_last_fetch_wall) >= LIVE_CHAIN_TTL_SECONDS
+        };
+        if !force && !stale() {
+            return Ok(());
+        }
+        let asked = std::time::Instant::now();
+        let mut failed = self.chain_failed.lock();
+        if !force {
+            if !stale() {
+                return Ok(());
+            }
+            if let Some((at, e)) = failed.as_ref().filter(|x| x.0 > asked) {
+                log::debug!("the chain fetch this one waited for failed {:.1} s ago", at.elapsed().as_secs_f64());
+                return Err(e.clone());
+            }
+        }
+        let got = match feed.fetch_frame(now) {
+            Ok(f) => Arc::new(f),
+            Err(e) => {
+                *failed = Some((std::time::Instant::now(), e.clone()));
+                return Err(e);
+            }
+        };
+        let mut g = self.inner.lock();
+        if let Some(lf) = g.live_frame.clone() {
+            if lf.ts.date_naive() == got.ts.date_naive() {
+                g.live_prev = Some(lf);
+            }
+        }
+        g.live_frame = Some(got);
+        g.live_last_fetch_wall = (self.mono)();
+        Ok(())
+    }
+
     fn live_failure(&self, needs_token: bool, error: String) -> Value {
         json!({"mode": "live", "live_ready": false, "needs_token": needs_token, "broker": self.broker_status_view(),
                "error": error, "simulator": {"available": false}})
@@ -975,21 +1015,7 @@ impl DeskState {
                     force = force || (!wanted.is_empty() && !have);
                 }
             }
-            let stale = {
-                let g = self.inner.lock();
-                force || g.live_frame.is_none() || ((self.mono)() - g.live_last_fetch_wall) >= LIVE_CHAIN_TTL_SECONDS
-            };
-            if stale {
-                let got = Arc::new(feed.fetch_frame(&now)?);
-                let mut g = self.inner.lock();
-                if let Some(lf) = g.live_frame.clone() {
-                    if lf.ts.date_naive() == got.ts.date_naive() {
-                        g.live_prev = Some(lf);
-                    }
-                }
-                g.live_frame = Some(got);
-                g.live_last_fetch_wall = (self.mono)();
-            }
+            self.refresh_live_chain(&*feed, &now, force)?;
             let snap = TickSnap::of(&*feed);
             let now2 = self.now();
             let mut g = self.inner.lock();

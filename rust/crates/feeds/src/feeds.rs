@@ -62,6 +62,11 @@ impl BrokerError {
         matches!(self, BrokerError::TokenExpired(_))
     }
 
+    /// The broker still said "too many requests" (HTTP 429) after the retries.
+    pub fn is_rate_limited(&self) -> bool {
+        matches!(self, BrokerError::Broker(m) if m.contains("HTTP 429"))
+    }
+
     /// `str(err)`.
     pub fn message(&self) -> &str {
         match self {
@@ -1217,12 +1222,16 @@ where
     }
 }
 
-/// The real transport: the process-wide persistent agent of the broker host.
+/// The real transport: the process-wide persistent agent of the broker host. Each call takes its turn ([`crate::pace`]).
 pub struct UreqIndstocksHttp;
 
 impl IndstocksHttp for UreqIndstocksHttp {
     fn get(&self, url: &str, headers: &[(String, String)], params: &[(String, Value)], timeout: f64) -> Result<HttpResponse, String> {
-        http::http_call("GET", &http::build_url(url, params), headers, None, timeout).map_err(|e| e.0)
+        let token = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).map_or("", |(_, v)| v.as_str());
+        crate::pace::before(url, token);
+        let r = http::http_call("GET", &http::build_url(url, params), headers, None, timeout).map_err(|e| e.0)?;
+        crate::pace::after(url, token, r.status, r.header("Retry-After").and_then(|h| h.trim().parse().ok()));
+        Ok(r)
     }
 }
 
@@ -2188,7 +2197,12 @@ impl IndstocksFeed {
                     }
                 }
                 Err(e) if e.is_token_expired() => return Err(e),
-                Err(e) => log::debug!("Indstocks quote {endpoint} failed for {rest_code}: {e}"),
+                Err(e) => {
+                    log::debug!("Indstocks quote {endpoint} failed for {rest_code}: {e}");
+                    if e.is_rate_limited() {
+                        break; // the other endpoint has the same limit
+                    }
+                }
             }
         }
         Ok(self.quote_of(&inst, &rest_data))

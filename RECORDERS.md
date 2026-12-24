@@ -19,7 +19,7 @@ only shows what they saved.
 The code is `rust/crates/recorder`; each job is `optionselling-rs [--underlying INDEX] record JOB --db DATABASE`. A job is
 a process of its own that ends when it is done, so a fault in it cannot stop the desk and it holds no memory between
 its times. It waits at least 1.5 seconds between calls to INDstocks (5 a second are allowed on the login the desk
-shares) and ends a round when the broker says "too many requests". It stops saving when the disk has under 700 MB left.
+shares), takes its turn with the server's other programs (deploy/REQUEST_LIMIT.md), and ends a round when the broker says "too many requests". It stops saving when the disk has under 700 MB left.
 
 ## Files
 

@@ -12,7 +12,7 @@ use server::DeskError;
 use sim::simlab::{leg_contract, LabError};
 use strat::strategies::Leg;
 
-use crate::helpers::{bad, float_of, opt_float, opt_int, str_get, str_or, LIVE_CHAIN_TTL_SECONDS};
+use crate::helpers::{bad, float_of, opt_float, opt_int, str_get, str_or};
 use crate::live::{broker_err, open_legs, overlay_live_ticks, watch_simlab_open_legs, with_far_legs, TickSnap};
 use crate::state::DeskState;
 
@@ -91,21 +91,7 @@ impl DeskState {
             return Err(DeskError::bad("No live broker connected. Connect your data broker in Settings first."));
         };
         let now = self.now();
-        let stale = {
-            let g = self.inner.lock();
-            g.live_frame.is_none() || ((self.mono)() - g.live_last_fetch_wall) >= LIVE_CHAIN_TTL_SECONDS
-        };
-        if stale {
-            let fetched = Arc::new(feed.fetch_frame(&now).map_err(broker_err)?);
-            let mut g = self.inner.lock();
-            if let Some(lf) = g.live_frame.clone() {
-                if lf.ts.date_naive() == fetched.ts.date_naive() {
-                    g.live_prev = Some(lf);
-                }
-            }
-            g.live_frame = Some(fetched);
-            g.live_last_fetch_wall = (self.mono)();
-        }
+        self.refresh_live_chain(&*feed, &now, false).map_err(broker_err)?;
         let snap = TickSnap::of(&*feed);
         let lf = {
             let g = self.inner.lock();
@@ -478,7 +464,15 @@ impl DeskState {
         // the broker's own instruments all at once where its feed can; the rest one by one, the oldest prices first
         let real: Vec<Value> = insts.iter().filter(|i| outright_source(i) == "live").cloned().collect();
         let feed = self.inner.lock().live_feed.clone();
-        let at_once = if real.len() > 1 { feed.and_then(|f| f.fetch_quotes(&real).map_err(|e| log::debug!("quotes of the open trades: {e}")).ok().flatten()) } else { None };
+        let at_once = if real.len() > 1 { feed.and_then(|f| match f.fetch_quotes(&real) {
+            Ok(q) => q,
+            // asking for them one by one would only add to it: they are read at the next check, seconds from now
+            Err(e) if e.is_rate_limited() => Some(vec![None; real.len()]),
+            Err(e) => {
+                log::debug!("quotes of the open trades: {e}");
+                None
+            }
+        }) } else { None };
         let one = |i: &Value| self.outright_quote(i);
         let priced: Vec<(&Value, Option<(f64, bool)>)> = match &at_once {
             Some(all) => {

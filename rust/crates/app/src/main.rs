@@ -204,6 +204,13 @@ fn read_hidden(prompt: &str) -> String {
 
 const LOCAL_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 
+/// This process takes turns at the broker with the machine's other desks, engines, guards and recorders on one login.
+fn share_requests(db: &str) {
+    if db != ":memory:" {
+        feeds::pace::share_in(&misc::day_rules::shared_dir(db));
+    }
+}
+
 fn cmd_ui(config: Option<&str>, argv: &[String]) {
     let flags = [
         ("host", true), ("port", true), ("db", true), ("seed", true), ("fill-days", true), ("login-file", true),
@@ -284,6 +291,7 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         std::process::exit(1);
     }
     let db = args.get("db").map(str::to_string).unwrap_or_else(|| cfg.sqlite_path.clone());
+    share_requests(&db);
     let o = DeskOptions { db_path: Some(db.clone()), seed: Some(args.int("seed", 7)), live_orders, ..Default::default() };
     let desk = DeskState::new(&cfg, o).unwrap_or_else(|e| {
         eprintln!("{e}");
@@ -374,6 +382,7 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
 fn cmd_exit_guard(argv: &[String]) {
     let args = parse(&[("db", true), ("every", true), ("once", false)], argv, &[]);
     let Some(db) = args.get("db") else { usage_error("the following arguments are required: --db") };
+    share_requests(db);
     // Python's exit guard runs on the default settings (`ExitGuard(db_path)`), whatever --config says.
     let cfg = Settings::default();
     let notifier: Option<Box<dyn sim::exit_guard::GuardNotifier>> = match load_telegram(None, None) {
@@ -412,6 +421,7 @@ fn cmd_record(config: Option<&str>, argv: &[String]) {
     let flags = [("db", true), ("strikes", true), ("every", true), ("backfill", true), ("now", false), ("file", true)];
     let args = parse(&flags, &argv[1..], &[]);
     let Some(db) = args.get("db") else { usage_error("the following arguments are required: --db (the desk's database)") };
+    share_requests(db);
     let cfg = settings(config);
     let base = recorder::jobs::Options::default();
     let o = recorder::jobs::Options {

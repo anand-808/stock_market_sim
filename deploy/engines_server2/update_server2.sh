@@ -26,6 +26,10 @@ if [ -s /tmp/optionselling-trained.tgz ]; then
   chown -R desk:desk "$T"
   say "models: index folders updated in $T (old ones in $S2_ROOT/backup-$STAMP)"
 fi
+# INDstocks allows the shared login 5 calls a second. This server, with five engines and the recorders, takes 3 of them;
+# server 1 takes 2, which is what a machine without this file takes (rust/crates/feeds/src/pace.rs)
+echo 3 >"$S2_ROOT/data/shared/indstocks_share"
+chown desk:desk "$S2_ROOT/data/shared/indstocks_share"
 units=()
 for e in $ENGINES; do IFS=: read -r k _ _ <<<"$e"; units+=("optiondesk-engine-$k"); done
 systemctl restart "${units[@]}" optiondesk-exits-banknifty
