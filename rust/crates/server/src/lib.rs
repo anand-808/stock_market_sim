@@ -9,6 +9,7 @@ pub mod http1;
 pub mod pyjson_io;
 pub mod pystd;
 pub mod webui;
+pub mod widget;
 
 pub use webui::{
     handle_request, make_server, serve, session_works, BackgroundRunner, Desk, DeskError, DeskHttpServer, DeskResult,
