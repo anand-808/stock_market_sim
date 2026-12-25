@@ -362,6 +362,23 @@ impl<'a> IndstocksHistory<'a> {
         Ok(out)
     }
 
+    /// One-minute candles of live contracts and shares over some days, by code, as the catch-up after a gap reads them
+    /// (`dcore::gaps`). A day the broker has nothing for is simply empty.
+    pub fn minutes(&self, codes: &[String], days: &[NaiveDate]) -> std::result::Result<IndexMap<String, dcore::gaps::Minutes>, String> {
+        let mut out: IndexMap<String, dcore::gaps::Minutes> = IndexMap::new();
+        for day in days {
+            for (code, rows) in self.candles(codes, *day, 1)? {
+                let m = out.entry(code).or_default();
+                for c in rows {
+                    let f = |k: &str| c.get(k).and_then(|v| v.as_f64().or_else(|| py_float(&py_str(v)))).filter(|x| x.is_finite() && *x > 0.0);
+                    let Some((ts, close)) = c.get("ts").and_then(crate::chart_data::py_int).zip(f("c")) else { continue };
+                    m.insert(ts.div_euclid(60) * 60, dcore::gaps::Candle { high: f("h").unwrap_or(close), low: f("l").unwrap_or(close), close });
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub fn expired_candles(&self, symbols: &[String], day: NaiveDate, interval: i64) -> std::result::Result<Candles, String> {
         let (start, end) = self.window(day);
         let mut out = Candles::new();

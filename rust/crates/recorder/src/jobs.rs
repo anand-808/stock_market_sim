@@ -657,6 +657,8 @@ fn stock_algo_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
         if c.now() >= close {
             break;
         }
+        dcore::calendar::refresh();
+        dcore::gaps::alive(&own, c.now().timestamp()).map_err(text)?;
         if morning.is_none() {
             let made = (|| {
                 let token = c.token()?;
@@ -700,7 +702,12 @@ fn stock_algo_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
                 }
                 quotes::fetch(c.f, &token, "full", codes)
             };
-            stock_algo::Algo { m, models: &models, db: &mut own, ask: &ask }.step(&c.now(), decides).map_err(|e| {
+            let get = |path: &str| {
+                (c.sleep)(PACE);
+                quotes::broker(c.f, &token, path, 45.0).map_err(|e| e.to_string())
+            };
+            let read = |codes: &[String], days: &[NaiveDate]| stock_algo::gap::minutes(&get, codes, days, c.cfg);
+            stock_algo::Algo { m, models: &models, db: &mut own, ask: &ask, minutes: Some((&read, c.cfg)) }.step(&c.now(), decides).map_err(|e| {
                 if let Refused::Busy(s) = &e {
                     (c.sleep)(*s);
                 }

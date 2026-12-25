@@ -28,6 +28,7 @@ use crate::stocks::{ByCode, VIX};
 use crate::{predlog, rnd, Res};
 
 pub mod book;
+pub mod gap;
 pub mod maths;
 
 use book::{Sim, Trade, CAPITAL, MOST_LOTS, PLAIN, RISK_SHARE, SIMS};
@@ -194,6 +195,8 @@ pub struct Algo<'a> {
     pub db: &'a mut Connection,
     /// codes, "full" quotes back
     pub ask: &'a dyn Fn(&[&str]) -> Result<HashMap<String, Quote>, Refused>,
+    /// one-minute candles, for the time after a stretch without prices
+    pub minutes: Option<(gap::Read<'a>, &'a dcore::Settings)>,
 }
 
 /// How a signal reads in a sentence.
@@ -235,7 +238,12 @@ impl Algo<'_> {
             return Ok(FROZEN.into());
         }
         let decide = decide && !self.m.short;
-        let closed = self.exits(now)?;
+        let mut found = match self.minutes {
+            Some((read, cfg)) => gap::look_back(self.db, self.m, now, cfg, read).map_err(Refused::Other)?,
+            None => None,
+        };
+        let closed = self.exits(now, &mut found)?;
+        gap::done(self.db, found, now).map_err(Refused::Other)?;
         let mut said = if closed > 0 { format!("{closed} closed") } else { String::new() };
         if decide {
             let (signals, opened) = self.look(now)?;
@@ -484,7 +492,7 @@ impl Algo<'_> {
 
     // ---- exits -----------------------------------------------------------------------------------------------------------
 
-    fn exits(&mut self, now: &Dt) -> Result<usize, Refused> {
+    fn exits(&mut self, now: &Dt, found: &mut Option<gap::Found>) -> Result<usize, Refused> {
         let mut open = book::trades(self.db, "status = 'open'").map_err(Refused::Other)?;
         if open.is_empty() {
             return Ok(0);
@@ -497,6 +505,10 @@ impl Algo<'_> {
         let (day, time, ts) = (date_iso(self.m.day), now.time(), now.timestamp());
         let mut n = 0;
         for t in &mut open {
+            let reached = found.as_ref().and_then(|f| {
+                f.apply(t);
+                f.reached.get(&t.id).cloned()
+            });
             let q = got.get(&t.code);
             let spot = q.map(|q| q.live_price.0).filter(|x| x.is_finite() && *x > 0.0);
             let sides: Vec<Option<(f64, f64)>> = t.legs.iter().map(|g| got.get(&g.code).and_then(|q| { let (b, a, _, _) = q.best(); (b > 0.0 && a >= b).then_some((b, a)) })).collect();
@@ -511,7 +523,7 @@ impl Algo<'_> {
             if fresh {
                 (t.best, t.worst) = (t.best.max(t.mark), t.worst.min(t.mark));
             }
-            let mut why = self.leave(t, spot, fresh, &day, time);
+            let mut why = reached.as_ref().map(|r| r.why).or_else(|| self.leave(t, spot, fresh, &day, time));
             if why.is_none() && t.style().by_pnl() && fresh && !self.m.short && time >= hm(EVENING) && t.looked.as_deref() != Some(day.as_str()) {
                 why = self.evening_look(t, q, &got, &day, ts);
             }
@@ -521,9 +533,13 @@ impl Algo<'_> {
                     Some((b, a)) => if g.q > 0.0 { *b } else { *a },
                     None => (g.now - g.q * (maths::STOP_SPREAD * g.now).max(maths::TICK)).max(maths::TICK),
                 }).collect();
+                let fills = reached.and_then(|r| r.fills).unwrap_or(fills);
                 let qty = t.qty();
                 let costs: f64 = t.legs.iter().zip(&fills).map(|(g, x)| maths::order_cost(g.entry, qty, g.q > 0.0) + maths::order_cost(*x, qty, g.q < 0.0)).sum();
                 book::close(t, &fills, costs, ts, w);
+                if let Some(f) = found.as_mut() {
+                    f.closed(t, ts);
+                }
                 n += 1;
             }
             book::save(self.db, t).map_err(Refused::Other)?;
