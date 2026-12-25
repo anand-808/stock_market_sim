@@ -114,6 +114,9 @@ impl Desk for DeskState {
     fn day_rules_save(&self, req: &Value) -> DeskResult {
         self.day_rules_save_impl(req)
     }
+    fn upkeep(&self, what: &str, body: Option<&Value>) -> DeskResult {
+        self.upkeep_impl(what, body)
+    }
     fn journal(&self, days: i64, stocks: bool) -> DeskResult {
         self.journal_impl(days, stocks)
     }

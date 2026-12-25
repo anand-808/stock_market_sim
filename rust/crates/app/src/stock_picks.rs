@@ -39,7 +39,7 @@ pub const LEARNED_PREFIX: &str = "Learned picker · ";
 /// Marks the learned ranking's picks among the cached ones.
 const LEARNED_KEY: &str = "learned:";
 /// The minute of the day both books open their picks, and the one old trades close.
-const OPEN_AT: i64 = 9 * 60 + 20;
+pub(crate) const OPEN_AT: i64 = 9 * 60 + 20;
 const CLOSE_AT: i64 = 15 * 60 + 20;
 pub const SETTINGS_FILE: &str = "stock_picker.json";
 

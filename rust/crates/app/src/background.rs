@@ -281,8 +281,10 @@ impl DeskState {
             self.mark_dirty();
             self.bump_tick();
         }
+        self.upkeep_early();
         self.simlab_background_check(now_wall);
         self.outright_background_check(now_wall);
+        self.upkeep_late();
         self.picker_beat();
         self.plan_beat();
         // a token entered on the other desk reaches this one; a day with no token is said once, not silently

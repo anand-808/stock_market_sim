@@ -445,7 +445,7 @@ impl OutrightPos {
 ///
 /// Serializes (for the desk's saved session) everything but the clock and the priced chain, which
 /// [`SimulationSession::reprice_base`] rebuilds from the base frame.
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct SimulationSession {
     #[serde(with = "strat::persist::SettingsDef")]
     pub cfg: Settings,
@@ -1539,7 +1539,7 @@ impl SimulationSession {
     /// Exit the open legs among `targets` (position index, leg index) at their current price (or `prices` by
     /// leg id, from the exit guard). A trader's exit bumps the position's levels_version, so a guard decision
     /// made before it lapses.
-    fn exit_legs(
+    pub(crate) fn exit_legs(
         &mut self,
         targets: &[(usize, usize)],
         by_trader: bool,

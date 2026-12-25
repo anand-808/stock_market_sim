@@ -376,6 +376,9 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
     } else {
         None
     };
+    if internal_key.is_none() {
+        app::upkeep::start_rounds(&desk);
+    }
     let opts = ServeOptions { host, port, fill_days: args.int("fill-days", 0), login_sl: sl, server: server_opts, handle_signals: true };
     let served = serve(desk, opts);
     if let Some(e) = &engines {

@@ -619,6 +619,7 @@ impl ExitGuard {
     pub fn run(&mut self, beat_seconds: f64, stop: &dyn Fn() -> bool) {
         while !stop() {
             let started = (self.clocks.monotonic)();
+            dcore::calendar::refresh();
             if let Err(e) = self.run_once(None) {
                 log::error!("exit guard check failed: {e}");
             }
