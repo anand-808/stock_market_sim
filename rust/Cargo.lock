@@ -226,6 +226,7 @@ dependencies = [
  "once_cell",
  "parking_lot",
  "quant",
+ "ring",
  "rusqlite",
  "rustls",
  "serde",

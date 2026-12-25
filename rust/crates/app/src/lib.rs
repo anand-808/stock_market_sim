@@ -9,6 +9,7 @@ pub mod live;
 pub mod groww_orders;
 pub mod simlab;
 pub mod journal;
+pub mod auto_login;
 pub mod background;
 pub mod breakout_plan;
 pub mod catch_up;

@@ -19,6 +19,10 @@ pub(crate) struct Upkeep {
     alive: Option<Dt>,
     recorded: Option<Dt>,
     asked_hours: Option<NaiveDate>,
+    /// when a missing token was last told, until it works
+    pub warned: Option<Dt>,
+    pub other_misses: u32,
+    pub server1: crate::auto_login::Server1Watch,
 }
 
 /// The page lists this many days ahead.
@@ -63,6 +67,7 @@ impl DeskState {
         self.lab_looked();
         self.record_special();
         self.ask_for_hours();
+        self.watch_server1();
     }
 
     /// A short special session is recorded like any other day, though no page may be open and no algo step runs.
@@ -127,6 +132,8 @@ impl DeskState {
                 calendar::save(b, remove).map_err(DeskError::bad)?;
                 Ok(self.days_view())
             }
+            ("login", None) => Ok(self.login_view()),
+            ("login", Some(b)) => self.login_action(b, &*crate::auto_login::real_http()),
             ("gaps", None) => Ok(json!({"reports": self.gaps_everywhere(30)?})),
             ("gaps_here", None) => Ok(json!({"reports": self.gaps_here(30)?})),
             _ => Err(DeskError::bad("no such page")),
@@ -152,6 +159,8 @@ pub fn start_rounds(desk: &std::sync::Arc<DeskState>) {
             }
         }
         if let Some(d) = me.upgrade() {
+            d.login_round(&*crate::auto_login::real_http());
+            d.check_other_servers();
             if let Err(e) = d.tell_gaps() {
                 log::error!("the time without prices was not told: {e}");
             }

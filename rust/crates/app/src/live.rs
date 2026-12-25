@@ -365,15 +365,18 @@ impl DeskState {
         reloaded
     }
 
-    /// Once a trading day, from 09:00 to the close: say plainly when this desk has no working broker token, on
-    /// the page (the "while you were away" card), in the log and by Telegram where it is set up. The token is
-    /// shared, so entering it on either desk fixes both.
+    /// Say plainly when this desk has no working broker token: on the page (the "while you were away" card) and in the log
+    /// once a trading day from 09:00 to the close, by Telegram again and again until it works (`auto_login`). The token
+    /// is shared, so entering it on either desk fixes both.
     pub fn warn_if_no_token(&self) {
         // the golden sessions were recorded from the Python desk, which had no such warning
         if opening::algo_live::PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
         let Some(path) = broker_file(&self.db_path, "broker") else { return };
+        if !Self::is_engine() {
+            self.warn_tokens();
+        }
         let now = self.now();
         let day = now.date_naive();
         let t = now.time();
@@ -409,10 +412,6 @@ impl DeskState {
             let mut g = self.inner.lock();
             g.note(&now, "error", &text, vec![]);
         }
-        let card = dcore::tgfmt::Card::new("🔌", &dcore::tgfmt::b("No broker token for today"))
-            .text(&format!("Token {status}. Enter today's token on the desk; every index uses it."))
-            .html();
-        self.notify_text("feed", &card, Some("token-missing"), Some(3.0 * 3600.0));
     }
 
     pub fn groww_status_view(&self) -> Value {
