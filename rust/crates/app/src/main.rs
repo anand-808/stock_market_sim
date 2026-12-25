@@ -205,9 +205,12 @@ fn read_hidden(prompt: &str) -> String {
 const LOCAL_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 
 /// This process takes turns at the broker with the machine's other desks, engines, guards and recorders on one login.
+/// It also takes up the market calendar kept in the same folder (`dcore::calendar`).
 fn share_requests(db: &str) {
     if db != ":memory:" {
-        feeds::pace::share_in(&misc::day_rules::shared_dir(db));
+        let shared = misc::day_rules::shared_dir(db);
+        feeds::pace::share_in(&shared);
+        dcore::calendar::install(&shared);
     }
 }
 
@@ -465,6 +468,7 @@ fn cmd_watchdog(config: Option<&str>, argv: &[String]) {
     if notifier.is_none() {
         println!("Telegram is not set up: problems are only printed here");
     }
+    dcore::calendar::install(&misc::day_rules::shared_dir(&db));
     let mut dog = store::watchdog::Watchdog::new(PathBuf::from(&db), &cfg, rules, notifier.clone().map(WatchdogNotifier));
     let code = if args.on("once") {
         let health = dog.tick(None);

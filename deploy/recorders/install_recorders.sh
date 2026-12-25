@@ -69,10 +69,13 @@ fi
 
 # ---- the timers
 when() {
-  local h d="Mon..Fri *-*-*" z="Asia/Kolkata"
+  # every day: the jobs know the market calendar, so a holiday or a plain weekend ends at once and a session on a
+  # Saturday or Sunday (Budget day, Muhurat) is not missed
+  local h d="*-*-*" z="Asia/Kolkata"
   case "$1" in
-    # it runs from the open to the close; the later times start it again if it stopped (a restart of the server)
-    quotes) for h in 09:14 10:12 11:12 12:12 13:12 14:12; do echo "OnCalendar=$d $h:00 $z"; done ;;
+    # it runs from the open to the close; the later times start it again if it stopped (a restart of the server), and
+    # those after the close are for an evening session (Muhurat)
+    quotes) for h in 09:14 10:12 11:12 12:12 13:12 14:12 17:12 18:12 19:12; do echo "OnCalendar=$d $h:00 $z"; done ;;
     # the broker's figures, then the exchange's; the morning one picks up a file that came late
     flow) for h in 15:40 19:45 07:30; do echo "OnCalendar=$d $h:00 $z"; done; echo "Persistent=true" ;;
     cues) for h in 08:00 08:30 08:45 09:00 09:07 15:31 15:35; do echo "OnCalendar=$d $h:00 $z"; done ;;
@@ -81,7 +84,7 @@ when() {
     # the second time is for a day whose candles came late; it does nothing when the first one worked
     stocks) for h in 16:25 18:40; do echo "OnCalendar=$d $h:00 $z"; done ;;
     # all session; the later times start it again if it stopped, and it goes on with the trades it has open
-    stock_algo) for h in 08:50 09:50 10:50 11:50 12:50 13:50 14:50; do echo "OnCalendar=$d $h:00 $z"; done ;;
+    stock_algo) for h in 08:50 09:50 10:50 11:50 12:50 13:50 14:50 16:50 17:50 18:50; do echo "OnCalendar=$d $h:00 $z"; done ;;
     # once a week, when nothing trades
     benchmarks) echo "OnCalendar=Sat *-*-* 07:30:00 $z"; echo "Persistent=true" ;;
   esac

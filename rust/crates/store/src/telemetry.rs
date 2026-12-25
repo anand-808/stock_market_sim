@@ -860,13 +860,17 @@ impl TelemetryStore {
     pub fn holidays(&self) -> Result<Holidays> {
         let conn = self.conn.lock();
         let mut st = conn.prepare_cached("SELECT day FROM events WHERE category = 'holiday'")?;
-        let mut out = Holidays::new();
+        let cal = dcore::calendar::current();
+        let mut out = cal.as_ref().map(|c| c.closed()).unwrap_or_default();
         for d in st.query_map([], |r| get_s(r, 0))? {
             let text = d?.unwrap_or_default();
             out.insert(
                 dcore::clock::parse_date(&text)
                     .ok_or_else(|| StoreError::Value(format!("Invalid isoformat string: {text:?}")))?,
             );
+        }
+        if let Some(c) = cal {
+            out.retain(|d| c.operating(*d) != Some(true)); // a day the desk says is open is open
         }
         Ok(out)
     }

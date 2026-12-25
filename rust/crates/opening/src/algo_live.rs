@@ -246,7 +246,16 @@ pub static PYTHON_SIZING: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 
 /// The user's rule of 15 Dec 2026: nothing is bought or sold after the 15:28 minute.
 fn after_last_minute(now: &Dt) -> bool {
-    !python_rules() && now.time() >= NaiveTime::from_hms_opt(15, 29, 0).expect("time")
+    if python_rules() {
+        return false;
+    }
+    let last = NaiveTime::from_hms_opt(15, 29, 0).expect("time");
+    // a short special session (Muhurat) has its own last minute, counted from its own close
+    let last = match dcore::calendar::day(now.date_naive()).filter(|d| d.short()).map(|d| d.kind) {
+        Some(dcore::calendar::Kind::Special { close, .. }) => close - Duration::minutes(1),
+        _ => last,
+    };
+    now.time() >= last
 }
 
 /// A 1-minute bar after 15:27, on which no stop, target or trail decides an exit (the reviewer's last fill time).

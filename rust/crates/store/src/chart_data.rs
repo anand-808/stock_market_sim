@@ -268,7 +268,7 @@ impl ChartBars {
         let past = previous_trading_days(today, count, &self.holidays);
         let mut days: Vec<NaiveDate> = past.into_iter().filter(|d| *d < today).collect();
         days.sort();
-        if dcore::clock::weekday(today) < 5 && !self.holidays.contains(&today) && *now >= session_bounds(today, &self.cfg).0 {
+        if dcore::clock::is_operating_day(today, &self.holidays) && *now >= session_bounds(today, &self.cfg).0 {
             days.push(today);
         }
         let n = days.len();

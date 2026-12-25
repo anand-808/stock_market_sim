@@ -132,9 +132,9 @@ impl Ctx<'_> {
         Path::new(&self.o.desk_db).parent().map(Path::to_path_buf).unwrap_or_default()
     }
 
-    /// The desk's holiday list (empty when its database cannot be read: weekends are still known).
+    /// The desk's holiday list and the market calendar's (without either, weekends are still known).
     pub fn holidays(&self) -> Holidays {
-        let mut h = Holidays::new();
+        let mut h = dcore::calendar::current().map(|c| c.closed()).unwrap_or_default();
         if let Some(c) = db::open_read_only(Path::new(&self.o.desk_db)) {
             if let Ok(mut st) = c.prepare("SELECT day FROM events WHERE category = 'holiday'") {
                 if let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0)) {
@@ -208,10 +208,28 @@ fn plan_job(c: &Ctx) -> Res<End> {
     })
 }
 
+/// Why a job of the session has nothing to do now: a closed day, a session that is over, or a special one that opens
+/// later (a later start of the timer takes it). Muhurat and other short sessions are recorded too.
+fn no_session(c: &Ctx, today: NaiveDate) -> Option<String> {
+    if !dcore::calendar::is_session_day(today, &c.holidays()) {
+        return Some("no session today".into());
+    }
+    let (open, close) = session_bounds(today, c.cfg);
+    if c.now() >= close + Duration::minutes(10) {
+        Some(OVER.into())
+    } else if open - c.now() > Duration::minutes(65) {
+        Some(format!("the session opens at {}", open.format("%H:%M")))
+    } else {
+        None
+    }
+}
+
 fn quotes_job(c: &Ctx, d: &mut Connection, row: &db::Run) -> Res<End> {
     let today = c.now().date_naive();
-    if !c.o.now && !is_operating_day(today, &c.holidays()) {
-        return Ok(End::Idle("no session today".into()));
+    if !c.o.now {
+        if let Some(why) = no_session(c, today) {
+            return Ok(End::Idle(why));
+        }
     }
     c.room()?;
     plan_if_missing(c);
@@ -622,8 +640,8 @@ fn breakout_plan(c: &Ctx, bars: &stocks::ByCode, nifty: &[quant::stock_picker::D
 fn stock_algo_job(c: &Ctx, row: &db::Run, d: &Connection) -> Res<End> {
     let today = c.now().date_naive();
     let h = c.holidays();
-    if !is_operating_day(today, &h) {
-        return Ok(End::Idle("no session today".into()));
+    if let Some(why) = no_session(c, today) {
+        return Ok(End::Idle(why));
     }
     let dir = c.dir();
     let mut own = stock_algo::book::open(&dir)?;

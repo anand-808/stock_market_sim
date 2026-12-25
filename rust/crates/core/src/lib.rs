@@ -2,6 +2,7 @@
 //! `optionselling/`; `num` and `pyrand` give Python- and numpy-identical numerics and random numbers.
 
 pub mod backends;
+pub mod calendar;
 pub mod calibration;
 pub mod charges;
 pub mod clock;

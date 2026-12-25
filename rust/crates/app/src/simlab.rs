@@ -422,8 +422,7 @@ const OUTRIGHT_CHECK_MOST: usize = 8;
 
 impl DeskState {
     pub(crate) fn market_open_at(&self, now: &dcore::clock::Dt) -> bool {
-        let (open, close) = dcore::clock::session_bounds(now.date_naive(), &self.cfg);
-        dcore::clock::is_operating_day(now.date_naive(), &self.store.holidays().unwrap_or_default()) && open <= *now && *now <= close
+        dcore::clock::in_session(now, &self.cfg, &self.store.holidays().unwrap_or_default())
     }
 
     /// A quote for the order box: the broker's answer with the server's time and whether the market is open, so the

@@ -189,6 +189,11 @@ pub trait Desk: Send + Sync + 'static {
     fn day_rules_save(&self, _req: &Value) -> DeskResult {
         Err(DeskError::bad("day rules are not available on this desk"))
     }
+    /// GET and POST /data/upkeep/...: the market calendar (`days`), the brokers' automatic login (`login`), what was
+    /// missed while the desk had no prices (`gaps`, `gaps_here`) and the stops kept at Groww (`stops`). `body` is None for a GET.
+    fn upkeep(&self, _what: &str, _body: Option<&Value>) -> DeskResult {
+        Err(DeskError::bad("not available on this desk"))
+    }
     fn algo_view(&self) -> DeskResult;
     /// GET /data/algo/report?sim=p5m: one profile book's full report (`sim` as given; the desk cuts it to 16
     /// characters, as DeskState.algo_report does).
@@ -476,6 +481,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             p if p.starts_with("/data/models/") => return Ok((200, state.model_cards(&p["/data/models/".len()..], &query)?)),
             "/data/portfolio_risk" => return Ok((200, state.portfolio_risk()?)),
             "/data/master_manager" => return Ok((200, state.master_manager()?)),
+            p if p.starts_with("/data/upkeep/") => return Ok((200, state.upkeep(&p["/data/upkeep/".len()..], None)?)),
             "/data/journal" => {
                 let days = int_arg(first("days").unwrap_or("30"))?;
                 return Ok((200, state.journal(days, first("book") == Some("stocks"))?));
@@ -519,6 +525,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             "/data/opening" => return Ok((200, state.opening_action(&read_json()?)?)),
             "/data/algo" => return Ok((200, state.algo_action(&read_json()?)?)),
             "/data/day_rules" => return Ok((200, state.day_rules_save(&read_json()?)?)),
+            p if p.starts_with("/data/upkeep/") => return Ok((200, state.upkeep(&p["/data/upkeep/".len()..], Some(&read_json()?))?)),
             "/data/import" => {
                 let req = read_json()?;
                 let bundle = match py_get(&req, "bundle")? {

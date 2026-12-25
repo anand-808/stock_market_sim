@@ -647,7 +647,7 @@ fn nominal_after(schedule: ExpirySchedule, d: NaiveDate) -> NaiveDate {
 }
 
 /// Moves a nominal expiry onto a session: the session before when it is a holiday (inside the known sessions),
-/// Friday when it falls on a weekend beyond them.
+/// beyond them the trading day before (weekends, and the holidays the market calendar has).
 fn onto_session(e: NaiveDate, days: &[NaiveDate], known: &BTreeSet<NaiveDate>) -> NaiveDate {
     let mut e = e;
     if !days.is_empty() && e <= days[days.len() - 1] {
@@ -655,9 +655,9 @@ fn onto_session(e: NaiveDate, days: &[NaiveDate], known: &BTreeSet<NaiveDate>) -
             e -= Duration::days(1);
         }
     } else {
-        let wd = e.weekday().num_days_from_monday();
-        if wd >= 5 {
-            e -= Duration::days(wd as i64 - 4);
+        // beyond the known sessions: the weekend, and the holidays the market calendar has
+        while !crate::clock::is_operating_day(e, &crate::clock::Holidays::new()) {
+            e -= Duration::days(1);
         }
     }
     e

@@ -662,8 +662,7 @@ impl DeskState {
             }
         }
         let now = self.now();
-        let (open_dt, close_dt) = session_bounds(now.date_naive(), &self.cfg);
-        if !(is_operating_day(now.date_naive(), &Holidays::new()) && open_dt <= now && now <= close_dt) {
+        if !dcore::clock::in_session(&now, &self.cfg, &Holidays::new()) {
             return;
         }
         {

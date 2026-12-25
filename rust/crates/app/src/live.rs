@@ -906,11 +906,7 @@ impl DeskState {
     /// Keep the live chain for the History tab: one snapshot per capture interval, in market hours only.
     pub fn record_live(&self, frame: &ChainFrame, store: &TelemetryStore) -> bool {
         let ts = localize(frame.ts, &self.cfg);
-        if !is_operating_day(ts.date_naive(), &Holidays::new()) {
-            return false;
-        }
-        let (open_dt, close_dt) = session_bounds(ts.date_naive(), &self.cfg);
-        if !(open_dt <= ts && ts <= close_dt) {
+        if !dcore::clock::in_session(&ts, &self.cfg, &Holidays::new()) {
             return false;
         }
         let r = (|| -> Result<bool, String> {
@@ -1183,7 +1179,7 @@ impl DeskState {
     pub fn live_session(&self, strip: &Value, now: Option<Dt>) -> Value {
         let now = localize(now.unwrap_or_else(|| self.now()), &self.cfg);
         let (open_dt, close_dt) = session_bounds(now.date_naive(), &self.cfg);
-        let trading = is_operating_day(now.date_naive(), &self.holidays());
+        let trading = dcore::calendar::is_session_day(now.date_naive(), &self.holidays());
         let session = if !trading || now >= close_dt {
             "closed"
         } else if now >= open_dt {
