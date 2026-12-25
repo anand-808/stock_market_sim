@@ -1249,7 +1249,7 @@
       return;
     }
     const l = gw.legs[0];
-    const job = { legs: stockOrderLegs(), shares: instrumentKind(gw.inst) === "stock", title: gw.legs.length === 1 ? `${buying(l) ? "Buy" : "Sell"} ${l.name}` : gw.title };
+    const job = { legs: stockOrderLegs(), shares: instrumentKind(gw.inst) === "stock", title: gw.legs.length === 1 ? `${buying(l) ? "Buy" : "Sell"} ${l.name}` : gw.title, levels: levelsNow() };
     closeGateway();
     a.openGrowwWindow(job);
   }

@@ -341,6 +341,28 @@ fn a_bought_option_with_stop_and_target_filled_in_parts() {
 }
 
 #[test]
+fn two_trades_in_one_contract_keep_a_stop_each() {
+    let _s = serial();
+    let b = Bench::new("real_two");
+    let d = b.start();
+    post(&d, "/data/groww", &basket(json!([leg("U", "direct", 24100)]), json!(3000), json!(6000)));
+    b.round(&d);
+    post(&d, "/data/groww", &basket(json!([leg("U", "direct", 24100)]), json!(1500), json!(3000)));
+    b.round(&d);
+    let w = b.waiting();
+    assert_eq!(w.iter().map(|x| (x["quantity"].as_i64(), x["net_position_quantity"].as_i64())).collect::<Vec<_>>(), [(Some(75), Some(75)), (Some(75), Some(150))], "{w:?}");
+    // one of them is closed: one stop is left, for one lot
+    {
+        let mut g = b.g.lock().unwrap();
+        g.positions.insert(("NIFTY26DEC24100CE".into(), "NRML".into()), 75);
+    }
+    b.round(&d);
+    b.round(&d);
+    assert_eq!(b.waiting().len(), 1);
+    end(d);
+}
+
+#[test]
 fn an_iron_condor_and_what_groww_does_meanwhile() {
     let _s = serial();
     let b = Bench::new("real_condor");

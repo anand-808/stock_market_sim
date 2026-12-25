@@ -116,13 +116,16 @@ run([
       await click(p, "#gw-groww"); await p.until(`!document.getElementById("groww-modal-backdrop").hidden && document.querySelector("#groww-preview-table tbody tr")`, "Groww's check");
       const sent = async () => (await state()).sent.filter((x) => x.to === "groww"), check = (await sent())[0];
       ok(check.action === "preview_basket" && check.book === "stocks" && check.order_type === "LIMIT" && check.product === "NRML" && check.legs[0].qty === 500, JSON.stringify(check));
-      const all = await text(p, "#groww-modal-backdrop"); ok(/Real money/.test(all) && /stop and target are not sent/.test(all) && !/nifty/i.test(all), all);
+      const all = await text(p, "#groww-modal-backdrop"); ok(/Real money/.test(all) && /The stop below waits at Groww/.test(all) && !/nifty/i.test(all), all);
       if (!live) {
         ok(/Real orders are off/.test(all) && await p.js(`return document.getElementById("groww-modal-place").hidden`), "no way to confirm with real orders off");
       } else {
         ok((await sent()).every((x) => x.action !== "place_basket"), "nothing goes before the yes");
+        // no stop yet: it can't go
+        ok(/Set a stop loss first/.test(all) && await p.js(`return document.getElementById("groww-modal-place").hidden`), all);
+        await p.js(`const i=document.getElementById("groww-stop"); i.value="4000"; i.dispatchEvent(new Event("change"))`); await p.until(`!document.getElementById("groww-modal-place").hidden`, "it can go");
         await click(p, "#groww-modal-place"); await p.until(`document.getElementById("app").dataset.current === "orders" && /RELIANCE26DEC/.test(document.getElementById("groww-orders-table").innerText)`, "it shows in Groww orders");
-        const o = (await sent()).filter((x) => x.action === "place_basket"); ok(o.length === 1 && o[0].confirm === true && o[0].book === "stocks" && o[0].legs[0].entry === check.legs[0].entry, JSON.stringify(o));
+        const o = (await sent()).filter((x) => x.action === "place_basket"); ok(o.length === 1 && o[0].confirm === true && o[0].stop === 4000 && o[0].book === "stocks" && o[0].legs[0].entry === check.legs[0].entry, JSON.stringify(o));
         // each side lists its own
         await p.js(`deskSetArea("fno")`); await p.until(`/1 stock order is on the Stocks side/.test(document.getElementById("groww-other-side").innerText)`, "F&O says where it is");
         ok(!/RELIANCE/.test(await text(p, "#groww-orders-table")), "not in the F&O list");

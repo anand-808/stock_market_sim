@@ -468,6 +468,17 @@
       <div class="tiles" id="groww-margin-tiles"></div>
     </section>
 
+    <section class="card" id="real-card">
+      <div class="card-head">
+        <div>
+          <div class="h2" role="heading" aria-level="2">Real trades and their stops</div>
+          <div class="note">Every real trade leaves its stop at Groww, where it works with the desk off. Once a minute the desk compares it with your position there.</div>
+        </div>
+      </div>
+      <div class="up-now" id="real-lock"></div>
+      <div id="real-list"></div>
+    </section>
+
     <section class="card">
       <div class="card-head">
         <div class="h2" role="heading" aria-level="2">Groww orders today</div>
@@ -950,6 +961,15 @@
         <details class="fold-line"><summary>Every fill of this book</summary><div id="algo-orders" class="aorders"></div></details>
       </section>
 
+      <section class="card" id="gaps-card" data-page="algo">
+        <div class="card-head">
+          <div>
+            <div class="h2" role="heading" aria-level="2">Time without prices</div>
+            <div class="note">When the desk was off or had no token, it goes through the minutes it missed: trades that should have closed are closed at the prices of now, and a signal that has passed is listed, never taken late.</div>
+          </div>
+        </div>
+        <div id="gaps-list"></div>
+      </section>
       <section class="card" id="mm-card" data-page="algo"></section>
 
       <section class="card" data-page="algo" data-fold="algo-compare">
@@ -1312,6 +1332,48 @@
           </div>
         </section>
 
+        <section class="card" id="login-card">
+          <div class="card-head">
+            <div>
+              <div class="h2" role="heading" aria-level="2">Automatic login</div>
+              <div class="note">The desk fetches the day's token by itself at 7:05 AM on trading days, with the code an authenticator app would show. Typing a token above works as before.</div>
+            </div>
+          </div>
+          <div class="settings-split" id="logins"></div>
+          <div class="note">These are kept in a private file on the desk's own server. They are never shown again, never sent to the other server and never logged.</div>
+        </section>
+
+        <section class="card" id="days-card">
+          <div class="card-head">
+            <div>
+              <div class="h2" role="heading" aria-level="2">Market days</div>
+              <div class="note">Weekends, holidays and special sessions. On a short session like Muhurat prices are shown and recorded and stops are watched; the algos open nothing.</div>
+            </div>
+          </div>
+          <div class="up-now" id="days-now"></div>
+          <div id="days-list"></div>
+          <div class="broker-actions"><button type="button" class="quiet" id="days-more" hidden>Show all</button></div>
+          <div class="group-title">Add a day</div>
+          <div class="up-form">
+            <label class="inp"><span>Day</span><input type="date" id="day-date"></label>
+            <label class="inp"><span>What it is</span>
+              <select id="day-kind">
+                <option value="closed">Closed</option>
+                <option value="special">Special session</option>
+                <option value="open">Open as usual</option>
+              </select>
+            </label>
+            <label class="inp"><span>Name</span><input type="text" id="day-name" maxlength="60" placeholder="Muhurat trading"></label>
+            <div class="up-hours" id="day-hours">
+              <label class="inp"><span>Opens</span><input type="time" id="day-open" value="18:15"></label>
+              <label class="inp"><span>Closes</span><input type="time" id="day-close" value="19:15"></label>
+            </div>
+            <button type="button" class="primary" id="day-save">Save the day</button>
+          </div>
+          <div class="note" id="days-msg" role="status"></div>
+          <div class="note" id="days-listed"></div>
+        </section>
+
         <section class="card" data-fold="set-notify">
           <div class="card-head">
             <div>
@@ -1400,7 +1462,7 @@
       <div class="modal-head">
         <div>
           <div id="groww-modal-title" class="h2">Confirm Real Order Execution (Groww)</div>
-          <div class="note" id="groww-modal-note">Entry orders only (no automatic SL/Target is placed on Groww). Buy hedge legs execute first.</div>
+          <div class="note" id="groww-modal-note">Real money. Bought legs go first. The stop below waits at Groww once the order is filled.</div>
         </div>
         <button id="groww-modal-close" type="button" class="quiet modal-x" aria-label="Close popup">✕</button>
       </div>
@@ -1417,11 +1479,16 @@
             <option value="LIMIT">LIMIT</option>
           </select>
         </label>
-        <button id="groww-modal-recheck" type="button" class="quiet">Recheck margin</button>
+        <button id="groww-modal-recheck" type="button" class="quiet">Recheck</button>
+      </div>
+      <div class="modal-controls" id="groww-stop-fields">
+        <label class="field">Stop loss, ₹ <input id="groww-stop" type="number" min="0" step="any" inputmode="decimal"></label>
+        <label class="field">Target, ₹ <input id="groww-target" type="number" min="0" step="any" inputmode="decimal"></label>
       </div>
       <div class="tiles" id="groww-modal-stats"></div>
       <div id="groww-modal-error" class="notice modal-alert" hidden></div>
       <div class="table-wrap"><table id="groww-preview-table" class="num"></table></div>
+      <div id="groww-stops" hidden></div>
       <div class="modal-foot">
         <button id="groww-modal-cancel" type="button" class="quiet">Close</button>
         <button id="groww-modal-place" type="button" class="exec-real-live" hidden>Confirm &amp; Execute on Groww</button>
@@ -1557,5 +1624,6 @@
 <script src="/algo.js"></script>
 <script src="/stockalgo.js"></script>
 <script src="/risk.js"></script>
+<script src="/upkeep.js"></script>
 </body>
 </html>

@@ -292,6 +292,10 @@ impl DeskState {
         if !self.live_orders {
             why.push("Real orders are off on this desk.".to_string());
         }
+        if Self::is_engine() {
+            // the stops are kept by the main desk alone
+            why.push("Real trades go from the Nifty desk's pages.".into());
+        }
         let ind = self.token_state("indstocks");
         if ind != "active" {
             why.push(format!("The INDstocks token is {ind}: there are no live prices to go by."));
@@ -587,10 +591,11 @@ impl DeskState {
             segs.sort();
             segs.dedup();
             // an answer that didn't come is not an empty one: nothing below runs without it
-            let mut left = held(trader, &segs).map_err(broker_err)?;
+            let all = held(trader, &segs).map_err(broker_err)?;
+            let mut left = all.clone();
             for (id, mut t) in trades {
                 let before = t.clone();
-                self.look_at(trader, &mut t, &mut left, &now, &mut said, &mut alarms);
+                self.look_at(trader, &mut t, (&all, &mut left), &now, &mut said, &mut alarms);
                 if t != before {
                     self.real_save(Some(id), &t)?;
                 }
@@ -607,7 +612,7 @@ impl DeskState {
         Ok(())
     }
 
-    fn look_at(&self, trader: &GrowwTrader, t: &mut Value, left: &mut Held, now: &Dt, said: &mut Vec<String>, alarms: &mut Vec<String>) {
+    fn look_at(&self, trader: &GrowwTrader, t: &mut Value, (all, left): (&Held, &mut Held), now: &Dt, said: &mut Vec<String>, alarms: &mut Vec<String>) {
         let (seg, product, title) = (text(t, "segment").to_string(), text(t, "product").to_uppercase(), text(t, "title").to_string());
         let at = t["at"].as_i64().unwrap_or(0);
         let age = now.timestamp() - at;
@@ -656,7 +661,8 @@ impl DeskState {
                 continue;
             }
             let trade_words = if title.contains(&symbol) { symbol.clone() } else { format!("{symbol} ({title})") };
-            self.look_at_stop(trader, l, &seg, &product, (have, gone), &trade_words, now, said, alarms);
+            let net = all.get(&(symbol.to_uppercase(), product.clone())).copied().unwrap_or(0);
+            self.look_at_stop(trader, l, &seg, &product, (have, net, gone), &trade_words, now, said, alarms);
         }
         let done = t["legs"].as_array().is_some_and(|v| v.iter().all(|l| l["closed"] == true));
         if done {
@@ -666,7 +672,7 @@ impl DeskState {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn look_at_stop(&self, trader: &GrowwTrader, l: &mut Value, seg: &str, product: &str, (have, gone): (i64, bool), name: &str, now: &Dt, said: &mut Vec<String>, alarms: &mut Vec<String>) {
+    fn look_at_stop(&self, trader: &GrowwTrader, l: &mut Value, seg: &str, product: &str, (have, net, gone): (i64, i64, bool), name: &str, now: &Dt, said: &mut Vec<String>, alarms: &mut Vec<String>) {
         let s = &l["stop"];
         let kind = if s["target"].is_null() { "GTT" } else { "OCO" };
         let id = text(s, "id").to_string();
@@ -677,6 +683,7 @@ impl DeskState {
             trading_symbol: text(l, "symbol").into(),
             product: product.into(),
             quantity: have,
+            net,
             buy: l["buy"] != true,
             trigger: dbl(s, "trigger").unwrap_or(0.0),
             limit: dbl(s, "limit").unwrap_or(0.0),

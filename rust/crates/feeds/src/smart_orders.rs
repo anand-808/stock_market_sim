@@ -18,6 +18,8 @@ pub struct SmartOrder {
     pub trading_symbol: String,
     pub product: String,
     pub quantity: i64,
+    /// all that is held of it now, below zero when sold (an OCO is checked against it)
+    pub net: i64,
     /// it buys (it closes something sold)
     pub buy: bool,
     pub trigger: f64,
@@ -50,7 +52,7 @@ impl SmartOrder {
         m.insert("quantity".into(), json!(self.quantity));
         match self.target {
             Some((t, l)) => {
-                m.insert("net_position_quantity".into(), json!(if self.buy { -self.quantity } else { self.quantity }));
+                m.insert("net_position_quantity".into(), json!(self.net));
                 m.insert("transaction_type".into(), json!(side));
                 m.insert("target".into(), json!({"trigger_price": px(t), "order_type": "LIMIT", "price": px(l)}));
                 m.insert("stop_loss".into(), json!({"trigger_price": px(self.trigger), "order_type": "SL", "price": px(self.limit)}));
