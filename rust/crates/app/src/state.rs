@@ -251,6 +251,9 @@ pub struct DeskState {
     pub(crate) history_auto: AtomicBool,
     pub(crate) history_fetching: AtomicBool,
     pub(crate) closed: AtomicBool,
+    /// one order or one look at the real trades at a time (`real_trades`)
+    pub(crate) real_turn: Mutex<()>,
+    pub(crate) real_seq: std::sync::atomic::AtomicU64,
     /// the server's own check of trades on other instruments: when it last ran, and whether one runs now
     pub(crate) outright_last_wall: Mutex<f64>,
     pub(crate) outright_checking: AtomicBool,
@@ -413,6 +416,8 @@ impl DeskState {
             history_auto: AtomicBool::new(false),
             history_fetching: AtomicBool::new(false),
             closed: AtomicBool::new(false),
+            real_turn: Mutex::new(()),
+            real_seq: Default::default(),
             outright_last_wall: Mutex::new(0.0),
             outright_checking: AtomicBool::new(false),
             upkeep: Mutex::new(Default::default()),

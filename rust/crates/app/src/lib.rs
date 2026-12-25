@@ -23,5 +23,6 @@ pub mod indices;
 pub mod stock_chains;
 pub mod stock_picks;
 pub mod stock_book;
+pub mod real_trades;
 pub mod recorders;
 pub mod upkeep;

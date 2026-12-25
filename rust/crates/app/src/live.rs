@@ -490,7 +490,7 @@ impl DeskState {
             .groww_trader
             .clone()
             .ok_or_else(|| DeskError::bad("Groww order execution is not connected. Connect Groww in Settings first."))?;
-        crate::groww_orders::groww_order_action(&trader, &action, b, &segment)
+        self.real_action(&trader, &action, b, &segment)
     }
 
     // ---- live ticks ---------------------------------------------------------------------------

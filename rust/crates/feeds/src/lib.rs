@@ -8,5 +8,6 @@ pub mod desk_merge;
 pub mod http;
 pub mod pace;
 pub mod session_store;
+pub mod smart_orders;
 pub mod stock_chain;
 pub mod ws;

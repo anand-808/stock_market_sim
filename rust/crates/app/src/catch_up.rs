@@ -293,8 +293,8 @@ pub fn summary(reports: &[Value], now: &Dt) -> Option<(String, String)> {
     let to = reports.iter().map(|r| num(r, "to")).max()?;
     let minutes = reports.iter().map(|r| num(r, "minutes")).max()?;
     let list = |k: &str| -> Vec<(&Value, &Value)> { reports.iter().flat_map(|r| r[k].as_array().into_iter().flatten().map(move |x| (r, x))).collect() };
-    let (late, missed, again, unsure) = (list("late"), list("missed"), list("again"), list("unsure"));
-    if minutes < QUIET_MINUTES && late.is_empty() && again.is_empty() {
+    let (late, missed, again, unsure, real) = (list("late"), list("missed"), list("again"), list("unsure"), list("real"));
+    if minutes < QUIET_MINUTES && late.is_empty() && again.is_empty() && real.is_empty() {
         return None;
     }
     let at = |t: i64| chrono::DateTime::from_timestamp(t, 0).unwrap_or_default().with_timezone(&now.timezone());
@@ -303,10 +303,14 @@ pub fn summary(reports: &[Value], now: &Dt) -> Option<(String, String)> {
     let title = format!("{} {span}", if off { "The desk was off" } else { "No prices" });
     let checked: i64 = reports.iter().map(|r| num(r, "checked")).sum();
     let mut c = tg::Card::new("🕒", &tg::b(&title));
+    let real = uniq(&real);
+    if !real.is_empty() {
+        c = c.text(&format!("Real trades, checked with Groww: {}.", real.join("; ")));
+    }
     let head = match (checked, late.len()) {
-        (0, _) => "No trade was open.".to_string(),
-        (n, 0) => format!("{n} open trades gone through minute by minute: none had to close."),
-        (n, k) => format!("{n} open trades gone through minute by minute: {k} had to close, at the prices of now."),
+        (0, _) => "No paper trade was open.".to_string(),
+        (n, 0) => format!("{n} open paper trades gone through minute by minute: none had to close."),
+        (n, k) => format!("{n} open paper trades gone through minute by minute: {k} had to close, at the prices of now."),
     };
     c = c.text(&head);
     let several = reports.iter().map(|r| r["index"].as_str().unwrap_or("")).collect::<std::collections::BTreeSet<_>>().len() > 1;
@@ -337,8 +341,8 @@ pub fn summary(reports: &[Value], now: &Dt) -> Option<(String, String)> {
         let v = uniq(&unsure);
         c = c.text(&format!("Could not be looked through: {}{}.", v.iter().take(3).cloned().collect::<Vec<_>>().join("; "), if v.len() > 3 { format!("; and {} more", v.len() - 3) } else { String::new() }));
     }
-    let plain = format!("{title}. {head}{} The Algo page has the list.", if missed.is_empty() { "" } else { " Signals that came meanwhile were not taken." });
-    Some((c.foot("Paper trades").foot("the desk's Algo page has the list").html(), plain))
+    let plain = format!("{title}. {}{head}{} The Algo page has the list.", if real.is_empty() { String::new() } else { format!("Real trades, checked with Groww: {}. ", real.join("; ")) }, if missed.is_empty() { "" } else { " Signals that came meanwhile were not taken." });
+    Some((c.foot("the desk's Algo page has the list").html(), plain))
 }
 
 /// What was reached, inside a sentence.

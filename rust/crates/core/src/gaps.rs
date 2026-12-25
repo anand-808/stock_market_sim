@@ -156,7 +156,7 @@ pub struct Late {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
-    /// whose trades: "algo" | "simulator" | "stocks" | "stock_algo" | "picks"
+    /// whose trades: "algo" | "simulator" | "stocks" | "stock_algo" | "picks" | "real"
     pub part: String,
     pub gap: Gap,
     /// "prices" (the desk ran without a working token or feed) | "off" (the desk itself was off)
@@ -170,11 +170,13 @@ pub struct Report {
     pub again: Vec<String>,
     /// what could not be looked through, and why
     pub unsure: Vec<String>,
+    /// real trades: what Groww's own positions say
+    pub real: Vec<String>,
 }
 
 impl Report {
     pub fn new(part: &str, gap: Gap, off: bool) -> Report {
-        Report { part: part.into(), gap, cause: if off { "off" } else { "prices" }.into(), checked: 0, late: vec![], missed: vec![], again: vec![], unsure: vec![] }
+        Report { part: part.into(), gap, cause: if off { "off" } else { "prices" }.into(), checked: 0, late: vec![], missed: vec![], again: vec![], unsure: vec![], real: vec![] }
     }
 }
 
@@ -204,7 +206,7 @@ pub fn save(conn: &Connection, r: &Report) -> rusqlite::Result<i64> {
             json!({"book": l.book, "trade": l.trade, "reason": l.reason, "at": l.at, "then": l.then.map(crate::pyjson::fnum), "now": crate::pyjson::fnum(l.now)})
         })
         .collect();
-    let body = json!({"minutes": r.gap.minutes, "cause": r.cause, "checked": r.checked, "late": late, "missed": r.missed, "again": r.again, "unsure": r.unsure});
+    let body = json!({"minutes": r.gap.minutes, "cause": r.cause, "checked": r.checked, "late": late, "missed": r.missed, "again": r.again, "unsure": r.unsure, "real": r.real});
     let to = r.gap.to.timestamp();
     conn.execute("DELETE FROM gap_reports WHERE to_ts < ?", [to - KEEP_DAYS * 86_400])?;
     conn.execute(

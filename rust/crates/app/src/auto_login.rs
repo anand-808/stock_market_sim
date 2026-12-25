@@ -63,7 +63,7 @@ impl DeskState {
     }
 
     /// Whether a broker's token works now, and when it was last renewed here.
-    fn token_state(&self, broker: &str) -> String {
+    pub(crate) fn token_state(&self, broker: &str) -> String {
         let g = self.inner.lock();
         match broker {
             "indstocks" => g.live_feed.as_ref().and_then(|f| f.token_status()),
