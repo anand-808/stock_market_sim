@@ -29,7 +29,7 @@ use crate::{db, fin, rnd, text, views, Res};
 
 /// Up this many percent on the day: on the list.
 pub const FLAG: f64 = 4.0;
-/// Up this many percent at the close: a real mover, as Anand counts them; `BIG` the bigger ones.
+/// Up this many percent at the close: a real mover; `BIG` the bigger ones.
 pub const REAL: f64 = 5.0;
 pub const BIG: f64 = 10.0;
 /// A stock is liquid when this much is usually traded in a day (Rs 5 crore), and costs at least `CHEAP`.
