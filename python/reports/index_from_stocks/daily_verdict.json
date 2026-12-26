@@ -1,0 +1,20 @@
+{
+ "cost_bps": 6.9268800000000015,
+ "winner": "stock-led index forecast, daily bars: blend, banknifty, horizon next5, surest 100%",
+ "choose_net_rs": 1741699.21875,
+ "choose_trades": 297,
+ "test_net_rs": 819474.6875,
+ "test_trades": 147,
+ "test_gross_bps": 41.76849365234375,
+ "test_hit": 0.5714285714285714,
+ "luck_95": 2146727.1041870117,
+ "luck_median": 1355538.9881134033,
+ "verdict": "fail",
+ "failed": [
+  "Nearby settings",
+  "Many tries against luck",
+  "Bootstrap"
+ ],
+ "cells": 192,
+ "cells_above_cost_in_both": 61
+}

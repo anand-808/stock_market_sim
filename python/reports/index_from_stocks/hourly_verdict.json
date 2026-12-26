@@ -1,0 +1,23 @@
+{
+ "cost_bps": 6.9268800000000015,
+ "winner": "stock-led index forecast, hourly bars: net, banknifty, horizon next, surest 50%",
+ "choose_net_rs": 65352.863073349,
+ "choose_trades": 61,
+ "test_net_rs": -139571.328125,
+ "test_trades": 227,
+ "test_gross_bps": 3.0840563774108887,
+ "test_hit": 0.5110132158590308,
+ "luck_95": 179117.75112152097,
+ "luck_median": 76678.97045612335,
+ "verdict": "fail",
+ "failed": [
+  "Chosen period against the later one",
+  "Many tries against luck",
+  "Concentration",
+  "Bootstrap",
+  "Slippage on every leg",
+  "Costs"
+ ],
+ "cells": 320,
+ "cells_above_cost_in_both": 6
+}
