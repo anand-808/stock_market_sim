@@ -11,13 +11,15 @@ use serde_json::{json, Value};
 use server::DeskError;
 
 use misc::day_rules::{self, BookPnl, DayRules};
-use misc::portfolio_risk::{self as pr, BookRisk, DeskSnapshot};
+use misc::portfolio_risk::{self as pr, BookRisk, DeskSnapshot, FnoTotals};
 
 use crate::background::AlgoAdapter;
 use crate::state::DeskState;
 
 static LAST_WRITE: Lazy<Mutex<Option<Instant>>> = Lazy::new(|| Mutex::new(None));
 const WRITE_EVERY: Duration = Duration::from_secs(30);
+/// A desk whose snapshot is older than this does not count as known, for the totals of every index.
+const FNO_MAX_AGE: i64 = 300;
 
 fn golden_run() -> bool {
     opening::algo_live::PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed)
@@ -45,6 +47,29 @@ impl DeskState {
         books
     }
 
+    /// This desk's F&O books on paper added up: the algo's and the simulator's. None when one could not be read.
+    fn fno_here(&self) -> Option<FnoTotals> {
+        let mut t = match self.algo_auto.fno_totals(&AlgoAdapter(self.arc()), self.now().date_naive()) {
+            Ok(t) => t,
+            Err(e) => {
+                log::error!("F&O totals: algo books failed: {}", e.described());
+                return None;
+            }
+        };
+        t.add(&self.inner.lock().simlab.fno_totals());
+        t.finite()
+    }
+
+    /// The F&O totals of this desk and every index behind it, from the snapshots the desks write anyway: no desk and
+    /// no broker is asked. None until each of them has written one lately.
+    pub fn fno_everywhere(&self) -> Option<FnoTotals> {
+        let mut desks = vec![dcore::underlyings::active().label.to_string()];
+        if let Some(h) = self.hosted.lock().as_ref() {
+            desks.extend(h.entries.iter().map(|e| e.label.clone()));
+        }
+        pr::fno_everywhere(&pr::read_snapshots(&self.shared_dir()), &desks, self.now().timestamp(), FNO_MAX_AGE)
+    }
+
     fn risk_snapshot(&self) -> DeskSnapshot {
         let now = self.now();
         DeskSnapshot {
@@ -52,6 +77,7 @@ impl DeskState {
             written_unix: now.timestamp(),
             written_at: dcore::clock::dt_iso(&now),
             books: self.risk_books(),
+            fno: self.fno_here(),
         }
     }
 

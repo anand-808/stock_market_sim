@@ -53,6 +53,55 @@ pub struct BookRisk {
     pub exposure: Exposure,
 }
 
+/// A desk's F&O books on paper added up, in rupees: the algo's own book, every profile book and the simulator. The
+/// Stocks side is not in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FnoTotals {
+    /// positions open now
+    pub open: i64,
+    /// positions closed today, and what they made
+    pub closed_today: i64,
+    pub today_pnl: f64,
+    /// everything booked since each book began, today's too
+    pub booked_pnl: f64,
+    /// what the open positions stand at
+    pub open_pnl: f64,
+}
+
+impl FnoTotals {
+    pub fn add(&mut self, o: &FnoTotals) {
+        self.open += o.open;
+        self.closed_today += o.closed_today;
+        self.today_pnl += o.today_pnl;
+        self.booked_pnl += o.booked_pnl;
+        self.open_pnl += o.open_pnl;
+    }
+
+    pub fn close(&mut self, pnl: f64, today: bool) {
+        self.booked_pnl += pnl;
+        if today {
+            self.closed_today += 1;
+            self.today_pnl += pnl;
+        }
+    }
+
+    /// None when a sum is not a number: JSON has no such number, and the snapshot could not be read back.
+    pub fn finite(self) -> Option<FnoTotals> {
+        [self.today_pnl, self.booked_pnl, self.open_pnl].iter().all(|x| x.is_finite()).then_some(self)
+    }
+}
+
+/// The F&O totals of every desk in `desks` together. None unless each has a snapshot with totals from the last
+/// `max_age` seconds: a sum with an index missing would look like a loss or a gain that never was.
+pub fn fno_everywhere(snaps: &[DeskSnapshot], desks: &[String], now_unix: i64, max_age: i64) -> Option<FnoTotals> {
+    let mut sum = FnoTotals::default();
+    for d in desks {
+        let snap = snaps.iter().find(|s| s.desk == *d && now_unix - s.written_unix <= max_age)?;
+        sum.add(snap.fno.as_ref()?);
+    }
+    sum.finite()
+}
+
 /// What one desk process writes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -61,6 +110,8 @@ pub struct DeskSnapshot {
     pub written_unix: i64,
     pub written_at: String,
     pub books: Vec<BookRisk>,
+    /// None from an older program, or when a book could not be read
+    pub fno: Option<FnoTotals>,
 }
 
 fn file_name(desk: &str) -> String {
@@ -275,12 +326,14 @@ mod tests {
                 written_unix: 1000,
                 written_at: "t".into(),
                 books: vec![book("algo", "p2", "NIFTY", 25_000.0, -10.0, -500.0, 100_000.0), book("simlab", "SimLab", "NIFTY", 25_000.0, 5.0, -100.0, 50_000.0)],
+                fno: None,
             },
             DeskSnapshot {
                 desk: "Bank Nifty".into(),
                 written_unix: 1000,
                 written_at: "t".into(),
                 books: vec![book("algo", "p5i", "BANKNIFTY", 55_000.0, -3.0, -300.0, 120_000.0)],
+                fno: None,
             },
         ];
         let v = aggregate(&snaps, 1100);
@@ -325,10 +378,33 @@ mod tests {
     }
 
     #[test]
+    fn the_fno_total_needs_every_desk_and_a_fresh_one() {
+        let desk = |name: &str, at: i64, pnl: f64| {
+            let mut f = FnoTotals { open: 3, open_pnl: 100.0, ..Default::default() };
+            f.close(pnl, true);
+            f.close(1000.0, false);
+            DeskSnapshot { desk: name.into(), written_unix: at, fno: Some(f), ..DeskSnapshot::default() }
+        };
+        let names = ["Nifty 50".to_string(), "Bank Nifty".to_string()];
+        let mut snaps = vec![desk("Nifty 50", 1000, 50.0), desk("Bank Nifty", 990, -70.0), desk("An index no longer run", 1000, 9e9)];
+        let t = fno_everywhere(&snaps, &names, 1000, 300).unwrap();
+        assert_eq!(t, FnoTotals { open: 6, closed_today: 2, today_pnl: -20.0, booked_pnl: 1980.0, open_pnl: 200.0 });
+        assert_eq!(fno_everywhere(&snaps, &names, 1291, 300), None); // Bank Nifty stopped writing
+        snaps[1].fno = None;
+        assert_eq!(fno_everywhere(&snaps, &names, 1000, 300), None); // an older program, or a book not read
+        snaps.remove(1);
+        assert_eq!(fno_everywhere(&snaps, &names, 1000, 300), None);
+        assert_eq!(FnoTotals { open_pnl: f64::NAN, ..Default::default() }.finite(), None);
+        // a snapshot of the program before this field
+        let old: DeskSnapshot = serde_json::from_str(r#"{"desk":"Sensex","written_unix":5,"written_at":"x","books":[]}"#).unwrap();
+        assert_eq!(old.fno, None);
+    }
+
+    #[test]
     fn old_snapshots_are_stale_and_files_round_trip() {
         let dir = std::env::temp_dir().join(format!("riskview_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let a = DeskSnapshot { desk: "Nifty 50".into(), written_unix: 100, written_at: "a".into(), books: vec![book("algo", "p2", "NIFTY", 1.0, 1.0, 1.0, 1.0)] };
+        let a = DeskSnapshot { desk: "Nifty 50".into(), written_unix: 100, written_at: "a".into(), books: vec![book("algo", "p2", "NIFTY", 1.0, 1.0, 1.0, 1.0)], fno: Some(FnoTotals { open: 2, closed_today: 1, today_pnl: -0.5, booked_pnl: 10.0, open_pnl: 3.25 }) };
         let b = DeskSnapshot { desk: "Bank Nifty".into(), written_unix: 100 + STALE_SECS + 50, ..DeskSnapshot::default() };
         write_snapshot(&dir, &a).unwrap();
         write_snapshot(&dir, &b).unwrap();

@@ -586,6 +586,34 @@ impl SimulationSession {
         misc::day_rules::book_pnl(&trades, today)
     }
 
+    /// The F&O side's positions and P and L, as the page adds them up with its archive. Stock trades are not in it.
+    pub fn fno_totals(&self) -> misc::portfolio_risk::FnoTotals {
+        let today = self.now().date_naive();
+        let mut t = misc::portfolio_risk::FnoTotals::default();
+        for pos in &self.positions {
+            if !pos.is_open() {
+                t.close(self.position_pnl(pos), self.closed_on(pos) == Some(today));
+                continue;
+            }
+            t.open += 1;
+            // legs already exited are booked, the rest is open
+            let booked: f64 = pos.legs.iter().filter(|l| l.status != LegStatus::Open).map(|l| (l.side * l.units * pos.multiple) as f64 * (l.exit_price.unwrap_or(l.entry) - l.entry)).sum();
+            t.booked_pnl += booked;
+            t.open_pnl += self.position_pnl(pos) - booked;
+        }
+        for p in self.outrights.iter().filter(|p| !crate::stocklab::is_stock_trade(p)) {
+            match p.status.as_str() {
+                "open" => {
+                    t.open += 1;
+                    t.open_pnl += p.pnl();
+                }
+                "closed" => t.close(p.pnl(), p.closed_at.is_some_and(|c| localize(c, &self.cfg).date_naive() == today)),
+                _ => {}
+            }
+        }
+        t
+    }
+
     /// Greeks and margin of the open trades, for the risk view across desks: delta and gamma in units of the
     /// underlying, theta in rupees a day, vega in rupees for one point of IV.
     pub fn risk_exposure(&self) -> misc::portfolio_risk::Exposure {
