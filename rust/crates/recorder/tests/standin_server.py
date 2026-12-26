@@ -11,6 +11,7 @@ import datetime as dt
 import io
 import json
 import math
+import os
 import random
 import sys
 import zipfile
@@ -75,6 +76,10 @@ def bs(s, k, days, vol, call, r=0.065):
 
 
 CONTRACT, FNO, EQ = {}, [], []
+# the other liquid NSE stocks (the live movers list) and as many that are hardly traded, by their place from 300000 on
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../python/optionselling/trained/stocks/liquid.csv")) as f:
+    MORE = [x.split(",")[0] for x in f.read().split()[1:] if x.split(",")[0] not in NAMES]
+MORE += [f"SMALL{i}" for i in range(900)]
 
 
 def build():
@@ -98,6 +103,8 @@ def build():
                     tag = e.strftime("%b%Y")
                     FNO.append(f"NSE,D,{sid},OPTSTK,{e},{n}-{tag}-{strike:g}-{kind},{LOTS[i % 7]},{n} {e:%d %b} {strike:g} {kind},{e:%Y-%m-%d} 14:30:00,{strike:.5f},{kind},5,M,0,XX,{n},")
                     CONTRACT[f"NFO_{sid}"] = (n, e, strike, kind == "CE")
+    for i, n in enumerate(MORE):
+        EQ.append(f"NSE,E,{300000 + i},EQUITY,0,{n}-EQ,1,{n},,,,0.05,,0,EQ,{n},INE{50000 + i}A01")
     for n, (s, st, lot, _, ex) in INDICES.items():
         for e in monthlies(3) + [today() + dt.timedelta(days=d) for d in (3, 10)]:
             for k in range(-60, 61):
@@ -109,7 +116,23 @@ def build():
         EQ.append(f"{'NSE' if i % 3 else 'BSE'},E,{100000 + i},EQUITY,0,OTHER{i}{'-EQ' if i % 3 else ''},1,OTHER{i},,,,0.05,,0,EQ,OTHER{i},INF{i:06d}01")
 
 
+def mover(i):
+    """A stock's day so far: most stay within 2%, one in fifteen climbs, and some of those fall back."""
+    r = random.Random(i)
+    t = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=5.5)
+    done = min(1.0, max(0.02, (t.hour * 60 + t.minute - 555) / 375)) if t.weekday() < 5 and t.hour >= 9 else 1.0
+    prev, climbs = round(math.exp(r.uniform(3.2, 8.2)), 2), r.random() < 0.067
+    best, peak, fades = (r.uniform(4, 19) if climbs else r.gauss(0, 1.2)), r.uniform(0.05, 0.9), r.random() < 0.35
+    at = lambda x: best * min(1, x / peak) * (1 - (0.7 * (x - peak) / (1 - peak) if fades and x > peak else 0))
+    last, high = prev * (1 + at(done) / 100), prev * (1 + max(at(done), at(min(done, peak)), 0.3) / 100)
+    lv = lambda p: {"quantity": 100, "price": round(p, 2)}
+    return {"live_price": round(last, 2), "day_open": round(prev * 1.003, 2), "day_high": round(high, 2), "day_low": round(prev * 0.99, 2), "prev_close": prev, "volume": int(6e8 * r.uniform(0.3, 3) * done / prev),
+            "upper_circuit": round(prev * 1.2, 2), "lower_circuit": round(prev * 0.8, 2), "market_depth": {str(300000 + i): {"depth": [{"buy": lv(last * 0.999), "sell": lv(last * 1.001)} for _ in range(5)]}}}
+
+
 def quote(code):
+    if code.startswith("NSE_") and int(code[4:]) >= 300000:
+        return mover(int(code[4:]) - 300000)
     if code.startswith("NSE_"):
         n = NAMES[int(code[4:]) - 1000]
         s = SPOT[n]
