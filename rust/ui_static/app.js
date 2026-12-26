@@ -62,9 +62,11 @@
   // browser's localStorage, so a refresh continues where you were. Nothing leaves the device.
   const UI_STORE = "desk.ui.v1";
   const UI_KEEP = ["mode", "strategy", "chainView", "settings", "edits", "custom", "family", "afterDays",
-    "holding", "riskLimits", "edgeWindow", "pickRank", "suggest", "basket", "basketTitle", "basketExitRules",
-    "basketSLOverride", "basketTargetOverride", "basketTrailingSL", "gttLoadedLegs", "gttLoadedTitle",
+    "holding", "riskLimits", "edgeWindow", "pickRank", "suggest", "gttLoadedLegs", "gttLoadedTitle",
     "simlabPrevMode", "autoStep", "orderHold"];
+  // Each index has its own basket: a Nifty strike means nothing on Bank Nifty's chain.
+  const BASKET_STORE = `desk.basket.v1.${(window.DESK && window.DESK.key) || "nifty"}`;
+  const BASKET_KEEP = ["basket", "basketTitle", "basketExitRules", "basketSLOverride", "basketTargetOverride", "basketTrailingSL"];
   const UI_MODES = ["synthetic", "live", "stored", "simlab", "groww"];
   // How long an order is meant to be held (the basket's and the order gateway's choice).
   const HOLD_CHOICES = [["intraday", "Today only"], ["btst", "Till tomorrow"], ["swing", "Up to 3 days"], ["expiry", "Until expiry"]];
@@ -75,6 +77,9 @@
       const keep = {};
       for (const k of UI_KEEP) keep[k] = ui[k];
       localStorage.setItem(UI_STORE, JSON.stringify(keep));
+      const own = {};
+      for (const k of BASKET_KEEP) own[k] = ui[k];
+      localStorage.setItem(BASKET_STORE, JSON.stringify(own));
     } catch (e) { /* storage full or turned off: the page still works, it just will not remember */ }
   }
 
@@ -87,6 +92,10 @@
         if (k === "mode" && !UI_MODES.includes(saved[k])) continue;
         ui[k] = saved[k];
       }
+      // (before Dec 2026 one basket was kept for all: it goes to the index opened first)
+      const own = JSON.parse(localStorage.getItem(BASKET_STORE) || "null") || saved;
+      for (const k of BASKET_KEEP) if (own[k] !== undefined) ui[k] = own[k];
+      if (!Array.isArray(ui.basket)) ui.basket = [];
       return true;
     } catch (e) {
       return false;
@@ -1250,6 +1259,8 @@
   }
   const inrWhole = (v) => Math.round(v).toLocaleString("en-IN");
 
+  const strikeText = (k) => num(k, Number.isInteger(k) ? 0 : 2);   // a stock's strikes can be halves: 292.50
+
   // One chain table in the Prices layout: the index's on Market, a stock's on its page (stocks.js). `o` says where it is
   // drawn and what its Buy, Sell, Chart and expiry picker do.
   function priceChain(o) {
@@ -1280,7 +1291,7 @@
       const headH = table.tHead ? table.tHead.offsetHeight : 0;
       const topRow = [...table.querySelectorAll("tr.gc-row")].find((x) => x.offsetTop + x.offsetHeight > wrap.scrollTop + headH);
       const anchor = topRow ? { strike: topRow.dataset.strike, off: topRow.offsetTop - wrap.scrollTop } : null;
-      const narrow = wrap.parentElement.clientWidth < 548;
+      const narrow = (window.deskBasket ? window.deskBasket.layout(o) : wrap.parentElement.clientWidth) < 548;
       wrap.classList.toggle("bleed", narrow);
       o.expiryRow.classList.toggle("in-head", narrow);
       table.className = "num gchain" + (narrow ? " narrow" : "");
@@ -1337,7 +1348,7 @@
       const actsFor = (r, kind, c) => {
         const acts = document.createElement("span");
         acts.className = "chain-acts";
-        const name = `${o.sym()} ${num(r.strike)} ${KINDS[kind]}`;
+        const name = `${o.sym()} ${strikeText(r.strike)} ${KINDS[kind]}`;
         const mk = (text, cls, title, fn) => {
           const b = document.createElement("button");
           b.type = "button";
@@ -1379,17 +1390,18 @@
           const half = document.createElement("div");
           if (c) {
             const name = document.createElement("small");
-            name.textContent = `${num(r.strike)} ${KINDS[kind]}`;
+            name.textContent = `${strikeText(r.strike)} ${KINDS[kind]}`;
             half.append(name, actsFor(r, kind, c));
           }
           box.append(half);
         }
         td.append(box);
       };
-      const ltpCell = (tr, c) => {
+      const ltpCell = (tr, c, kind) => {
         const td = tr.insertCell();
         td.className = "gc-ltp";
         if (!c) { td.textContent = "–"; return; }
+        td.dataset.kind = kind;   // a tap on the price puts it in the basket (basket.js)
         const val = document.createElement("span");
         val.className = "gc-val";
         const price = isNum(c.ltp) ? c.ltp : c.value;
@@ -1423,12 +1435,12 @@
         tr.className = "gc-row" + (r.strike === sel.strike ? " sel" : "");
         tr.dataset.strike = r.strike;
         if (!narrow) edgeCell(tr, r, "U", r.upper, r.strike === f.call_wall);
-        ltpCell(tr, r.upper);
+        ltpCell(tr, r.upper, "U");
         const st = tr.insertCell();
         st.className = "strike-cell";
-        st.textContent = num(r.strike);
+        st.textContent = strikeText(r.strike);
         oiBars(st, r);
-        ltpCell(tr, r.lower);
+        ltpCell(tr, r.lower, "L");
         if (!narrow) edgeCell(tr, r, "L", r.lower, r.strike === f.put_wall);
         if (narrow && r.strike === sel.strike) actRow(tr, r);
         tr.addEventListener("click", () => {
@@ -1455,21 +1467,43 @@
       o.note.textContent = gapNote(d, rows, o.lot(d)) + (narrow ? "Tap a strike to buy, sell or see its chart; tap it again or scroll to close. The bars show OI, calls left and puts right."
         : "Hover a strike for B (buy), S (sell) and ↗ (chart). The bars show OI, calls left and puts right; bold OI marks the call and put walls.")
         + " Scroll the list for further strikes.";
+      if (window.deskBasket) window.deskBasket.drawn(o, d);
     }
     return { draw, close: closeRow };
   }
+
+  // The index's order basket, shown beside its chain (basket.js). It is the one on the Strategies page.
+  const indexBasket = {
+    id: "index", button: "chain-basket-on",
+    open: () => ui.chainView === "prices" && ui.mode !== "stored",   // a past day's prices can't be traded
+    title: () => `${deskLabel()} basket`,
+    legs: () => ui.basket,
+    leg: (l) => l,
+    change(fn) {
+      fn(ui.basket);
+      // other options than the stop, target and strategy were meant for
+      ui.basketTitle = ui.basket.length === 1 ? `${deskSym()} ${num(ui.basket[0].strike)} ${KINDS[ui.basket[0].kind]}` : `${deskLabel()} basket`;
+      ui.basketExitRules = null;
+      ui.basketSLOverride = null;
+      ui.basketTargetOverride = null;
+      ui.basketShown = null;
+      renderBasket();
+    },
+    review: () => basketToGateway(),
+  };
 
   let indexChain = null;
   function drawGrowwChain(d) {
     indexChain = indexChain || priceChain({ table: byId("chain"), wrap: byId("chain-wrap"), note: byId("chain-note"), expiryRow: byId("chain-expiries").parentElement, sym: deskSym, label: deskLabel,
       choose: chooseChainExpiry, trade: chainTrade, chart: chainChart, move: (d) => ((d.indices && d.indices.items) || []).find((x) => x.key === deskSym()),
-      lot: (d) => (window.DESK && window.DESK.lot) || (d.settings && d.settings.unit_multiple) });
+      lot: (d) => (window.DESK && window.DESK.lot) || (d.settings && d.settings.unit_multiple), expiry: expiryLabel, basket: indexBasket });
     indexChain.draw(d);
   }
 
   function drawChain(d) {
     drawChainExpiries(d);
     if (ui.chainView === "prices") { drawGrowwChain(d); return; }
+    if (window.deskBasket) window.deskBasket.hide("index");
     byId("chain").className = "num";
     byId("chain-wrap").classList.remove("bleed");
     byId("chain-expiries").parentElement.classList.remove("in-head");
@@ -3661,7 +3695,9 @@
   setInterval(async () => {
     if (!ui.basket.length || document.hidden || basketQuoting || !["live", "synthetic"].includes(ui.mode)) return;
     const shown = byId("app") && byId("app").dataset.current;
-    if (shown && shown !== "strategies") return;
+    // on Market the chain brings the prices of the expiry it shows; the rest of the basket is asked for here
+    const chainExp = ui.data && (ui.data.chain_expiry || ui.data.expiry);
+    if (shown && shown !== "strategies" && !(shown === "market" && ui.basket.some((l) => l.expiry !== chainExp))) return;
     const card = byId("basket-card");
     if (card && card.contains(document.activeElement) && ["INPUT", "SELECT"].includes(document.activeElement.tagName)) return;
     basketQuoting = true;
@@ -3825,6 +3861,7 @@
 
   function renderBasket() {
     saveUi();
+    if (window.deskBasket) window.deskBasket.redraw();
     const table = byId("basket-table");
     const countEl = byId("basket-count");
     const sumEl = byId("basket-summary");
@@ -5545,7 +5582,10 @@
         growwModalPlacing = false;
         byId("groww-modal-backdrop").hidden = true;
         setGrowwModalAlert("");
-        if (growwJob) byId("groww-segment").value = growwJob.shares ? "CASH" : "FNO";
+        if (growwJob) {
+          byId("groww-segment").value = growwJob.shares ? "CASH" : "FNO";
+          if (growwJob.placed) growwJob.placed();   // the stock's basket it came from is empty now
+        }
         else {
           ui.basket = [];
           ui.basketExitRules = null;

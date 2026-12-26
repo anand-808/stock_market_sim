@@ -395,6 +395,7 @@
     gw.legs = (order.legs || []).map((l) => Object.assign({}, l, { units: Number(l.units || 1), strike: Number(l.strike) }));
     gw.title = order.title || "Order";
     gw.source = order.source || "";
+    gw.placed = gw.kept = null;
     gw.exit = order.exitRules || null;
     gw.sl = null;
     gw.target = null;
@@ -430,6 +431,9 @@
     gw.tradeTitle = order.tradeTitle || null;
     gw.advice = order.advice || null;
     gw.source = order.source || "search";
+    // a stock's basket: emptied once the order is placed, and it takes back what was changed here
+    gw.placed = order.placed || null;
+    gw.kept = order.kept || null;
     gw.exit = null;
     gw.sl = null;
     gw.target = null;
@@ -464,6 +468,7 @@
     gw.legs = [{ side: side === "sell" || side === "inverse" ? "inverse" : "direct", units: 1, entry: 0, name: r.name || r.symbol || "?" }];
     gw.title = r.name || r.symbol || "Order";
     gw.source = "search";
+    gw.placed = gw.kept = null;
     gw.exit = null;
     gw.sl = null;
     gw.target = null;
@@ -646,11 +651,12 @@
     byId("gw-title").textContent = one && !other && !stk ? `${desk.symbol} ${expLabel(l.expiry)} ${num(l.strike)} ${KINDS[l.kind]}` : gw.title;
     const word = { stock: "Stock", option: "Option", future: "Future", index: "Index" }[kind] || "Instrument";
     const lotLine = kind === "stock" ? "" : gw.lotKnown ? `1 lot is ${num(gw.lot)}` : "Lot size not known here, so check the quantity";
-    byId("gw-sub").textContent = (other || stk ? [one ? (stk && kind === "option" ? "Stock option" : word) : `${gw.legs.length} legs`, gw.inst.exchange, gw.inst.expiry ? `expires ${expLabel(String(gw.inst.expiry).slice(0, 10))}` : "", lotLine]
+    byId("gw-sub").textContent = (other || stk ? [one ? (stk && kind === "option" ? "Stock option" : word) : `${gw.legs.length} legs`, gw.inst.exchange, gw.inst.expiry && gw.legs.every((x) => !x.inst || x.inst.expiry === gw.inst.expiry) ? `expires ${expLabel(String(gw.inst.expiry).slice(0, 10))}` : "", lotLine]
       : [one ? "Index option" : `${gw.legs.length} legs`, gw.source === "basket" || gw.source === "algo" ? gw.title : "", lotLine]).filter(Boolean).join(" · ");
     for (const id of ["gw-hold-wrap", "gw-trail-wrap", "gw-gtt-wrap", "gw-levels-more"]) byId(id).hidden = other;
-    // the basket holds index options only
-    byId("gw-basket").hidden = other || stk;
+    // a stock's option goes into a basket on its own chain
+    byId("gw-basket").hidden = other || (stk && !gw.kept);
+    byId("gw-basket").textContent = gw.source === "basket" ? "Update basket" : "Add to basket";
     byId("gw-groww").hidden = other;
     if (stk && !one) byId("gw-gtt-wrap").hidden = true;
     byId("gw-options-label").textContent = other ? "Add a note for the journal" : stk && !one ? "Add a note for the journal" : "Open it later, or add a note";
@@ -1209,7 +1215,8 @@
       const stk = isStock();
       if (stk) await placeStock(lv); else if (other) await placeOther(lv); else await placeIndex(lv);
       gw.busy = false;
-      if (gw.source === "basket" && app().clearBasket) app().clearBasket();
+      if (gw.placed) gw.placed();
+      else if (!stk && gw.source === "basket" && app().clearBasket) app().clearBasket();
       closeGateway();
       // the trade is in its own side's simulator, wherever the order was opened from
       const notice = byId("notice").textContent;
@@ -1249,7 +1256,7 @@
       return;
     }
     const l = gw.legs[0];
-    const job = { legs: stockOrderLegs(), shares: instrumentKind(gw.inst) === "stock", title: gw.legs.length === 1 ? `${buying(l) ? "Buy" : "Sell"} ${l.name}` : gw.title, levels: levelsNow() };
+    const job = { legs: stockOrderLegs(), shares: instrumentKind(gw.inst) === "stock", title: gw.legs.length === 1 ? `${buying(l) ? "Buy" : "Sell"} ${l.name}` : gw.title, levels: levelsNow(), placed: gw.placed };
     closeGateway();
     a.openGrowwWindow(job);
   }
@@ -1276,10 +1283,11 @@
     byId("gw-sim").addEventListener("click", executeSim);
     byId("gw-groww").addEventListener("click", executeGroww);
     byId("gw-basket").addEventListener("click", () => {
-      const lv = levelsNow();
-      app().loadBasket(gw.legs, gw.title, gw.exit, lv, true);
+      if (gw.kept) { gw.kept(gw.legs.map((l) => ({ instrument: l.inst, side: l.side, units: l.units }))); closeGateway(); return; }
+      const lv = levelsNow(), again = gw.source === "basket";
+      app().loadBasket(gw.legs, gw.title, gw.exit, lv, !again);   // the basket itself is replaced, not added to itself
       closeGateway();
-      app().setNotice(`${gw.title} added to the order basket on the Strategies page.`);
+      if (!again) app().setNotice(`${gw.title} added to the ${desk.label} basket, beside the option chain and on the Strategies page.`);
     });
     byId("gw-use-gtt").addEventListener("change", () => {
       byId("gw-gtt-row").hidden = !byId("gw-use-gtt").checked;

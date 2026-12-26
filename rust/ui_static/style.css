@@ -1324,6 +1324,70 @@ table.gchain.narrow tr.gc-actrow td { padding: 2px 10px 12px; background: var(--
   .gc-actrow .chain-bs { min-width: 38px; padding: 0 5px; font-size: 12px; }
 }
 
+/* ---------------------------------------------------------------- the basket beside an option chain (basket.js) */
+
+.bk-over { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bk-switch { display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.bk-switch .ico { width: 18px; height: 18px; }
+.bk-switch[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent); color: var(--accent-text); }
+.bk-switch i { font-style: normal; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+.bk-switch i:empty { display: none; }
+.bk-grid.beside { display: grid; grid-template-columns: minmax(548px, 1fr) minmax(300px, 340px); gap: 14px; align-items: start; }
+.bk-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; background: var(--surface-1); }
+.bk-grid.beside > .bk-panel { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px 14px; }
+.bk-panel .note { margin: 0; }
+.bk-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.bk-head .h2 { flex: 1; min-width: 0; font-size: 15px; }
+.bk-head .h2 .muted { font-weight: 500; }
+.bk-head button { min-height: 36px; }
+.bk-rows { display: flex; flex-direction: column; max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
+.bk-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 28px; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--grid); flex: none; }
+.bk-row .seg button { min-width: 30px; min-height: 32px; padding: 0 6px; font-weight: 700; }
+.bk-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.bk-name b { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.bk-name span { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bk-step { display: inline-grid; grid-template-columns: 28px 22px 28px; align-items: center; text-align: center; border: 1px solid var(--border); border-radius: 9px; }
+.bk-step button { min-height: 32px; padding: 0; border: 0; background: none; font-size: 16px; }
+.bk-step b { font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bk-x { min-height: 32px; padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 18px; line-height: 1; }
+.bk-graph svg { display: block; width: 100%; height: auto; }
+.bk-graph text { fill: var(--text-muted); font-size: 11px; }
+.bk-facts { display: flex; justify-content: space-between; gap: 6px; }
+.bk-facts span { display: block; font-size: 10.5px; color: var(--text-muted); white-space: nowrap; }
+.bk-facts b { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bk-facts .pos { color: var(--good-text); }
+.bk-facts .neg { color: var(--critical); }
+button.bk-go { min-height: 46px; }
+/* prices you can tap */
+table.gchain.bk-picking .gc-ltp[data-kind] { cursor: pointer; touch-action: manipulation; }
+table.gchain.narrow.bk-picking .gc-gap { display: none; }
+table.gchain.bk-picking .gc-ltp[data-kind] .gc-val { display: inline-block; padding: 1px 7px; border: 1px solid var(--axis); border-radius: 7px; }
+table.gchain.bk-picking .gc-val:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+table.gchain td.gc-ltp.bk-buy, table.gchain tr.gc-row:hover td.gc-ltp.bk-buy { background: color-mix(in srgb, var(--good) 12%, transparent); }
+table.gchain td.gc-ltp.bk-sell, table.gchain tr.gc-row:hover td.gc-ltp.bk-sell { background: color-mix(in srgb, var(--critical) 12%, transparent); }
+table.gchain.bk-picking td.bk-buy .gc-val { background: var(--good); border-color: var(--good); color: #fff; font-weight: 600; }
+table.gchain.bk-picking td.bk-sell .gc-val { background: var(--critical); border-color: var(--critical); color: #fff; font-weight: 600; }
+/* beside the panel the chain has less room: its open interest moves in, clear of B, S and the chart button */
+.bk-grid.beside table.gchain:not(.narrow) th:first-child, .bk-grid.beside table.gchain:not(.narrow) th:last-child { width: 25%; }
+.bk-grid.beside table.gchain:not(.narrow) .gc-edge.call { padding-right: 6px; }
+.bk-grid.beside table.gchain:not(.narrow) .gc-edge.put { padding-left: 6px; }
+.bk-grid.beside table.gchain:not(.narrow) .chain-acts { gap: 2px; }
+.bk-grid.beside table.gchain:not(.narrow) .chain-bs { min-width: 22px; padding: 0 5px; }
+.bk-grid.beside table.gchain:not(.narrow) .gc-edge.call .chain-acts { left: 0; }
+.bk-grid.beside table.gchain:not(.narrow) .gc-edge.put .chain-acts { right: 0; }
+/* no room beside the chain: a sheet at the bottom, above the Stocks | F&O switch on a phone */
+.bk-grid:not(.beside) > .bk-panel { position: fixed; z-index: 45; right: 24px; bottom: 0; width: 400px; padding: 6px 14px 12px; border: 1px solid var(--border); border-bottom: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.14); }
+.bk-grid:not(.beside):has(> .bk-panel:not([hidden])) { padding-bottom: var(--bk-sheet, 0); }
+.bk-grid:not(.beside) > .bk-panel.off { display: none; }
+.bk-grid:not(.beside) > .bk-panel > .bk-head { touch-action: none; }
+.bk-grip { align-self: center; width: 90px; min-height: 0; height: 18px; margin: 0; padding: 0; border: 0; background: none; touch-action: none; }
+.bk-grip::before { content: ""; display: block; width: 38px; height: 4px; margin: 0 auto; border-radius: 2px; background: var(--axis); }
+.bk-grip + .bk-head { margin-top: -8px; }
+@media (max-width: 959px) {
+  .bk-grid:not(.beside) > .bk-panel { left: 0; right: 0; width: auto; bottom: calc(69px + env(safe-area-inset-bottom)); border-width: 1px 0 0; }
+  .bk-rows { max-height: min(200px, 26vh); }
+}
+
 /* ---------------------------------------------------------------- order gateway */
 
 .act-buy-btn { background: var(--good); color: #fff; border-color: transparent; font-weight: 600; }

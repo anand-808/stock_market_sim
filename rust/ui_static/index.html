@@ -584,13 +584,19 @@
             <div class="h2" role="heading" aria-level="2">Option chain</div>
             <div class="note" id="chain-expiry-note"></div>
           </div>
-          <div class="seg small" id="chain-view">
-            <button type="button" data-view="prices" aria-pressed="true">Prices</button>
-            <button type="button" data-view="sens" aria-pressed="false">Greeks</button>
+          <div class="bk-over">
+            <div class="seg small" id="chain-view">
+              <button type="button" data-view="prices" aria-pressed="true">Prices</button>
+              <button type="button" data-view="sens" aria-pressed="false">Greeks</button>
+            </div>
+            <button type="button" class="bk-switch" id="chain-basket-on" aria-pressed="false" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16l-1.6 10H5.6z"/><path d="M8 9l3-5M16 9l-3-5M9.5 13v3M14.5 13v3"/></svg><span>Basket</span><i></i></button>
           </div>
         </div>
         <div class="tabs-scroll chain-expiries"><div class="seg" id="chain-expiries" role="tablist" aria-label="Expiry"></div></div>
-        <div class="table-wrap chain-wrap" id="chain-wrap"><table id="chain" class="num"></table></div>
+        <div class="bk-grid">
+          <div class="table-wrap chain-wrap" id="chain-wrap"><table id="chain" class="num"></table></div>
+          <aside class="bk-panel" aria-label="Basket" hidden></aside>
+        </div>
         <div class="note" id="chain-note"></div>
       </section>
       <section class="card" id="sc-card" data-page="stockchain">
@@ -1611,6 +1617,7 @@
 
   <div id="tip" class="tip" hidden></div>
 <script src="/desk.js"></script>
+<script src="/basket.js"></script>
 <script src="/app.js"></script>
 <script src="/shell.js"></script>
 <script src="/footprint.js"></script>
