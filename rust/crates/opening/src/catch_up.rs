@@ -209,7 +209,7 @@ impl LiveSims {
         (got, upd)
     }
 
-    /// Options that expired before today: settled at the index's close of that day. Returns whether the trade was one.
+    /// Options that expired before today: settled at that day's price (`clock::settled_at`). Returns whether the trade was one.
     fn settle_expired(&self, pos: &Row, ctx: &Ctx, closed: &mut Vec<Row>) -> PyResult<bool> {
         let mut legs = legs_of(pos);
         let gone: Vec<NaiveDate> = legs.iter().filter_map(contract_of).map(|c| c.0).filter(|e| *e < ctx.today).collect();
@@ -231,7 +231,7 @@ impl LiveSims {
             g.insert("now".into(), fnum(px));
             total += gf(g, "q") * (px - gf(g, "in"));
         }
-        let why = format!("Its options expired on {} while the desk had no prices: settled at that day's close.", first.format("%-d %b"));
+        let why = format!("Its options expired on {} while the desk had no prices: settled at {}.", first.format("%-d %b"), if first >= dcore::clock::LATE_PRICES_FROM { "its average of 15:00 to 15:30" } else { "that day's close" });
         let at = session_bounds(first, ctx.cfg).1.timestamp();
         closed.push(self.close_late(pos, legs, total, Reached { reason: "expiry", at, then: total, why }, ctx)?);
         Ok(true)
@@ -324,5 +324,7 @@ fn close_of(m1: &Bars, day: NaiveDate) -> Option<f64> {
     let d = to_days(day);
     // a day that stops early (the desk's own ticks) has no close
     let k = m1.day.iter().rposition(|x| *x == d)?;
-    (m1.minute[k] >= 370 || from_minutes(m1.ts[k]).time() >= NaiveTime::from_hms_opt(15, 25, 0)?).then_some(m1.c[k]).filter(|c| c.is_finite())
+    let first = m1.day.iter().position(|x| *x == d)?;
+    let whole = m1.minute[k] >= 370 || from_minutes(m1.ts[k]).time() >= NaiveTime::from_hms_opt(15, 25, 0)?;
+    whole.then(|| dcore::clock::settled_at(day, (first..=k).map(|i| (from_minutes(m1.ts[i]).time(), m1.c[i]))))?
 }

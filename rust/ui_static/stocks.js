@@ -252,6 +252,7 @@
       if (!px) return;
       sp.price = px;
       sp.open = q.market_open;
+      sp.moving = q.prices_open === true;
       drawPrice();
       live();
     } catch (err) { /* the last price stays; the graph says what is wrong */ }
@@ -519,7 +520,7 @@
     byId("sc-wrap").hidden = !(v.rows || []).length;
     status.className = "stk-status note";
     const lot = isNum(v.lot_size) ? ` One lot is ${num(v.lot_size, 0)} shares.` : "";
-    const shut = !sim && sp.open === false ? " The market is closed, so these are the last prices." : "";
+    const shut = sim || sp.open !== false ? "" : sp.moving ? " Orders ended at 15:30; option prices move until 15:45." : " The market is closed, so these are the last prices.";
     status.textContent = !(v.rows || []).length ? "The broker sent no option for this expiry." : sim ? `Simulated prices around ₹${num(v.spot)}, not the market's.${lot}` : `Read at ${clockAt(ch.at)}, again every 20 seconds.${lot}${shut}`;
     drawPrice();
     if ((v.rows || []).length) chainTable().draw(asChain(v)); else window.deskBasket.hide("stock");

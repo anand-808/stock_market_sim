@@ -133,6 +133,10 @@ pub fn read_snapshots(dir: &Path) -> Vec<DeskSnapshot> {
                 continue;
             }
             if let Some(s) = std::fs::read_to_string(e.path()).ok().and_then(|t| serde_json::from_str::<DeskSnapshot>(&t).ok()) {
+                // the last file of an index that has no desk any more
+                if dcore::underlyings::all().iter().any(|u| dcore::underlyings::search_only(u.key) && s.desk == u.label) {
+                    continue;
+                }
                 out.push(s);
             }
         }

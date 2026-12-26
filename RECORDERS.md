@@ -3,7 +3,7 @@
 What can't be fetched again later is saved from the day this is deployed: what stock options cost to trade, option flow,
 the overnight cues, the F&O ban list and results dates; and every prediction the models make, scored once its outcome is
 known. **Nothing here changes a trade**: the jobs only read the desk's database, write their own files, and the desk
-only shows what they saved.
+only shows what they saved. The one exception is `closes`: BTST v2 decides with the overseas closes it keeps.
 
 | Job | When (IST, trading days) | What it saves | Calls |
 |---|---|---|---|
@@ -11,6 +11,7 @@ only shows what they saved.
 | `movers` | 09:16 to 15:32, every 2.5 min | Every liquid NSE stock that is up 4% or more: when it was first seen, its price at 10:15, high, close, value traded (LIVE_MOVERS.md) | INDstocks quotes: 3 a round and about 6 after the close; about 460 a day |
 | `flow` | 15:40 from the broker, 19:45 from NSE | Per underlying: OI and its change, put/call ratios, at-the-money IV, skew, biggest call and put strikes, futures OI. FII, DII, client and broker positions. | INDstocks chains: about 215, 430 in expiry week; NSE 2, BSE 1 |
 | `cues` | 08:00, 08:30, 08:45, 09:00, 09:07, 15:31, 15:35 | GIFT Nifty, S&P 500, Nasdaq 100, Dow, US VIX, S&P future, Brent, WTI, USD/INR, Nikkei, Hang Seng | NSE 2, Yahoo 10 |
+| `closes` | 07:45, 08:50, 12:20, 12:50, 14:30, holidays too | The finished closes of the S&P 500, Nasdaq 100, US VIX and Nikkei, for BTST v2: `world_closes.csv` in the folder the desks share. On both servers | Yahoo 4 |
 | `calendar` | 08:10, 20:00 | NSE's F&O ban list; results dates from BSE, NSE's event calendar and NSE's daily archive | NSE 4, BSE 1 |
 | `predictions` | 16:10 | Every model's predictions, and the scores of the earlier ones | none |
 | `stocks` | 16:25, 18:40 if that failed | The stock models' forecast of every F&O stock, the top 10 of the picker's rule and of the learned ranking, and the scores of the earlier ones | INDstocks candles: about 90 (5 stocks and a year a call) |

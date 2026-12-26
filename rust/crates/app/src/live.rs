@@ -813,6 +813,7 @@ impl DeskState {
         let mut simlab_snap = Value::Null;
         if let (Some(feed), Some(snap)) = (&feed, &snap) {
             let now = self.now();
+            self.take_hours();
             let mut g = self.inner.lock();
             let st = &mut *g;
             if st.simlab.live_mode {

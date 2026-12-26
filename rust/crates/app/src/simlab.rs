@@ -133,7 +133,8 @@ impl DeskState {
             .collect();
         let now = self.now();
         Ok(json!({"legs": legs, "mode": mode, "spot": fnum(frame.spot), "ts": dcore::clock::dt_iso_seconds(&frame.ts),
-                  "now": dcore::clock::dt_iso_seconds(&now), "market_open": self.market_open_at(&now)}))
+                  "now": dcore::clock::dt_iso_seconds(&now), "market_open": self.market_open_at(&now),
+                  "prices_open": self.prices_open_at(&now)}))
     }
 
     // The simulator (SimLab) follows no day rules (Anand, 21 Dec 2026): no daily or monthly loss limit, no profit
@@ -150,6 +151,7 @@ impl DeskState {
     }
 
     pub fn simlab_state_impl(&self, prefer_mode: Option<&str>) -> Result<Value, DeskError> {
+        self.take_hours();
         if self.inner.lock().simlab.live_mode {
             if let Ok(live) = self.ensure_live_frame_for_simlab() {
                 let mut g = self.inner.lock();
@@ -172,6 +174,7 @@ impl DeskState {
         if !body.is_object() {
             return Err(DeskError::bad("request body must be a JSON object"));
         }
+        self.take_hours();
         let action = str_or(body, "action", "state").trim().to_lowercase();
         if action.starts_with("outright_") {
             return self.outright_action(&action, body);
@@ -425,6 +428,18 @@ impl DeskState {
         dcore::clock::in_session(now, &self.cfg, &self.store.holidays().unwrap_or_default())
     }
 
+    /// Whether option prices move now: a quarter of an hour longer than the desk takes orders.
+    pub(crate) fn prices_open_at(&self, now: &dcore::clock::Dt) -> bool {
+        dcore::clock::prices_moving(now, &self.cfg, &self.store.holidays().unwrap_or_default())
+    }
+
+    /// Tells the simulator whether orders have ended while prices went on (`dcore::clock::orders_ended`): run before
+    /// live prices or an action reach it.
+    pub(crate) fn take_hours(&self) {
+        let ended = dcore::clock::orders_ended(&self.now(), &self.cfg, &self.store.holidays().unwrap_or_default());
+        self.inner.lock().simlab.orders_ended = ended;
+    }
+
     /// A quote for the order box: the broker's answer with the server's time and whether the market is open, so the
     /// page can say how old the price is without trusting the viewer's clock.
     pub fn order_quote(&self, code: &str) -> Result<Value, DeskError> {
@@ -433,6 +448,7 @@ impl DeskState {
         if let Some(m) = q.as_object_mut() {
             m.insert("now".into(), json!(dcore::clock::dt_iso_seconds(&now)));
             m.insert("market_open".into(), json!(self.market_open_at(&now)));
+            m.insert("prices_open".into(), json!(self.prices_open_at(&now)));
         }
         Ok(q)
     }
@@ -490,6 +506,7 @@ impl DeskState {
         }
         let quotes: Vec<(Vec<String>, f64, &str)> =
             priced.into_iter().filter_map(|(i, q)| q.filter(|q| q.1).map(|q| (sim::simlab::outright_codes(i), q.0, outright_source(i)))).collect();
+        self.take_hours();
         let mut g = self.inner.lock();
         for (name, px, today) in spots {
             if today || !g.simlab.stocks.spots.contains_key(&name) {
@@ -524,6 +541,7 @@ impl DeskState {
         let open = self.market_open_at(&self.now());
         let mut v = self.inner.lock().simlab.outrights_view();
         v["market_open"] = json!(open);
+        v["prices_open"] = json!(self.prices_open_at(&self.now()));
         v
     }
 
@@ -546,7 +564,7 @@ impl DeskState {
                 return;
             }
         }
-        if !self.market_open_at(&now) {
+        if !self.prices_open_at(&now) {
             return;
         }
         {

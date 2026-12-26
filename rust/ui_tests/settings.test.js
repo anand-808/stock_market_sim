@@ -4,7 +4,7 @@ const { open, run, sleep } = require("./page.js");
 const assert = require("assert");
 const URL_ = process.env.PAGE_URL || "http://127.0.0.1:8801/";
 const steer = (p) => fetch(URL_ + "__test", { method: "POST", body: JSON.stringify(Object.assign({ reset: true }, p)) });
-const ALL = ["Nifty", "Bank Nifty", "Sensex", "Fin Nifty", "Midcap Select", "Next 50"];
+const ALL = ["Nifty", "Bank Nifty", "Sensex", "Fin Nifty", "Midcap Select"];
 const labels = (p) => p.js(`return [...document.querySelectorAll(".top select.desk-select option")].map((o)=>o.textContent)`);
 const ready = (p) => p.until("window.deskShowPage && window.deskAreas && document.querySelector('.desk-switch')", "the page");
 const pick = (p, t) => p.js(`document.querySelector('[data-theme-pick=${t}]').click()`);
@@ -12,7 +12,7 @@ const bg = (p) => p.js(`return getComputedStyle(document.body).backgroundColor`)
 const SIZES = [["computer", { w: 1240, h: 900 }], ["phone", { w: 390, h: 844 }]];
 
 run([
-  ...SIZES.map(([name, size]) => [`${name}: the index switch is a drop-down of all six, and picking one opens it`, async () => {
+  ...SIZES.map(([name, size]) => [`${name}: the index switch is a drop-down of all five, and picking one opens it`, async () => {
     await steer();
     const p = await open(URL_, size); await ready(p);
     assert.deepEqual(await labels(p), ALL);
@@ -27,13 +27,24 @@ run([
     assert.deepEqual(await labels(p), ALL);
     p.close();
   }]),
-  ["the first load, before the server has listed the indices, already shows all six in the drop-down", async () => {
+  ["the first load, before the server has listed the indices, already shows all five in the drop-down", async () => {
     await steer({ routes: { "/data/underlying": {} } });
     const p = await open(URL_, SIZES[1][1]); await ready(p);
     await p.js(`localStorage.removeItem("desk-indices"); location.reload()`).catch(() => {});
     await sleep(500); await ready(p);
     assert.deepEqual(await labels(p), ALL);
     assert.equal(await p.js(`return document.querySelectorAll(".top .desk-switch button").length`), 0);
+    p.close();
+  }],
+  ["Next 50 is off the desk: an old cookie and an old list open Nifty, with no Next 50 in the drop-down", async () => {
+    await steer();
+    const p = await open(URL_, SIZES[0][1]); await ready(p);
+    await p.js(`localStorage.setItem("desk-indices", JSON.stringify(["nifty","banknifty","niftynxt50"])); document.cookie="desk_index=niftynxt50; path=/"; location.reload()`).catch(() => {});
+    await sleep(500); await ready(p);
+    assert.equal(await p.js(`return window.DESK.key`), "nifty");
+    assert.ok(!(await labels(p)).includes("Next 50"));
+    const u = await p.js(`return (await (await fetch("/data/underlying")).json())`);
+    assert.ok(!u.desks.some((d) => d.key === "niftynxt50") && u.search_only[0].symbol === "NIFTYNXT50" && u.search_only[0].lot === 25);
     p.close();
   }],
   ["light, dark and same as device: one tap, every page, and kept after a reload", async () => {

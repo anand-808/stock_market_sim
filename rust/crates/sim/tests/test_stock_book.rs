@@ -351,3 +351,24 @@ fn what_an_order_can_make_and_lose() {
     let r = order_risk(&[(&s, "stock", 1.0, 10.0, 2955.0, Some(2955.0))]);
     assert_eq!((r.max_loss, r.max_profit, r.margin), (Some(-29550.0), None, 29550.0));
 }
+
+#[test]
+fn after_the_last_order_stops_and_gtts_wait_for_the_next_session() {
+    let mut l = lab();
+    let id = l.lab.execute_stock("Buy RELIANCE call", &[leg(option(2960.0, "CE"), "buy", 500.0, 60.0)], Some(-1000.0), Some(2000.0), false, Value::Null).unwrap();
+    l.lab.place_stock_gtt(StockGtt { gtt_id: String::new(), title: "Buy on a fall".into(), trigger_type: "ltp_below".into(), trigger_value: 25.0, instrument: option(3000.0, "CE"), side: "buy".into(), qty: 500.0,
+        sl_rs: None, target_rs: None, trailing_sl: false, status: String::new(), created_at: None, triggered_at: None, triggered_spot: None, trade_id: None, note: None, advice: Value::Null }).unwrap();
+    l.lab.orders_ended = true;
+    price(&mut l.lab, "NFO:829601", 50.0); // Rs 5,000 down, five times its stop
+    price(&mut l.lab, "NFO:830001", 20.0);
+    let s = l.lab.stock_state();
+    assert!(row(&s, &id)["status"] == "open" && near(&row(&s, &id)["open_pnl"], -5000.0), "{}", row(&s, &id));
+    assert_eq!(s["positions"].as_array().unwrap().len(), 1, "the GTT opened a trade after the last order");
+    // the next session opens and the price is still there
+    l.lab.orders_ended = false;
+    price(&mut l.lab, "NFO:829601", 50.0);
+    price(&mut l.lab, "NFO:830001", 20.0);
+    let s = l.lab.stock_state();
+    assert_ne!(row(&s, &id)["status"], "open");
+    assert_eq!(s["positions"].as_array().unwrap().len(), 2);
+}

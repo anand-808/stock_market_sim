@@ -179,16 +179,13 @@ impl SimulationSession {
         b.len()
     }
 
-    /// Positions whose options expired in the gap: settled at the index's close of that day.
+    /// Positions whose options expired in the gap: settled at the exchange's price of that day (`gaps::settled`).
     fn settle_expired(&mut self, prices: &Prices, open: &[String], now: &Dt, out: &mut Rehearsal) {
         let today = now.date_naive();
         for p in self.positions.iter().filter(|p| open.contains(&p.trade_id)) {
             let gone: Vec<_> = p.legs.iter().filter(|l| l.status == LegStatus::Open && l.expiry < today).collect();
             let Some(first) = gone.iter().map(|l| l.expiry).min() else { continue };
-            let end = |e: NaiveDate| {
-                let c = session_bounds(e, &self.cfg).1.timestamp();
-                prices.index.range(c - 1800..c).next_back().map(|x| x.1.close)
-            };
+            let end = |e: NaiveDate| dcore::gaps::settled(&prices.index, e, &self.cfg);
             let fills: Option<Vec<(String, f64)>> = gone.iter().map(|l| Some((l.leg_id.clone(), intrinsic(l.kind, end(l.expiry)?, l.strike)))).collect();
             let (Some(fills), Some(spot)) = (fills, end(first)) else {
                 out.unseen.push(p.title.clone());

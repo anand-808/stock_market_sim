@@ -13,7 +13,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 ROOT="$HOME/optiondesk_preview"
 PORT="${PREVIEW_PORT:-8771}"
-INDICES="${PREVIEW_INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
+INDICES="${PREVIEW_INDICES:-sensex,finnifty,midcpnifty}"
 EXE="$ROOT/bin/optionselling-rs.exe"
 win() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 

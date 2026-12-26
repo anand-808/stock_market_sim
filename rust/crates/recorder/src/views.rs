@@ -154,6 +154,7 @@ pub fn flows(dir: &Path, symbol: Option<&str>, days: usize) -> Res<Value> {
     let last = table(&c, "SELECT MAX(day) AS day FROM flow_days", &[])?;
     let Some(day) = last.first().and_then(|m| m["day"].as_str()).map(str::to_string) else { return Ok(not_ready("no option flow is recorded yet")) };
     let mut rows = table(&c, "SELECT * FROM flow_days WHERE day = ? ORDER BY symbol", &[day.clone()])?;
+    rows.retain(|m| !crate::models::is_search_only(m["symbol"].as_str().unwrap_or("")));
     for m in &mut rows {
         finish(m)?;
     }

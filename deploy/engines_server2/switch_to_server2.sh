@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from the laptop: move the index engines (Bank Nifty, Fin Nifty, Midcap Select, Next 50, Sensex) from server 1
+# Run from the laptop: move the index engines (Bank Nifty, Fin Nifty, Midcap Select, Sensex) from server 1
 # to server 2. Server 2 must be set up first (setup_server2.sh: binary, models, units, firewall, sync key).
 #
 #   S1=ubuntu@<server 1> S2=ubuntu@<server 2> SSH_OPTS="-i ~/.ssh/key" BIN=<new binary> EXPECT_S1_SHA=<sha256 now live> \
@@ -20,7 +20,7 @@ SCP=(scp -q -o BatchMode=yes -o ConnectTimeout=15 ${SSH_OPTS:-})
 STAMP="$(date +%Y%m%d-%H%M%S)"
 say() { printf '\n== %s %s\n' "$(date +%H:%M:%S)" "$*"; }
 die() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
-KEYS="desk_banknifty desk_finnifty desk_midcpnifty desk_niftynxt50 desk_sensex"
+KEYS="desk_banknifty desk_finnifty desk_midcpnifty desk_sensex"
 
 say "preflight"
 live="$("${SSH1[@]}" "sha256sum $S1_ROOT/optionselling-rs | cut -d' ' -f1")"
@@ -70,11 +70,11 @@ sudo rm -f /tmp/engines-data.tar; ls -la $S2_ROOT/data | grep -E 'desk_|footprin
 echo "server 1's copy of the engines' data, as it was: $S1_ROOT/data/backup-engines-$STAMP"
 
 say "server 2: engines and the Bank Nifty exit guard start"
-"${SSH2[@]}" "set -e; for k in banknifty finnifty midcpnifty niftynxt50 sensex; do sudo systemctl enable --now --quiet optiondesk-engine-\$k; done
+"${SSH2[@]}" "set -e; for k in banknifty finnifty midcpnifty sensex; do sudo systemctl enable --now --quiet optiondesk-engine-\$k; done
 sudo systemctl enable --now --quiet optiondesk-exits-banknifty
 sudo systemctl disable --now --quiet caddy || true"
 echo "waiting for the engines to answer from server 1 (up to 6 minutes)"
-"${SSH1[@]}" "K=\$(sudo cat $S1_KEY_FILE); for i in \$(seq 1 72); do n=0; for p in 8771 8772 8773 8774 8775; do c=\$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H \"X-Desk-Internal: \$K\" http://$S2_PRIVATE:\$p/data/algo); [ \"\$c\" = 200 ] && n=\$((n+1)); done; echo \"\$(date +%H:%M:%S) \$n of 5 engines answer\"; [ \$n = 5 ] && exit 0; sleep 5; done; exit 1" ||
+"${SSH1[@]}" "K=\$(sudo cat $S1_KEY_FILE); for i in \$(seq 1 72); do n=0; for p in 8771 8772 8773 8775; do c=\$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H \"X-Desk-Internal: \$K\" http://$S2_PRIVATE:\$p/data/algo); [ \"\$c\" = 200 ] && n=\$((n+1)); done; echo \"\$(date +%H:%M:%S) \$n of 4 engines answer\"; [ \$n = 4 ] && exit 0; sleep 5; done; exit 1" ||
   die "not every engine answers on server 2; server 1's desk is STOPPED: run sudo /usr/local/sbin/engines-switch-back --keep-local-data on server 1"
 
 say "server 1: the desk restarts with its engines on server 2"

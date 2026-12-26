@@ -456,6 +456,18 @@ impl AlgoEngine {
 
     // ---- book state from the table --------------------------------------------------------------------
 
+    /// The mid price of each open trade's option on prices that go on after the last order; nothing is closed on them.
+    pub fn revalue(&self, today: NaiveDate, quote: QuoteFn<'_>) -> PyResult<usize> {
+        let mut n = 0;
+        for r in self.rows("status = 'open'", &[])? {
+            let Some(e) = dcore::clock::parse_date(rs(&r, "expiry")).filter(|e| *e > today) else { continue };
+            let Some(mid) = rf(&r, "strike").and_then(|k| quote(e, k, rs(&r, "kind") == "CE")).map(|q| q.mid).filter(|m| m.is_finite() && *m > 0.0) else { continue };
+            self.conn.lock().execute("UPDATE algo_trades SET mark = ? WHERE id = ?", rusqlite::params![mid, ri0(&r, "id")])?;
+            n += 1;
+        }
+        Ok(n)
+    }
+
     /// `SELECT * FROM algo_trades WHERE <where> ORDER BY id`.
     pub fn rows(&self, where_: &str, args: &[Value]) -> PyResult<Vec<Row>> {
         let conn = self.conn.lock();
@@ -1917,10 +1929,20 @@ impl AlgoAuto {
                 drop(s);
                 return spawn("algo-report", |a, st, now| a.report(&**st, now));
             }
-            if !(hm(9, 16) <= t && t <= hm(15, 31)) || wall.second() < STEP_AFTER_SECONDS {
+            let late = t > hm(15, 31) && t < hm(15, 46) && dcore::clock::after_orders(&(now - Duration::minutes(1)), &self.cfg, &Holidays::new());
+            if !(late || hm(9, 16) <= t && t <= hm(15, 31)) || wall.second() < STEP_AFTER_SECONDS {
                 return Ok(());
             }
             let minute = wall.with_second(0).and_then(|w| w.with_nanosecond(0));
+            if late {
+                // orders have ended and option prices still move: once a minute the open trades are valued, nothing else
+                if s.last_minute == minute {
+                    return Ok(());
+                }
+                s.last_minute = minute;
+                drop(s);
+                return spawn("algo-value", |a, st, now| a.revalue(st, now));
+            }
             if s.last_minute == minute {
                 if wall.second() >= HALF_MINUTE_AT && s.last_half != minute && self.live_made() {
                     s.last_half = minute;
@@ -2489,6 +2511,32 @@ impl AlgoAuto {
         })();
         if let Err(err) = got {
             log::error!("live simulators half-minute check failed: {}", err.described());
+        }
+    }
+
+    /// After the last order of the day: what the open trades are worth on the live chain ([`LiveSims::revalue`]).
+    ///
+    /// [`LiveSims::revalue`]: crate::algo_live::LiveSims::revalue
+    pub fn revalue(&self, state: &Arc<dyn AlgoDesk>, now: &Dt) {
+        let Some(_busy) = self.busy.try_lock() else { return };
+        let (quote, _) = self.quote_fn(&**state);
+        let Some(frame) = self.frame() else { return };
+        if self.standing_still(now, false) {
+            return;
+        }
+        let got = (|| -> PyResult<()> {
+            self.ensure_engine(&**state)?;
+            let today = localize(*now, &self.cfg).date_naive();
+            if let Some(e) = self.engine.lock().as_ref() {
+                e.revalue(today, &*quote)?;
+            }
+            let (est, clock, holidays) = self.engine_parts();
+            let ctx = crate::algo_live::Ctx::new(localize(*now, &self.cfg), None, None, 0, frame.spot, &*quote, None, Some(frame.clone()), est.as_deref(), clock.as_deref(), None, &[], &[], &holidays, &self.cfg, &[]);
+            self.live(&**state)?.revalue(&ctx)?;
+            Ok(())
+        })();
+        if let Err(err) = got {
+            log::error!("algo: valuing the open trades after the close failed: {}", err.described());
         }
     }
 

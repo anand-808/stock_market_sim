@@ -249,6 +249,7 @@ impl DeskState {
         self.mark_dirty();
         let mut v = self.inner.lock().simlab.stock_state();
         v["market_open"] = json!(self.market_open_at(&now));
+        v["prices_open"] = json!(self.prices_open_at(&now));
         if !opened.is_null() {
             v["trade_id"] = opened;
         }

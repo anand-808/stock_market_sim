@@ -1,7 +1,7 @@
 "use strict";
 
 // The index this desk trades, and the index selector shown on every index page: a drop-down of the indices the server
-// lists (Nifty and Bank Nifty always; Sensex, Fin Nifty, Midcap Select and Next 50 when they run beside it).
+// lists (Nifty and Bank Nifty always; Sensex, Fin Nifty and Midcap Select when they run beside it).
 // The login page has none: a login always opens on Nifty (login.js).
 //
 // One desk: each index runs as its own engine (own algo, own capital, own database) behind the Nifty desk, which
@@ -21,8 +21,6 @@
       tradingview: "NSE:CNXFINANCE", groww: "nifty-financial-services" },
     midcpnifty: { key: "midcpnifty", symbol: "MIDCPNIFTY", label: "Midcap Select", index_name: "Nifty Midcap Select", strike_step: 25, example: 13500,
       tradingview: "NSE:NIFTY_MID_SELECT", groww: "nifty-midcap-select" },
-    niftynxt50: { key: "niftynxt50", symbol: "NIFTYNXT50", label: "Next 50", index_name: "Nifty Next 50", strike_step: 100, example: 68000,
-      tradingview: "NSE:NIFTYJR", groww: "nifty-next-50" },
   };
   // A request the desk does not answer must not hold the page. Every page script keeps one request of its own at
   // a time (the "Updating…" line, the algo, risk and chart tabs), so one answer that never came stopped that tab
@@ -57,7 +55,9 @@
   function knownList() {
     try {
       const v = JSON.parse(localStorage.getItem(LIST_KEY) || "null");
-      if (Array.isArray(v) && v.every((k) => DESKS[k])) return v;
+      // a list kept from before an index was taken off still has it
+      const have = Array.isArray(v) ? v.filter((k) => DESKS[k]) : [];
+      if (have.length) return have;
     } catch (e) { /* no storage */ }
     return Object.keys(DESKS);
   }
@@ -82,7 +82,7 @@
   DESK.isNifty = () => DESK.key === "nifty";
 
   // "Nifty 50" -> "Nifty Bank", "NIFTY 25000" -> "BANKNIFTY 55000", "Nifty" -> "Bank Nifty", "NIFTY" -> "BANKNIFTY"
-  // (and the same for Sensex, Fin Nifty, Midcap Select and Next 50).
+  // (and the same for Sensex, Fin Nifty and Midcap Select).
   function relabelText(s) {
     if (DESK.key === "nifty" || !s || !/nifty/i.test(s)) return s;
     return s

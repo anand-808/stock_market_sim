@@ -30,6 +30,15 @@ CREATE TABLE IF NOT EXISTS gap_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, pa
   to_ts INTEGER NOT NULL, body TEXT NOT NULL);
 ";
 
+/// What options on this instrument that expired on `day` settled at ([`crate::clock::settled_at`]); None without the end
+/// of its day.
+pub fn settled(m: &Minutes, day: NaiveDate, cfg: &Settings) -> Option<f64> {
+    let close = crate::clock::session_bounds(day, cfg).1.timestamp();
+    let zone = market_zone(cfg);
+    let at = |ts: &i64| DateTime::from_timestamp(*ts, 0).map(|t| t.with_timezone(&zone).time());
+    crate::clock::settled_at(day, m.range(close - 1800..close).filter_map(|(t, c)| Some((at(t)?, c.close))))
+}
+
 /// This part has just looked at its trades on live prices.
 pub fn mark(conn: &Connection, key: &str, ts: i64) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA)?;

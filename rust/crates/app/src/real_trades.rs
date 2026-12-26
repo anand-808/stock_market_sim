@@ -306,7 +306,8 @@ impl DeskState {
         }
         if !in_session(&now, &self.cfg, &self.holidays()) {
             let next = dcore::calendar::next_session(&now, &self.cfg, &self.holidays());
-            why.push(format!("The market is closed. It opens {}.", next.format("%a %-d %b at %H:%M")));
+            let what = if dcore::clock::after_orders(&now, &self.cfg, &self.holidays()) { "New orders end at 15:30 on this desk. They start again" } else { "The market is closed. It opens" };
+            why.push(format!("{what} {}.", next.format("%a %-d %b at %H:%M")));
         } else if ind == "active" {
             match self.ensure_live_frame_for_simlab() {
                 Err(e) => why.push(format!("No live prices came: {e}.")),

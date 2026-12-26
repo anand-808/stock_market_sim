@@ -6,6 +6,22 @@ set -euo pipefail
 . /usr/local/sbin/engines-common.sh
 STAMP="$(date +%Y%m%d-%H%M%S)"
 say() { printf -- '-- %s\n' "$*"; }
+
+# Next 50 is off the desk since 27 Dec 2026: its engine stops for good and everything it recorded stays where it is.
+# With a trade still open in it (its own risk snapshot says so), or no word on that, nothing here is touched.
+R=niftynxt50 R_SNAP="$S2_ROOT/data/shared/risk_next_50.json" RETIRE=""
+if grep -q "$R:" /usr/local/sbin/engines-common.sh && [ -f "/etc/systemd/system/optiondesk-engine-$R.service" ]; then
+  # a running engine writes it every half minute, so an old one says nothing
+  open="$(find "$R_SNAP" -mmin -10 -exec grep -oE '"open": *[0-9]+' {} + 2>/dev/null | grep -oE '[0-9]+$' | head -n1 || true)"
+  if [ -z "$open" ]; then
+    echo "STOPPED: can't tell whether the Next 50 desk has open trades ($R_SNAP). Nothing changed. Look at them first, or run the deploy with RETIRE_ANYWAY=1" >&2
+    [ "${RETIRE_ANYWAY:-0}" = 1 ] || exit 1
+  elif [ "$open" != 0 ] && [ "${RETIRE_ANYWAY:-0}" != 1 ]; then
+    echo "STOPPED: the Next 50 desk still has $open open paper trade(s). Nothing changed. Close them on the desk first" >&2; exit 1
+  fi
+  RETIRE=1
+fi
+ENGINES="$(tr ' ' '\n' <<<"$ENGINES" | grep -v "^$R:" | tr '\n' ' ' | sed 's/ *$//')"
 gunzip -c /tmp/optionselling-rs.new.gz >"$S2_ROOT/optionselling-rs.new"
 chmod 755 "$S2_ROOT/optionselling-rs.new"
 "$S2_ROOT/optionselling-rs.new" --underlying banknifty --help >/dev/null
@@ -26,10 +42,17 @@ if [ -s /tmp/optionselling-trained.tgz ]; then
   chown -R desk:desk "$T"
   say "models: index folders updated in $T (old ones in $S2_ROOT/backup-$STAMP)"
 fi
-# INDstocks allows the shared login 5 calls a second. This server, with five engines and the recorders, takes 3 of them;
+# INDstocks allows the shared login 5 calls a second. This server, with four engines and the recorders, takes 3 of them;
 # server 1 takes 2, which is what a machine without this file takes (rust/crates/feeds/src/pace.rs)
 echo 3 >"$S2_ROOT/data/shared/indstocks_share"
 chown desk:desk "$S2_ROOT/data/shared/indstocks_share"
+if [ -n "$RETIRE" ]; then
+  systemctl disable --now --quiet "optiondesk-engine-$R" # it saves its session as it stops
+  cp -p /usr/local/sbin/engines-common.sh "/usr/local/sbin/engines-common.sh.bak-$STAMP"
+  sed -i -E "s/ $R:[0-9]+:[a-z0-9_]+//; s/,$R//" /usr/local/sbin/engines-common.sh
+  mv -f "$R_SNAP" "$R_SNAP.retired-$STAMP"
+  say "Next 50: engine off, its records kept in $S2_ROOT/data (desk_$R.*). Back on: sudo cp -p /usr/local/sbin/engines-common.sh.bak-$STAMP /usr/local/sbin/engines-common.sh && sudo systemctl enable --now optiondesk-engine-$R"
+fi
 units=()
 for e in $ENGINES; do IFS=: read -r k _ _ <<<"$e"; units+=("optiondesk-engine-$k"); done
 systemctl restart "${units[@]}" optiondesk-exits-banknifty

@@ -13,7 +13,7 @@
 use crate::model::Event;
 use crate::underlyings::{active, Underlying};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const HISTORY_SOURCE: &str = "kite";
 
@@ -234,9 +234,37 @@ pub fn history_bars() -> Vec<HistoryBar> {
 }
 
 /// Overseas closes by the exchange's own date: column -> value (None where missing), plus "day".
-pub fn global_daily() -> Vec<(String, Vec<(String, Option<f64>)>)> {
-    let Some(text) = read_file("global_daily.csv") else { return vec![] };
-    csv_rows(&text)
+pub fn global_daily() -> Vec<ClosesRow> {
+    read_file("global_daily.csv").map(|t| closes_rows(&t)).unwrap_or_default()
+}
+
+/// A day of the overseas closes: its date and each market's close (None where it has none).
+pub type ClosesRow = (String, Vec<(String, Option<f64>)>);
+
+/// The closes after the last training: the recorder's `closes` job keeps this file in the folder the desks share, in
+/// the columns of global_daily.csv.
+pub const WORLD_CLOSES: &str = "world_closes.csv";
+pub const CLOSES_COLUMNS: [&str; 4] = ["spx", "ndx", "us_vix", "nikkei"];
+
+/// The packaged closes, and after them what the recorder kept in `dir`. Where both have a close the packaged one stands:
+/// it is what the models learned from.
+pub fn global_daily_with(dir: &Path) -> Vec<ClosesRow> {
+    let mut by_day: std::collections::BTreeMap<String, Vec<(String, Option<f64>)>> = Default::default();
+    let kept = std::fs::read_to_string(dir.join(WORLD_CLOSES)).map(|t| closes_rows(&t)).unwrap_or_default();
+    for (day, vals) in global_daily().into_iter().chain(kept.into_iter().filter(|r| crate::clock::parse_date(&r.0).is_some())) {
+        let row = by_day.entry(day).or_default();
+        for (k, v) in vals {
+            match row.iter_mut().find(|x| x.0 == k) {
+                Some(x) => x.1 = x.1.or(v),
+                None => row.push((k, v)),
+            }
+        }
+    }
+    by_day.into_iter().collect()
+}
+
+pub fn closes_rows(text: &str) -> Vec<ClosesRow> {
+    csv_rows(text)
         .into_iter()
         .map(|r| {
             let day = get(&r, "day").to_string();
@@ -290,4 +318,25 @@ pub fn history_events() -> Vec<Event> {
                 .ok()
         })
         .collect()
+}
+
+#[cfg(test)]
+mod closes {
+    use super::*;
+
+    #[test]
+    fn the_recorders_closes_come_after_the_packaged_ones() {
+        let dir = std::env::temp_dir().join(format!("closes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let packed = global_daily();
+        assert_eq!(global_daily_with(&dir), packed); // no file yet: as before
+        let last = packed.last().unwrap().clone();
+        std::fs::write(dir.join(WORLD_CLOSES), format!("day,spx,ndx,us_vix,nikkei\n{},1,2,3,4\n2099-01-05,7000.5,,20.1,\n2099-01-06,,,,61000\nnot a day,1,1,1,1\n", last.0)).unwrap();
+        let all = global_daily_with(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(all.len(), packed.len() + 2);
+        assert_eq!(all[packed.len() - 1], last); // what the models learned from stands
+        let get = |r: &ClosesRow, k: &str| r.1.iter().find(|x| x.0 == k).and_then(|x| x.1);
+        assert_eq!((get(&all[packed.len()], "spx"), get(&all[packed.len()], "ndx"), get(&all[packed.len() + 1], "nikkei")), (Some(7000.5), None, Some(61000.0)));
+    }
 }

@@ -664,9 +664,11 @@ impl DeskState {
             }
         }
         let now = self.now();
-        if !dcore::clock::in_session(&now, &self.cfg, &Holidays::new()) {
+        // to 15:45: after the close of orders the trades only take over the prices
+        if !dcore::clock::prices_moving(&now, &self.cfg, &Holidays::new()) {
             return;
         }
+        self.take_hours();
         {
             let mut g = self.inner.lock();
             g.simlab_last_wall = now_wall;

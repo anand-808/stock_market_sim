@@ -1883,8 +1883,10 @@ impl IndstocksFeed {
                 continue;
             }
             let expiry = m.expiry.map(date_iso).unwrap_or_default();
+            // "NIFTYNXT50-..." is the exchange's word; people type its name
+            let also = if m.symbol.starts_with("NIFTYNXT") { "NIFTY NEXT 50" } else { "" };
             let hay = format!(
-                "{} {} {} {} {} {} {}",
+                "{} {} {} {} {} {} {} {also}",
                 m.symbol,
                 m.name.as_deref().unwrap_or(&m.symbol),
                 m.underlying,

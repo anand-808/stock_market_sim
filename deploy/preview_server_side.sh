@@ -7,7 +7,7 @@ set -euo pipefail
 ACTION="${ACTION:-deploy}"
 LIVE_SERVICE="${LIVE_SERVICE:-optionselling-desk}"
 PREVIEW_PORT="${PREVIEW_PORT:-8771}"
-PREVIEW_INDICES="${PREVIEW_INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
+PREVIEW_INDICES="${PREVIEW_INDICES:-sensex,finnifty,midcpnifty}"
 PREVIEW_DATA="${PREVIEW_DATA:-copy}"
 PREVIEW_HOST="${PREVIEW_HOST:?PREVIEW_HOST}"
 LIVE_HOST="${LIVE_HOST:-}"

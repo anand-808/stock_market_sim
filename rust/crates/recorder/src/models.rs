@@ -100,6 +100,10 @@ fn is_index(symbol: &str) -> bool {
     dcore::underlyings::all().iter().any(|u| u.fo_symbol == symbol)
 }
 
+pub(crate) fn is_search_only(symbol: &str) -> bool {
+    dcore::underlyings::all().iter().any(|u| u.fo_symbol == symbol && dcore::underlyings::search_only(u.key))
+}
+
 fn label_of(symbol: &str) -> String {
     match dcore::underlyings::all().iter().find(|u| u.fo_symbol == symbol) {
         Some(u) => u.label.to_string(),
@@ -346,7 +350,7 @@ pub fn local(dir: &Path) -> Value {
     if let Some(log) = db::open_read_only(&predlog::path(dir)) {
         for e in entries() {
             let Some(kind) = e["says"].as_str() else { continue };
-            for u in dcore::underlyings::all() {
+            for u in dcore::underlyings::offered() {
                 let Some((day, p)) = latest(&log, s(&e, "key"), u.fo_symbol) else { continue };
                 if let Some(t) = sentence(kind, &p) {
                     says.push(json!({"model": e["key"], "instrument": u.fo_symbol, "day": day, "text": t}));
@@ -506,6 +510,8 @@ fn all_cards(e: &Value, facts: &Value, parts: &[Value]) -> Vec<Value> {
     let mut names: Vec<String> = known.map(|m| m.keys().cloned().collect()).unwrap_or_default();
     let more: BTreeSet<String> = checks.iter().filter(|c| c["model"] == key).filter_map(|c| c["instrument"].as_str().map(str::to_string)).collect();
     names.extend(more.into_iter().filter(|x| !known.is_some_and(|m| m.contains_key(x))));
+    // an index without a page of its own has no model cards either; what was logged about it stays in the log
+    names.retain(|n| !is_search_only(n));
     names.iter().map(|n| instrument_card(e, n, &facts[key][n.as_str()], &checks, &says)).collect()
 }
 
