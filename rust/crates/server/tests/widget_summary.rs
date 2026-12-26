@@ -39,7 +39,8 @@ fn only_the_listed_fields_and_from_the_copy() {
     for path in [PATH.to_string(), format!("{PATH}?fields=all&debug=1")] {
         let a = from(&d, "GET", &path, "203.0.113.1");
         assert_eq!(a.code, 200);
-        assert_eq!(a.json(), json!({"market": "open", "desk": "running", "updated_at": "2026-12-24T10:00:00+05:30"}));
+        assert_eq!(a.json(), json!({"market": "open", "desk": "running",
+            "fno": {"total_pnl": -1250, "today_pnl": 300, "open_positions": 7, "closed_today": 2}, "updated_at": "2026-12-24T10:00:00+05:30"}));
         quiet(&a);
     }
     assert_eq!(d.desk().widget_asks.load(Ordering::SeqCst), 1);

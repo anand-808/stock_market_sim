@@ -2448,6 +2448,23 @@ impl LiveSims {
         Ok(misc::day_rules::book_pnl(&trades, today))
     }
 
+    /// Every profile book's trades added up (`view` gives the same numbers book by book). The copies the trade manager
+    /// is compared with belong to no book, so they do not count.
+    pub fn fno_totals(&self, today: NaiveDate) -> PyResult<misc::portfolio_risk::FnoTotals> {
+        let mut t = misc::portfolio_risk::FnoTotals::default();
+        for r in self.rows("1=1", &[])?.iter().filter(|r| self.sims.iter().any(|s| s.id == rs(r, "sim"))) {
+            match rs(r, "status") {
+                "open" => {
+                    t.open += 1;
+                    t.open_pnl += rf0(r, "mark");
+                }
+                "closed" => t.close(rf0(r, "net"), matches!(ri(r, "exit_ts"), Some(x) if x != 0 && ist(x).date() == today)),
+                _ => {}
+            }
+        }
+        Ok(t)
+    }
+
     /// Greeks and margin of each book's open trades, for the risk view across desks. Each leg is priced with
     /// Black-76 at `spot`: at the IV the chain shows for it (or the IV of its mid price), else the VIX.
     pub fn risk_books(&self, now: &Dt, spot: f64, frame: Option<&ChainFrame>, vix: f64) -> PyResult<Vec<misc::portfolio_risk::BookRisk>> {

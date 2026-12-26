@@ -2498,6 +2498,27 @@ impl AlgoAuto {
         self.live(state)?.risk_books(now, spot, frame, vix)
     }
 
+    /// The algo's own book and every profile book added up. Shadow trades are not traded, so they do not count.
+    pub fn fno_totals(&self, state: &dyn AlgoDesk, today: NaiveDate) -> PyResult<misc::portfolio_risk::FnoTotals> {
+        self.ensure_engine(state)?;
+        let rows = {
+            // released before `live()`, which may lock the engine itself
+            let slot = self.engine.lock();
+            slot.as_ref().ok_or_else(|| PyErr::new("RuntimeError", "no engine"))?.rows("shadow = 0", &[])?
+        };
+        let lo = utc_of_minute(to_days(today) * 1440);
+        let mut t = self.live(state)?.fno_totals(today)?;
+        for r in &rows {
+            if rs(r, "status") == "open" {
+                t.open += 1;
+                t.open_pnl += row_view(r)["open_pnl"].as_f64().unwrap_or(0.0);
+            } else if rs(r, "status") == "closed" {
+                t.close(rf0(r, "net"), (lo..lo + 86400).contains(&ri(r, "exit_ts").unwrap_or(0)));
+            }
+        }
+        Ok(t)
+    }
+
     /// Each profile book's P and L today and this month, as the day rules count it: (book id, name, P and L).
     pub fn live_book_pnls(&self, state: &dyn AlgoDesk, today: NaiveDate) -> PyResult<Vec<(String, String, misc::day_rules::BookPnl)>> {
         let live = self.live(state)?;

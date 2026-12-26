@@ -135,6 +135,12 @@ impl Desk for DeskState {
         Ok(server::widget::WidgetStatus {
             market_open: dcore::clock::in_session(&now, &self.cfg, &holidays),
             desk_running: self.is_background(),
+            fno: self.fno_everywhere().map(|t| server::widget::FnoSummary {
+                total_pnl: (t.booked_pnl + t.open_pnl).round() as i64,
+                today_pnl: t.today_pnl.round() as i64,
+                open_positions: t.open,
+                closed_today: t.closed_today,
+            }),
             updated_at: dcore::clock::dt_iso_seconds(&now),
         })
     }

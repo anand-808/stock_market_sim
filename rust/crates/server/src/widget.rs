@@ -1,7 +1,8 @@
 //! GET /api/widget-summary: the one data route open without a login, for a phone widget (which can hold no key).
 //!
-//! Everything it says is in [`WidgetStatus`]: a fixed list of fields, none about trades, money, brokers or this
-//! machine. Never build the answer from a desk payload; a new field is a new member here, and a public one.
+//! Everything it says is in [`WidgetStatus`]: a fixed list of fields. About trades it has four sums over every F&O
+//! paper book, and no single trade, book, index, broker or thing of this machine.
+//! Never build the answer from a desk payload; a new field is a new member here, and a public one.
 //!
 //! It is off unless [`crate::ServerOptions::widget_summary`] is set; then only GET is answered, each address gets
 //! [`LIMIT`] requests a minute, and every answer comes from a copy at most [`CACHE_FOR`] old, so strangers
@@ -26,11 +27,24 @@ const STALE_FOR: Duration = Duration::from_secs(90);
 /// Addresses remembered at once (bounds memory); past it, new ones share one allowance.
 const MAX_CLIENTS: usize = 4096;
 
+/// The F&O paper books of every index together, in whole rupees. Stocks are not in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FnoSummary {
+    /// booked since the books began, and what the open positions stand at
+    pub total_pnl: i64,
+    /// booked today
+    pub today_pnl: i64,
+    pub open_positions: i64,
+    pub closed_today: i64,
+}
+
 /// Everything the public answer says.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WidgetStatus {
     pub market_open: bool,
     pub desk_running: bool,
+    /// None (null) while an index's numbers are missing: never a sum of only some
+    pub fno: Option<FnoSummary>,
     /// ISO time with its offset
     pub updated_at: String,
 }
@@ -40,6 +54,12 @@ impl WidgetStatus {
         json!({
             "market": if self.market_open { "open" } else { "closed" },
             "desk": if self.desk_running { "running" } else { "starting" },
+            "fno": self.fno.as_ref().map(|f| json!({
+                "total_pnl": f.total_pnl,
+                "today_pnl": f.today_pnl,
+                "open_positions": f.open_positions,
+                "closed_today": f.closed_today,
+            })),
             "updated_at": self.updated_at,
         })
         .to_string()
@@ -125,7 +145,7 @@ mod tests {
     use super::*;
 
     fn status() -> Result<WidgetStatus, DeskError> {
-        Ok(WidgetStatus { market_open: true, desk_running: true, updated_at: "2026-12-24T10:00:00+05:30".into() })
+        Ok(WidgetStatus { market_open: true, desk_running: true, fno: None, updated_at: "2026-12-24T10:00:00+05:30".into() })
     }
 
     #[test]

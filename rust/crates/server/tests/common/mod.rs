@@ -268,7 +268,8 @@ impl Desk for FakeDesk {
         if self.widget_fails {
             return Err(DeskError::internal("OperationalError", "unable to open /opt/optionselling/data/desk.db"));
         }
-        Ok(server::widget::WidgetStatus { market_open: true, desk_running: true, updated_at: "2026-12-24T10:00:00+05:30".into() })
+        let fno = server::widget::FnoSummary { total_pnl: -1250, today_pnl: 300, open_positions: 7, closed_today: 2 };
+        Ok(server::widget::WidgetStatus { market_open: true, desk_running: true, fno: Some(fno), updated_at: "2026-12-24T10:00:00+05:30".into() })
     }
     fn db_path(&self) -> Option<PathBuf> {
         None
