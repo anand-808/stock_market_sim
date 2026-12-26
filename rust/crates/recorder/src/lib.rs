@@ -17,6 +17,7 @@
 //! | `predictions` | 16:10                         | every model's predictions, scored against what happened       |
 //! | `stocks`      | 16:25, again 18:40            | the stock models' forecasts and both pickers, scored later    |
 //! | `stock_algo`  | 08:50 to 15:31                | the stock algo's paper books ([`stock_algo`])                 |
+//! | `movers`      | 09:14 to 15:33, every 2.5 min | every liquid NSE stock that is up 4% or more ([`movers`])     |
 //! | `benchmarks`  | Saturday 07:30                | how good every model is now, and whether it has drifted       |
 //! | `plan`        | by hand; else inside others   | the breakout plan for the next morning, if it has none ([`plan`]) |
 //! | `check`       | by hand                       | which sources answer from this machine                        |
@@ -34,6 +35,7 @@ pub mod harvest;
 pub mod jobs;
 pub mod master;
 pub mod models;
+pub mod movers;
 pub mod net;
 pub mod plan;
 pub mod predlog;

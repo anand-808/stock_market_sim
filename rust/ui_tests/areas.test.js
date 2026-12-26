@@ -20,7 +20,7 @@ const go = (p, name) => p.js(`deskShowPage(${JSON.stringify(name)})`);
 const click = (p, sel) => p.js(`const e=document.querySelector(${JSON.stringify(sel)}); if(!e) throw new Error("no ${sel.replace(/"/g, "'")}"); e.click()`);
 const visible = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})].filter((e)=>e.getClientRects().length)`;
 const PHONE = { w: 390, h: 844 }, PC = { w: 1240, h: 900 };
-const NONE = { "/data/recorder/picker": { ready: false }, "/data/recorder/calendar": { ready: false }, "/data/recorder/costs": { ready: false }, "/data/recorder/cues": { ready: false }, "/data/recorder/flow": { ready: false }, "/data/recorder/prediction_rows": { ready: false } };
+const NONE = { "/data/recorder/movers": { ready: false }, "/data/recorder/picker": { ready: false }, "/data/recorder/calendar": { ready: false }, "/data/recorder/costs": { ready: false }, "/data/recorder/cues": { ready: false }, "/data/recorder/flow": { ready: false }, "/data/recorder/prediction_rows": { ready: false } };
 
 run([
   ["the computer's switch changes the menu and the page", async () => {
@@ -81,8 +81,43 @@ run([
     }
     ok(!p.errors.length, p.errors.join()); p.close();
   }],
+  ["breakouts open on the stocks moving now, during the session and after it", async () => {
+    const p = await page(PC); await go(p, "breakouts"); await p.until(`document.querySelectorAll(".mv").length>10`, "the live list");
+    ok((await p.js(`return document.querySelector("[data-tab=now]").getAttribute("aria-selected")`)) === "true", "first tab");
+    const done = await text(p, "#brk-page");
+    ok(/closed up 5% or more/.test(done) && /Kept their rise/.test(done) && /Gave it back/.test(done) && /Not a buy signal/.test(done) && /This list so far/.test(done), done.slice(0, 700));
+    const up = await p.js(`return [...document.querySelectorAll("[data-list=go] .mv-pct b")].map((e)=>parseFloat(e.textContent.slice(1)))`);
+    ok(up.length >= 5 && up.every((v, i) => !i || v <= up[i - 1]), `sorted: ${up}`);
+    const all = await p.js(`return document.querySelectorAll(".mv").length`);
+    await click(p, "[data-show=fno]");
+    ok((await p.js(`return document.querySelectorAll(".mv").length`)) === 4 && (await p.js(`return [...document.querySelectorAll(".mv .nm")].every((e)=>/F&O/.test(e.innerText))`)), "F&O stocks only");
+    await click(p, "[data-show=big]"); ok(await p.js(`return [...document.querySelectorAll(".mv-pct b")].every((e)=>parseFloat(e.textContent.slice(1))>=10)`), "10% or more");
+    await click(p, "[data-show=all]"); ok((await p.js(`return document.querySelectorAll(".mv").length`)) === all, "all again");
+    // a share with options has the chain, one without says so
+    const pick = (f) => p.js(`const e=[...document.querySelectorAll(".mv")].find((e)=>/F&O/.test(e.innerText)===${f}); e.click(); await new Promise((r)=>setTimeout(r,50)); return document.querySelector(".brk-more").innerText`);
+    ok(/Option chain/.test(await pick(true)), "options"); const no = await pick(false); ok(/no options/.test(no) && !/Option chain/.test(no) && /First seen/i.test(no), no);
+    ok(!/undefined|NaN|null/.test(await text(p, "#brk-page")), "no hole");
+    await click(p, ".brk-more [data-act=chart]"); await p.until(`document.getElementById("app").dataset.current==="stock"`, "its page");
+    ok(!p.errors.length, p.errors.join()); p.close();
+
+    // in the session: the words, a refresh that keeps the open row, old prices
+    const v = await fetch(URL + "data/recorder/movers").then((r) => r.json());
+    const day = "2026-12-28", live = Object.assign({}, v, { day, closed: false, read_at: `${day}T10:44:02+05:30` });
+    const q = await page(PHONE, { routes: { "/data/recorder/movers": live } });
+    await q.js(`deskAreas.clock = () => Date.parse("2026-12-28T10:45:30+05:30")`); await go(q, "breakouts"); await q.until(`document.querySelectorAll(".mv").length>10`, "the live list");
+    let s = await text(q, "#brk-page"); ok(/up 4% or more right now/.test(s) && /Moving now/.test(s) && /Prices from 10:44 AM/.test(s) && !/Prices are old/.test(s), s.slice(0, 500));
+    await click(q, ".mv"); const name = await text(q, ".mv .nm");
+    await set({ routes: { "/data/recorder/movers": Object.assign({}, live, { read_at: `${day}T10:30:00+05:30` }) } }); await go(q, "today"); await go(q, "breakouts"); await q.until(`/Prices are old/.test(document.querySelector("#brk-page").innerText)`, "old prices are said");
+    ok(!!(await text(q, ".brk-more")) && (await text(q, "[aria-expanded=true] .nm")) === name, "the open row stays open"); q.close();
+
+    // a quiet morning, and a desk whose list has not run
+    const z = await page(PC, { routes: { "/data/recorder/movers": Object.assign({}, live, { moves: [], days: [], totals: { days: 0, all: { early: 0 }, fno: { early: 0 } } }) } });
+    await z.js(`deskAreas.clock = () => Date.parse("2026-12-28T10:45:30+05:30")`); await go(z, "breakouts"); await z.until(`/No stock is up 4% yet/.test(document.querySelector("#brk-page").innerText)`, "none yet"); z.close();
+    const w = await page(PC, { routes: { "/data/recorder/movers": { ready: false } } }); await go(w, "breakouts"); await w.until(`document.querySelectorAll(".brk-row").length>5`, "the plan where there is no live list");
+    await click(w, "[data-tab=now]"); await w.until(`/starts with the next session/.test(document.querySelector("#brk-page").innerText)`, "it says when it starts"); ok(!w.errors.length, w.errors.join()); w.close();
+  }],
   ["breakouts: two lists by confidence, a row opens, past calls are scored", async () => {
-    const p = await page(PC); await go(p, "breakouts"); await p.until(`document.querySelectorAll(".brk-row").length>5`, "rows");
+    const p = await page(PC); await go(p, "breakouts"); await p.until(`document.querySelector("[data-tab=plan]")`, "the tabs"); await click(p, "[data-tab=plan]"); await p.until(`document.querySelectorAll(".brk-row").length>5`, "rows");
     ok(/could jump in the next 5 sessions/.test(await text(p, "#brk-page")), "the lead");
     const up = await p.js(`return [...document.querySelectorAll(".up .conf b")].map((e)=>parseInt(e.textContent))`);
     ok(up.length >= 5 && up.every((v, i) => !i || v <= up[i - 1]), `sorted: ${up}`);

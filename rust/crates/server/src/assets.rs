@@ -39,6 +39,7 @@ pub const STATIC_FILES: [(&str, &str); 31] = [
     ("/risk.js", "risk.js"),
     ("/stocks.js", "stocks.js"),
     ("/plan.js", "plan.js"),
+    ("/movers.js", "movers.js"),
     ("/upkeep.js", "upkeep.js"),
     ("/logins.js", "logins.js"),
     ("/areas.js", "areas.js"),

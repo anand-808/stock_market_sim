@@ -17,9 +17,9 @@ use crate::flow::{self, Chain};
 use crate::harvest::{self, Desk};
 use crate::net::{Fetch, Http};
 use crate::quotes::{self, Refused, PACE};
-use crate::{calendar, cues, db, master, models, plan, predlog, stock_algo, stocks, text, Res};
+use crate::{calendar, cues, db, master, models, movers, plan, predlog, stock_algo, stocks, text, Res};
 
-pub const JOBS: [&str; 11] = ["quotes", "flow", "cues", "calendar", "predictions", "stocks", "stock_algo", "plan", "benchmarks", "check", "log"];
+pub const JOBS: [&str; 12] = ["quotes", "movers", "flow", "cues", "calendar", "predictions", "stocks", "stock_algo", "plan", "benchmarks", "check", "log"];
 
 /// The recorders stop adding to the disk below this: the desk needs the room more.
 pub const MIN_FREE_MB: u64 = 700;
@@ -97,6 +97,7 @@ pub fn run(job: &str, c: &Ctx) -> Res<String> {
     let row = db::start_run(&d, &name, &c.at())?;
     let r = match job {
         "quotes" => quotes_job(c, &mut d, &row),
+        "movers" => movers_job(c, &d, &row),
         "flow" => flow_job(c, &mut d, &row),
         "cues" => cues_job(c, &d),
         "calendar" => calendar_job(c, &mut d),
@@ -314,6 +315,110 @@ fn quotes_job(c: &Ctx, d: &mut Connection, row: &db::Run) -> Res<End> {
     let t = format!("{rounds} rounds, {written} quotes of {stocks} stocks");
     match (rounds, problems.is_empty()) {
         // the timer starts the job once more for a start that came while the day's run was still on
+        (0, true) => Ok(End::Idle(OVER.into())),
+        (0, _) => Err(problems.join("; ")),
+        (_, true) => Ok(End::Ok(t)),
+        _ => Ok(End::Partly(format!("{t}; {}", problems.join("; ")))),
+    }
+}
+
+/// The live movers list: a round every two and a half minutes of the session, and the closing prices after it.
+fn movers_job(c: &Ctx, d: &Connection, row: &db::Run) -> Res<End> {
+    let today = c.now().date_naive();
+    if !c.o.now {
+        if let Some(why) = no_session(c, today) {
+            return Ok(End::Idle(why));
+        }
+    }
+    c.room()?;
+    let dir = c.dir();
+    let own = movers::open(&dir)?;
+    let (open, close) = session_bounds(today, c.cfg);
+    if !c.o.now {
+        c.until(open);
+    }
+    let mut lists: Option<(Vec<master::Equity>, Vec<movers::Watch>)> = None;
+    let load = |token: &str| -> Res<(Vec<master::Equity>, Vec<movers::Watch>)> {
+        let listed = master::equities(&master::list_file(c.f, token, "equity", today, &c.desk_dir(), &dir)?)?;
+        let fno = movers::fno_stocks(d);
+        let w = movers::liquid(&own, &listed, &|s| fno.contains(s))?;
+        if w.is_empty() {
+            return Err("none of the liquid stocks is in the broker's list".into());
+        }
+        (c.sleep)(PACE);
+        Ok((listed, w))
+    };
+    let wait = |e: Refused| {
+        if let Refused::Busy(s) = &e {
+            (c.sleep)(*s);
+        }
+        e.to_string()
+    };
+    let (mut rounds, mut stocks, mut rows, mut missed, mut last_error) = (0usize, 0usize, 0usize, 0usize, String::new());
+    loop {
+        if !c.o.now {
+            let now = c.now();
+            let next = now + Duration::seconds(quotes::next_round(&(now - Duration::seconds(movers::OFFSET)), movers::EVERY));
+            if next >= close {
+                break;
+            }
+            c.until(next);
+        }
+        let mut one = || -> Res<(usize, usize)> {
+            let token = c.token()?;
+            if lists.is_none() {
+                lists = Some(load(&token)?);
+            }
+            let (_, w) = lists.as_ref().expect("just loaded");
+            movers::round(c.f, &token, &own, w, &c.now(), c.sleep).map_err(wait)
+        };
+        match one() {
+            Ok((s, n)) => (rounds, stocks, rows) = (rounds + 1, stocks.max(s), n),
+            Err(e) => {
+                missed += 1;
+                if e != last_error {
+                    log::warn!("movers: {e}");
+                }
+                last_error = e;
+            }
+        }
+        row.note(d, &format!("{rounds} rounds of {stocks} stocks, {rows} up {:.0}% or more{}", movers::FLAG, if missed > 0 { format!("; {missed} rounds missed: {last_error}") } else { String::new() }));
+        if c.o.now {
+            break;
+        }
+    }
+    let mut problems = vec![];
+    // the closing prices, after the option quotes' own last read
+    if !c.o.now && movers::began(&own, today) && !movers::closed(&own, today) {
+        let mut why = String::new();
+        for k in 0..3 {
+            c.until(close + Duration::seconds(120 + 60 * k));
+            let got = c.token().and_then(|token| {
+                if lists.is_none() {
+                    lists = Some(load(&token)?);
+                }
+                let (listed, w) = lists.as_ref().expect("just loaded");
+                movers::close(c.f, &token, &own, listed, w, today, c.sleep).map_err(wait)
+            });
+            why = match got {
+                Ok(_) => String::new(),
+                Err(e) => e,
+            };
+            if why.is_empty() {
+                break;
+            }
+        }
+        if !why.is_empty() {
+            problems.push(format!("the closing prices were not saved: {why}"));
+        } else if rounds == 0 {
+            return Ok(End::Ok("the closing prices, after a run that was cut short".into()));
+        }
+    }
+    if missed > 0 {
+        problems.push(format!("{missed} rounds missed: {last_error}"));
+    }
+    let t = format!("{rounds} rounds of {stocks} stocks, {rows} were up {:.0}% or more", movers::FLAG);
+    match (rounds, problems.is_empty()) {
         (0, true) => Ok(End::Idle(OVER.into())),
         (0, _) => Err(problems.join("; ")),
         (_, true) => Ok(End::Ok(t)),

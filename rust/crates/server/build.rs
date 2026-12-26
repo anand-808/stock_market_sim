@@ -25,6 +25,7 @@ const FILES: [&str; 28] = [
     "risk.js",
     "stocks.js",
     "plan.js",
+    "movers.js",
     "upkeep.js",
     "logins.js",
     "areas.js",

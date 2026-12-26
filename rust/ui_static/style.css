@@ -2229,9 +2229,11 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 .pl-col .dr-f, .pl-col .dr-h, .pl-col .brk-row .no { display: none; }
 .pl-col .brk-row { grid-template-columns: minmax(0, 1fr) 96px 84px; }
 .pl-col .facts4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.page-tabs.three button { white-space: nowrap; }
+.page-tabs.three button, .page-tabs.four button { white-space: nowrap; }
 @media (max-width: 959px) {
   .page-tabs.three { grid-template-columns: repeat(3, 1fr); }
+  .page-tabs.four { grid-template-columns: repeat(4, auto); }
+  .page-tabs.four button { padding-left: 6px; padding-right: 6px; }
   .pl-cols { grid-template-columns: minmax(0, 1fr); }
   .pl { padding: 14px; border-radius: 14px; }
   .pl-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2242,6 +2244,36 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
   .dr { grid-template-columns: minmax(0, 1fr) auto; }
   .dr-f, .dr-h { display: none; }
   .dr-r { flex-direction: column; align-items: flex-end; gap: 3px; }
+}
+
+/* The live movers on Breakouts (movers.js) */
+.mv { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 6px 14px; align-items: center; width: 100%; border: 0; background: none; border-radius: 0; padding: 10px 0; text-align: left; white-space: normal; font: inherit; color: inherit; }
+.mv .nm { font-weight: 650; font-size: 14px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mv .se { display: block; font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-pct { text-align: right; font-variant-numeric: tabular-nums; }
+.mv-pct b { display: block; font-size: 16px; font-weight: 700; }
+.mv-pct span, .mv-say { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.mv .pos, .brk-more .pos, [data-list=record] .pos { color: var(--good-text); }
+.mv .neg, .brk-more .neg, [data-list=record] .neg { color: var(--critical); }
+.mv-bar { position: relative; height: 8px; border-radius: 4px; background: var(--wash); }
+.mv-bar .hi, .mv-bar .on { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.mv-bar .hi, .mv-key .hi { background: var(--zone-good); }
+.mv-bar .on, .mv-key .on { background: var(--good); }
+.mv-bar .at { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-primary); }
+.mv-key { display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; }
+.mv-key i { width: 10px; height: 10px; border-radius: 3px; }
+.mv-key i.at { width: 2px; height: 12px; border-radius: 0; background: var(--text-primary); }
+.mv-show { align-self: flex-start; }
+.mv-say { text-align: right; }
+.mv-h { margin-top: 14px; font-size: 15px; }
+[data-list] > .note { margin: 0; }
+[data-list] .brk-more .note { margin: 0; }
+.brk-more .facts4 b span { display: inline; font-size: inherit; }
+@media (max-width: 959px) {
+  .mv { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; }
+  .mv-bar, .mv-say { grid-column: 1 / -1; }
+  .mv-say { text-align: left; }
+  .mv-show { align-self: stretch; display: grid; grid-template-columns: repeat(3, 1fr); }
 }
 
 /* What keeps the desk going: market days, the automatic login, time without prices, real trades (upkeep.js) */

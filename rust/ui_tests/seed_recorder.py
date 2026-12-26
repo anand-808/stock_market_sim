@@ -156,4 +156,22 @@ for t, x in ((15, "Opened ITC iron condor: expected +0.27R, risk Rs 4200, margin
 put(b, "state", key="status", value=json.dumps({"state": "running", "message": "", "ts": ist(today, 11, 25), "models": "2026-12-18"}))
 put(b, "state", key="scan", value=json.dumps({"ts": ist(today, 11, 25), "stocks": 204, "signals": 6, "decided": 6, "opened": 1}))
 b.commit()
+# the live movers: a finished day's list, and the days before it
+m = make("movers.db", "movers.rs")
+OTHERS = [("KIRLOSENG", "Kirloskar Oil Engines Ltd", 1384), ("GRSE", "Garden Reach Shipbuilders", 2610), ("HBLENGINE", "HBL Engineering Ltd", 842), ("WOCKPHARMA", "Wockhardt Ltd", 1466), ("RATEGAIN", "RateGain Travel Tech", 705), ("SHAKTIPUMP", "Shakti Pumps (India) Ltd", 812),
+          ("JWL", "Jupiter Wagons Ltd", 371), ("TARIL", "Transformers and Rectifiers", 318), ("ZENTEC", "Zen Technologies Ltd", 1522), ("NETWEB", "Netweb Technologies India", 3340), ("TEJASNET", "Tejas Networks Ltd", 548), ("IFCI", "IFCI Ltd", 61.2), ("MTARTECH", "MTAR Technologies Ltd", 2475),
+          ("SKIPPER", "Skipper Ltd", 512), ("GENUSPOWER", "Genus Power Infrastructures", 336), ("ELECON", "Elecon Engineering Co", 574), ("DATAPATTNS", "Data Patterns (India) Ltd", 2890), ("APOLLO", "Apollo Micro Systems Ltd", 268)]
+for k, day in enumerate(days[:9]):
+    rows = [(s, f"{s} Ltd", px, 1) for s, _, px in random.sample(STOCKS, 4)] + [(a, b, c, 0) for a, b, c in random.sample(OTHERS, 14 if k == 0 else 8)]
+    for i, (sym, name, prev, fno) in enumerate(rows):
+        best = [19.6, 13.8, 11.2, 10.4][i % 4] if i in (4, 5, 6, 7) else random.uniform(4.6, 9.8)
+        first = random.uniform(4.0, min(5.2, best))
+        end = best * (random.uniform(0.15, 0.45) if i % 4 == 3 else random.uniform(0.72, 0.99))
+        mins = random.choice([1, 4, 9, 16, 31, 46, 58, 95, 140, 210])
+        locked = i == 4
+        p_ = lambda x: round(prev * (1 + x / 100), 2)
+        put(m, "moves", day=day, symbol=sym, name=name, fno=fno, usual=random.uniform(6e7, 9e8), prev=prev, open=p_(random.uniform(-0.6, 3.4)), at=f"{9 + (15 + mins) // 60:02}:{(15 + mins) % 60:02}", price=p_(first),
+            hour=p_(random.uniform(first, best)) if mins <= 60 else None, high=p_(best), last=p_(best if locked else end), value=random.uniform(5e7, 2.4e9), top=p_(best if locked else 20), locked=int(locked))
+    put(m, "days", day=day, first_at=at(day, "09:16:32"), read_at=at(day, "15:29:02"), rounds=150, stocks=1148, closed=1, up5=random.randint(24, 61), up10=random.randint(3, 12))
+m.commit()
 print("wrote", out)
