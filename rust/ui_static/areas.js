@@ -75,7 +75,7 @@
   const rowsUrl = (target, extra) => `/data/recorder/prediction_rows?model=stock_forecaster&target=${target}&${extra}`;
 
   // ------------------------------------------------------------------ Breakouts
-  const br = { tab: "plan", dir: "up", open: null, all: { up: false, down: false }, data: null };
+  const br = { tab: null, dir: "up", open: null, all: { up: false, down: false }, show: "all", data: null };
 
   async function loadLists() {
     const p = await soft("/data/recorder/picker");
@@ -110,8 +110,8 @@
     }).join("")}${list.length > top ? `<div class="brk brk-all"><button type="button" class="link" data-all="${up ? "up" : "down"}">Show all ${list.length}</button></div>` : ""}</div>`;
   }
 
-  const BRK_TABS = [["plan", "Today's plan", "Today"], ["days", "Day by day", "Day by day"], ["calls", "How past calls did", "Past calls"]];
-  const brkTabs = () => `<div class="seg page-tabs three" role="tablist">${BRK_TABS.map(([k, t, p]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${br.tab === k}">${phone() ? p : t}</button>`).join("")}</div>`;
+  const BRK_TABS = [["now", "Moving now", "Now"], ["plan", "Today's plan", "Plan"], ["days", "Day by day", "Days"], ["calls", "How past calls did", "Past calls"]];
+  const brkTabs = () => `<div class="seg page-tabs four" role="tablist">${BRK_TABS.map(([k, t, p]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${br.tab === k}">${phone() ? p : t}</button>`).join("")}</div>`;
   const two = (up, down, dir) => (phone() ? (dir === "up" ? up : down) : `<div class="cols">${up}${down}</div>`);
   const pickDir = (a, b) => (phone() ? `<div class="seg half" role="tablist"><button type="button" role="tab" data-dir="up" aria-selected="${br.dir === "up"}">${a}</button><button type="button" role="tab" data-dir="down" aria-selected="${br.dir === "down"}">${b}</button></div>` : "");
 
@@ -177,11 +177,24 @@
       <section class="card"><div class="h2">Latest calls, scored</div>${table}${fold("What the misses are used for", `<p class="note">Every miss is kept with what the model saw that day, so the next retrain learns from it. The full log is on the server.</p>`)}</section>`;
   }
 
+  // the stocks that are up 4% or more today (movers.js)
+  async function loadMovers() {
+    const [v, f] = await Promise.all([soft("/data/recorder/movers"), stockFacts()]);
+    return { v, f };
+  }
+  function drawMovers(d) {
+    if (!d.v.ready) return `<section class="card flat"><p class="lead">The live list starts with the next session</p></section>${brkTabs()}${empty("No stock to show yet", d.v.failed ? `The desk could not read it: ${esc(d.v.failed)}` : "From 9:16 AM it shows every busy NSE stock that is up 4% or more, and follows it to the close.")}`;
+    const t = ist();
+    return window.deskMovers.page(d.v, { today: t.day, min: t.min, live: inSession(), tabs: brkTabs(), tags: (s) => stockTags(s, d.f), show: br.show, open: br.open, every: br.all });
+  }
+
   async function showBreakouts() {
-    const box = byId("brk-page"), tab = br.tab;
+    const box = byId("brk-page");
     if (!box.innerHTML) box.innerHTML = `<div class="note">Loading…</div>`;
     try {
-      const d = tab === "calls" ? await loadCalls() : await loadPlan();
+      // the live list first; the plan where no live list has run yet
+      if (!br.tab) { const m = await loadMovers(); if (!br.tab) br.tab = m.v.ready ? "now" : "plan"; }
+      const tab = br.tab, d = tab === "now" ? await loadMovers() : tab === "calls" ? await loadCalls() : await loadPlan();
       if (br.tab !== tab) return;
       br.data = d;
       drawBreakouts();
@@ -191,13 +204,14 @@
   }
   function drawBreakouts() {
     if (!br.data) return;
-    keep(() => { byId("brk-page").innerHTML = br.tab === "calls" ? drawCalls(br.data) : drawPlan(br.data); });
+    keep(() => { byId("brk-page").innerHTML = br.tab === "now" ? drawMovers(br.data) : br.tab === "calls" ? drawCalls(br.data) : drawPlan(br.data); });
   }
   byId("brk-page").addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.tab) { if (br.tab !== b.dataset.tab) { br.tab = b.dataset.tab; br.data = null; await showBreakouts(); } return; }
     if (b.dataset.dir) br.dir = b.dataset.dir;
+    else if (b.dataset.show) br.show = b.dataset.show;
     else if (b.dataset.row) br.open = br.open === b.dataset.row ? null : b.dataset.row;
     else if (b.dataset.all) br.all[b.dataset.all] = true;
     else if (b.dataset.more) br.more = true;
@@ -643,7 +657,7 @@
     const p = now();
     if (p === "optiontrades" && !byId("trd-page").contains(document.activeElement)) showTrades(false);
     else if (p === "algo") showManager();
-    else if (p === "breakouts" && br.tab !== "calls" && inSession()) showBreakouts();   // the plan's prices
+    else if (p === "breakouts" && br.tab !== "calls" && inSession()) showBreakouts();   // the live list's and the plan's prices
   }, 60000);
   // a model left open closes with its page
   new MutationObserver(closeSheet).observe(byId("app"), { attributes: true, attributeFilter: ["data-current"] });

@@ -127,6 +127,9 @@ pub struct Quote {
     pub volume: Num,
     #[serde(default)]
     pub open_interest: Num,
+    /// the day's highest allowed price
+    #[serde(default)]
+    pub upper_circuit: Num,
     #[serde(default)]
     market_depth: Option<HashMap<String, Book>>,
 }

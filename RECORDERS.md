@@ -8,6 +8,7 @@ only shows what they saved.
 | Job | When (IST, trading days) | What it saves | Calls |
 |---|---|---|---|
 | `quotes` | 09:15 to 15:31, every 5 min | Bid, ask, size, volume and OI of every F&O stock's options, 5 strikes each side of the price, the nearest expiry (the next one too in the nearest one's last week). One cost row a stock and day. | INDstocks quotes: 13 a round, 25 in expiry week; about 1,000 to 1,900 a day of the 100,000 allowed |
+| `movers` | 09:16 to 15:32, every 2.5 min | Every liquid NSE stock that is up 4% or more: when it was first seen, its price at 10:15, high, close, value traded (LIVE_MOVERS.md) | INDstocks quotes: 3 a round and about 6 after the close; about 460 a day |
 | `flow` | 15:40 from the broker, 19:45 from NSE | Per underlying: OI and its change, put/call ratios, at-the-money IV, skew, biggest call and put strikes, futures OI. FII, DII, client and broker positions. | INDstocks chains: about 215, 430 in expiry week; NSE 2, BSE 1 |
 | `cues` | 08:00, 08:30, 08:45, 09:00, 09:07, 15:31, 15:35 | GIFT Nifty, S&P 500, Nasdaq 100, Dow, US VIX, S&P future, Brent, WTI, USD/INR, Nikkei, Hang Seng | NSE 2, Yahoo 10 |
 | `calendar` | 08:10, 20:00 | NSE's F&O ban list; results dates from BSE, NSE's event calendar and NSE's daily archive | NSE 4, BSE 1 |
@@ -30,6 +31,7 @@ shares), takes its turn with the server's other programs (deploy/REQUEST_LIMIT.m
 - `quotes/quotes-YYYY-MM-DD.csv.gz`: every reading of the day
 - `predictions.db`: the prediction log
 - `benchmarks.db`: the weekly checks of the models
+- `movers.db`: the live movers of each day, and each NSE stock's usual day's trade
 
 ## The prediction log
 
@@ -65,6 +67,7 @@ number of `sessions` are scored by themselves, for an index or any F&O stock; th
 - `/data/recorder/flow?symbol=&days=30`: the last day of every underlying with its IV rank, or one underlying's days
 - `/data/recorder/participants?days=20`, `/data/recorder/cues`
 - `/data/recorder/calendar?days=14`: also gives `banned` and `results_soon`, the two lists the stock options picker takes
+- `/data/recorder/movers?days=60`: the day's live movers, and how those of the last finished days ended
 - `/data/recorder/stock_algo`: the stock algo's books, open and closed trades and decisions
 - `/data/recorder/picker`: last evening's picks of the rule and of the learned ranking, and how each has done so far
 - `/data/recorder/predictions?model=&instrument=&target=&source=&from=&to=`: how good each model is: error, bias,

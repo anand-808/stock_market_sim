@@ -96,7 +96,7 @@ pub fn list_file(f: &dyn Fetch, token: &str, source: &str, day: NaiveDate, desk_
             let _ = std::fs::remove_file(e.path());
         }
     }
-    let tmp = own_dir.join(format!("{name}.part"));
+    let tmp = own_dir.join(format!("{name}.{}.part", std::process::id()));
     std::fs::write(&tmp, &r.body).map_err(text)?;
     std::fs::rename(&tmp, &own).map_err(text)?;
     Ok(own)
@@ -224,4 +224,40 @@ pub fn load(f: &dyn Fetch, token: &str, day: NaiveDate, desk_dir: &Path, own_dir
     let fno = list_file(f, token, "fno", day, desk_dir, own_dir)?;
     let equity = list_file(f, token, "equity", day, desk_dir, own_dir)?;
     read(&fno, &equity, day)
+}
+
+/// One share listed on NSE.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Equity {
+    pub symbol: String,
+    pub code: String,
+    pub name: String,
+}
+
+/// Every NSE share in the normal segment (series EQ), funds left out, from the equity list.
+pub fn equities(equity: &Path) -> Res<Vec<Equity>> {
+    let mut intern = Interner::default();
+    let mut out: BTreeMap<String, Equity> = BTreeMap::new();
+    rows(equity, &mut |rec| {
+        let series = rec.pick(&["SEM_SERIES", "SERIES"]).unwrap_or("").trim();
+        if !(series.is_empty() || series == "EQ") || rec.get("ISIN").unwrap_or("").trim().starts_with("INF") {
+            return;
+        }
+        let Some(m) = parse_instrument_row(rec, "equity", &mut intern) else { return };
+        if m.prefix != "NSE" {
+            return;
+        }
+        let plain = m.symbol.strip_suffix("-EQ");
+        let symbol = plain.unwrap_or(&m.symbol).to_string();
+        // without the series in the list or the symbol, "ABC-BE" and "ABC-SM" are the other segments
+        let other = symbol.rsplit_once('-').is_some_and(|(_, x)| x.len() == 2 && x.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()));
+        if symbol.is_empty() || (plain.is_none() && series.is_empty() && other) {
+            return;
+        }
+        out.entry(symbol.clone()).or_insert_with(|| Equity { symbol, code: format!("NSE_{}", m.id), name: m.name.as_deref().unwrap_or("").to_string() });
+    })?;
+    if out.is_empty() {
+        return Err("the instrument list holds no NSE share".into());
+    }
+    Ok(out.into_values().collect())
 }
