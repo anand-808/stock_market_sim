@@ -339,6 +339,7 @@ pub fn status_text(code: u16) -> (&'static str, &'static str) {
         404 => ("Not Found", "Nothing matches the given URI"),
         414 => ("URI Too Long", "URI is too long"),
         405 => ("Method Not Allowed", "Specified method is invalid for this resource"),
+        428 => ("Precondition Required", "The origin server requires the request to be conditional"),
         429 => ("Too Many Requests", "The user has sent too many requests in a given amount of time (\"rate limiting\")"),
         431 => (
             "Request Header Fields Too Large",

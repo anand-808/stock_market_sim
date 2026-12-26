@@ -233,6 +233,11 @@ impl Desk for DeskState {
     fn notify(&self, category: &str, text: &str, key: Option<&str>, cooldown: Option<f64>) {
         self.notify_text(category, text, key, cooldown)
     }
+    fn login_alert(&self, text: &str) {
+        if let Some(n) = self.notifier.lock().clone() {
+            n.notify_always(text);
+        }
+    }
     fn db_path(&self) -> Option<PathBuf> {
         if self.memory_db() {
             None

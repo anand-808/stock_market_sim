@@ -19,7 +19,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
-use misc::desk_login::{cleared_cookie, cookie_token, session_cookie, LoginSL};
+use misc::desk_login::{cleared_cookie, cookie_token, session_cookie, session_cookie_on, LoginSL};
+use misc::login_guard::{self, Answer, Attempt, LoginGuard, Place};
 use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Map, Value};
 
@@ -245,6 +246,10 @@ pub trait Desk: Send + Sync + 'static {
     fn has_notifier(&self) -> bool;
     /// `state._notify(category, text, key=key, cooldown=cooldown)`
     fn notify(&self, category: &str, text: &str, key: Option<&str>, cooldown: Option<f64>);
+    /// An alert of the guarded login: sent whatever categories are ticked.
+    fn login_alert(&self, text: &str) {
+        self.notify("login", text, None, Some(0.0));
+    }
     // -- serve() start-up hooks
     /// The SQLite file, None for ":memory:".
     fn db_path(&self) -> Option<PathBuf>;
@@ -830,8 +835,24 @@ impl<D: Desk> Exchange<'_, D> {
     fn logged_in(&self) -> bool {
         match &self.sh.sl {
             None => true,
-            Some(sl) => sl.valid(self.token().as_deref()),
+            Some(sl) => match &sl.guard {
+                Some(g) => g.valid(self.token().as_deref(), self.client_ip()),
+                None => sl.valid(self.token().as_deref()),
+            },
         }
+    }
+
+    fn client_ip(&self) -> Option<std::net::IpAddr> {
+        crate::widget::client_ip(self.client.as_deref(), self.req)
+    }
+
+    fn guard(&self) -> Option<&'_ LoginGuard> {
+        self.sh.sl.as_ref()?.guard.as_ref()
+    }
+
+    /// False once this page's login was ended from Settings: a price stream already open stops then too.
+    fn stream_goes_on(&self) -> bool {
+        self.guard().is_none() || self.logged_in()
     }
 
     fn redirect(&mut self, location: &str) -> io::Result<()> {
@@ -864,7 +885,12 @@ impl<D: Desk> Exchange<'_, D> {
             Some(sl) => {
                 let mut m = Map::new();
                 m.insert("login_required".into(), Value::Bool(true));
-                if let Value::Object(st) = sl.status(self.token().as_deref()) {
+                let token = self.token();
+                let status = match &sl.guard {
+                    Some(g) => g.status(token.as_deref(), login_guard::device_token(self.req.header("Cookie")).as_deref(), self.client_ip()),
+                    None => sl.status(token.as_deref()),
+                };
+                if let Value::Object(st) = status {
                     m.extend(st);
                 }
                 Value::Object(m)
@@ -885,6 +911,9 @@ impl<D: Desk> Exchange<'_, D> {
             }
         };
         let (username, password) = (field("username")?, field("password")?);
+        if let Some(g) = &sl.guard {
+            return self.guarded_login(&sl, g, &body, &username, &password);
+        }
         let result = sl.attempt(&username, &password, self.client.as_deref());
         if result.ok {
             let cookie = session_cookie(result.token.as_deref().unwrap_or(""), sl.session_seconds());
@@ -900,6 +929,75 @@ impl<D: Desk> Exchange<'_, D> {
             )?);
         }
         Ok(self.json(&json!({"error": result.message, "locked": false, "attempts_left": result.attempts_left}), 401, &[])?)
+    }
+
+    /// The guarded login (`misc::login_guard`): the location, and the code when codes are on, come with the password.
+    fn guarded_login(&mut self, sl: &LoginSL, g: &LoginGuard, body: &Value, username: &str, password: &str) -> Result<(), HErr> {
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+        let at = &body["location"];
+        let missing = text(at, "error");
+        let place = match (at["lat"].as_f64(), at["lon"].as_f64(), at["accuracy"].as_f64()) {
+            (Some(lat), Some(lon), Some(accuracy)) if lat.abs() <= 90.0 && lon.abs() <= 180.0 && accuracy >= 0.0 => Place::Fix { lat, lon, accuracy },
+            _ if at.is_null() => Place::NotSent,
+            _ => Place::Missing(missing.as_deref().unwrap_or("not readable")),
+        };
+        let https = self.req.header("X-Forwarded-Proto").is_some_and(|p| p.eq_ignore_ascii_case("https"));
+        let device_token = login_guard::device_token(self.req.header("Cookie"));
+        let (code, screen, time_zone) = (text(body, "code"), text(body, "screen"), text(body, "time_zone"));
+        let answer = g.login(&sl.login, sl.rules.session_hours, &Attempt {
+            username,
+            password,
+            code: code.as_deref().unwrap_or(""),
+            remember: body["remember"].as_bool().unwrap_or(false),
+            ip: self.client_ip(),
+            user_agent: self.req.header("User-Agent").unwrap_or(""),
+            device_token: device_token.as_deref(),
+            place,
+            screen: screen.as_deref(),
+            time_zone: time_zone.as_deref(),
+            touch: body["touch"].as_bool().unwrap_or(false),
+        });
+        let (status, answer) = match answer {
+            Answer::In { token, device_token } => {
+                let session = session_cookie_on(&token, sl.session_seconds(), https);
+                let device = login_guard::device_cookie(&device_token, https);
+                return Ok(self.json(&json!({"ok": true}), 200, &[("Set-Cookie", &session), ("Set-Cookie", &device)])?);
+            }
+            Answer::Blocked { wait } => {
+                let retry = ((wait + 0.999) as i64).to_string();
+                let body = json!({"error": format!("blocked; try again in {}", misc::desk_login::say(wait)), "locked": true, "retry_after": dcore::num::py_round(wait, 1)});
+                return Ok(self.json(&body, 429, &[("Retry-After", &retry)])?);
+            }
+            Answer::NeedLocation => (428, json!({"error": "this desk needs your location", "need_location": true})),
+            Answer::NoLocation => (403, json!({"error": "this desk opens only with your location", "no_location": true})),
+            Answer::NeedCode => (401, json!({"error": "enter the code from your authenticator app", "need_code": true})),
+            Answer::WrongCode { left } => (401, json!({"error": "wrong code", "need_code": true, "attempts_left": left})),
+            Answer::Wrong { left } => (401, json!({"error": "wrong username or password", "locked": false, "attempts_left": left})),
+        };
+        Ok(self.json(&answer, status, &[])?)
+    }
+
+    /// GET /auth/logins (the history and who is logged in) and POST /auth/logins (log out, unblock, the codes).
+    fn auth_logins(&mut self, query: Option<&Query>) -> Result<(), HErr> {
+        let sh = self.sh;
+        let Some((sl, g)) = sh.sl.as_ref().and_then(|sl| Some((sl, sl.guard.as_ref()?))) else {
+            return Ok(self.error(404, "not found")?);
+        };
+        let token = self.token();
+        if let Some(q) = query {
+            let limit = q.first("limit").and_then(|v| v.parse().ok()).unwrap_or(20usize).clamp(1, 200);
+            let mut v = g.view(token.as_deref(), q.first("before").and_then(|v| v.parse().ok()), q.first("only"), limit);
+            v["telegram"] = match sh.desk.notify_status() {
+                Ok(s) => json!({"on": s["configured"], "last_error": s["last_error"]}),
+                Err(_) => json!({"on": false}),
+            };
+            return Ok(self.json(&v, 200, &[])?);
+        }
+        let body = self.read_json_body()?;
+        match g.action(&sl.login, token.as_deref(), &body) {
+            Ok(v) => Ok(self.json(&v, 200, &[])?),
+            Err(m) => Ok(self.error(400, &m)?),
+        }
     }
 
     fn auth_logout(&mut self) -> Result<(), HErr> {
@@ -1061,7 +1159,7 @@ impl<D: Desk> Exchange<'_, D> {
         hs.push(("Connection", "keep-alive"));
         self.send(status, &hs, b"")?;
         let mut buf = [0u8; 8192];
-        while !self.sh.stop.load(Ordering::Relaxed) {
+        while !self.sh.stop.load(Ordering::Relaxed) && self.stream_goes_on() {
             let n = match std::io::Read::read(&mut r, &mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => n,
@@ -1086,7 +1184,7 @@ impl<D: Desk> Exchange<'_, D> {
         let mut last_seq = Value::from(-1);
         let mut last_heartbeat = Instant::now();
         let mut msg: Vec<u8> = Vec::new();
-        while !desk.is_closed() && !self.sh.stop.load(Ordering::Relaxed) {
+        while !desk.is_closed() && !self.sh.stop.load(Ordering::Relaxed) && self.stream_goes_on() {
             let snap = desk.stream_snapshot().map_err(desk_herr)?;
             let now = Instant::now();
             let seq = match snap.get("seq") {
@@ -1126,6 +1224,9 @@ impl<D: Desk> Exchange<'_, D> {
             }
             if path == "/auth/status" {
                 return self.auth_status();
+            }
+            if path == "/auth/logins" {
+                return self.auth_logins(Some(&Query::parse(&url.query)));
             }
             if self.static_file(path)? {
                 return Ok(());
@@ -1170,6 +1271,9 @@ impl<D: Desk> Exchange<'_, D> {
             }
             if path == "/auth/logout" {
                 return self.auth_logout();
+            }
+            if path == "/auth/logins" {
+                return self.auth_logins(None);
             }
             let length = self.content_length()?;
             let limit = if path == "/data/import" { MAX_IMPORT_BYTES } else { MAX_BODY_BYTES };
@@ -1500,7 +1604,15 @@ impl<D: Desk> DeskHttpServer<D> {
 pub fn make_server<D: Desk>(desk: Arc<D>, host: &str, port: u16, login_sl: Option<LoginSL>, opts: ServerOptions) -> io::Result<DeskHttpServer<D>> {
     let mut sl = login_sl;
     if let Some(sl) = sl.as_mut() {
-        if desk.has_notifier() && sl.on_lockout.is_none() {
+        if let Some(g) = &sl.guard {
+            // asked each time: Telegram may be set up later, from Settings
+            let d = desk.clone();
+            g.on_alert(Box::new(move |text| {
+                if d.has_notifier() {
+                    d.login_alert(text);
+                }
+            }));
+        } else if desk.has_notifier() && sl.on_lockout.is_none() {
             let d = desk.clone();
             sl.on_lockout = Some(Box::new(move |seconds: f64, client: Option<&str>| {
                 let mut card = dcore::tgfmt::Card::new("🔐", &dcore::tgfmt::b(&format!("Desk login locked for {} s", (seconds + 0.999) as i64)))

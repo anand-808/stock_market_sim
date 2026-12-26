@@ -1349,6 +1349,36 @@
           <div class="note">These are kept in a private file on the desk's own server. They are never shown again, never sent to the other server and never logged.</div>
         </section>
 
+        <!-- shown only on a desk with the guarded login (logins.js) -->
+        <section class="card" id="guard-card" hidden>
+          <div class="card-head">
+            <div>
+              <div class="h2" role="heading" aria-level="2">Desk logins</div>
+              <div class="note" id="guard-note"></div>
+            </div>
+          </div>
+          <div id="guard-warn"></div>
+          <div class="group-title">Logged in now</div>
+          <div id="guard-in"></div>
+          <div class="broker-actions">
+            <button type="button" class="quiet" id="guard-out-others">Log out the others</button>
+            <button type="button" class="danger" id="guard-out-all">Log out all devices</button>
+          </div>
+          <div class="note" id="guard-msg" role="status"></div>
+          <div id="guard-blocked"></div>
+          <div class="guard-head">
+            <div class="group-title">History</div>
+            <div class="seg small" id="guard-only" role="group" aria-label="Which logins to show">
+              <button type="button" data-only="" aria-pressed="true">All</button>
+              <button type="button" data-only="in" aria-pressed="false">Logged in</button>
+              <button type="button" data-only="refused" aria-pressed="false">Refused</button>
+            </div>
+          </div>
+          <div id="guard-list"></div>
+          <div class="broker-actions"><button type="button" class="quiet" id="guard-more" hidden>Show more</button></div>
+          <div class="settings-block guard-codes" id="guard-codes"></div>
+        </section>
+
         <section class="card" id="days-card">
           <div class="card-head">
             <div>
@@ -1632,5 +1662,6 @@
 <script src="/stockalgo.js"></script>
 <script src="/risk.js"></script>
 <script src="/upkeep.js"></script>
+<script src="/logins.js"></script>
 </body>
 </html>

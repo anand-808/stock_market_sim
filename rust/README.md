@@ -34,7 +34,7 @@ run the benchmark on the server to replace that guess.)
   fall response, strategies, margin, buyer/seller risk, evaluator, picker, ranker, premium model, suggest,
   generator, simulator, sim lab (GTT, SL, target, trailing), backtest harness, exit guard, the Indstocks
   and Groww clients, session save/restore, export/import, SQLite store.
-- Binary subcommands: `ui`, `exit-guard`, `watchdog`, `set-login`, `telegram-setup`, `telegram-test`,
+- Binary subcommands: `ui`, `exit-guard`, `watchdog`, `set-login`, `login-pass` (../deploy/LOGIN_GUARD.md), `telegram-setup`, `telegram-test`,
   with the same flags, files and environment variables as `optionselling.cli`.
 - Stays Python: model training (`train`, `training-data`: scikit-learn, LightGBM, XGBoost, PyTorch) and the
   research commands (`backtest`, `study`, `fall-study`, ...). The Rust desk reads the same trained JSON files

@@ -714,7 +714,13 @@ body.login-page { min-height: 100vh; margin: 0; padding: 16px; justify-content: 
 .login-field input:disabled { opacity: 0.6; }
 .login-pass-row { display: flex; gap: 6px; }
 .login-pass-row input { flex: 1; }
-.login-msg { font-size: 13px; border-radius: 8px; padding: 8px 10px; background: var(--wash); color: var(--text-secondary); }
+.login-code { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.login-code[hidden], .login-field[hidden] { display: none; }
+.login-code .login-field { width: 100%; }
+.login-code #login-code { font-size: 20px; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
+.login-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+.login-check input { width: 18px; height: 18px; margin: 0; }
+.login-msg { white-space: pre-line; font-size: 13px; border-radius: 8px; padding: 8px 10px; background: var(--wash); color: var(--text-secondary); }
 .login-msg.bad { color: var(--critical); }
 .login-msg.info { color: var(--good-text); }
 .login-submit { font-weight: 600; padding: 9px 12px; color: var(--page); background: var(--text-primary); border-color: var(--text-primary); }
@@ -2256,3 +2262,28 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 .up-gap summary > .note { margin-right: auto; }
 .up-form .inp input, .up-form .inp select { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); padding: 6px 8px; width: 100%; min-width: 0; min-height: 40px; }
 .note.neg { color: var(--critical); }
+
+/* Desk logins (logins.js) */
+.guard-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.guard-ev { border-top: 1px solid var(--grid); }
+.guard-ev > summary { list-style: none; cursor: pointer; }
+.guard-ev > summary::-webkit-details-marker { display: none; }
+.guard-ev > summary .up-row { border-top: 0; }
+.guard-ev a, .guard-codes a { color: var(--accent-text); }
+.guard-ip { white-space: nowrap; }
+@media (max-width: 640px) { .guard-ev .up-r { flex-direction: column; align-items: flex-end; } }
+.guard-more-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; padding: 0 0 12px; margin: 0; font-size: 13px; }
+.guard-more-facts dt { color: var(--text-secondary); }
+.guard-more-facts dd { margin: 0; overflow-wrap: anywhere; }
+.guard-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 10px; background: var(--warn-wash); color: var(--text-primary); font-size: 13px; }
+.guard-warn + .guard-warn { margin-top: 8px; }
+#guard-warn:empty, #guard-blocked:empty { display: none; }
+.guard-codes { border-top: 1px solid var(--grid); padding-top: 14px; }
+.guard-step { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.guard-step .inp { flex: 1 1 180px; max-width: 280px; }
+.guard-step .inp input { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); padding: 6px 8px; width: 100%; min-width: 0; min-height: 40px; }
+.guard-qr { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.guard-qr svg { width: 180px; height: 180px; border-radius: 10px; background: #fff; flex: none; }
+.guard-qr > div { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.guard-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; overflow-wrap: anywhere; user-select: all; }
+.guard-backup { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }

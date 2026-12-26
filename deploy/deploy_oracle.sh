@@ -12,6 +12,7 @@
 #         EXITS_SERVICE   the Nifty exit guard's systemd service      default optionselling-exits
 #         BN_CAPITAL      Bank Nifty algo capital in rupees           default 250000
 #         INDICES         the other indices inside the desk           default sensex,finnifty,midcpnifty,niftynxt50
+#         LOGIN_GUARD     0 leaves the guarded login off                default 1 (this desk only)
 #         SSH_OPTS        extra ssh options, e.g. "-i ~/.ssh/oracle.key"
 #         DESK_URL        public URL for the final check             default https://option-desk.duckdns.org
 #         ENGINES_HOST    ssh target of server 2, REQUIRED when the index engines run there (deploy/engines_server2):
@@ -89,9 +90,15 @@ if [ "$SPLIT" = 1 ]; then
 fi
 
 say "install on the server"
-"${SSH[@]}" "sudo SERVICE='$SERVICE' EXITS='$EXITS' BN_CAPITAL='$BN_CAPITAL' INDICES='$INDICES' bash /tmp/optionselling-deploy-server.sh"
+"${SSH[@]}" "sudo SERVICE='$SERVICE' EXITS='$EXITS' BN_CAPITAL='$BN_CAPITAL' INDICES='$INDICES' LOGIN_GUARD='${LOGIN_GUARD:-1}' bash /tmp/optionselling-deploy-server.sh"
 
 say "public check"
 code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$DESK_URL/login" || true)"
 echo "$DESK_URL/login -> HTTP $code"
+# the guarded login needs a location, which a browser refuses to give when this header forbids it
+if curl -s --max-time 20 "$DESK_URL/auth/status" | grep -q '"guard": true' &&
+  curl -sI --max-time 20 "$DESK_URL/login" | grep -i '^permissions-policy' | grep -q 'geolocation=()'; then
+  echo "WARNING: $DESK_URL still sends geolocation=(), so nobody can log in to this desk. Allow it in Caddy, or run this again with LOGIN_GUARD=0" >&2
+  exit 1
+fi
 case "$code" in 200|302|303) echo "DEPLOY OK" ;; *) echo "public URL did not answer 200; the desks are up on the server (see above)"; exit 1 ;; esac

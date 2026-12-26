@@ -11,6 +11,7 @@ use std::sync::Arc;
 use app::state::{DeskOptions, DeskState};
 use dcore::Settings;
 use misc::desk_login::{load_login, login_file_path, save_login, LockoutRules, LoginSL, DEFAULT_ITERATIONS, MIN_PASSWORD_LENGTH};
+use misc::login_guard;
 use misc::notify::{find_chat, load_telegram, save_telegram, Notifier, NotifierOptions, TelegramClient, TelegramConfig, CATEGORIES, TELEGRAM_BASE};
 use server::{serve, ServeOptions, ServerOptions};
 
@@ -264,7 +265,14 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         if !LOCAL_HOSTS.contains(&host.as_str()) {
             println!("note: the desk is plain HTTP; on a shared network put it behind HTTPS");
         }
-        sl = Some(LoginSL::new(login, rules));
+        let mut made = LoginSL::new(login, rules);
+        // Anand's desk alone runs with this: a desk started without it (Bharat's) logs in as before
+        if std::env::var(login_guard::GUARD_ENV).is_ok_and(|v| v.trim() == "1") {
+            let db = args.get("db").map(str::to_string).unwrap_or_else(|| cfg.sqlite_path.clone());
+            made.guard = Some(login_guard::LoginGuard::open(&db));
+            println!("guarded login: every login is saved and told on Telegram, and needs the browser's location");
+        }
+        sl = Some(made);
     }
     let desk_label = match dcore::underlyings::active() {
         u if u.is_nifty() => "Option Desk".to_string(),
@@ -527,6 +535,23 @@ fn cmd_set_login(argv: &[String]) {
     }
 }
 
+/// The way back in when the location, the phone with the codes or a block stands in the way (misc::login_guard).
+fn cmd_login_pass(argv: &[String]) {
+    let args = parse(&[("db", true), ("minutes", true), ("codes-off", false)], argv, &[]);
+    let Some(db) = args.get("db") else { usage_error("the following arguments are required: --db (the desk's database)") };
+    let minutes = args.int("minutes", 15).clamp(1, 120);
+    match login_guard::write_pass(db, minutes, args.on("codes-off"), login_guard::wall()) {
+        Ok(_) => println!(
+            "one login within {minutes} min needs only the password{}. The desk needs no restart.",
+            if args.on("codes-off") { ", and switches the authenticator codes off" } else { "" }
+        ),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn cmd_telegram_setup(argv: &[String]) {
     let flags = [("chat-id", true), ("wait", true), ("categories", true), ("token-stdin", false), ("telegram-file", true), ("bot-url", true)];
     let args = parse(&flags, argv, &["categories"]);
@@ -670,12 +695,14 @@ fn main() {
                 usage_error(&format!("argument --algo-capital: {e}"));
             }
         } else if a == "--help" || a == "-h" {
-            println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty,sensex,finnifty,midcpnifty,niftynxt50}}] [--algo-capital RUPEES] {{ui,exit-guard,watchdog,record,set-login,telegram-setup,telegram-test}} ...");
+            println!("usage: optionselling-rs [--config CONFIG] [--underlying {{nifty,banknifty,sensex,finnifty,midcpnifty,niftynxt50}}] [--algo-capital RUPEES] {{ui,exit-guard,watchdog,record,set-login,login-pass,telegram-setup,telegram-test}} ...");
             println!("  ui --indices sensex,finnifty,...: the page's index selector lists these too, and the Nifty desk runs");
             println!("     a paper-trading desk for each behind it (default: $OPTIONSELLING_INDICES, else none)");
             println!("     engines on server 2: with $OPTIONSELLING_ENGINES_HOST (that server's private address) and");
             println!("     $OPTIONSELLING_ENGINES_KEY_FILE set, the desk starts none and forwards to them there (fixed ports 8771-8775)");
             println!("  record JOB --db DATABASE: one recorder's job ({})", recorder::jobs::JOBS.join(", "));
+            println!("  login-pass --db DATABASE [--minutes 15] [--codes-off]: the guarded login's way back in, run on the server: one login with");
+            println!("     the password alone (no location, no code, no block); --codes-off also switches the authenticator codes off");
             println!("  --underlying: the index this process trades (default: $OPTIONSELLING_UNDERLYING, else nifty)");
             println!("  --algo-capital: the capital the algo books of this index trade within (default: $OPTIONSELLING_ALGO_CAPITAL, else 250000)");
             return;
@@ -711,6 +738,7 @@ fn main() {
         "watchdog" => cmd_watchdog(config, rest),
         "record" => cmd_record(config, rest),
         "set-login" => cmd_set_login(rest),
+        "login-pass" => cmd_login_pass(rest),
         "telegram-setup" => cmd_telegram_setup(rest),
         "telegram-test" => cmd_telegram_test(rest),
         other if PYTHON_ONLY.contains(&other) => {

@@ -115,6 +115,17 @@ printf '[Service]\nEnvironment=OPTIONSELLING_INDICES=%s\nEnvironment=OPTIONSELLI
 # by the old exits, from the stop and target they have.
 printf '[Service]\nEnvironment=OPTIONDESK_MASTER_WATCH=1\n' >"/etc/systemd/system/$SERVICE.service.d/70-master-watch.conf"
 
+# the guarded login, on this desk alone: every login saved and told on Telegram, and none without the browser's location
+# (rust/crates/misc/src/login_guard.rs). LOGIN_GUARD=0 leaves it off. Bharat's desk is another unit and is not touched.
+GUARD_CONF="/etc/systemd/system/$SERVICE.service.d/80-login-guard.conf"
+HAD_GUARD=0
+[ -f "$GUARD_CONF" ] && HAD_GUARD=1
+if [ "${LOGIN_GUARD:-1}" = 1 ]; then
+  printf '[Service]\nEnvironment=OPTIONSELLING_LOGIN_GUARD=1\n' >"$GUARD_CONF"
+else
+  rm -f "$GUARD_CONF"
+fi
+
 # ---- the separate Bank Nifty desk is retired: the Nifty desk's Bank Nifty engine uses the same database
 # (<stem>_banknifty.db), footprint folder and broker files, so positions and history carry on
 BN_WAS_ON=0
@@ -160,6 +171,22 @@ if [ -f "$CADDYFILE" ] && command -v caddy >/dev/null && grep -q '@banknifty' "$
   fi
   CADDY_CHANGED=1
   say "Caddy: Bank Nifty route removed (backup $CADDYFILE.bak-$STAMP)"
+fi
+
+# ---- Caddy: a "Permissions-Policy: geolocation=()" header would keep every browser from giving the login its location
+if [ -f "$GUARD_CONF" ] && [ -f "$CADDYFILE" ] && command -v caddy >/dev/null && grep -q 'geolocation=()' "$CADDYFILE"; then
+  [ "$CADDY_CHANGED" = 1 ] || cp -p "$CADDYFILE" "$CADDYFILE.bak-$STAMP"
+  cp -p "$CADDYFILE" "$CADDYFILE.before-geo-$STAMP"
+  sed 's/geolocation=()/geolocation=(self)/g' "$CADDYFILE.before-geo-$STAMP" >"$CADDYFILE"
+  if caddy validate --config "$CADDYFILE" --adapter caddyfile >/tmp/caddy-validate.log 2>&1; then
+    CADDY_CHANGED=1
+    say "Caddy: the desk's own pages may ask for the location (backup $CADDYFILE.bak-$STAMP)"
+  else
+    cat "$CADDYFILE.before-geo-$STAMP" >"$CADDYFILE"
+    rm -f "$GUARD_CONF"
+    say "WARNING: Caddy blocks the location and the change did not validate; the Caddyfile is as it was and the guarded login stays OFF"
+  fi
+  rm -f "$CADDYFILE.before-geo-$STAMP"
 fi
 
 # ---- restart: the old Bank Nifty desk stops first, so its database never has two desks on it
@@ -209,6 +236,17 @@ else
   journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
 fi
 fi
+if [ -f "$GUARD_CONF" ]; then
+  if curl -s --max-time 5 "http://127.0.0.1:$NIFTY_PORT/auth/status" | grep -q '"guard": true'; then
+    say "guarded login on. If the location, the phone or a block keeps you out, on this server: sudo $BIN_PATH login-pass --db $DB"
+  else
+    ok=0; say "the desk did not switch the guarded login on"
+  fi
+  systemctl is-active --quiet optionselling-preview 2>/dev/null &&
+    say "NOTE: the preview desk is running with a copy of this login and sends no alerts; take it down with deploy/deploy_preview.sh <host> remove" || true
+else
+  say "guarded login off"
+fi
 if pgrep -af -- "--underlying [a-z0-9]* " | grep -v exit-guard | grep -q -- '--allow-live-orders'; then
   ok=0; say "an index inside the desk has --allow-live-orders: not expected"
 fi
@@ -216,6 +254,7 @@ ROLLBACK="sudo install -m 755 $BIN_PATH.bak-$STAMP $BIN_PATH"
 # a desk that already ran the other indices keeps its list of them
 if [ "$HAD_ONE_DESK" = 1 ]; then ROLLBACK="$ROLLBACK && sudo cp -p $DATA_DIR/backup-$STAMP/60-one-desk.conf $ONE_DESK"; else ROLLBACK="$ROLLBACK && sudo rm -f $ONE_DESK"; fi
 ROLLBACK="$ROLLBACK && sudo rm -f /etc/systemd/system/$SERVICE.service.d/70-master-watch.conf"
+[ "$HAD_GUARD" = 1 ] || ROLLBACK="$ROLLBACK && sudo rm -f $GUARD_CONF"
 [ "$BN_WAS_ON" = 1 ] && ROLLBACK="$ROLLBACK && sudo cp -rp $DATA_DIR/backup-$STAMP/$BN_SERVICE.service* /etc/systemd/system/"
 [ "$CADDY_CHANGED" = 1 ] && ROLLBACK="$ROLLBACK && sudo cp -p $CADDYFILE.bak-$STAMP $CADDYFILE"
 ROLLBACK="$ROLLBACK && sudo systemctl daemon-reload && sudo systemctl restart $SERVICE"
