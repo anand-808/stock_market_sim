@@ -8,7 +8,7 @@
 open, high, low, close, volume, and nifty_1m.parquet, banknifty_1m.parquet. Those prices are the broker's: they stay on
 the laptop. What this writes (--out) is scores and forecasts of moves, never prices: scores.json, and preds.npz for `trade`.
 
-Each test year's models are fitted on the sessions before it only. --models picks the families, --seeds the random
+Each test year's models (each half-year's, on broker minutes: 20251 is January to June 2025) are fitted on the sessions before it only. --models picks the families, --seeds the random
 starts, --years the test years, --smoke a two-minute check of the whole path.
 """
 from __future__ import annotations
@@ -209,9 +209,16 @@ def main(argv=None) -> int:
     log(f"inputs {d.x.shape}, {d.x.nbytes / 1e9:.1f} GB")
     year = pd.DatetimeIndex(cu.ts).year.to_numpy()
     allv = np.unique(year)
-    years = [int(y) for y in a.years.split(",")] if a.years else [int(y) for y in allv[allv >= {"daily": 2018, "hourly": 2025}.get(a.bars, allv[0] + 2)]]
+    if a.bars not in ("daily", "hourly"):          # the broker keeps about two and a half years of minutes: refit every half-year
+        year = year * 10 + (pd.DatetimeIndex(cu.ts).month.to_numpy() > 6) + 1
+        allv = np.unique(year)
+    years = [int(y) for y in a.years.split(",")] if a.years else [int(y) for y in allv[allv >= {"daily": 2018, "hourly": 2025}.get(a.bars, 99999)]]
     seq = a.seq or {"daily": 40, "hourly": 28, "5min": 48, "1min": 45}[a.bars]
-    ready = np.isfinite(d.x[:, S, d.names.index("sig")]) & (cu.w[:, :, 0].sum(1) > 0) & (np.arange(len(cu.ts)) >= seq)
+    # moments when stocks holding 80% of Nifty's weight have prices and 20 sessions of history (the index's own prices can start years earlier)
+    ready = np.isfinite(d.x[:, S, d.names.index("sig")]) & ((cu.w[:, :, 0] * fs.usable(d)).sum(1) > 0.8) & (np.arange(len(cu.ts)) >= seq)
+    log(f"usable moments {ready.sum():,}, from {pd.Timestamp(cu.ts[np.argmax(ready)]).date()}")
+    if not years:                 # broker minutes: test every half-year with at least about 100 usable sessions before it
+        years = [int(y) for y in allv if len(np.unique(cu.day[ready & (year < y)])) >= 95 and (ready & (year == y)).any()]
     models = a.models.split(",")
     if a.smoke:
         years, a.seeds, a.epochs, a.steps = years[-1:], 1, 1, 5
@@ -265,7 +272,9 @@ def save(a, d: fs.Data, preds: dict, stock: dict, year: np.ndarray, years: list[
     out = {"bars": a.bars, "sessions": int(len(np.unique(cu.day))), "first": str(cu.ts[0])[:10], "last": str(cu.ts[-1])[:10], "stocks": cu.symbols,
            "horizons": d.horizons, "inputs": d.names, "test_years": years, "seeds": a.seeds, "variants_scored": len([k for k in preds if "/s" not in k and "luck" not in k]),
            "ceiling": ceiling(d), "index": {}, "stock": {}}
-    spans = {str(y): year == y for y in years} | {"all": np.isin(year, years), "2024 on": (year >= 2024) & np.isin(year, years)}
+    cal, tested = pd.DatetimeIndex(cu.ts).year.to_numpy(), np.isin(year, years)
+    spans = {str(y): year == y for y in years} | {f"year {y}": (cal == y) & tested for y in np.unique(cal[tested])} | {
+        "all": tested, "2024 on": (cal >= 2024) & tested}
     for k, p in preds.items():
         for n, m in spans.items():
             if "/s" in k and n != "all":
