@@ -407,3 +407,109 @@ fn offline_build_answers_broker_paths_with_an_explanation() {
     let (_, payload) = server::handle_request(&desk, "POST", "/data/history", b"{}", true);
     assert_eq!(payload.json().unwrap()["args"][1], json!(true));
 }
+
+// ---- the guarded login (misc::login_guard) ----------------------------------------------------------------
+
+fn guarded_desk(name: &str, desk: FakeDesk) -> Running {
+    let dir = std::env::temp_dir().join(format!("http-guard-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut sl = login_sl(LockoutRules::default());
+    sl.guard = Some(misc::login_guard::LoginGuard::with_clock(
+        &dir.join("desk.db").display().to_string(),
+        Some(dir.join("codes.json")),
+        Box::new(misc::login_guard::wall),
+    ));
+    Running::start(desk, Some(sl), ServerOptions::default())
+}
+
+/// A login as Caddy passes it on.
+fn guarded_login(port: u16, ip: &str, password: &str, location: Value, cookie: &str) -> common::Answer {
+    let body = json!({"username": "desk_user", "password": password, "location": location, "screen": "393x852", "touch": true});
+    call(port, "POST", "/auth/login?user=desk_user", Some(body.to_string().as_bytes()),
+        &[("X-Forwarded-For", ip), ("X-Forwarded-Proto", "https"), ("User-Agent", "Mozilla/5.0 (iPhone) Version/26.1 Safari/604.1"), ("Cookie", cookie)])
+}
+
+fn cookies(a: &common::Answer) -> String {
+    a.headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case("Set-Cookie")).map(|(_, v)| v.split(';').next().unwrap()).collect::<Vec<_>>().join("; ")
+}
+
+#[test]
+fn guarded_login_over_http() {
+    let d = guarded_desk("login", FakeDesk { notifier: true, ..FakeDesk::new() });
+    let p = d.port;
+    let here = json!({"lat": 12.9716, "lon": 77.5946, "accuracy": 20});
+    assert_eq!((get(p, "/auth/status", None).json()["guard"].clone(), get(p, "/auth/logins", None).code), (json!(true), 401));
+    let a = guarded_login(p, "49.37.10.20", SECRET, Value::Null, "");
+    assert_eq!((a.code, a.json()["need_location"].clone(), a.header("Set-Cookie")), (428, json!(true), None));
+    let a = guarded_login(p, "49.37.10.20", SECRET, json!({"error": "not allowed"}), "");
+    assert_eq!((a.code, a.json()["no_location"].clone(), a.header("Set-Cookie")), (403, json!(true), None));
+    // a made-up place that is on no map is no location
+    assert_eq!(guarded_login(p, "49.37.10.20", SECRET, json!({"lat": 912.0, "lon": 77.0, "accuracy": 20}), "").code, 403);
+    let a = guarded_login(p, "49.37.10.20", SECRET, here.clone(), "");
+    assert_eq!((a.code, a.json()), (200, json!({"ok": true})));
+    let set: Vec<&str> = a.headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case("Set-Cookie")).map(|(_, v)| v.as_str()).collect();
+    assert!(set.len() == 2 && set.iter().all(|c| c.contains("HttpOnly") && c.contains("SameSite=Strict") && c.ends_with("; Secure")), "{set:?}");
+    let mine = cookies(&a);
+    assert_eq!(get(p, "/data/synthetic", Some(&mine)).code, 200);
+    // the address is the visitor's, not Caddy's
+    let v = get(p, "/auth/logins", Some(&mine)).json();
+    assert_eq!((v["events"][0]["ip"].clone(), v["events"][0]["device"].clone(), v["sessions"][0]["this"].clone()), (json!("49.37.10.20"), json!("iPhone"), json!(true)));
+    assert_eq!(v["events"].as_array().unwrap().len(), 3);
+    let notes = d.desk().notes.lock().unwrap().clone();
+    assert!(notes.len() == 3 && notes[2].0 == "login" && notes[2].1.contains("Login to your desk from a new device") && notes[2].1.contains("49.37.10.20"));
+    assert!(!format!("{notes:?}{v}").contains(SECRET));
+    // a stranger is blocked, he is not
+    for _ in 0..4 {
+        assert_eq!(guarded_login(p, "5.5.5.5", "wrong", here.clone(), "").code, 401);
+    }
+    let a = guarded_login(p, "5.5.5.5", "wrong", here.clone(), "");
+    assert_eq!((a.code, a.header("Retry-After")), (429, Some("60")));
+    assert_eq!(guarded_login(p, "5.5.5.5", SECRET, here.clone(), "").code, 429);
+    // an address the stranger writes itself is not believed: Caddy's is the last one
+    assert_eq!(guarded_login(p, "49.37.10.20, 5.5.5.5", SECRET, here.clone(), "").code, 429);
+    let b = guarded_login(p, "49.37.10.20", SECRET, here, &mine);
+    assert_eq!(b.code, 200);
+    // log the first one out from the second
+    let other = cookies(&b);
+    let v = get(p, "/auth/logins", Some(&other)).json();
+    let id = v["sessions"].as_array().unwrap().iter().find(|s| s["this"] == json!(false)).unwrap()["id"].clone();
+    assert_eq!(post(p, "/auth/logins", &json!({"action": "logout", "id": id}), Some(&other)).code, 200);
+    assert_eq!((get(p, "/data/synthetic", Some(&mine)).code, get(p, "/data/synthetic", Some(&other)).code), (401, 200));
+    assert_eq!(post(p, "/auth/logins", &json!({"action": "nonsense"}), Some(&other)).code, 400);
+    assert_eq!(post(p, "/auth/logins", &json!({"action": "logout_all"}), None).code, 401);
+    assert_eq!(post(p, "/auth/logout", &json!({}), Some(&other)).code, 200);
+    assert_eq!(get(p, "/data/synthetic", Some(&other)).code, 401);
+}
+
+#[test]
+fn logging_a_device_out_ends_its_price_stream() {
+    let d = guarded_desk("stream", FakeDesk::new());
+    let a = guarded_login(d.port, "49.37.10.20", SECRET, json!({"lat": 1.0, "lon": 2.0, "accuracy": 3.0}), "");
+    let mine = cookies(&a);
+    let mut s = TcpStream::connect(("127.0.0.1", d.port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    s.write_all(&request("GET", "/data/stream", None, &[("Cookie", &mine)], false)).unwrap();
+    let mut buf = [0u8; 4096];
+    assert!(s.read(&mut buf).unwrap() > 0);
+    assert_eq!(post(d.port, "/auth/logins", &json!({"action": "logout_all"}), Some(&mine)).code, 200);
+    let t = Instant::now();
+    while s.read(&mut buf).unwrap() > 0 {}
+    assert!(t.elapsed() < Duration::from_secs(5));
+}
+
+/// Bharat's desk: started without the guard, it answers as it always did.
+#[test]
+fn a_desk_without_the_guard_has_none_of_it() {
+    let d = locked_desk();
+    let st = get(d.port, "/auth/status", None).json();
+    assert!(st.get("guard").is_none());
+    let a = guarded_login(d.port, "49.37.10.20", SECRET, Value::Null, "");
+    assert_eq!((a.code, a.json()), (200, json!({"ok": true})));
+    let mine = cookies(&a);
+    assert!(mine.starts_with("desk_session=") && !mine.contains(';'), "one cookie: {mine}");
+    assert!(!a.header("Set-Cookie").unwrap().contains("Secure"));
+    assert_eq!(get(d.port, "/auth/logins", Some(&mine)).code, 404);
+    assert_eq!(post(d.port, "/auth/logins", &json!({"action": "logout_all"}), Some(&mine)).code, 404);
+    assert_eq!(get(d.port, "/", Some(&mine)).code, 200);
+}

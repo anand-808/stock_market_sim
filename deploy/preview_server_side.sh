@@ -192,6 +192,8 @@ fi
     echo "OPTIONSELLING_DESK_PASSWORD_HASH=$LIVE_LOGIN_ENV_HASH"
   fi
   for kv in "${LIVE_CAPITAL_ENV[@]}"; do echo "$kv"; done
+  # the live desk's guarded login holds here too (its logins are saved here, but the preview has no Telegram to tell)
+  env_of "$LIVE_SERVICE" | tr ' ' '\n' | grep -x 'OPTIONSELLING_LOGIN_GUARD=1' || true
   # Bank Nifty is an engine of the one desk now: its capital, as the live Bank Nifty desk has it
   echo "OPTIONSELLING_ALGO_CAPITAL_BANKNIFTY=${LIVE_BN_CAPITAL:-250000}"
 } >"$ROOT/preview.env"

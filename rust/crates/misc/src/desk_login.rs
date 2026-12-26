@@ -226,6 +226,8 @@ pub struct LoginSL {
     clock: ClockFn,
     /// called with (seconds, client) when a lockout starts (notifications)
     pub on_lockout: Option<LockoutHook>,
+    /// the guarded login (`login_guard`): it keeps the sessions and blocks itself. None: as this file says
+    pub guard: Option<crate::login_guard::LoginGuard>,
     state: Mutex<LoginState>,
 }
 
@@ -247,6 +249,7 @@ impl LoginSL {
             rules,
             clock,
             on_lockout: None,
+            guard: None,
             state: Mutex::new(LoginState { failures: 0, lockouts: 0, locked_until: 0.0, sessions: HashMap::new() }),
         }
     }
@@ -330,6 +333,9 @@ impl LoginSL {
     }
 
     pub fn valid(&self, token: Option<&str>) -> bool {
+        if let Some(g) = &self.guard {
+            return g.valid(token, None);
+        }
         let Some(token) = token.filter(|t| !t.is_empty()) else { return false };
         let mut st = self.state.lock();
         let Some(&expires) = st.sessions.get(token) else { return false };
@@ -341,6 +347,9 @@ impl LoginSL {
     }
 
     pub fn logout(&self, token: Option<&str>) {
+        if let Some(g) = &self.guard {
+            return g.logout(token);
+        }
         self.state.lock().sessions.remove(token.unwrap_or(""));
     }
 
@@ -402,6 +411,16 @@ fn secure() -> &'static str {
 
 pub fn session_cookie(token: &str, max_age: i64) -> String {
     format!("{}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{}", cookie_name(), secure())
+}
+
+/// The session cookie, marked Secure when this login came over HTTPS, whatever the setting says.
+pub fn session_cookie_on(token: &str, max_age: i64, https: bool) -> String {
+    let c = session_cookie(token, max_age);
+    if https && !c.ends_with("; Secure") {
+        c + "; Secure"
+    } else {
+        c
+    }
 }
 
 pub fn cleared_cookie() -> String {

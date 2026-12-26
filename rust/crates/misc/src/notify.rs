@@ -672,6 +672,15 @@ impl Notifier {
         if !self.wants(category) {
             return Ok(false);
         }
+        Ok(self.queue(category, text, key, cooldown))
+    }
+
+    /// A message that goes out whatever categories are ticked (the guarded login's alerts).
+    pub fn notify_always(&self, text: &str) -> bool {
+        self.queue("login", text, None, Some(0.0))
+    }
+
+    fn queue(&self, category: &str, text: &str, key: Option<&str>, cooldown: Option<f64>) -> bool {
         let key = match key {
             Some(k) if !k.is_empty() => k,
             _ => text,
@@ -682,14 +691,14 @@ impl Notifier {
             let mut st = inner.state.lock();
             if let Some(&(last, _)) = st.recent.get(key) {
                 if now - last < cooldown.unwrap_or(inner.opts.cooldown_seconds) {
-                    return Ok(false);
+                    return false;
                 }
             }
             // a full queue drops this message, so it is not remembered as sent (the next try is not a repeat)
             if !inner.opts.sync && inner.opts.queue_size > 0 && inner.queue.lock().items.len() >= inner.opts.queue_size {
                 st.dropped += 1;
                 log::warn!("telegram queue full: message dropped ({category})");
-                return Ok(false);
+                return false;
             }
             st.seq += 1;
             let seq = st.seq;
@@ -710,18 +719,18 @@ impl Notifier {
         let message = inner.prefixed(text);
         if inner.opts.sync {
             inner.deliver(&message);
-            return Ok(true);
+            return true;
         }
         let mut q = inner.queue.lock();
         if inner.opts.queue_size > 0 && q.items.len() >= inner.opts.queue_size {
             drop(q);
             inner.state.lock().dropped += 1;
-            return Ok(false);
+            return false;
         }
         q.items.push_back(message);
         q.unfinished += 1;
         inner.cond.notify_all();
-        Ok(true)
+        true
     }
 
     /// Send at once and fail with the error (the test message).

@@ -15,7 +15,7 @@
     <div class="login-head">
       <img class="login-logo" src="/logo.svg" alt="" width="56" height="56">
       <div class="h1" role="heading" aria-level="1">Option Desk</div>
-      <div class="muted">Log in to continue</div>
+      <div class="muted" id="login-sub">Log in to continue</div>
     </div>
 
     <label class="login-field" for="login-user">
@@ -31,6 +31,16 @@
         <button id="login-show" type="button" class="quiet" aria-controls="login-pass" aria-pressed="false">Show</button>
       </span>
     </label>
+
+    <!-- only a desk with authenticator codes switched on asks for this, after the password -->
+    <div id="login-code-step" class="login-code" hidden>
+      <label class="login-field" for="login-code">
+        <span id="login-code-label">Code from your authenticator app</span>
+        <input id="login-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12">
+      </label>
+      <label class="login-check"><input id="login-remember" type="checkbox" checked> Remember this device for 30 days</label>
+      <button id="login-backup" type="button" class="quiet">Use a backup code</button>
+    </div>
 
     <div id="login-msg" class="login-msg" role="alert" aria-live="assertive" hidden></div>
 
