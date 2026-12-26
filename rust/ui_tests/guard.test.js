@@ -8,7 +8,7 @@ const { session } = require("electron");
 const { open, run, sleep, app } = require("./page.js");
 const URL_ = process.env.PAGE_URL || "http://127.0.0.1:8801/", PLAIN = process.env.PLAIN_URL;
 const USER = process.env.DESK_USER || "desk_user", PASS = process.env.DESK_PASS || "test-pass-123";
-const PC = { w: 1240, h: 900 }, PHONE = { w: 390, h: 844 };
+const PC = { w: 1240, h: 900, ip: "203.0.113.24" }, PHONE = { w: 390, h: 844, ip: "198.51.100.7" };
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
 const shot = async (p, name, sel) => {
   if (!process.env.SHOTS) return;
@@ -23,6 +23,8 @@ async function browser(where, o, url = URL_) {
     w.webContents.session.setPermissionRequestHandler((wc, what, done) => { asked.push(what); done(what !== "geolocation" || !!where); });
     w.webContents.session.setPermissionCheckHandler((wc, what) => what !== "geolocation" || !!where);
     if (o.ua) w.webContents.setUserAgent(o.ua);
+    // the visitor's address, as Caddy would write it
+    if (o.ip) w.webContents.session.webRequest.onBeforeSendHeaders((d, done) => done({ requestHeaders: Object.assign(d.requestHeaders, { "X-Forwarded-For": o.ip }) }));
   });
   const p = await open(url + "login", o);
   const d = p.w.webContents.debugger;
@@ -67,7 +69,8 @@ run([
     assert.ok(/Linux computer, Chrome \d+/.test(list) && /Map within 18 m/.test(list) && /new device/i.test(list) && /logged in/i.test(list), list);
     assert.ok(/right password, no location/i.test(list) && /iPhone, Safari 26/.test(list) && /No location \(not allowed\)/.test(list), list);
     assert.ok(/this device/i.test(await text(laptop, "guard-in")));
-    assert.ok(/Telegram is not set up/.test(await text(laptop, "guard-warn")));
+    assert.ok(/IP 203\.0\.113\.24/.test(list), list);
+    if (!process.env.TELEGRAM) assert.ok(/Telegram is not set up/.test(await text(laptop, "guard-warn")));
     assert.equal(await laptop.js(`return document.querySelector("#guard-list details a").href`), "https://www.google.com/maps?q=12.97161,77.59463");
   }],
   ["phone: a wrong password, then the right one; the laptop sees it and logs it out", async () => {
@@ -128,12 +131,13 @@ run([
     q.close();
   }],
   ["five wrong passwords block a stranger, not the laptop", async () => {
-    const p = await browser(BLR, PC);
+    const p = await browser(BLR, Object.assign({}, PC, { ip: "192.0.2.99" }));
     for (let i = 0; i < 5; i++) { await enter(p, "nope" + i); await p.until(`/left before a lockout|Locked for/.test(document.getElementById("login-msg").innerText)`, "an answer"); await sleep(250); }
     assert.ok(/Locked for/.test(await msg(p)), await msg(p));
     p.close();
     await laptop.js(`document.querySelector('#guard-only [data-only=""]').click()`);
     await laptop.until(`/Blocked now/.test(document.getElementById("guard-blocked").innerText)`, "the block in Settings");
+    assert.ok(/192\.0\.2\.99/.test(await text(laptop, "guard-blocked")));
     await shot(laptop, "settings-blocked-computer", "#guard-card");
     await laptop.js(`document.querySelector("[data-unblock]").click()`);
     await laptop.until(`!document.getElementById("guard-blocked").innerText`, "unblocked");
