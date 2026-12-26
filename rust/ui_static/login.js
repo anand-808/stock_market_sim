@@ -58,6 +58,16 @@
     timer = setInterval(tick, 250);
   }
 
+  // A login always opens on Today with Nifty, whatever page, side or index this browser had before. A refresh while
+  // logged in does not come through here, so it stays on the page it was on.
+  function startOnToday() {
+    if (window.DESK) window.DESK.setNext("nifty");
+    try {
+      localStorage.setItem("desk-page", "today");   // shell.js PAGE_KEY
+      localStorage.setItem("desk-area", "fno");     // shell.js AREA_KEY: Nifty is on the F&O side
+    } catch (e) { /* private mode: the desk opens on Today by itself */ }
+  }
+
   async function post(url, body) {
     const res = await fetch(url, {
       method: "POST",
@@ -97,6 +107,7 @@
                                           { username: name, password: pass.value });
       if (status === 200 && data.ok) {
         submit.textContent = "Opening the desk…";
+        startOnToday();
         window.location.replace("/");
         return;
       }

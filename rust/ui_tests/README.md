@@ -11,3 +11,5 @@ They open the pages in `ui_static` as they are on disk in Electron and use them 
    The others are `order_box.test.js`, `opening.test.js`, `stock_page.test.js` and `upkeep.test.js` (`SHOTS=folder` also takes its pictures). `PAGE_URL` names another stand-in, `ONLY=text` runs the tests whose name has it.
 
 `settings.test.js` needs the desk started with `--indices sensex,finnifty,midcpnifty,niftynxt50`, as the servers run it.
+
+`login.test.js` needs the desk started with a login (no `--no-login`) and the same `--indices`; its first lines say how.

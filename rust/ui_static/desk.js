@@ -2,6 +2,7 @@
 
 // The index this desk trades, and the index selector shown on every index page: a drop-down of the indices the server
 // lists (Nifty and Bank Nifty always; Sensex, Fin Nifty, Midcap Select and Next 50 when they run beside it).
+// The login page has none: a login always opens on Nifty (login.js).
 //
 // One desk: each index runs as its own engine (own algo, own capital, own database) behind the Nifty desk, which
 // forwards the page's requests to it, Bank Nifty included. The `desk_index` cookie names the index, and the
@@ -121,6 +122,8 @@
     location.reload();
   }
   DESK.switchTo = switchTo;
+  // the index the next page load shows, without reloading this one (login.js)
+  DESK.setNext = (key) => { if (DESKS[key]) setCookie(key); };
 
   function buildSwitch(keys) {
     const list = keys.filter((k) => DESKS[k]);
@@ -141,7 +144,7 @@
   }
   function placeSwitch(keys) {
     const old = document.querySelector(".desk-switch");
-    const spot = old ? old.parentNode : document.querySelector(".top-actions") || document.querySelector(".login-head") || document.querySelector("[data-desk-switch]");
+    const spot = old ? old.parentNode : document.querySelector(".top-actions") || document.querySelector("[data-desk-switch]");
     if (!spot) return;
     const sw = buildSwitch(keys || knownList());
     if (old) spot.replaceChild(sw, old);

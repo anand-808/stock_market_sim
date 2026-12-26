@@ -1441,9 +1441,8 @@ body:not(.paper-old-open) .paper-old { display: none !important; }
 img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; flex: none; background: none; padding: 0; }
 .login-logo { width: 56px; height: 56px; border-radius: 14px; display: block; margin-bottom: 8px; }
 
-/* the index drop-down (desk.js): in the top bar, and under the title on the login page */
+/* the index drop-down (desk.js), in the top bar */
 .desk-switch { flex: none; }
-.login-head .desk-switch { margin-top: 10px; }
 .desk-select { appearance: none; -webkit-appearance: none; font: inherit; font-size: 14px; font-weight: 600; min-height: 38px; padding: 0 30px 0 12px;
   border-radius: 10px; border: 1px solid var(--border); color: var(--text-primary); text-overflow: ellipsis;
   background: var(--surface-1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238b8d99' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 10px center / 12px; }
