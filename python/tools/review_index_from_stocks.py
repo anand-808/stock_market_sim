@@ -57,7 +57,9 @@ def main(argv=None) -> int:
     ts, day, y, s, P = pd.DatetimeIndex(q["ts"]), q["day"], q["y"], q["s"], q["p"]
     hz, names = [str(h) for h in q["horizons"]], [str(n) for n in q["names"]]
     ch, te = ({int(v) for v in x.split(",")} for x in (a.choose, a.test))
-    inc, inte = ts.year.isin(ch), ts.year.isin(te)
+    half = ts.year * 10 + (ts.month > 6) + 1                       # a period is a year (2025) or a half-year (20251)
+    inc, inte = (np.asarray(ts.year.isin(v) | half.isin(v)) for v in (ch, te))
+    span = lambda m: [str(ts[m].min().date()), str(ts[m].max().date())]  # noqa: E731
     per = int(np.median(np.bincount(day)))
     ix = ("nifty", "banknifty")
 
@@ -123,7 +125,7 @@ def main(argv=None) -> int:
     label = a.name or f"stock-led index forecast, {a.run.name} bars"
     res = {"name": f"{label}: {names[m]}, {ix[i]}, horizon {hz[j]}, surest {1 - c:.0%}", "capital": 250_000, "acceptable_fall": 25_000,
            "acceptable_fall_note": "the owner's figure for stock trades, used as a stand-in", "trades": trades,
-           "periods": {"choose": [f"{min(ch)}-01-01", f"{max(ch)}-12-31"], "test": [f"{min(te)}-01-01", f"{max(te)}-12-31"]},
+           "periods": {"choose": span(inc), "test": span(inte)},
            "evidence": {"settings_tuned": 4, "tries": len(cells), "nearby": {"base": float((rt - COST).sum() * NOTIONAL), "results": near},
                         "shuffled": {"base": net * NOTIONAL, "results": luck}},
            "notes": ["On index futures, one lot, one trade at a time. The winner of the search on the choose years, judged on the test years."]}
