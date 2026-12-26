@@ -140,12 +140,16 @@
       </div>
       <div id="stk-chain-pane">
         <div class="tabs-scroll chain-expiries"><div class="seg" id="stk-expiries" role="tablist" aria-label="Expiry"></div></div>
-        <div class="stk-status" id="sc-status"></div>
+        <div class="bk-over"><div class="stk-status" id="sc-status"></div>
+          <button type="button" class="bk-switch" id="sc-basket-on" aria-pressed="false" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16l-1.6 10H5.6z"/><path d="M8 9l3-5M16 9l-3-5M9.5 13v3M14.5 13v3"/></svg><span>Basket</span><i></i></button></div>
         <div class="sc-controls" id="sc-sim" hidden>
           <label class="inp"><span>Stock price</span><input id="sc-spot" type="number" step="any" min="0"></label>
           <label class="inp"><span>IV %</span><input id="sc-iv" type="number" step="any" min="5" max="300" value="30"></label>
           <button type="button" id="sc-go">Show simulated prices</button></div>
-        <div class="table-wrap chain-wrap" id="sc-wrap" hidden><table id="sc-table" class="num"></table></div>
+        <div class="bk-grid">
+          <div class="table-wrap chain-wrap" id="sc-wrap" hidden><table id="sc-table" class="num"></table></div>
+          <aside class="bk-panel" aria-label="Basket" hidden></aside>
+        </div>
         <div class="note" id="stk-chain-note"></div>
         <div class="btns" id="stk-chain-more"></div>
       </div>
@@ -200,6 +204,7 @@
       byId("sc-iv").value = e.sim ? e.sim.iv : "30";
       byId("sc-sim").hidden = !e.sim;
       byId("sc-wrap").hidden = true;
+      window.deskBasket.hide("stock");
       byId("stk-expiries").replaceChildren();
       byId("stk-chain-note").textContent = "";
       byId("stk-chain-more").replaceChildren();
@@ -407,9 +412,63 @@
     return { mode: `${v.symbol}|${v.mode}`, chain: rows, spot: v.spot, expiry: v.expiry, chain_expiry: v.expiry, chain_expiries: v.expiries, chain_central_strike: v.atm_strike,
       chain_walls: { call_wall: wall("upper").strike, put_wall: wall("lower").strike }, lot: v.lot_size };
   }
+
+  // Each stock's own basket (basket.js), kept in this browser till its options expire. The Stocks side's baskets have
+  // nothing to do with the index's. Simulated prices have a basket of their own: they are no contracts of the broker's.
+  const BASKETS = "desk.stock.baskets.v1";
+  const baskets = (() => {
+    const out = {};
+    try {
+      for (const [k, legs] of Object.entries(JSON.parse(keepLocal(BASKETS) || "{}"))) {
+        const live = legs.filter((l) => l && l.instrument && isNum(l.strike) && isNum(l.units) && (l.kind === "U" || l.kind === "L") && String(l.expiry) >= istDay());
+        if (live.length) out[k] = live;
+      }
+    } catch (e) { /* nothing usable was kept */ }
+    return out;
+  })();
+  const basketKey = () => `${top().symbol}${ch.mode === "sim" ? "|sim" : ""}`;
+  function setBasket(key, legs) {
+    if (legs.length) baskets[key] = legs; else delete baskets[key];
+    keepLocal(BASKETS, JSON.stringify(baskets));
+    window.deskBasket.redraw();
+  }
+  const stockBasket = {
+    id: "stock", button: "sc-basket-on",
+    open: () => !!top(),
+    title: () => `${top().symbol} basket`,
+    legs: () => (top() && baskets[basketKey()]) || [],
+    leg: (l, c) => Object.assign(l, { instrument: c.instrument }),
+    change(fn) { const legs = this.legs(); fn(legs); setBasket(basketKey(), legs); },
+    review() {
+      const key = basketKey(), legs = this.legs();
+      if (!legs.length) return;
+      window.deskTrade.openStock({ legs: legs.map((l) => ({ instrument: l.instrument, side: l.side === "direct" ? "buy" : "sell", units: l.units })), title: legs.length > 1 ? this.title() : undefined, lot: ch.view && ch.view.lot_size,
+        source: "basket", placed: () => setBasket(key, []),
+        // the order window's own changes, taken back into the basket
+        kept: (now) => setBasket(key, now.map((x) => { const l = legs.find((y) => y.instrument === x.instrument); return Object.assign({}, l, { side: x.side, units: x.units }); })) });
+    },
+  };
+  // the basket's options of another expiry than the one on show: the chain has no price for them
+  let restAt = 0;
+  async function basketRest() {
+    const legs = stockBasket.legs().filter((l) => l.expiry !== (ch.view && ch.view.expiry)), mine = sp.seq;
+    if (!legs.length || Date.now() - restAt < 15000) return;
+    restAt = Date.now();
+    let moved = false;
+    for (const l of legs) {
+      try {
+        const q = await app().getJson(`/data/quote?code=${encodeURIComponent(l.instrument.ws_code || l.instrument.rest_code)}&book=stocks`);
+        const px = q.bid > 0 && q.ask > 0 ? (q.bid + q.ask) / 2 : [q.ltp, q.last_price, q.close].map(Number).find((x) => x > 0);
+        if (px && px !== l.entry) { l.entry = px; moved = true; }
+      } catch (e) { /* the last price stays */ }
+      if (mine !== sp.seq) return;
+    }
+    if (moved) window.deskBasket.redraw();
+  }
+
   function chainTable() {
     ch.table = ch.table || app().priceChain({ table: byId("sc-table"), wrap: byId("sc-wrap"), note: byId("stk-chain-note"), expiryRow: byId("stk-expiries").parentElement,
-      sym: () => top().symbol, label: () => top().symbol, choose: chooseExpiry, lot: (d) => d.lot,
+      sym: () => top().symbol, label: () => top().symbol, choose: chooseExpiry, lot: (d) => d.lot, expiry: (x) => app().expiryLabel(x), basket: stockBasket,
       move: () => { const b = sp.data && sp.data.prev_close, p = isNum(sp.price) ? sp.price : ch.view.spot; return ch.mode === "live" && isNum(b) ? { change: p - b, change_pct: ((p - b) / b) * 100 } : null; },
       trade: (d, strike, kind, c, side) => window.deskTrade.openOutright(c.instrument, side === "direct" ? "buy" : "sell"),
       chart: (d, strike, kind, c) => (ch.mode === "sim" ? app().setNotice("A simulated option has no past prices to draw.") : open({ symbol: top().symbol, name: top().name, inst: top().inst, what: "graph", contract: c.instrument })) });
@@ -443,6 +502,7 @@
       if (quiet) { status.textContent = `Last read at ${clockAt(ch.at)}. Trying again every 20 seconds.`; return; }
       ch.view = null;
       byId("sc-wrap").hidden = true;
+      window.deskBasket.hide("stock");
       const need = /INDstocks|Broker settings|connect|Simulated/i.test(err.message) && !sc.live;
       status.className = "stk-status empty";
       status.replaceChildren(el("b", "", need ? "Live option prices need INDstocks" : "The option chain did not load"), el("span", "", need ? "Save today's token in Settings, or type a price below to practise with simulated ones." : err.message));
@@ -462,7 +522,8 @@
     const shut = !sim && sp.open === false ? " The market is closed, so these are the last prices." : "";
     status.textContent = !(v.rows || []).length ? "The broker sent no option for this expiry." : sim ? `Simulated prices around ₹${num(v.spot)}, not the market's.${lot}` : `Read at ${clockAt(ch.at)}, again every 20 seconds.${lot}${shut}`;
     drawPrice();
-    chainTable().draw(asChain(v));
+    if ((v.rows || []).length) chainTable().draw(asChain(v)); else window.deskBasket.hide("stock");
+    basketRest();
     const more = [];
     if (!ch.more && (v.rows || []).length > 25) more.push(btn("quiet", "More strikes", () => { ch.more = true; loadChain(); }));
     if (sim) more.push(btn("quiet", "Live prices", () => { ch.mode = "live"; byId("sc-sim").hidden = true; loadChain(); }));
