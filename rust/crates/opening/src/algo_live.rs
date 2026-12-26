@@ -155,7 +155,7 @@ fn hm(h: u32, m: u32) -> NaiveTime {
     NaiveTime::from_hms_opt(h, m, 0).expect("time")
 }
 
-fn rule_window(rule: &str) -> (NaiveTime, NaiveTime) {
+pub(crate) fn rule_window(rule: &str) -> (NaiveTime, NaiveTime) {
     (hm(9, 30), if rule == "orb_15m" { hm(11, 30) } else { hm(14, 30) })
 }
 
@@ -246,7 +246,16 @@ pub static PYTHON_SIZING: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 
 /// The user's rule of 15 Dec 2026: nothing is bought or sold after the 15:28 minute.
 fn after_last_minute(now: &Dt) -> bool {
-    !python_rules() && now.time() >= NaiveTime::from_hms_opt(15, 29, 0).expect("time")
+    if python_rules() {
+        return false;
+    }
+    let last = NaiveTime::from_hms_opt(15, 29, 0).expect("time");
+    // a short special session (Muhurat) has its own last minute, counted from its own close
+    let last = match dcore::calendar::day(now.date_naive()).filter(|d| d.short()).map(|d| d.kind) {
+        Some(dcore::calendar::Kind::Special { close, .. }) => close - Duration::minutes(1),
+        _ => last,
+    };
+    now.time() >= last
 }
 
 /// A 1-minute bar after 15:27, on which no stop, target or trail decides an exit (the reviewer's last fill time).
@@ -1714,28 +1723,28 @@ pub fn rr_exit(b: &StrategyBuild, reward_risk: f64) -> Result<Option<(f64, f64)>
 
 // ---- rows ----------------------------------------------------------------------------------------------------
 
-fn rf(r: &Row, k: &str) -> Option<f64> {
+pub(crate) fn rf(r: &Row, k: &str) -> Option<f64> {
     r.get(k).and_then(|v| v.as_f64())
 }
 /// `float(r[k] or 0)`
-fn rf0(r: &Row, k: &str) -> f64 {
+pub(crate) fn rf0(r: &Row, k: &str) -> f64 {
     match r.get(k) {
         Some(v) if truthy(v) => v.as_f64().unwrap_or(0.0),
         _ => 0.0,
     }
 }
-fn ri(r: &Row, k: &str) -> Option<i64> {
+pub(crate) fn ri(r: &Row, k: &str) -> Option<i64> {
     r.get(k).and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|x| x as i64)))
 }
-fn rs<'a>(r: &'a Row, k: &str) -> &'a str {
+pub(crate) fn rs<'a>(r: &'a Row, k: &str) -> &'a str {
     r.get(k).and_then(|v| v.as_str()).unwrap_or("")
 }
-fn rt(r: &Row, k: &str) -> bool {
+pub(crate) fn rt(r: &Row, k: &str) -> bool {
     r.get(k).map(truthy).unwrap_or(false)
 }
 
 /// A copy of a managed trade, run by today's exits to compare.
-fn is_twin(r: &Row) -> bool {
+pub(crate) fn is_twin(r: &Row) -> bool {
     rs(r, "sim").ends_with(TWIN)
 }
 
@@ -1793,7 +1802,7 @@ pub fn ist(epoch: i64) -> NaiveDateTime {
     from_minutes(0) + Duration::seconds(epoch + IST)
 }
 
-fn gf(g: &Map<String, Value>, k: &str) -> f64 {
+pub(crate) fn gf(g: &Map<String, Value>, k: &str) -> f64 {
     g.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN)
 }
 
@@ -1826,6 +1835,10 @@ pub struct LiveSims {
     pub chart_model: Option<Arc<crate::chart_live::ChartModel>>,
     /// the trade manager acts on the profiles that have it (Nifty, when the desk switched the manager on)
     pub manager: bool,
+    /// a stretch without prices the next step goes through (`catch_up`)
+    pub gap: Option<crate::catch_up::Pending>,
+    /// what the last step found in it
+    pub caught: Option<dcore::gaps::Report>,
 }
 
 impl LiveSims {
@@ -1857,6 +1870,8 @@ impl LiveSims {
             chart_pred: Mutex::new(None),
             chart_model: None,
             manager: crate::master_watch::wanted(),
+            gap: None,
+            caught: None,
         })
     }
 
@@ -2026,9 +2041,14 @@ impl LiveSims {
     pub fn step(&mut self, ctx: &Ctx) -> PyResult<LiveStepOut> {
         self.ensure_models();
         let mut out = LiveStepOut::default();
-        for pos in self.rows("status = 'open'", &[])? {
-            if let Some(got) = self.manage(&pos, ctx)?.filter(|r| !is_twin(r)) {
-                out.closed.push(got);
+        let mut late_slot = None;
+        if let Some(gap) = self.gap.take() {
+            late_slot = self.after_gap(gap, ctx, &mut out)?;
+        } else {
+            for pos in self.rows("status = 'open'", &[])? {
+                if let Some(got) = self.manage(&pos, ctx)?.filter(|r| !is_twin(r)) {
+                    out.closed.push(got);
+                }
             }
         }
         let m1 = ctx.m1();
@@ -2087,7 +2107,8 @@ impl LiveSims {
             .iter()
             .find(|(_, t)| *t == hm_)
             .map(|(s, _)| s.to_string())
-            .or_else(|| if hm_ == close_bar { Some("close".to_string()) } else { None });
+            .or_else(|| if hm_ == close_bar { Some("close".to_string()) } else { None })
+            .or(late_slot);
         if let Some(slot) = slot {
             let key = format!("md_{}_{slot}", date_iso(ctx.today));
             if self.state(&key, None)?.is_none() {
@@ -2112,6 +2133,33 @@ impl LiveSims {
             }
         }
         Ok(out)
+    }
+
+    /// The open trades after a stretch without prices, in place of the step's ordinary look at them. The closed ones go
+    /// into the report ([`Self::caught`]). With a trade that has to close and no price for it yet, the gap stays for the
+    /// next step. Returns the multi-day decision to make again now.
+    fn after_gap(&mut self, gap: crate::catch_up::Pending, ctx: &Ctx, out: &mut LiveStepOut) -> PyResult<Option<String>> {
+        let mut report = dcore::gaps::Report::new("algo", gap.gap, gap.off);
+        let (mut closed, w1) = self.catch_up_positions(&gap, ctx, &mut report)?;
+        for pos in self.rows("status = 'open'", &[])? {
+            closed.extend(self.manage(&pos, ctx)?);
+        }
+        let (more, w2) = self.catch_up_premium(&gap, ctx, &mut report)?;
+        closed.extend(more);
+        if (w1 || w2) && (ctx.now - gap.gap.to).num_minutes() < crate::catch_up::WAIT_MINUTES {
+            // closed so far: told as usual; the rest with the report when their prices are there
+            out.closed.extend(closed.into_iter().filter(|r| !is_twin(r)));
+            self.gap = Some(gap);
+            return Ok(None);
+        }
+        if w1 || w2 {
+            report.unsure.push("a trade that reached its stop or target has no price now: it is closed at the next price that would close it".into());
+        }
+        let slot = self.missed(&gap, ctx, &mut report)?;
+        let now = ctx.now.timestamp();
+        report.late = closed.iter().filter_map(|r| self.late_of(r, now)).collect();
+        self.caught = Some(report);
+        Ok(slot)
     }
 
     /// Saves the scored signals of this minute (`live_candidates`).
@@ -2778,7 +2826,7 @@ impl LiveSims {
     }
 
     // -- exits
-    fn value(&self, legs: &mut [Map<String, Value>], ctx: &Ctx, at_expiry: bool) -> Option<f64> {
+    pub(crate) fn value(&self, legs: &mut [Map<String, Value>], ctx: &Ctx, at_expiry: bool) -> Option<f64> {
         let mut total = 0.0;
         for g in legs.iter_mut() {
             let e = dcore::clock::parse_date(g.get("e").and_then(|v| v.as_str()).unwrap_or(""))?;
@@ -2802,7 +2850,7 @@ impl LiveSims {
         Some(total)
     }
 
-    fn update(&self, id: &Value, upd: &[(&str, Value)]) -> PyResult<()> {
+    pub(crate) fn update(&self, id: &Value, upd: &[(&str, Value)]) -> PyResult<()> {
         let sets: Vec<String> = upd.iter().map(|(k, _)| format!("{k} = ?")).collect();
         let mut params: Vec<rusqlite::types::Value> = upd.iter().map(|(_, v)| json_sql(v)).collect();
         params.push(json_sql(id));
@@ -2810,7 +2858,7 @@ impl LiveSims {
         Ok(())
     }
 
-    fn parse_legs(pos: &Row) -> PyResult<Vec<Map<String, Value>>> {
+    pub(crate) fn parse_legs(pos: &Row) -> PyResult<Vec<Map<String, Value>>> {
         let v: Value = serde_json::from_str(rs(pos, "legs")).map_err(|e| PyErr::new("JSONDecodeError", e.to_string()))?;
         Ok(match v {
             Value::Array(a) => a.into_iter().filter_map(|g| if let Value::Object(m) = g { Some(m) } else { None }).collect(),
@@ -2833,6 +2881,7 @@ impl LiveSims {
         let now_ts = ctx.now.timestamp();
         let v = self.value(&mut legs, ctx, false);
         let (mut reason, mut why): (Option<&str>, String) = (None, String::new());
+        let mut crossed: Option<i64> = None;
         let mark0 = pos.get("mark").cloned().unwrap_or(Value::Null);
         let mut upd: Vec<(&str, Value)> = vec![("mark", v.map(fnum).unwrap_or(mark0.clone()))];
         if let Some(v) = v {
@@ -2856,6 +2905,7 @@ impl LiveSims {
                     continue;
                 }
                 let hm_ = from_minutes(m1.ts[k]).format("%d %b %H:%M").to_string();
+                crossed = Some(utc);
                 if utc >= last_ts {
                     reason = Some("time");
                     why = format!("Time exit at {hm_}: the planned holding time ended.");
@@ -2902,6 +2952,9 @@ impl LiveSims {
                         }
                     }
                 }
+            }
+            if reason.is_none() {
+                crossed = None;
             }
             upd.push(("stop", fnum(stop)));
             upd.push(("best", fnum(best)));
@@ -2985,7 +3038,13 @@ impl LiveSims {
             upd = vec![("mark", mark0)]; // no price for a leg: try the same bars again next minute
         }
         match (reason, v) {
-            (Some(r), Some(v)) => self.close(pos, legs, v, r, &why, ctx).map(Some),
+            (Some(r), Some(v)) => {
+                let mut row = self.close(pos, legs, v, r, &why, ctx)?;
+                if let Some(at) = crossed {
+                    row.insert("late_at".into(), json!(at)); // for the report of a catch-up; not a column
+                }
+                Ok(Some(row))
+            }
             _ => {
                 self.update(&pos["id"], &upd)?;
                 Ok(None)
@@ -2993,7 +3052,7 @@ impl LiveSims {
         }
     }
 
-    fn close(&self, pos: &Row, mut legs: Vec<Map<String, Value>>, v: f64, reason: &str, why: &str, ctx: &Ctx) -> PyResult<Row> {
+    pub(crate) fn close(&self, pos: &Row, mut legs: Vec<Map<String, Value>>, v: f64, reason: &str, why: &str, ctx: &Ctx) -> PyResult<Row> {
         let kind = rs(pos, "kind");
         let now_ts = ctx.now.timestamp();
         let stop_fill = matches!(reason, "stop" | "trail" | "premium_stop" | "breakeven");
@@ -3102,6 +3161,11 @@ impl LiveSims {
         }
         let mut legs = Self::parse_legs(pos)?;
         let kind = rs(pos, "kind").to_string();
+        // options that expired while the desk was off are settled by the step, at that day's close
+        let gone = |g: &Map<String, Value>| g.get("e").and_then(Value::as_str).and_then(dcore::clock::parse_date).is_some_and(|e| e < ctx.today);
+        if !python_rules() && legs.iter().any(gone) {
+            return Ok(None);
+        }
         let Some(v) = self.value(&mut legs, ctx, false) else { return Ok(None) };
         let hms = ctx.now.format("%H:%M:%S").to_string();
         let (mut reason, mut why): (Option<&str>, String) = (None, String::new());

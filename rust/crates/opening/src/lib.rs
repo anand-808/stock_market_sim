@@ -6,6 +6,7 @@ pub mod algo_auto;
 pub mod algo_live;
 pub mod algo_profiles;
 pub mod btst_v2;
+pub mod catch_up;
 pub mod chart_live;
 pub mod master_watch;
 pub mod opening;

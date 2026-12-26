@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use chrono::{Duration, NaiveDate, Timelike};
-use dcore::clock::{date_iso, dt_iso, localize, session_bounds, tau_years, weekday, Dt};
+use dcore::clock::{date_iso, dt_iso, localize, session_bounds, tau_years, Dt};
 use dcore::model::Kind;
 use feeds::stock_chain::{self as sc, FnoStock, SimChainArgs};
 use quant::stock_picker::{self as sp, DailyBar, OpenPick, OptQuote, PickerSettings, StockChain};
@@ -39,7 +39,7 @@ pub const LEARNED_PREFIX: &str = "Learned picker · ";
 /// Marks the learned ranking's picks among the cached ones.
 const LEARNED_KEY: &str = "learned:";
 /// The minute of the day both books open their picks, and the one old trades close.
-const OPEN_AT: i64 = 9 * 60 + 20;
+pub(crate) const OPEN_AT: i64 = 9 * 60 + 20;
 const CLOSE_AT: i64 = 15 * 60 + 20;
 pub const SETTINGS_FILE: &str = "stock_picker.json";
 
@@ -166,7 +166,7 @@ impl DeskState {
         let local = localize(now, &self.cfg);
         let today = local.date_naive();
         let (open, close) = session_bounds(today, &self.cfg);
-        let in_session = weekday(today) < 5 && now >= open && now <= close;
+        let in_session = dcore::clock::is_operating_day(today, &self.holidays()) && now >= open && now <= close;
         {
             let g = self.stock_picks_cache.lock();
             if let Some(c) = g.as_ref() {
@@ -369,6 +369,10 @@ impl DeskState {
         let opening = (OPEN_AT..OPEN_AT + 30).contains(&minute);
         let closing = (CLOSE_AT..CLOSE_AT + 9).contains(&minute);
         if !(opening || closing) || !dcore::underlyings::active().is_nifty() || !dcore::clock::is_operating_day(today, &self.holidays()) {
+            return;
+        }
+        // a closed market the calendar does not know: the prices are the last session's
+        if self.algo_auto.frozen_on(today) {
             return;
         }
         if self.active_feed().is_none() || self.stock_picker_settings().every_pick == 0 {

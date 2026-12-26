@@ -19,7 +19,7 @@
 
 use crate::simlab::{hit_note, level_hit, trail_levels_since};
 use crate::util::Clock;
-use dcore::clock::{dt_iso_seconds, is_operating_day, now_local, parse_date, parse_dt, session_bounds, Dt, Holidays};
+use dcore::clock::{dt_iso_seconds, now_local, parse_date, parse_dt, Dt, Holidays};
 use dcore::config::Settings;
 use dcore::model::{finite, ChainFrame, Kind};
 use dcore::num::{py_max, py_round};
@@ -484,12 +484,11 @@ impl ExitGuard {
             .into_iter()
             .filter(|p| p.get("legs").is_some_and(dcore::pyjson::truthy))
             .collect();
-        let (open_dt, close_dt) = session_bounds(now.date_naive(), &self.cfg);
         if book.is_empty() {
             self.beat(&now, "idle: no open live SimLab position", None, None)?;
             return Ok(GuardResult::quiet("idle"));
         }
-        if !(is_operating_day(now.date_naive(), &Holidays::new()) && open_dt <= now && now <= close_dt) {
+        if !dcore::clock::in_session(&now, &self.cfg, &Holidays::new()) {
             self.beat(&now, "idle: market closed", None, None)?;
             return Ok(GuardResult::quiet("closed"));
         }
@@ -620,6 +619,7 @@ impl ExitGuard {
     pub fn run(&mut self, beat_seconds: f64, stop: &dyn Fn() -> bool) {
         while !stop() {
             let started = (self.clocks.monotonic)();
+            dcore::calendar::refresh();
             if let Err(e) = self.run_once(None) {
                 log::error!("exit guard check failed: {e}");
             }

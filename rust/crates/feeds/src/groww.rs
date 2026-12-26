@@ -655,7 +655,11 @@ impl GrowwTrader {
         Ok(h)
     }
 
-    fn api(&self, method: &str, path: &str, params: Option<&[(String, Value)]>, json_body: Option<&Value>) -> FeedResult<Value> {
+    pub(crate) fn clock_now(&self) -> Dt {
+        self.now()
+    }
+
+    pub(crate) fn api(&self, method: &str, path: &str, params: Option<&[(String, Value)]>, json_body: Option<&Value>) -> FeedResult<Value> {
         let headers = self.headers(json_body.is_some())?;
         let url = format!("{GROWW_API_BASE}{path}");
         let (status, mut data) = self.http.request(method, &url, &headers, params, json_body, 15.0)?;
@@ -1099,7 +1103,7 @@ impl GrowwTrader {
             req.price = price;
             let view = json!({"trading_symbol": req.trading_symbol, "exchange": req.exchange, "segment": req.segment, "transaction_type": txn, "quantity": l.quantity,
                 "units": l.quantity / lot, "lot_size": lot, "product": prod, "order_type": otype, "price": price, "validity": "DAY", "underlying": name,
-                "strike": l.contract.map(|c| c.1), "expiry": l.contract.map(|c| date_iso(c.0)), "option_type": option_type});
+                "strike": l.contract.map(|c| c.1), "expiry": l.contract.map(|c| date_iso(c.0)), "option_type": option_type, "tick_size": contract.tick_size});
             out.push(ReadyOrder { req, view });
         }
         out.sort_by_key(|o| if o.req.transaction_type == "BUY" { 0 } else { 1 });

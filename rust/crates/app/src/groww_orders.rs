@@ -105,6 +105,17 @@ fn stock_order(trader: &GrowwTrader, place: bool, b: &Value) -> Result<Value, De
     with_execution(trader, &segment, res)
 }
 
+/// The orders an order of the page comes to, as Groww would get them. Nothing is sent.
+pub fn orders_of(trader: &GrowwTrader, b: &Value) -> Result<Vec<Value>, DeskError> {
+    if b.get("book").and_then(Value::as_str) == Some("stocks") {
+        let legs = stock_legs(b)?;
+        let product = str_or(b, "product", if legs[0].contract.is_none() { "CNC" } else { "NRML" });
+        let orders = trader.prepare_stock_orders(&legs, &product, &str_or(b, "order_type", "LIMIT")).map_err(broker_err)?;
+        return Ok(orders.into_iter().map(|o| o.view).collect());
+    }
+    Ok(trader.prepare_basket_orders(&legs(b)?, &basket_options(b)?).map_err(broker_err)?.iter().map(|o| o.to_json()).collect())
+}
+
 pub fn groww_order_action(trader: &GrowwTrader, action: &str, body: &Map<String, Value>, segment: &str) -> Result<Value, DeskError> {
     let b = &Value::Object(body.clone());
     if b.get("book").and_then(Value::as_str) == Some("stocks") && matches!(action, "preview_basket" | "place_basket") {

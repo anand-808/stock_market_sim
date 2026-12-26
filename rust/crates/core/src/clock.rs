@@ -33,8 +33,10 @@ pub fn combine(day: NaiveDate, t: NaiveTime, cfg: &Settings) -> Dt {
     localize_naive(day.and_time(t), cfg)
 }
 
+/// The day's hours: a special session's own (`calendar`), else the settings'.
 pub fn session_bounds(day: NaiveDate, cfg: &Settings) -> (Dt, Dt) {
-    (combine(day, cfg.market_open, cfg), combine(day, cfg.market_close, cfg))
+    let (open, close) = crate::calendar::hours(day).unwrap_or((cfg.market_open, cfg.market_close));
+    (combine(day, open, cfg), combine(day, close, cfg))
 }
 
 pub fn day_bounds(day: NaiveDate, cfg: &Settings) -> (Dt, Dt) {
@@ -47,8 +49,10 @@ pub fn weekday(day: NaiveDate) -> u32 {
     day.weekday().num_days_from_monday()
 }
 
+/// An ordinary trading day. The market calendar decides where it knows the day (`calendar`: a listed holiday, a full
+/// special session on a weekend, and false for a short one such as Muhurat); else weekdays that are not in `holidays`.
 pub fn is_operating_day(day: NaiveDate, holidays: &Holidays) -> bool {
-    weekday(day) < 5 && !holidays.contains(&day)
+    crate::calendar::operating(day).unwrap_or_else(|| weekday(day) < 5 && !holidays.contains(&day))
 }
 
 pub fn next_operating_day(day: NaiveDate, holidays: &Holidays) -> NaiveDate {
@@ -103,7 +107,7 @@ pub fn previous_trading_days(end: NaiveDate, count: usize, holidays: &Holidays) 
 
 pub fn in_session(dt: &Dt, cfg: &Settings, holidays: &Holidays) -> bool {
     let dt = localize(*dt, cfg);
-    if !is_operating_day(dt.date_naive(), holidays) {
+    if !crate::calendar::is_session_day(dt.date_naive(), holidays) {
         return false;
     }
     let (o, c) = session_bounds(dt.date_naive(), cfg);

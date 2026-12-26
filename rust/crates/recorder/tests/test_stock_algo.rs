@@ -130,12 +130,14 @@ struct Broker {
     /// half the gap between bid and ask, share of the price
     half: Cell<f64>,
     lot: Cell<f64>,
+    /// no answers between these two moments
+    dark: Cell<(i64, i64)>,
 }
 
 impl Broker {
     fn new() -> Broker {
         let g = golden();
-        Broker { now: Cell::new(0), past: bars(&g["stock"]), nifty: bars(&g["nifty"]), calls: Default::default(), half: Cell::new(0.01), lot: Cell::new(700.0) }
+        Broker { now: Cell::new(0), past: bars(&g["stock"]), nifty: bars(&g["nifty"]), calls: Default::default(), half: Cell::new(0.01), lot: Cell::new(700.0), dark: Cell::new((0, 0)) }
     }
     fn clock(&self) -> Dt {
         dcore::clock::from_timestamp(self.now.get() as f64 / 1000.0, &Settings::default())
@@ -194,6 +196,26 @@ impl Fetch for Broker {
     fn get(&self, url: &str, headers: &[(&str, &str)], _t: f64) -> Result<Reply, String> {
         assert_eq!(headers[0], ("Authorization", "a-token"));
         self.calls.borrow_mut().push((self.now.get(), url.to_string()));
+        if (self.dark.get().0..self.dark.get().1).contains(&(self.now.get() / 1000)) {
+            return Err("no answer".into());
+        }
+        if let Some((_, q)) = url.split_once("/market/historical/1minute?") {
+            let q: BTreeMap<&str, &str> = q.split('&').filter_map(|p| p.split_once('=')).collect();
+            let s = |k: &str| q[k].parse::<i64>().unwrap() / 1000;
+            let real = self.now.get();
+            let mut data = serde_json::Map::new();
+            for c in q["scrip-codes"].split(',') {
+                let mut rows = vec![];
+                for ts in (s("start_time")..s("end_time") - 60).step_by(60).filter(|t| t * 1000 <= real) {
+                    self.now.set(ts * 1000);
+                    let px = self.quote(c)["live_price"].as_f64().unwrap();
+                    rows.push(json!({"ts": ts, "o": px, "h": px, "l": px, "c": px, "v": 10}));
+                }
+                self.now.set(real);
+                data.insert(c.into(), json!({"candles": rows}));
+            }
+            return Ok(Reply::ok(json!({"status": "success", "data": data}).to_string()));
+        }
         if url.contains("instruments?source=equity") {
             let mut t = "EXCH,SEGMENT,SECURITY_ID,TRADING_SYMBOL,SYMBOL_NAME,ISIN\n".to_string();
             for i in 0..stocks_n() {
@@ -443,6 +465,65 @@ fn a_restart_carries_on_and_a_holiday_does_nothing() {
     let b = Broker::new();
     assert!(run(&b, &t.0, d(2026, 12, 27), 8, 50).unwrap().contains("no session today"));
     assert!(b.calls.borrow().is_empty());
+}
+
+/// A day nobody looked: what reached its stop or target then is closed at the next morning's quotes and reported once.
+#[test]
+fn a_day_the_server_was_off() {
+    let t = Tmp::new("off");
+    let dir = db::folder(&t.0.join("desk.db").to_string_lossy());
+    std::fs::create_dir_all(&dir).unwrap();
+    let days = [d(2026, 12, 21), d(2026, 12, 22), d(2026, 12, 23)];
+    evening(&dir, d(2026, 12, 18));
+    run(&Broker::new(), &t.0, days[0], 8, 50).unwrap();
+    let c = book::open(&dir).unwrap();
+    assert!(dcore::gaps::recent(&c, 0).unwrap().is_empty(), "an ordinary day is no gap");
+    let held = book::trades(&c, "status = 'open'").unwrap();
+    assert!(held.len() >= 3, "{}", held.len());
+    // Tuesday passes; it is back on Wednesday
+    evening(&dir, days[1]);
+    let b = Broker::new();
+    run(&b, &t.0, days[2], 8, 50).unwrap();
+    let got = dcore::gaps::recent(&c, 0).unwrap();
+    assert_eq!(got.len(), 1, "{got:?}");
+    let r = &got[0];
+    assert_eq!((r["cause"].as_str(), r["part"].as_str()), (Some("off"), Some("stock_algo")), "{r}");
+    assert!((375..380).contains(&r["minutes"].as_i64().unwrap()), "{r}");
+    assert_eq!(r["checked"].as_u64().unwrap() as usize, held.iter().filter(|t| !t.sim.ends_with(PLAIN)).count());
+    let (tue, wed) = (ist(days[1], 0, 0).timestamp(), ist(days[2], 0, 0).timestamp());
+    let late: Vec<&Value> = r["late"].as_array().unwrap().iter().filter(|x| ["stop", "target", "breakeven"].contains(&x["reason"].as_str().unwrap())).collect();
+    assert!(!late.is_empty(), "the test's prices move enough to reach one: {r}");
+    for l in &late {
+        assert!((tue..wed).contains(&l["at"].as_i64().unwrap()) && l["then"].is_number() && l["now"].is_number(), "{l}");
+    }
+    // closed on Wednesday at that day's quotes, not at Tuesday's
+    let first = ist(days[2], 9, 18).timestamp();
+    let closed = book::trades(&c, "status = 'closed'").unwrap();
+    assert!(closed.iter().filter(|t| t.entry_day == date_iso(days[0])).all(|t| !(tue..wed).contains(&t.exit_ts.unwrap())));
+    assert!(closed.iter().filter(|t| t.exit_ts.unwrap() >= wed && t.exit_ts.unwrap() <= first).count() >= late.len());
+    // the options' minutes came in a few calls, spaced like the others
+    let calls = b.calls.borrow();
+    let m: Vec<i64> = calls.iter().filter(|x| x.1.contains("1minute")).map(|x| x.0).collect();
+    assert!(!m.is_empty() && m.len() < 60 && m.windows(2).all(|w| w[1] - w[0] >= 1500), "{}", m.len());
+}
+
+#[test]
+fn two_hours_without_answers() {
+    let t = Tmp::new("dark");
+    let dir = db::folder(&t.0.join("desk.db").to_string_lossy());
+    std::fs::create_dir_all(&dir).unwrap();
+    let day = d(2026, 12, 21);
+    evening(&dir, d(2026, 12, 18));
+    let b = Broker::new();
+    let (from, to) = (ist(day, 11, 2).timestamp(), ist(day, 13, 2).timestamp());
+    b.dark.set((from, to));
+    run(&b, &t.0, day, 8, 50).unwrap();
+    let c = book::open(&dir).unwrap();
+    let got = dcore::gaps::recent(&c, 0).unwrap();
+    assert_eq!((got.len(), got[0]["cause"].as_str()), (1, Some("prices")), "{got:?}");
+    assert!((118..125).contains(&got[0]["minutes"].as_i64().unwrap()), "{got:?}");
+    let all = book::trades(&c, "1=1").unwrap();
+    assert!(all.iter().all(|t| !(from..to).contains(&t.entry_ts) && !t.exit_ts.is_some_and(|x| (from..to).contains(&x))));
 }
 
 #[test]

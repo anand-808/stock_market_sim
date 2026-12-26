@@ -365,15 +365,18 @@ impl DeskState {
         reloaded
     }
 
-    /// Once a trading day, from 09:00 to the close: say plainly when this desk has no working broker token, on
-    /// the page (the "while you were away" card), in the log and by Telegram where it is set up. The token is
-    /// shared, so entering it on either desk fixes both.
+    /// Say plainly when this desk has no working broker token: on the page (the "while you were away" card) and in the log
+    /// once a trading day from 09:00 to the close, by Telegram again and again until it works (`auto_login`). The token
+    /// is shared, so entering it on either desk fixes both.
     pub fn warn_if_no_token(&self) {
         // the golden sessions were recorded from the Python desk, which had no such warning
         if opening::algo_live::PYTHON_SIZING.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
         let Some(path) = broker_file(&self.db_path, "broker") else { return };
+        if !Self::is_engine() {
+            self.warn_tokens();
+        }
         let now = self.now();
         let day = now.date_naive();
         let t = now.time();
@@ -409,10 +412,6 @@ impl DeskState {
             let mut g = self.inner.lock();
             g.note(&now, "error", &text, vec![]);
         }
-        let card = dcore::tgfmt::Card::new("🔌", &dcore::tgfmt::b("No broker token for today"))
-            .text(&format!("Token {status}. Enter today's token on the desk; every index uses it."))
-            .html();
-        self.notify_text("feed", &card, Some("token-missing"), Some(3.0 * 3600.0));
     }
 
     pub fn groww_status_view(&self) -> Value {
@@ -491,7 +490,7 @@ impl DeskState {
             .groww_trader
             .clone()
             .ok_or_else(|| DeskError::bad("Groww order execution is not connected. Connect Groww in Settings first."))?;
-        crate::groww_orders::groww_order_action(&trader, &action, b, &segment)
+        self.real_action(&trader, &action, b, &segment)
     }
 
     // ---- live ticks ---------------------------------------------------------------------------
@@ -906,11 +905,7 @@ impl DeskState {
     /// Keep the live chain for the History tab: one snapshot per capture interval, in market hours only.
     pub fn record_live(&self, frame: &ChainFrame, store: &TelemetryStore) -> bool {
         let ts = localize(frame.ts, &self.cfg);
-        if !is_operating_day(ts.date_naive(), &Holidays::new()) {
-            return false;
-        }
-        let (open_dt, close_dt) = session_bounds(ts.date_naive(), &self.cfg);
-        if !(open_dt <= ts && ts <= close_dt) {
+        if !dcore::clock::in_session(&ts, &self.cfg, &Holidays::new()) {
             return false;
         }
         let r = (|| -> Result<bool, String> {
@@ -1183,7 +1178,7 @@ impl DeskState {
     pub fn live_session(&self, strip: &Value, now: Option<Dt>) -> Value {
         let now = localize(now.unwrap_or_else(|| self.now()), &self.cfg);
         let (open_dt, close_dt) = session_bounds(now.date_naive(), &self.cfg);
-        let trading = is_operating_day(now.date_naive(), &self.holidays());
+        let trading = dcore::calendar::is_session_day(now.date_naive(), &self.holidays());
         let session = if !trading || now >= close_dt {
             "closed"
         } else if now >= open_dt {

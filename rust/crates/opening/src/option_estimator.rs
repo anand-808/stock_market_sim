@@ -89,7 +89,7 @@ pub fn expiry_calendar(trading_days: &[NaiveDate], start: Option<NaiveDate>, end
     let last_known = days[days.len() - 1];
     let shift = |mut d: NaiveDate| -> NaiveDate {
         if d > last_known {
-            while wd(d) >= 5 {
+            while !dcore::clock::is_operating_day(d, &dcore::Holidays::new()) {
                 d -= Duration::days(1);
             }
             return d;

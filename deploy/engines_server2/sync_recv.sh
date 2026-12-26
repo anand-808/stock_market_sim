@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Server 2: the only command server 1's sync key may run (authorized_keys forced command, which passes the
 # command the key asked for as the one argument). Modes:
-#   sync     stdin: a tar of the settings server 1 shares (broker token, Telegram, day rules); each whitelisted
+#   sync     stdin: a tar of the settings server 1 shares (broker token, Telegram, day rules, market calendar, its sign of life); each whitelisted
 #            file is installed only when its content changed. stdout: a tar of the engines' risk snapshots.
 #   export   for switching back: stops the engines and the Bank Nifty exit guard, then writes a tar of their
 #            data (databases, sessions, footprint folders) to stdout.
@@ -22,6 +22,8 @@ case "$mode" in
     put desk.broker.json "$S2_ROOT/.config/optionselling/brokers/desk.broker.json"
     put telegram.json "$S2_ROOT/.config/optionselling/telegram.json"
     put day_rules.json "$S2_ROOT/data/shared/day_rules.json"
+    put market_calendar.json "$S2_ROOT/data/shared/market_calendar.json"
+    put server1.json "$S2_ROOT/data/shared/server1.json"
     for e in $ENGINES; do IFS=: read -r _ _ r <<<"$e"; [ -f "$S2_ROOT/data/shared/risk_$r.json" ] && echo "risk_$r.json"; done |
       tar cf - -C "$S2_ROOT/data/shared" -T -
     ;;

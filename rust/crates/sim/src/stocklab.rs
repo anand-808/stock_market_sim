@@ -679,6 +679,23 @@ impl SimulationSession {
         n
     }
 
+    /// Closes trades on other instruments that reached their end while the desk had no prices, at their last price
+    /// (`catch_up`).
+    pub(crate) fn close_outrights_late(&mut self, on: &[usize], basket: &str, reason: &str) {
+        let (stocks, others): (Vec<usize>, Vec<usize>) = on.iter().partition(|&&i| is_stock_trade(&self.outrights[i]));
+        if self.close_stock_legs(&stocks, reason) > 0 {
+            if reason != "gtt" {
+                self.mark_hit(basket, reason);
+            }
+            self.tidy_stock_gtts();
+        }
+        let now = self.now();
+        for i in others {
+            let p = &mut self.outrights[i];
+            (p.status, p.exit_price, p.closed_at, p.exit_reason) = ("closed".into(), Some(p.last), Some(now), reason.into());
+        }
+    }
+
     pub fn exit_stock(&mut self, id: &str, leg: Option<&str>) -> LabResult<usize> {
         self.stocks_ready();
         let mut legs = self.stock_legs(id)?;

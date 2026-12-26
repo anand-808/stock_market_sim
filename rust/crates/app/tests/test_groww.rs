@@ -91,6 +91,73 @@ fn mock_transport_sent() -> (Arc<dyn GrowwHttp>, Calls, Sent) {
     (Arc::new(http), calls, sent)
 }
 
+/// An open market for the orders: a Wednesday morning, and live prices that move.
+struct Live(TestClock);
+
+impl app::feed::DeskFeed for Live {
+    fn name(&self) -> String {
+        "indstocks".into()
+    }
+    fn fetch_frame(&self, now: &dcore::Dt) -> FeedResult<dcore::ChainFrame> {
+        use dcore::model::{ChainRow, Kind};
+        let mut f = dcore::ChainFrame::new(*now, 25_800.0 + now.timestamp().rem_euclid(3600) as f64 / 60.0);
+        f.vix = 14.0;
+        for (x, kind, p) in [(25_750.0, Kind::Upper, 155.0), (25_750.0, Kind::Lower, 90.0), (26_050.0, Kind::Upper, 46.6), (25_450.0, Kind::Lower, 30.0)] {
+            let mut r = ChainRow::new(chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap(), x, kind);
+            (r.ltp, r.bid, r.ask, r.volume) = (p, p, p, 1000.0);
+            f.rows.push(r);
+        }
+        Ok(f)
+    }
+    fn status(&self) -> Value {
+        json!({"broker": "indstocks"})
+    }
+    fn token_status(&self) -> Option<String> {
+        Some("active".into())
+    }
+    fn is_token_expired(&self) -> Option<bool> {
+        Some(false)
+    }
+    fn fetch_quote(&self, i: &Value) -> FeedResult<Value> {
+        let mut q = i.clone();
+        q["ltp"] = match i["strike"].as_f64() {
+            Some(k) if k > 1420.0 => json!(18.0),
+            Some(_) => json!(32.4),
+            None => json!(1402.0),
+        };
+        Ok(q)
+    }
+}
+
+/// Real orders on, with the market open.
+fn open_market(clock: &TestClock) -> DeskOptions {
+    let c = clock.clone();
+    let base = clock.base;
+    DeskOptions { skip_broker_restore: true, live_orders: true, mono: Some(Arc::new(move || 1000.0 + (c.now() - base).num_seconds() as f64)), ..clock.options() }
+}
+
+/// Its live prices, seen once and moved since.
+fn see_prices(d: &app::state::DeskState, clock: &TestClock) {
+    d.with_inner(|g| g.live_feed = Some(Arc::new(Live(clock.clone()))));
+    let _ = get(d, "/data/upkeep/real");
+    clock.advance_minutes(1);
+}
+
+fn morning() -> TestClock {
+    TestClock::new(at(2026, 12, 2, 10, 0))
+}
+
+fn factory_at(http: Arc<dyn GrowwHttp>, csv: &'static str, clock: &TestClock) -> GrowwFactory {
+    let c = clock.clone();
+    Arc::new(move |mut o: GrowwOptions| {
+        let c = c.clone();
+        o.http_request = Some(http.clone());
+        o.http_get_text = Some(Arc::new(move |_: &str| Ok(csv.to_string())));
+        o.clock = Some(Arc::new(move || c.now()));
+        GrowwTrader::new(o).map(Arc::new)
+    })
+}
+
 fn factory(http: Arc<dyn GrowwHttp>) -> GrowwFactory {
     Arc::new(move |mut o: GrowwOptions| {
         o.http_request = Some(http.clone());
@@ -114,11 +181,13 @@ fn desk_groww_endpoints_leave_market_data_independent() {
     let _turn = serial();
     let dir = TmpDir::new("groww-routes");
     let (http, _) = mock_transport();
-    let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, groww_factory: Some(factory(http)), live_orders: true, ..Default::default() });
+    let clock = morning();
+    let d = desk_with(&dir, 7, DeskOptions { groww_factory: Some(factory_at(http, SAMPLE_CSV, &clock)), ..open_market(&clock) });
     // connecting Groww leaves the market data broker on INDstocks
     let snap = post(&d, "/data/groww", &json!({"action": "connect", "access_token": "tok-groww"}));
     assert!(snap["status"]["connected"] == true && snap["margin"]["clear_cash"] == 125000.0, "{snap}");
     assert_eq!(get(&d, "/data/broker")["broker"], "indstocks");
+    see_prices(&d, &clock);
 
     let prev = post(&d, "/data/groww", &json!({"action": "preview_basket", "legs": legs()}));
     let sides: Vec<&str> = prev["orders"].as_array().unwrap().iter().map(|o| s(&o["transaction_type"])).collect();
@@ -128,7 +197,7 @@ fn desk_groww_endpoints_leave_market_data_independent() {
     assert!(ms["sufficient"] == true && ms["available_amount"] == 125000.0 && ms["required_amount"] == 91534.0);
     assert!(approx(f(&ms["surplus"]), 33466.0));
 
-    let placed = post(&d, "/data/groww", &json!({"action": "place_basket", "confirm": true, "legs": legs()}));
+    let placed = post(&d, "/data/groww", &json!({"action": "place_basket", "confirm": true, "legs": legs(), "stop": 5000}));
     assert!(placed["execution"]["ok"] == true && placed["orders"].as_array().unwrap().len() == 2, "{placed}");
     let oid = placed["orders"][0]["groww_order_id"].clone();
     let cancelled = post(&d, "/data/groww", &json!({"action": "cancel_order", "confirm": true, "groww_order_id": oid}));
@@ -158,12 +227,14 @@ fn real_orders_off_by_default_and_need_confirming() {
     assert!(!order_calls(&calls));
 
     let dir = TmpDir::new("groww-on");
-    let on = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, groww_factory: Some(factory(http)), live_orders: true, ..Default::default() });
+    let clock = morning();
+    let on = desk_with(&dir, 7, DeskOptions { groww_factory: Some(factory_at(http, SAMPLE_CSV, &clock)), ..open_market(&clock) });
     post(&on, "/data/groww", &json!({"action": "connect", "access_token": "tok-groww"}));
+    see_prices(&on, &clock);
     let (status, err) = refused(&on, "POST", "/data/groww", Some(&json!({"action": "place_basket", "legs": one})));
     assert!(status == 400 && err.contains("not confirmed"), "{err}");
     assert!(!order_calls(&calls));
-    assert_eq!(post(&on, "/data/groww", &json!({"action": "place_basket", "confirm": true, "legs": one}))["execution"]["ok"], true);
+    assert_eq!(post(&on, "/data/groww", &json!({"action": "place_basket", "confirm": true, "legs": one, "stop": 4000}))["execution"]["ok"], true);
     on.close();
 }
 
@@ -196,13 +267,10 @@ NSE,10001,NIFTY08DEC25750CE,NSE-NIFTY-08Dec26-25750-CE,NIFTY CE,CE,FNO,,,NIFTY,,
 
 fn stock_desk(dir: &TmpDir, live_orders: bool) -> (Arc<app::state::DeskState>, Calls, Sent) {
     let (http, calls, sent) = mock_transport_sent();
-    let make: GrowwFactory = Arc::new(move |mut o: GrowwOptions| {
-        o.http_request = Some(http.clone());
-        o.http_get_text = Some(Arc::new(|_: &str| Ok(STOCK_CSV.to_string())));
-        GrowwTrader::new(o).map(Arc::new)
-    });
-    let d = desk_with(dir, 7, DeskOptions { skip_broker_restore: true, groww_factory: Some(make), live_orders, ..Default::default() });
+    let clock = morning();
+    let d = desk_with(dir, 7, DeskOptions { groww_factory: Some(factory_at(http, STOCK_CSV, &clock)), live_orders, ..open_market(&clock) });
     post(&d, "/data/groww?book=stocks", &json!({"action": "connect", "access_token": "tok-groww"}));
+    see_prices(&d, &clock);
     (d, calls, sent)
 }
 
@@ -254,7 +322,7 @@ fn a_stock_option_goes_as_groww_knows_it() {
     let spread = json!([option_leg(1440, "sell", 500, 18.02), option_leg(1400, "buy", 500, 32.43)]);
     let p = post(&d, "/data/groww?book=stocks", &stock_ask("preview_basket", spread.clone(), json!({})));
     assert!(p["margin_summary"]["sufficient"] == true && p["margin_summary"]["available_amount"] == 125000.0, "{p}");
-    let r = post(&d, "/data/groww?book=stocks", &stock_ask("place_basket", spread, json!({"confirm": true})));
+    let r = post(&d, "/data/groww?book=stocks", &stock_ask("place_basket", spread, json!({"confirm": true, "stop": 8000})));
     assert_eq!(r["execution"]["ok"], true, "{r}");
     let sent = sent.lock().unwrap();
     let of = |i: usize| (s(&sent[i]["trading_symbol"]), s(&sent[i]["transaction_type"]), sent[i]["quantity"].as_i64().unwrap(), f(&sent[i]["price"]), s(&sent[i]["product"]), s(&sent[i]["segment"]));
@@ -275,7 +343,7 @@ fn shares_go_to_the_cash_segment_with_their_own_funds() {
     assert!(p["margin_summary"]["sufficient"] == false && p["margin_summary"]["available_amount"] == 90000.0, "{p}");
     let p = post(&d, "/data/groww?book=stocks", &stock_ask("preview_basket", one("buy"), json!({"product": "MIS"})));
     assert!(p["margin_summary"]["sufficient"] == true && p["margin_summary"]["available_amount"] == 400000.0, "{p}");
-    post(&d, "/data/groww?book=stocks", &stock_ask("place_basket", one("sell"), json!({"confirm": true, "product": "MIS"})));
+    post(&d, "/data/groww?book=stocks", &stock_ask("place_basket", one("sell"), json!({"confirm": true, "product": "MIS", "stop": 100})));
     let o = sent.lock().unwrap()[0].clone();
     assert!(o["trading_symbol"] == "RELIANCE" && o["exchange"] == "NSE" && o["segment"] == "CASH" && o["product"] == "MIS" && o["quantity"] == 7 && o["price"] == 1402.3, "{o}");
     // not a product for shares, and a share Groww won't sell now
@@ -308,7 +376,7 @@ fn what_groww_would_get_wrong_is_refused_before_it_is_asked() {
     d.close();
 }
 
-/// Orders to Groww are placed in one file, from the page's own request: no algo, profile, recorder or picker has a way there.
+/// Orders to Groww, and those that wait there, are placed in one file each, from the page's own request: no algo, profile, recorder or picker has a way there.
 #[test]
 fn only_the_page_reaches_groww_orders() {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -331,6 +399,8 @@ fn only_the_page_reaches_groww_orders() {
         v
     };
     assert_eq!(with(&[".place_basket(", ".place_stock_orders(", ".place_order(&", ".square_off_position("]), ["app/src/groww_orders.rs", "feeds/src/groww.rs"]);
-    assert_eq!(with(&["groww_order_action("]), ["app/src/groww_orders.rs", "app/src/live.rs"]);
+    assert_eq!(with(&["groww_order_action("]), ["app/src/groww_orders.rs", "app/src/real_trades.rs"]);
+    assert_eq!(with(&[".real_action("]), ["app/src/live.rs"]);
+    assert_eq!(with(&[".create_smart(", ".cancel_smart(", ".resize_gtt("]), ["app/src/real_trades.rs"]);
     assert_eq!(with(&["groww_action("]), ["app/src/desk_impl.rs", "server/src/webui.rs"]);
 }

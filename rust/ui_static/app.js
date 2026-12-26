@@ -5330,7 +5330,8 @@
     return getJson(growwUrl(!!growwJob), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(Object.assign({ action, product: byId("groww-product").value, order_type: byId("groww-order-type").value }, own, more || {})),
+      body: JSON.stringify(Object.assign({ action, product: byId("groww-product").value, order_type: byId("groww-order-type").value,
+        stop: Math.abs(Number(byId("groww-stop").value)) || null, target: Math.abs(Number(byId("groww-target").value)) || null, title: growwJob ? growwJob.title : ui.basketTitle || "" }, own, more || {})),
     });
   }
 
@@ -5341,7 +5342,12 @@
     // a stock option can have a wide gap, so its order goes at the price shown unless you change it
     byId("groww-order-type").value = growwJob ? "LIMIT" : "MARKET";
     byId("groww-modal-title").textContent = growwJob ? `${growwJob.title} on Groww` : "Confirm Real Order Execution (Groww)";
-    byId("groww-modal-note").textContent = growwJob ? "Real money. Groww gets the entry order only: your stop and target are not sent there." : "Entry orders only (no automatic SL/Target is placed on Groww). Buy hedge legs execute first.";
+    byId("groww-modal-note").textContent = `Real money. ${growwJob && growwJob.legs.length === 1 ? "" : "Bought legs go first. "}The stop below waits at Groww once the order is filled.`;
+    // the levels of the order box, yours to change here
+    const shown = ui.basketShown || {}, own = (a, b) => (a === null || a === undefined ? b : a);
+    const lv = growwJob ? growwJob.levels || {} : { sl_gd: own(ui.basketSLOverride, shown.sl_gd), target_gd: own(ui.basketTargetOverride, shown.target_gd) };
+    byId("groww-stop").value = isNum(lv.sl_gd) ? String(Math.round(Math.abs(lv.sl_gd))) : "";
+    byId("groww-target").value = isNum(lv.target_gd) ? String(Math.round(Math.abs(lv.target_gd))) : "";
     return previewGrowwBasket();
   }
 
@@ -5404,11 +5410,13 @@
     setGrowwModalAlert("");
     statsEl.replaceChildren(tile("Margin check", "Checking…", "Querying Groww balance & required margin"));
     prevTbl.replaceChildren();
+    if (window.deskStops) window.deskStops.clear();
     try {
       const res = await growwAsk("preview_basket");
       if (check !== growwChecks) return;   // asked again since, with another product or order type
       ui.growwPreview = res;
       renderGrowwModalTable(res.orders || []);
+      if (window.deskStops) window.deskStops.show(res);
       const ms = res.margin_summary || {};
       const avail = ms.available_amount;
       const reqAmt = ms.required_amount;
@@ -5443,6 +5451,9 @@
       if (!liveOrdersOn()) {
         placeBtn.hidden = true;
         setGrowwModalAlert(growwJob ? "Real orders are off on this desk, so this only checked it with Groww. Nothing was sent." : "Real orders are off, so this is a margin check only. To place orders, restart the desk with --allow-live-orders.", growwJob ? "ok" : "err");
+      } else if ((res.lock || []).length) {
+        placeBtn.hidden = true;
+        setGrowwModalAlert(res.lock.join(" "), "err");
       } else if (sufficient) {
         placeBtn.hidden = false;
         setGrowwModalAlert("");
@@ -5503,6 +5514,8 @@
   });
   byId("groww-product").addEventListener("change", previewGrowwBasket);
   byId("groww-order-type").addEventListener("change", previewGrowwBasket);
+  byId("groww-stop").addEventListener("change", previewGrowwBasket);
+  byId("groww-target").addEventListener("change", previewGrowwBasket);
   byId("groww-modal-recheck").addEventListener("click", previewGrowwBasket);
   byId("groww-modal-close").addEventListener("click", closeGrowwModal);
   byId("groww-modal-cancel").addEventListener("click", closeGrowwModal);
@@ -5541,6 +5554,7 @@
           renderBasket();
         }
         setNotice(`Placed ${ex.placed_count}/${ex.total_count} real Groww orders${ids.length ? " (" + ids.join(", ") + ")" : ""}.`);
+        if (window.deskUpkeep) window.deskUpkeep.reload();
         setMode("groww");
       } else {
         setGrowwModalAlert(

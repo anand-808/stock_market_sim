@@ -28,6 +28,7 @@ use crate::stocks::{ByCode, VIX};
 use crate::{predlog, rnd, Res};
 
 pub mod book;
+pub mod gap;
 pub mod maths;
 
 use book::{Sim, Trade, CAPITAL, MOST_LOTS, PLAIN, RISK_SHARE, SIMS};
@@ -63,6 +64,12 @@ pub struct Morning {
     pub evening: HashMap<String, (f64, f64, f64, f64)>,
     pub banned: std::collections::BTreeSet<String>,
     pub holidays: Holidays,
+    /// code -> open, high and low of the last finished session: a quote that still shows them has not moved on
+    pub last: HashMap<String, (f64, f64, f64)>,
+    /// a price of today has been seen
+    pub moving: std::cell::Cell<bool>,
+    /// a short special session (Muhurat): stops and targets are watched, nothing opens and no time runs out
+    pub short: bool,
 }
 
 impl Morning {
@@ -91,6 +98,7 @@ impl Morning {
         if before.len() * 2 < master.stocks.len() {
             return Err(format!("only {} of {} stocks have their candles", before.len(), master.stocks.len()));
         }
+        let last = bars.iter().filter_map(|(code, b)| b.last().map(|x| (code.clone(), (x.open, x.high, x.low)))).collect();
         let place = |up: bool| -> HashMap<String, f64> {
             let mut v: Vec<(&String, f64)> = evening.iter().map(|(s, x)| (s, if up { x.0 } else { x.1 })).collect();
             v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
@@ -98,7 +106,7 @@ impl Morning {
         };
         let (up, dn) = (place(true), place(false));
         let evening = evening.into_iter().map(|(s, (a, b))| (s.clone(), (a, b, up[&s], dn[&s]))).collect();
-        Ok(Morning { day, master, nifty_code, before, nifty, vix, evening, banned: Default::default(), holidays })
+        Ok(Morning { day, master, nifty_code, before, nifty, vix, evening, banned: Default::default(), holidays, last, moving: std::cell::Cell::new(false), short: dcore::calendar::short_session(day) })
     }
 
     /// Sessions after today up to and with `to`.
@@ -176,12 +184,19 @@ fn two_sided(q: Option<&Quote>) -> Option<(f64, f64)> {
     (b > 0.0 && a >= b && (a - b <= WIDEST * (a + b) / 2.0 || a - b <= 0.1 + 1e-9)).then_some((b, a))
 }
 
+/// What a look says when prices stand still.
+pub const FROZEN: &str = "prices have not moved since the last session: nothing opened or closed";
+/// How many stocks are asked to tell.
+const FROZEN_SAMPLE: usize = 40;
+
 pub struct Algo<'a> {
     pub m: &'a Morning,
     pub models: &'a Models,
     pub db: &'a mut Connection,
     /// codes, "full" quotes back
     pub ask: &'a dyn Fn(&[&str]) -> Result<HashMap<String, Quote>, Refused>,
+    /// one-minute candles, for the time after a stretch without prices
+    pub minutes: Option<(gap::Read<'a>, &'a dcore::Settings)>,
 }
 
 /// How a signal reads in a sentence.
@@ -219,13 +234,41 @@ impl Algo<'_> {
     /// One look: closes what must be closed, then (`decide`) reads every stock and opens what the models like.
     /// Returns what it did in a few words.
     pub fn step(&mut self, now: &Dt, decide: bool) -> Result<String, Refused> {
-        let closed = self.exits(now)?;
+        if self.frozen()? {
+            return Ok(FROZEN.into());
+        }
+        let decide = decide && !self.m.short;
+        let mut found = match self.minutes {
+            Some((read, cfg)) => gap::look_back(self.db, self.m, now, cfg, read).map_err(Refused::Other)?,
+            None => None,
+        };
+        let closed = self.exits(now, &mut found)?;
+        gap::done(self.db, found, now).map_err(Refused::Other)?;
         let mut said = if closed > 0 { format!("{closed} closed") } else { String::new() };
         if decide {
             let (signals, opened) = self.look(now)?;
             said = format!("{signals} new signals, {opened} trades opened{}{said}", if said.is_empty() { "" } else { ", " });
         }
         Ok(said)
+    }
+
+    /// Whether the broker still shows the last session's prices: on a holiday the calendar does not know, every quote
+    /// has that session's open, high and low. Nothing is opened or closed on those. Asked until prices have moved once.
+    fn frozen(&self) -> Result<bool, Refused> {
+        if self.m.moving.get() {
+            return Ok(false);
+        }
+        let mut codes: Vec<&str> = vec![self.m.nifty_code.as_str()];
+        codes.extend(self.m.before.keys().take(FROZEN_SAMPLE).map(|s| self.m.master.stocks[s].code.as_str()));
+        let got = self.quotes(&codes)?;
+        let same: Vec<bool> = codes.iter().filter_map(|c| {
+            let (q, (o, h, l)) = (got.get(*c)?, *self.m.last.get(*c)?);
+            let now = [q.day_open.0, q.day_high.0, q.day_low.0];
+            now.iter().all(|x| x.is_finite() && *x > 0.0).then(|| now.iter().zip([o, h, l]).all(|(a, b)| (a / b - 1.0).abs() < 1e-6))
+        }).collect();
+        let frozen = !same.is_empty() && same.iter().filter(|x| **x).count() * 2 > same.len();
+        self.m.moving.set(!frozen);
+        Ok(frozen)
     }
 
     fn slot(&self, now: &Dt) -> f64 {
@@ -449,7 +492,7 @@ impl Algo<'_> {
 
     // ---- exits -----------------------------------------------------------------------------------------------------------
 
-    fn exits(&mut self, now: &Dt) -> Result<usize, Refused> {
+    fn exits(&mut self, now: &Dt, found: &mut Option<gap::Found>) -> Result<usize, Refused> {
         let mut open = book::trades(self.db, "status = 'open'").map_err(Refused::Other)?;
         if open.is_empty() {
             return Ok(0);
@@ -462,6 +505,10 @@ impl Algo<'_> {
         let (day, time, ts) = (date_iso(self.m.day), now.time(), now.timestamp());
         let mut n = 0;
         for t in &mut open {
+            let reached = found.as_ref().and_then(|f| {
+                f.apply(t);
+                f.reached.get(&t.id).cloned()
+            });
             let q = got.get(&t.code);
             let spot = q.map(|q| q.live_price.0).filter(|x| x.is_finite() && *x > 0.0);
             let sides: Vec<Option<(f64, f64)>> = t.legs.iter().map(|g| got.get(&g.code).and_then(|q| { let (b, a, _, _) = q.best(); (b > 0.0 && a >= b).then_some((b, a)) })).collect();
@@ -476,8 +523,8 @@ impl Algo<'_> {
             if fresh {
                 (t.best, t.worst) = (t.best.max(t.mark), t.worst.min(t.mark));
             }
-            let mut why = self.leave(t, spot, fresh, &day, time);
-            if why.is_none() && t.style().by_pnl() && fresh && time >= hm(EVENING) && t.looked.as_deref() != Some(day.as_str()) {
+            let mut why = reached.as_ref().map(|r| r.why).or_else(|| self.leave(t, spot, fresh, &day, time));
+            if why.is_none() && t.style().by_pnl() && fresh && !self.m.short && time >= hm(EVENING) && t.looked.as_deref() != Some(day.as_str()) {
                 why = self.evening_look(t, q, &got, &day, ts);
             }
             if let Some(w) = why {
@@ -486,9 +533,13 @@ impl Algo<'_> {
                     Some((b, a)) => if g.q > 0.0 { *b } else { *a },
                     None => (g.now - g.q * (maths::STOP_SPREAD * g.now).max(maths::TICK)).max(maths::TICK),
                 }).collect();
+                let fills = reached.and_then(|r| r.fills).unwrap_or(fills);
                 let qty = t.qty();
                 let costs: f64 = t.legs.iter().zip(&fills).map(|(g, x)| maths::order_cost(g.entry, qty, g.q > 0.0) + maths::order_cost(*x, qty, g.q < 0.0)).sum();
                 book::close(t, &fills, costs, ts, w);
+                if let Some(f) = found.as_mut() {
+                    f.closed(t, ts);
+                }
                 n += 1;
             }
             book::save(self.db, t).map_err(Refused::Other)?;
@@ -498,8 +549,8 @@ impl Algo<'_> {
 
     /// Whether a trade has to go now, and why.
     fn leave(&self, t: &Trade, spot: Option<f64>, fresh: bool, day: &str, time: NaiveTime) -> Option<&'static str> {
-        let last = day >= t.last_day.as_str();
-        if day > t.last_day.as_str() {
+        let last = day >= t.last_day.as_str() && !self.m.short;
+        if day > t.last_day.as_str() && !self.m.short {
             return (time >= hm(MORNING)).then_some("time");      // the program was off on its last day
         }
         match t.style() {
@@ -579,6 +630,7 @@ pub fn candle_codes(m: &Master) -> (Vec<String>, String) {
 /// When the program looks next: every minute while a trade is open, every five otherwise, and whether that look decides.
 pub fn next_look(now: &Dt, open: bool, cfg: &dcore::Settings) -> Option<(Dt, bool)> {
     let (start, end) = session_bounds(now.date_naive(), cfg);
+    let short = dcore::calendar::short_session(now.date_naive());
     let mut t = (*now + Duration::seconds(1)).with_second(20)?.with_nanosecond(0)?;
     if t <= *now {
         t += Duration::minutes(1);
@@ -587,7 +639,7 @@ pub fn next_look(now: &Dt, open: bool, cfg: &dcore::Settings) -> Option<(Dt, boo
     while t < end {
         let five = (t.time().minute() as i64 * 60) % EVERY == 0;
         let clock = t.time();
-        let decides = five && ((clock >= hm(FIRST) && clock <= hm(LAST)) || (clock >= hm(EVENING) && clock < hm((15, 25))));
+        let decides = five && !short && ((clock >= hm(FIRST) && clock <= hm(LAST)) || (clock >= hm(EVENING) && clock < hm((15, 25))));
         if decides || open || five {
             return Some((t, decides));
         }

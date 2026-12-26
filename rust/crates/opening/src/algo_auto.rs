@@ -11,11 +11,13 @@
 //! Rust shape: trades stay in the same SQLite tables; rows are JSON maps of the table's columns (the Python
 //! dicts). The desk is the trait `AlgoDesk`; quotes and option candles are closures.
 
+use crate::catch_up::Pending;
 use crate::option_estimator::{expiry_calendar, OptionEstimator, StrikePicker, TauClock, TradingClock};
 use crate::util::{fmt, json_sql, row_map, PyErr, PyResult};
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use dcore::charges::{Charges, Slippage, DEFAULT_CHARGES, DEFAULT_SLIPPAGE};
 use dcore::clock::{date_iso, dt_iso_seconds, is_operating_day, localize, localize_naive, now_local, Dt, Holidays};
+use dcore::gaps::Gap;
 use dcore::model::{ChainFrame, Kind};
 use dcore::num::{np_cumsum, np_mean, np_sum, py_max, py_min, py_round, py_round0, py_round_int, py_sum};
 use dcore::pyjson::{py_dumps, truthy};
@@ -1709,6 +1711,9 @@ struct AutoState {
     preopen_day: Option<NaiveDate>,
     stale_since: Option<Dt>,
     stale_told: Option<NaiveDate>,
+    /// whether prices have moved today: the day, the first price seen that day, and whether another one, or a candle
+    /// of the day, has been seen since
+    moved: Option<(NaiveDate, f64, bool)>,
 }
 
 /// The loop on the desk server's beat. Network work (candles, the chain) runs on its own thread.
@@ -1730,6 +1735,9 @@ pub struct AlgoAuto {
     /// what the multi-day model reads from the ranker (the desk sets it; without it that model offers nothing)
     kit: Mutex<Option<Arc<dyn crate::algo_live::RankKit>>>,
 }
+
+/// The mark the profile books leave when a step has looked at them on live prices (`dcore::gaps`).
+pub const GAP_KEY: &str = "algo";
 
 /// The engine's estimator, clock and holidays.
 type EngineParts = (Option<Arc<dyn StrikePicker>>, Option<Arc<dyn TauClock>>, Holidays);
@@ -1755,6 +1763,7 @@ impl AlgoAuto {
                 preopen_day: None,
                 stale_since: None,
                 stale_told: None,
+                moved: None,
             }),
             busy: Mutex::new(()),
             charts: Mutex::new(None),
@@ -1868,7 +1877,10 @@ impl AlgoAuto {
         }
         let now = localize((self.clock)(), &self.cfg);
         let wall = now.naive_local();
-        if !is_operating_day(wall.date(), &store.holidays()?) {
+        // Muhurat and other short sessions: open trades are held to their stops and targets twice a minute, on live
+        // prices. No step runs, so nothing opens and no time exit falls due.
+        let watching = dcore::calendar::watching(&now, &self.cfg);
+        if !watching && !is_operating_day(wall.date(), &store.holidays()?) {
             return Ok(());
         }
         let t = wall.time();
@@ -1881,6 +1893,19 @@ impl AlgoAuto {
                 .map(|_| ())
                 .map_err(|e| PyErr::new("RuntimeError", e.to_string()))
         };
+        if watching {
+            let half = wall.with_second(if wall.second() >= HALF_MINUTE_AT { HALF_MINUTE_AT } else { 0 }).and_then(|w| w.with_nanosecond(0));
+            let mut s = self.st.lock();
+            if wall.second() < STEP_AFTER_SECONDS || s.last_half == half {
+                return Ok(());
+            }
+            s.last_half = half;
+            drop(s);
+            return spawn("algo-half", |a, st, now| {
+                a.half_check(st, now);
+                a.set_live_status(json!({"state": "running", "at": dt_iso_seconds(now), "message": "special session: stops and targets are watched, nothing opens"}));
+            });
+        }
         {
             let mut s = self.st.lock();
             if preopen_at() <= t && t < hm(9, 16) && s.preopen_day != Some(wall.date()) {
@@ -2039,6 +2064,80 @@ impl AlgoAuto {
         }
     }
 
+    /// Takes note of the index's price at a step (and whether the day has a candle), and says whether prices stand still:
+    /// from 09:20 on, no candle of today and the same price as at the day's first look. That is a closed market the
+    /// calendar does not know; nothing opens or closes on those prices. One moving price settles it for the day.
+    fn standing_still(&self, now: &Dt, todays_bar: bool) -> bool {
+        let day = now.naive_local().date();
+        let spot = self.frame.lock().as_ref().map(|f| f.spot).filter(|s| s.is_finite());
+        let mut s = self.st.lock();
+        let (d, first, moved) = s.moved.unwrap_or((day, f64::NAN, false));
+        let (first, moved) = if d == day { (first, moved) } else { (f64::NAN, false) };
+        let moved = moved || todays_bar || spot.is_some_and(|x| first.is_finite() && x != first);
+        s.moved = Some((day, if first.is_finite() { first } else { spot.unwrap_or(f64::NAN) }, moved));
+        !moved && spot.is_some() && now.naive_local().time() >= hm(9, 20)
+    }
+
+    /// Prices were looked at on `day` and stood still (`standing_still`).
+    pub fn frozen_on(&self, day: NaiveDate) -> bool {
+        self.st.lock().moved.is_some_and(|(d, first, moved)| d == day && first.is_finite() && !moved)
+    }
+
+    /// Finds out whether the profile books have been without prices since their last step, and if so gives the coming
+    /// step the minutes it missed (`catch_up`). It waits for the live chain and the broker's history: with no token there
+    /// is nothing to look back with yet.
+    fn look_back(&self, state: &Arc<dyn AlgoDesk>, now: &Dt) -> PyResult<()> {
+        let Some(feed) = state.history_feed() else { return Ok(()) };
+        if self.frame().is_none() {
+            return Ok(());
+        }
+        let store = Self::store_of(&**state)?;
+        let mut live = self.live(&**state)?;
+        if live.gap.is_some() {
+            return Ok(()); // gone through already, one of its trades waits for a price
+        }
+        let (gap, off) = {
+            let conn = store.conn();
+            let last = dcore::gaps::marked(&conn, GAP_KEY)?;
+            let Some(gap) = Gap::since(last, now, &self.cfg, &live.holidays) else { return Ok(()) };
+            (gap, dcore::gaps::was_off(&conn, &gap))
+        };
+        let mut p = Pending { gap, off, minutes: Default::default(), unread: None };
+        let wanted = live.contracts_open(now.naive_local().date())?;
+        let codes: Vec<(crate::catch_up::Contract, String)> = wanted
+            .into_iter()
+            .filter_map(|c| {
+                let kind = if c.2 { Kind::Upper } else { Kind::Lower };
+                Some((c, state.fno_code(c.0, f64::from_bits(c.1), kind).filter(|x| !x.is_empty())?))
+            })
+            .collect();
+        if !codes.is_empty() {
+            // a few calls, taking their turn at the broker with everything else on this login
+            let list: Vec<String> = codes.iter().map(|x| x.1.clone()).collect();
+            match IndstocksHistory::new(&*feed, &self.cfg).minutes(&list, &gap.days(&live.holidays)) {
+                Ok(mut got) => p.minutes = codes.into_iter().filter_map(|(c, code)| Some((c, got.swap_remove(&code)?))).collect(),
+                Err(e) => p.unread = Some(format!("their minutes were not read: {e}")),
+            }
+        }
+        live.gap = Some(p);
+        Ok(())
+    }
+
+    /// Leaves the mark that the books have been looked at on live prices, and saves what a catch-up found.
+    fn looked(&self, state: &dyn AlgoDesk, live: &mut crate::algo_live::LiveSims, now: &Dt) -> PyResult<bool> {
+        if live.gap.is_some() || self.frame().is_none() || state.history_feed().is_none() {
+            return Ok(false);
+        }
+        let store = Self::store_of(state)?;
+        let conn = store.conn();
+        let caught = live.caught.take();
+        if let Some(r) = &caught {
+            dcore::gaps::save(&conn, r)?;
+        }
+        dcore::gaps::mark(&conn, GAP_KEY, now.timestamp())?;
+        Ok(caught.is_some())
+    }
+
     /// `_quote_fn`: quotes from the live chain, and its expiries (no chain: no quotes, no expiries).
     pub fn quote_fn(&self, state: &dyn AlgoDesk) -> (BoxedQuoteFn, Option<Vec<NaiveDate>>) {
         let frame = match state.live_frame() {
@@ -2191,6 +2290,15 @@ impl AlgoAuto {
             }
         };
         let (quote, expiries) = self.quote_fn(&**state);
+        if self.standing_still(now, m1.day.last() == Some(&misc::npcore::to_days(now.naive_local().date()))) {
+            let status = json!({"state": "waiting", "at": dt_iso_seconds(now), "message": "prices have not moved since the last session: nothing opens or closes"});
+            self.set_live_status(status.clone());
+            self.set_status(status);
+            return Ok(());
+        }
+        if let Err(err) = self.look_back(state, now) {
+            log::error!("algo: the time without prices was not gone through: {}", err.described());
+        }
         // every day, whether or not the loop is on
         self.live_step(&**state, now, &m1, vx.as_ref(), daily.as_ref(), &*quote, expiries.as_deref());
         if !enabled {
@@ -2348,6 +2456,8 @@ impl AlgoAuto {
         )?;
         // the books are done with this minute: the trade manager writes down what it would do, and does it on Profile 6
         crate::master_watch::after_step(&live, now, m1, vx, &rows.1, clock.as_deref(), &holidays, state.shared_dir());
+        // what closed in a catch-up is told in its one summary, not trade by trade
+        self.looked(state, &mut live, now)?;
         if let Some(t) = profile_entries_text(&live, &out.opened) {
             Self::tell(state, &t, &format!("live-open-{}", out.opened.iter().map(|r| ri0(r, "id").to_string()).collect::<Vec<_>>().join("-")));
         }
@@ -2363,6 +2473,9 @@ impl AlgoAuto {
         let Some(_busy) = self.busy.try_lock() else { return };
         let (quote, _) = self.quote_fn(&**state);
         let Some(frame) = self.frame() else { return };
+        if self.standing_still(now, false) {
+            return;
+        }
         let got = (|| -> PyResult<()> {
             self.ensure_engine(&**state)?;
             let (est, clock, holidays) = self.engine_parts();

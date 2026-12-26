@@ -126,7 +126,10 @@ function groww(b) {
   const g = state.groww, status = { connected: true, token_status: "active", token_masked: "tok…", live_orders: !!g.live_orders };
   if (b) state.sent.push(Object.assign({ to: "groww" }, b));
   const view = (l) => { const o = l.instrument.option_type; return { trading_symbol: o ? `RELIANCE26DEC${l.instrument.strike}${o}` : "RELIANCE", transaction_type: l.side.toUpperCase(), quantity: l.qty, units: o ? l.qty / 500 : l.qty, lot_size: o ? 500 : 1, product: b.product, order_type: b.order_type, price: b.order_type === "LIMIT" ? l.entry : null, segment: o ? "FNO" : "CASH" }; };
-  if (b && b.action === "preview_basket") return { orders: b.legs.map(view), required_margin: {}, margin_summary: { sufficient: true, available_amount: 125000, required_amount: 15750, clear_cash: 125000, surplus: 109250 } };
+  if (b && b.action === "preview_basket") return { orders: b.legs.map(view), required_margin: {}, margin_summary: { sufficient: true, available_amount: 125000, required_amount: 15750, clear_cash: 125000, surplus: 109250 },
+    // the stop as the desk works it out for one leg, and what keeps the order locked
+    lock: g.lock || (b.stop ? [] : ["Set a stop loss first: a real trade needs one, and it waits at Groww."]), closes: false, stop_notes: [],
+    stops: b.stop && b.legs.length === 1 ? b.legs.map((l) => { const d = (l.side === "buy" ? -1 : 1) * b.stop / l.qty; return { trading_symbol: view(l).trading_symbol, transaction_type: l.side === "buy" ? "SELL" : "BUY", quantity: l.qty, trigger: l.entry + d, limit: (l.entry + d) * (l.side === "buy" ? 0.9 : 1.1), target: b.target ? l.entry - d * b.target / b.stop : null }; }) : [] };
   if (b && b.action === "place_basket") g.orders = (g.orders || []).concat(b.legs.map((l, i) => Object.assign(view(l), { groww_order_id: `GMK${i + 1}`, order_status: "OPEN" })));
   return { status, margin: { clear_cash: 125000, equity_margin_details: { cnc_balance_available: 90000, mis_balance_available: 400000 }, fno_margin_details: { option_buy_balance_available: 125000, option_sell_balance_available: 110000 } }, orders: g.orders || [],
     positions: [], holdings: [], execution: b && b.action === "place_basket" ? { ok: true, placed_count: b.legs.length, total_count: b.legs.length, results: b.legs.map((l, i) => ({ ok: true, groww_order_id: `GMK${i + 1}` })) } : undefined };

@@ -144,6 +144,7 @@ impl<N: Notifier> Watchdog<N> {
     }
 
     pub fn tick(&mut self, now: Option<&Dt>) -> Health {
+        dcore::calendar::refresh();
         let health = check(&self.db_path, now, &self.cfg, &self.rules);
         if !health.ok {
             log::warn!("data logger watchdog: {}", health.reason);
