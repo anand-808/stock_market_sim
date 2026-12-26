@@ -209,7 +209,7 @@ def main(argv=None) -> int:
     log(f"inputs {d.x.shape}, {d.x.nbytes / 1e9:.1f} GB")
     year = pd.DatetimeIndex(cu.ts).year.to_numpy()
     allv = np.unique(year)
-    years = [int(y) for y in a.years.split(",")] if a.years else [int(y) for y in allv[allv >= {"daily": 2014, "hourly": 2025}.get(a.bars, allv[0] + 2)]]
+    years = [int(y) for y in a.years.split(",")] if a.years else [int(y) for y in allv[allv >= {"daily": 2018, "hourly": 2025}.get(a.bars, allv[0] + 2)]]
     seq = a.seq or {"daily": 40, "hourly": 28, "5min": 48, "1min": 45}[a.bars]
     ready = np.isfinite(d.x[:, S, d.names.index("sig")]) & (cu.w[:, :, 0].sum(1) > 0) & (np.arange(len(cu.ts)) >= seq)
     models = a.models.split(",")

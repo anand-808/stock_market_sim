@@ -366,8 +366,8 @@ def make_net(n_feat: int, n_h: int, attention: bool, width: int = 48, drop: floa
             B, S, L, C = seq.shape
             g = self.gru(seq.reshape(B * S, L, C))[1][0].reshape(B, S, -1)
             e = self.mix(torch.cat([g, self.tab(x)], 2))
-            if self.attention:
-                e = self.att(e, src_key_padding_mask=~mask)
+            if self.attention:      # a moment with no usable stock would leave nothing to look at (NaN): open it, it is not scored
+                e = self.att(e, src_key_padding_mask=~(mask | ~mask.any(1, keepdim=True)))
             return self.out(e)
 
     return Net()
@@ -445,9 +445,9 @@ def fit_net(d: Data, tr: np.ndarray, te: np.ndarray, attention: bool, seed: int 
         with torch.no_grad():
             step = va[:: max(1, len(va) // 6000)]
             v = [loss_of(net, tens(q, q_of[q])) for q in np.array_split(step, max(1, len(step) // batch))]
-            v = float(np.mean([float(a + index_loss * c) for a, c in v]))
+            v = float(np.nanmean([float(a + index_loss * c) for a, c in v]))
         log(f"    epoch {ep}: fit {tot / per:.4f} check {v:.5f} {time.time() - t0:.0f}s")
-        if v < best:
+        if v < best or state is None:
             best, state = v, {k: q.detach().clone() for k, q in net.state_dict().items()}
     net.load_state_dict(state)
     net.eval()
