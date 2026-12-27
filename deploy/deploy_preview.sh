@@ -28,7 +28,7 @@
 #                                                                    default optionselling-desk
 #   PREVIEW_PORT           default 8771
 #   PREVIEW_INDICES        the selector's indices besides Nifty and Bank Nifty (always in)
-#                                                                    default sensex,finnifty,midcpnifty,niftynxt50
+#                                                                    default sensex,finnifty,midcpnifty
 #   PREVIEW_DATA           copy (default: copy live data on the first deploy, keep the preview's after that),
 #                          recopy (put the preview's data aside and copy the live data again), fresh (start empty)
 #   DESK_URL               the live desk's public URL                default https://option-desk.duckdns.org
@@ -40,7 +40,7 @@ HOST="${1:-${DEPLOY_HOST:-}}"
 ACTION="${2:-deploy}"
 LIVE_SERVICE="${DESK_SERVICE:-optionselling-desk}"
 PREVIEW_PORT="${PREVIEW_PORT:-8771}"
-PREVIEW_INDICES="${PREVIEW_INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
+PREVIEW_INDICES="${PREVIEW_INDICES:-sensex,finnifty,midcpnifty}"
 PREVIEW_DATA="${PREVIEW_DATA:-copy}"
 DESK_URL="${DESK_URL:-https://option-desk.duckdns.org}"
 LIVE_HOST="${DESK_URL#*://}"; LIVE_HOST="${LIVE_HOST%%/*}"; LIVE_HOST="${LIVE_HOST%%:*}"

@@ -5,7 +5,7 @@
 set -euo pipefail
 SERVICE="${SERVICE:-optionselling-desk}"
 EXITS="${EXITS:-optionselling-exits}"
-INDICES="${INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
+INDICES="${INDICES:-sensex,finnifty,midcpnifty}"
 case "$INDICES" in *[!a-z0-9,]*) printf 'STOPPED: INDICES: index keys separated by commas\n' >&2; exit 1 ;; esac
 BN_CAPITAL="${BN_CAPITAL:-250000}"
 BN_SERVICE="${SERVICE}-banknifty"

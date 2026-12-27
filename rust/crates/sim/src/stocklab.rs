@@ -845,13 +845,18 @@ impl SimulationSession {
 
     // ---------------------------------------------------------------- stops, targets and GTTs
 
+    /// A trade on live prices after the desk's orders ended: its price moves, its stop and target wait for the open.
+    fn waits_for_open(&self, legs: &[usize]) -> bool {
+        self.orders_ended && legs.iter().any(|&i| self.outrights[i].price_source == "live")
+    }
+
     /// Everything that waits on a price, checked against the real prices: trailing stops, stops and targets, GTT exits
     /// and GTT entries. Run after every price that comes in.
     pub fn check_stocks(&mut self) {
         self.stocks_ready();
         let auto = self.stocks.auto_exit;
         for (id, legs) in self.stock_baskets() {
-            if !self.stock_open(&legs) {
+            if !self.stock_open(&legs) || self.waits_for_open(&legs) {
                 continue;
             }
             let pnl = self.stock_pnl(&legs);
@@ -991,7 +996,7 @@ impl SimulationSession {
             }
             let Ok(legs) = self.stock_legs(&g.trade_id) else { continue };
             let on: Vec<usize> = legs.iter().copied().filter(|&k| self.outrights[k].status == "open" && g.leg_id.as_ref().is_none_or(|x| *x == self.outrights[k].trade_id)).collect();
-            let Some(&first) = on.first() else { continue };
+            let Some(&first) = on.first().filter(|_| !self.waits_for_open(&legs)) else { continue };
             let p = &self.outrights[first];
             let spot = if p.kind == "option" { self.fresh_spot(&p.instrument) } else { Some(p.last) };
             let value = match g.trigger_type.split('_').next() {
@@ -1080,6 +1085,9 @@ impl SimulationSession {
         for i in 0..self.stocks.gtts.len() {
             let g = self.stocks.gtts[i].clone();
             if g.status != "pending" {
+                continue;
+            }
+            if self.orders_ended && sim_spot(&g.instrument).is_none() {
                 continue;
             }
             // it opens at the contract's price now, so it waits for one whatever it watches

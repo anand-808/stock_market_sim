@@ -1263,7 +1263,12 @@ pub struct Models {
     pub btst: Option<Arc<dyn Scorer>>,
     pub multiday: Option<Arc<dyn Scorer>>,
     pub btst2: Option<Arc<dyn Scorer>>,
-    world: Option<(NaiveDate, Arc<v2::World>)>,
+    /// the overseas closes and events, by the day and the age of the recorder's file they were read from
+    world: Option<((NaiveDate, Option<std::time::SystemTime>), Arc<v2::World>)>,
+    /// where the recorder keeps the overseas closes since the last training (None: the packaged ones alone)
+    pub closes_dir: Option<std::path::PathBuf>,
+    /// BTST v2 last decided without last night's US close
+    pub no_overnight: bool,
     pub stops: Value,
     /// (rule, side) -> the minute of its last signal
     pub last_signal: HashMap<(String, i64), i64>,
@@ -1341,6 +1346,8 @@ impl Models {
             multiday: if multiday_v2() { load_model(MULTIDAY_MODEL).or_else(|| load_model("multiday")) } else { load_model("multiday") },
             btst2,
             world: None,
+            closes_dir: None,
+            no_overnight: false,
             stops,
             last_signal: HashMap::new(),
             kit,
@@ -1478,18 +1485,26 @@ impl Models {
             return Ok(vec![]);
         }
         b.atr_prev[k] = atr; // yesterday's ATR from the long daily history
+        // the closes since the last training come from a file that changes in the day (Tokyo ends at 12:00)
+        let file = self.closes_dir.as_ref().map(|d| d.join(dcore::trained::WORLD_CLOSES));
+        let key = (ctx.today, file.and_then(|f| std::fs::metadata(f).ok()?.modified().ok()));
         let world = match &self.world {
-            Some((d, w)) if *d == ctx.today => w.clone(),
+            Some((k, w)) if *k == key => w.clone(),
             _ => {
                 let mut evs = dcore::trained::history_events();
                 evs.extend(ctx.cal_events.iter().filter(|e| e.importance >= 3).cloned());
-                let w = Arc::new(v2::World::new(&dcore::trained::global_daily(), &evs));
-                self.world = Some((ctx.today, w.clone()));
+                let closes = match &self.closes_dir {
+                    Some(d) => dcore::trained::global_daily_with(d),
+                    None => dcore::trained::global_daily(),
+                };
+                let w = Arc::new(v2::World::new(&closes, &evs));
+                self.world = Some((key, w.clone()));
                 w
             }
         };
         let nd = ctx.session_after(ctx.today, 1);
         let f = v2::features_at(&b, i, nd, &world, ctx.vix, None).map_err(PyErr::value)?;
+        self.no_overnight = f.get("has_global").is_some_and(|x| *x == 0.0);
         let Some((expiry, tau)) = ctx.expiry(min_days("btst")) else { return Ok(vec![]) };
         let m1 = ctx.m1();
         let hm_ = from_minutes(m1.ts[ctx.i]).format("%H:%M").to_string();
@@ -2033,7 +2048,9 @@ impl LiveSims {
 
     fn ensure_models(&mut self) {
         if self.models.is_none() {
-            self.models = Some(Models::new(self.kit.clone()));
+            let mut m = Models::new(self.kit.clone());
+            m.closes_dir = self.shared_dir.clone();
+            self.models = Some(m);
         }
     }
 
@@ -2100,6 +2117,13 @@ impl LiveSims {
             match models.btst2_cands(ctx) {
                 Ok(c) => cands.extend(c),
                 Err(err) => log::error!("live sims: BTST v2 model failed: {}", err.described()),
+            }
+            if models.closes_dir.is_some() && models.no_overnight {
+                log::warn!("live sims: no US close for BTST v2; the recorder's `closes` job keeps them");
+                let ids: Vec<String> = self.sims.iter().filter(|s| s.pieces.contains_key("btst2")).map(|s| s.id.to_string()).collect();
+                for id in ids {
+                    self.decide(ctx, &id, "btst2", "last night's US close is missing, so BTST v2 decided without it")?;
+                }
             }
         }
         let close_bar = (ctx.today.and_time(close_step()) - Duration::minutes(1)).format("%H:%M").to_string();
@@ -3157,6 +3181,24 @@ impl LiveSims {
         out.insert("net".into(), fnum(net));
         out.insert("r".into(), r.map(fnum).unwrap_or(Value::Null));
         Ok(out)
+    }
+
+    /// What the open trades are worth on prices that go on after the last order (15:30 to 15:45): the mark alone. No stop,
+    /// target or trail is looked at, and a trade whose option expired today keeps its value of the close.
+    pub fn revalue(&self, ctx: &Ctx) -> PyResult<usize> {
+        let mut n = 0;
+        for pos in self.rows("status = 'open'", &[])? {
+            let mut legs = Self::parse_legs(&pos)?;
+            let ends = |g: &Map<String, Value>| g.get("e").and_then(Value::as_str).and_then(dcore::clock::parse_date).is_none_or(|e| e <= ctx.today);
+            if legs.is_empty() || legs.iter().any(ends) {
+                continue;
+            }
+            if let Some(v) = self.value(&mut legs, ctx, false).filter(|v| v.is_finite()) {
+                self.update(&pos["id"], &[("mark", fnum(v))])?;
+                n += 1;
+            }
+        }
+        Ok(n)
     }
 
     // -- the exit check halfway through each minute (live Nifty price and live chain; no new candle, no entries)

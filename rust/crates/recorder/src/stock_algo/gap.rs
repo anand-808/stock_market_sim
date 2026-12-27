@@ -92,10 +92,11 @@ fn through(t: &Trade, got: &HashMap<String, Minutes>, gap: &Gap, today: &str, cf
     let to = gap.to.timestamp();
     let stock = got.get(&t.code);
     let qty = t.qty();
-    // its options expired before today: they settled at the stock's close of that day
+    // its options expired before today: they settled at the stock's price of that day (`gaps::settled`)
     if let Some(e) = t.legs.iter().map(|g| g.expiry.as_str()).filter(|e| *e < today).min() {
-        let close = session_bounds(parse_date(e)?, cfg).1.timestamp();
-        let px = stock?.range(close - 1800..close).next_back()?.1.close;
+        let day = parse_date(e)?;
+        let close = session_bounds(day, cfg).1.timestamp();
+        let px = gaps::settled(stock?, day, cfg)?;
         let fills: Vec<f64> = t.legs.iter().map(|g| (if g.call { px - g.strike } else { g.strike - px }).max(0.0)).collect();
         let then = t.legs.iter().zip(&fills).map(|(g, x)| g.q * (x - g.entry)).sum::<f64>() * qty;
         return Some((Some(Reached { why: "time", at: close, then, fills: Some(fills) }), (t.best.max(then), t.worst.min(then), false)));

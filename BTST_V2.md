@@ -34,3 +34,11 @@ python tools/run_btst_v2_lab.py report     # v2 model vs rule book vs random vs 
 python tools/run_btst_v2_lab.py final      # only if it earns a place: the live model, exported for numpy
 ```
 Code checks: `python -m pytest tests/test_btst_v2.py` (made-up bars; no look-ahead, each reading).
+
+## Overnight prices on the live desk (27 Dec 2026)
+
+The model reads the last US session and Tokyo's close of the day. The live desk took them from `global_daily.csv`, which ends on
+the day of the training (9 Dec 2026), and a session counts only when it is at most 5 days old: from 15 Dec the model decided with
+every overnight reading at 0, a US VIX of 0 among them, which it never saw in training. The recorders' `closes` job now keeps the
+days after the training (`world_closes.csv`, RECORDERS.md), by the training file's own rule: the exchange's date, finished
+sessions only. Without a US close the book's decisions say so. The model itself is unchanged.

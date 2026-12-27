@@ -358,6 +358,8 @@ pub fn underlying_info() -> Value {
         "exchange": u.exchange,
         "algo_capital": dcore::underlyings::algo_capital(),
         "desks": dcore::underlyings::selector().into_iter().map(desk).collect::<Vec<_>>(),
+        // no page of their own: the order box still needs their lot for an option found by search
+        "search_only": dcore::underlyings::all().into_iter().filter(|u| dcore::underlyings::search_only(u.key)).map(desk).collect::<Vec<_>>(),
     })
 }
 

@@ -465,6 +465,75 @@ fn test_btst_v2_books() {
     assert!(!again.iter().any(|r| r["sim"] == "p2" || r["sim"] == "p4"));
 }
 
+/// Keeps the overnight readings BTST v2 was asked with.
+struct Overnight(Vec<String>, Mutex<Vec<Vec<f64>>>);
+
+impl Scorer for Overnight {
+    fn features(&self) -> &[String] {
+        &self.0
+    }
+    fn predict(&self, x: &[f64]) -> Vec<f64> {
+        let w = self.0.len();
+        self.1.lock().push(x[..w].to_vec());
+        vec![-1.0; x.len() / w]
+    }
+}
+
+#[test]
+fn btst_v2_reads_the_closes_since_its_training() {
+    let mk = &*MARKET;
+    let dir = watch_dir("closes");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(dcore::trained::WORLD_CLOSES);
+    let model = Arc::new(Overnight(["v2_us_ret1", "v2_us_vix", "v2_nk_ret1"].map(String::from).to_vec(), Default::default()));
+    let mut sims = new_sims();
+    let mut models = Models::new(Some(Arc::new(DeskRankKit)));
+    models.btst2 = Some(model.clone());
+    models.closes_dir = Some(dir.clone());
+    sims.models = Some(models);
+    let before = "day,spx,ndx,us_vix,nikkei\n2026-12-10,7000,26000,18,60000\n2026-12-11,7070,26000,19,60000\n";
+    std::fs::write(&file, before).unwrap();
+    step(mk, &mut sims, day().and_time(t(15, 1)));
+    // Tokyo's close of the day comes in between: the next look has it
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&file, format!("{before}2026-12-14,,,,61200\n")).unwrap();
+    step(mk, &mut sims, day().and_time(t(15, 16)));
+    let seen = model.1.lock().clone();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let (first, last) = (&seen[0], seen.last().unwrap());
+    assert!((first[0] - 0.01).abs() < 1e-9 && first[1] == 19.0 && first[2] == 0.0, "{first:?}");
+    assert!((last[0] - 0.01).abs() < 1e-9 && (last[2] - 0.02).abs() < 1e-9, "{last:?}");
+    assert!(!sims.models.as_ref().unwrap().no_overnight);
+}
+
+#[test]
+fn after_the_last_order_open_trades_are_valued_and_nothing_else() {
+    let mk = &*MARKET;
+    let cfg = Settings::default();
+    let sims = new_sims();
+    let (pos, spot) = open_test_call(mk, &sims);
+    let now = localize_naive(day().and_time(t(15, 40)), &cfg);
+    let value = |px: f64, today: NaiveDate| {
+        let (frame, book, _) = chain(mk, day().and_time(t(15, 40)), px);
+        let quote = move |e: NaiveDate, k: f64, c: bool| book.get(&(e, k.to_bits(), c)).copied();
+        let hol = Holidays::default();
+        let mut ctx = Ctx::new(now, None, None, 0, px, &quote, None, Some(frame), Some(&mk.est), Some(&mk.clock), None, &[], &[], &hol, &cfg, &[]);
+        ctx.today = today;
+        sims.revalue(&ctx).unwrap()
+    };
+    let row = || sims.rows("id = ?", &[pos["id"].clone()]).unwrap().remove(0);
+    let before = row();
+    assert_eq!(value(spot - 200.0, day()), 1); // far through its stop
+    let after = row();
+    assert!(after["status"] == "open" && after["mark"].as_f64().unwrap() < before["mark"].as_f64().unwrap_or(f64::MAX) - 50.0, "{after:?}");
+    for (k, v) in &before {
+        assert!(k == "mark" || after[k] == *v, "{k}: {v} became {}", after[k]);
+    }
+    // an option of the day itself has no price after 15:30: it keeps the last one
+    assert_eq!(value(spot + 200.0, day() + Duration::days(1)), 0);
+    assert_eq!(row()["mark"], after["mark"]);
+}
+
 #[test]
 fn test_profile_5_books_are_independent() {
     // every Profile 5 book sizes on its own capital, with no margin or capital checks and nothing shared

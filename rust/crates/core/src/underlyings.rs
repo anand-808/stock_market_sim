@@ -366,17 +366,29 @@ pub fn all() -> [&'static Underlying; 6] {
     [&NIFTY, &BANKNIFTY, &SENSEX, &FINNIFTY, &MIDCPNIFTY, &NIFTYNXT50]
 }
 
+/// Indices the desk leaves out (since 27 Dec 2026): no engine, no page, no place in the
+/// drop-down, no models. The search still finds their options, which trade in the simulator at their own quote, and
+/// what was recorded about them stays.
+pub fn search_only(key: &str) -> bool {
+    key == "niftynxt50"
+}
+
+/// Every underlying the desk has a page for: [`all`] without the [`search_only`] ones.
+pub fn offered() -> impl Iterator<Item = &'static Underlying> {
+    all().into_iter().filter(|u| !search_only(u.key))
+}
+
 // ---- the index selector ----------------------------------------------------------------------------------------
 
 static SELECTOR_EXTRA: OnceCell<Vec<&'static Underlying>> = OnceCell::new();
 
 /// The selector's indices besides Nifty from a list such as "banknifty,sensex,finnifty" (Nifty in the list is left
-/// out: it is the desk itself).
+/// out: it is the desk itself, and so is a [`search_only`] index, which an older setting may still name).
 pub fn parse_indices(list: &str) -> Result<Vec<&'static Underlying>, String> {
     let mut out: Vec<&'static Underlying> = vec![];
     for part in list.split([',', ' ']).map(str::trim).filter(|p| !p.is_empty()) {
         let u = get(part)?;
-        if u.key != "nifty" && !out.iter().any(|o| o.key == u.key) {
+        if u.key != "nifty" && !search_only(u.key) && !out.iter().any(|o| o.key == u.key) {
             out.push(u);
         }
     }
@@ -772,7 +784,8 @@ mod tests {
         assert_eq!(SENSEX.default_db(), "data/telemetry_sensex.db");
         assert_eq!(NIFTY.default_db(), "data/telemetry.db");
         let picked: Vec<&str> = parse_indices("nifty, Sensex,fin nifty,banknifty,sensex,next50").unwrap().iter().map(|u| u.key).collect();
-        assert_eq!(picked, ["sensex", "finnifty", "banknifty", "niftynxt50"]);
+        assert_eq!(picked, ["sensex", "finnifty", "banknifty"]); // Next 50 is in the search only
+        assert!(parse_indices("niftynxt50").unwrap().is_empty() && !offered().any(|u| u.key == "niftynxt50"));
         let one_desk: Vec<&str> = with_bank_nifty(parse_indices("sensex,banknifty").unwrap()).iter().map(|u| u.key).collect();
         assert_eq!(one_desk, ["banknifty", "sensex"]);
         assert_eq!(with_bank_nifty(vec![]).len(), 1);

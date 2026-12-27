@@ -17,9 +17,9 @@ use crate::flow::{self, Chain};
 use crate::harvest::{self, Desk};
 use crate::net::{Fetch, Http};
 use crate::quotes::{self, Refused, PACE};
-use crate::{calendar, cues, db, master, models, movers, plan, predlog, stock_algo, stocks, text, Res};
+use crate::{calendar, closes, cues, db, master, models, movers, plan, predlog, stock_algo, stocks, text, Res};
 
-pub const JOBS: [&str; 12] = ["quotes", "movers", "flow", "cues", "calendar", "predictions", "stocks", "stock_algo", "plan", "benchmarks", "check", "log"];
+pub const JOBS: [&str; 13] = ["quotes", "movers", "flow", "cues", "closes", "calendar", "predictions", "stocks", "stock_algo", "plan", "benchmarks", "check", "log"];
 
 /// The recorders stop adding to the disk below this: the desk needs the room more.
 pub const MIN_FREE_MB: u64 = 700;
@@ -100,6 +100,7 @@ pub fn run(job: &str, c: &Ctx) -> Res<String> {
         "movers" => movers_job(c, &d, &row),
         "flow" => flow_job(c, &mut d, &row),
         "cues" => cues_job(c, &d),
+        "closes" => closes_job(c),
         "calendar" => calendar_job(c, &mut d),
         "predictions" => predictions_job(c, &d),
         "stocks" => stocks_job(c, &row, &d),
@@ -455,8 +456,7 @@ fn has_participants(d: &Connection, day: NaiveDate) -> bool {
 
 /// The indices' own names and ids for the broker's chain: (symbol, exchange, id).
 fn index_chains() -> Vec<(&'static str, &'static str, String)> {
-    dcore::underlyings::all()
-        .iter()
+    dcore::underlyings::offered()
         .map(|u| (u.fo_symbol, if u.is_bse() { "BSE" } else { "NSE" }, u.index_code().rsplit('_').next().unwrap_or("").to_string()))
         .collect()
 }
@@ -608,6 +608,12 @@ fn cues_job(c: &Ctx, d: &Connection) -> Res<End> {
     let (got, bad) = cues::fetch_all(c.f);
     cues::save(d, &now, &got)?;
     let said = if got.is_empty() { vec![] } else { vec![format!("{} of {} cues", got.len(), cues::WORLD.len() + 1)] };
+    finish(said, bad, "")
+}
+
+/// The other markets keep their own calendar, so this runs on India's holidays too.
+fn closes_job(c: &Ctx) -> Res<End> {
+    let (said, bad) = closes::update(c.f, &misc::day_rules::shared_dir(&c.o.desk_db), c.now().timestamp())?;
     finish(said, bad, "")
 }
 

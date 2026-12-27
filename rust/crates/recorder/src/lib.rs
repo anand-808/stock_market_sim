@@ -13,6 +13,7 @@
 //! | `quotes`      | 09:14 to 15:31, every 5 min   | bid, ask, volume, OI of F&O stocks' near-the-money options    |
 //! | `flow`        | 15:40, again 19:45            | OI change, PCR, IV rank, skew per underlying; FII and DII     |
 //! | `cues`        | 08:00 to 09:07, and 15:31     | GIFT Nifty, US close, crude, USD/INR                          |
+//! | `closes`      | 07:45, 08:50, 12:20, 14:30    | US and Tokyo closes, for BTST v2 ([`closes`])                 |
 //! | `calendar`    | 08:10 and 20:00               | F&O ban list, results dates                                   |
 //! | `predictions` | 16:10                         | every model's predictions, scored against what happened       |
 //! | `stocks`      | 16:25, again 18:40            | the stock models' forecasts and both pickers, scored later    |
@@ -24,10 +25,12 @@
 //!
 //! **Nothing here changes a trade of the desk's.** The stock algo keeps paper books of its own; the jobs write only their own files in `<database folder>/recorder/` and open
 //! the desk's database read-only. In particular the cues do not go into the desk's `global_cues` table: the
-//! overnight module reads that one, so filling it would change its lean.
+//! overnight module reads that one, so filling it would change its lean. The one file meant for the desk is
+//! `world_closes.csv` in the folder the desks share: BTST v2 reads the overseas closes since its training from it.
 
 pub mod bench;
 pub mod calendar;
+pub mod closes;
 pub mod cues;
 pub mod db;
 pub mod flow;

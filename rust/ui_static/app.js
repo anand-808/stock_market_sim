@@ -4384,7 +4384,7 @@
     if (!s.live_mode) return "What-if price";
     if (l.price_source === "sim") return `Simulated price, ${at}`;
     if (l.price_source !== "live") return `Price typed at ${at}`;
-    if (!s.market_open) return `Last price, ${at}`;
+    if (!s.market_open && !s.prices_open) return `Last price, ${at}`;
     return (Date.parse(s.now) - Date.parse(l.last_ts)) / 1000 > 60 ? `Old price, from ${at}` : `Live price, ${at}`;
   }
   const rsPx = (v) => `₹${num(v, 2)}`;

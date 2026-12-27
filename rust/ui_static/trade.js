@@ -332,6 +332,9 @@
     return !["Sat", "Sun"].includes(p.weekday) && m >= 555 && m < 930;
   }
 
+  // Orders end at 15:30 here and option prices move on to 15:45: the server says which of the two it is.
+  const pricesOpen = (q) => marketOpen(q) || !!(q && q.prices_open);
+
   // A quote as the desk trades it: the middle of the best buying and selling price, or the last trade with no such pair.
   function readQuote(q) {
     const bid = pos(q.bid);
@@ -495,7 +498,7 @@
     const index = indexOf(r.underlying || r.symbol || r.name);
     if (index) {
       await deskReady;
-      const d = (desk.desks || []).find((x) => x.symbol === index);
+      const d = (desk.desks || []).concat(desk.search_only || []).find((x) => x.symbol === index);
       return d ? pos(d.lot) : null;
     }
     try {
@@ -565,7 +568,7 @@
     const ts = Date.parse(q.ts);
     const server = Date.parse(q.now);
     gw.quote = { mode: String(code).startsWith("SIM") ? "sim" : "live", ts: q.ts, readAt: Date.now(),
-      age: isNum(ts) ? Math.max(0, ((isNum(server) ? server : Date.now()) - ts) / 1000) : 0, onlyClose: q.stream === "close", open: marketOpen(q), ...x };
+      age: isNum(ts) ? Math.max(0, ((isNum(server) ? server : Date.now()) - ts) / 1000) : 0, onlyClose: q.stream === "close", open: marketOpen(q), moving: pricesOpen(q), ...x };
     const l = gw.legs[0];
     const moved = !l.entry_typed && l.entry !== x.price;
     if (!l.entry_typed) l.entry = x.price;
@@ -592,7 +595,7 @@
     });
     const one = legs.length === 1 ? got[0].x : {};
     gw.quote = { mode: got.every((g) => g.sim) ? "sim" : "live", ts: oldest.q.ts, readAt: Date.now(), age: age(oldest), onlyClose: got.some((g) => g.q.stream === "close"),
-      open: marketOpen(oldest.q), price: one.price || null, bid: one.bid, ask: one.ask, last: one.last };
+      open: marketOpen(oldest.q), moving: pricesOpen(oldest.q), price: one.price || null, bid: one.bid, ask: one.ask, last: one.last };
     return moved;
   }
 
@@ -615,7 +618,7 @@
     const ts = Date.parse(q.ts);
     const server = Date.parse(q.now);
     const one = legs.length === 1 ? legs[0] : {};
-    gw.quote = { mode: q.mode === "live" ? "live" : "practice", ts: q.ts, readAt: Date.now(), spot: q.spot, open: marketOpen(q),
+    gw.quote = { mode: q.mode === "live" ? "live" : "practice", ts: q.ts, readAt: Date.now(), spot: q.spot, open: marketOpen(q), moving: pricesOpen(q),
       age: q.mode === "live" && isNum(ts) ? Math.max(0, ((isNum(server) ? server : Date.now()) - ts) / 1000) : 0,
       price: one.market || null, bid: one.bid, ask: one.ask, last: one.last, missing: legs.filter((l) => l.missing).length };
     return moved;
@@ -635,6 +638,7 @@
     if (q.mode === "practice") return { key: "sim", chip: "Practice market", line: `Practice-market price at ${at}.` };
     if (gw.failedAt) return { key: "old", chip: "Old price", line: `Last read at ${at}. Trying again every ${QUOTE_EVERY[gw.kind] / 1000} seconds.`, blocked: since > BLOCK_AFTER_S };
     if (q.onlyClose) return { key: "old", chip: "Last close", line: "Nothing has traded today, so this is the previous close.", blocked: q.open };
+    if (!q.open && q.moving) return { key: "closed", chip: "Orders ended", line: `Price at ${at}, still moving until 15:45. Stops and targets wait for the next session.` };
     if (!q.open) return { key: "closed", chip: "Market closed", line: `The last price of the session. A practice trade opens at it.` };
     if (q.age + since > OLD_AFTER_S) return { key: "old", chip: "Old price", line: `This price is from ${at}. Waiting for a newer one.`, blocked: true };
     return { key: "live", chip: "Live", line: `${at}, updates every ${QUOTE_EVERY[gw.kind] / 1000} seconds.` };
@@ -1344,7 +1348,7 @@
     if (p.price_source === "sim") return { key: "sim", text: `Simulated, ${clock(p.last_ts)}` };
     if (p.price_source !== "live") return { key: "typed", text: `Typed at ${clock(p.last_ts)}` };
     const age = (Date.now() - Date.parse(p.last_ts)) / 1000;
-    if (!marketOpen(ox.view)) return { key: "closed", text: `Last price, ${clock(p.last_ts)}` };
+    if (!pricesOpen(ox.view)) return { key: "closed", text: `Last price, ${clock(p.last_ts)}` };
     if (age > 60) return { key: "old", text: `Old price, from ${clock(p.last_ts)}` };
     return { key: "live", text: `Live, ${clock(p.last_ts)}` };
   }

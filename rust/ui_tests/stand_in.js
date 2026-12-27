@@ -25,7 +25,7 @@ const start = () => ({
   step: 0,           // added to every price at each read
   fail: "",          // every quote fails with this text
   old: 0,            // the quote's time is this many seconds ago
-  market_open: true, stream: "rest", reads: 0, sent: [], asked: [], view: null, routes: {},
+  market_open: true, prices_open: false, stream: "rest", reads: 0, sent: [], asked: [], view: null, routes: {},
 });
 let state = start();
 
@@ -172,7 +172,7 @@ http.createServer(async (req, res) => {
       if (!q) return send(res, 400, { error: "unknown instrument" });
       for (const k of ["ltp", "bid", "ask"]) if (q[k]) q[k] = Math.round((q[k] + state.step) * 100) / 100;
       const now = Date.now();
-      return send(res, 200, Object.assign({ ws_code: code, ts: ist(now - state.old * 1000), now: ist(now), market_open: state.market_open, stream: state.stream }, q));
+      return send(res, 200, Object.assign({ ws_code: code, ts: ist(now - state.old * 1000), now: ist(now), market_open: state.market_open, prices_open: state.market_open || state.prices_open, stream: state.stream }, q));
     }
   }
   if (req.method === "POST" && url.pathname === "/data/simlab") state.sent.push(JSON.parse(body.toString()));

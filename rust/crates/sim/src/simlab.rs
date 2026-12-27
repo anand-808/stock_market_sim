@@ -507,6 +507,10 @@ pub struct SimulationSession {
     /// the gap allowance. Set by the desk with the action.
     #[serde(skip)]
     pub day_rules_overnight: bool,
+    /// The desk's orders have ended for the day and prices went on after them (`dcore::clock::orders_ended`): trades on
+    /// live prices take those over, and nothing opens or closes on them until the next session. Set by the desk.
+    #[serde(skip)]
+    pub orders_ended: bool,
     /// What the day rules did to the last trade (sized down), for the page.
     #[serde(skip)]
     pub day_rules_note: Option<String>,
@@ -556,6 +560,7 @@ impl SimulationSession {
             fill_log: vec![],
             day_rules: None,
             day_rules_overnight: false,
+            orders_ended: false,
             day_rules_note: None,
         }
     }
@@ -1094,6 +1099,9 @@ impl SimulationSession {
     }
 
     fn evaluate_gtts(&mut self) -> LabResult<()> {
+        if self.live_mode && self.orders_ended {
+            return Ok(());
+        }
         let now = self.now();
         for i in 0..self.gtts.len() {
             if self.gtts[i].status != "pending" {
@@ -1406,6 +1414,9 @@ impl SimulationSession {
     }
 
     pub fn evaluate_levels(&mut self) {
+        if self.live_mode && self.orders_ended {
+            return;
+        }
         for pi in 0..self.positions.len() {
             if !self.positions[pi].is_open() {
                 continue;
@@ -2335,7 +2346,7 @@ impl SimulationSession {
             return 0;
         }
         let now = self.now();
-        let auto = self.auto_exit_on_levels;
+        let auto = self.auto_exit_on_levels && !(self.orders_ended && source == "live");
         let (mut n, mut stocks) = (0, false);
         for p in self.outrights.iter_mut().filter(|p| p.status == "open") {
             if outright_codes(&p.instrument).iter().any(|c| c == code) {

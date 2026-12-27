@@ -1,5 +1,5 @@
 // The login page and what opens after it. Needs a desk with a login and the other indices, for example:
-//   OPTIONSELLING_DESK_USER=desk_user OPTIONSELLING_DESK_PASSWORD_HASH=... optionselling-rs ui --port 8799 --db /tmp/desk.db --indices sensex,finnifty,midcpnifty,niftynxt50
+//   OPTIONSELLING_DESK_USER=desk_user OPTIONSELLING_DESK_PASSWORD_HASH=... optionselling-rs ui --port 8799 --db /tmp/desk.db --indices sensex,finnifty,midcpnifty
 // DESK_USER and DESK_PASS are that login. SHOTS=folder also takes the pictures.
 "use strict";
 const assert = require("assert");

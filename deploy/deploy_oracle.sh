@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy the Rust desk to the Oracle server as one desk: Nifty, with Bank Nifty and the index selector's other
-# indices (Sensex, Fin Nifty, Midcap Select, Next 50) running inside it; one URL, one login, a switch in the page.
+# indices (Sensex, Fin Nifty, Midcap Select) running inside it; one URL, one login, a switch in the page.
 #
 # Run it from a clone of the repo on the banknifty branch, on any machine that can ssh to the server:
 #
@@ -11,7 +11,7 @@
 #   $2 or DESK_SERVICE    the Nifty desk's systemd service            default optionselling-desk
 #         EXITS_SERVICE   the Nifty exit guard's systemd service      default optionselling-exits
 #         BN_CAPITAL      Bank Nifty algo capital in rupees           default 250000
-#         INDICES         the other indices inside the desk           default sensex,finnifty,midcpnifty,niftynxt50
+#         INDICES         the other indices inside the desk           default sensex,finnifty,midcpnifty
 #         LOGIN_GUARD     0 leaves the guarded login off                default 1 (this desk only)
 #         SSH_OPTS        extra ssh options, e.g. "-i ~/.ssh/oracle.key"
 #         DESK_URL        public URL for the final check             default https://option-desk.duckdns.org
@@ -35,7 +35,7 @@ set -euo pipefail
 HOST="${1:-${DEPLOY_HOST:-}}"
 SERVICE="${2:-${DESK_SERVICE:-optionselling-desk}}"
 EXITS="${EXITS_SERVICE:-optionselling-exits}"
-INDICES="${INDICES:-sensex,finnifty,midcpnifty,niftynxt50}"
+INDICES="${INDICES:-sensex,finnifty,midcpnifty}"
 BN_CAPITAL="${BN_CAPITAL:-250000}"
 DESK_URL="${DESK_URL:-https://option-desk.duckdns.org}"
 [ -n "$HOST" ] || { echo "usage: bash deploy/deploy_oracle.sh user@server [desk-service]" >&2; exit 2; }
@@ -86,7 +86,7 @@ if [ "$SPLIT" = 1 ]; then
   say "server 2 ($ENGINES_HOST): the engines get the new binary and models first"
   [ "$("${SSH2[@]}" uname -m)" = "$ARCH" ] || { echo "server 2 has another CPU than server 1" >&2; exit 1; }
   "${SCP[@]}" "$BIN" "$TRAINED_TGZ" "$HERE/engines_server2/update_server2.sh" "$ENGINES_HOST:/tmp/"
-  "${SSH2[@]}" "mv -f /tmp/$(basename "$BIN") /tmp/optionselling-rs.new.gz && mv -f /tmp/$(basename "$TRAINED_TGZ") /tmp/optionselling-trained.tgz && sudo bash /tmp/update_server2.sh"
+  "${SSH2[@]}" "mv -f /tmp/$(basename "$BIN") /tmp/optionselling-rs.new.gz && mv -f /tmp/$(basename "$TRAINED_TGZ") /tmp/optionselling-trained.tgz && sudo RETIRE_ANYWAY='${RETIRE_ANYWAY:-0}' bash /tmp/update_server2.sh"
 fi
 
 say "install on the server"

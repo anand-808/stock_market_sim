@@ -348,7 +348,6 @@
     nifty: /^NIFTY( 50)?$/i, banknifty: /^(BANKNIFTY|NIFTY BANK|BANK NIFTY)$/i, sensex: /^(S&P )?(BSE )?SENSEX$/i,
     finnifty: /^(FINNIFTY|NIFTY FIN SERVICE|NIFTY FINANCIAL SERVICES|FIN NIFTY)$/i,
     midcpnifty: /^(MIDCPNIFTY|NIFTY MID SELECT|NIFTY MIDCAP SELECT|MIDCAP SELECT)$/i,
-    niftynxt50: /^(NIFTYNXT50|NIFTY NEXT 50|NEXT 50)$/i,
   };
   function isOwnIndex(name) {
     return (OWN_INDEX[DK.key || "nifty"] || OWN_INDEX.nifty).test(String(name).trim());

@@ -85,7 +85,8 @@ fn basket_max_profit_loss_sl_target_and_gtt_orders() {
 #[test]
 fn undo_and_reopen_after_live_auto_exit() {
     let dir = TmpDir::new("lf-undo");
-    let d = desk(&dir, 7);
+    // in market hours: after 15:30 a stop waits for the next session
+    let d = desk_with(&dir, 7, app::state::DeskOptions { skip_broker_restore: true, ..TestClock::new(at(2026, 12, 10, 11, 0)).options() });
     let ic = condor(&d);
     // an SL above 0 so live evaluation trips it at once with live_mode on
     lab(&d, json!({"action": "execute", "title": ic["title"], "legs": ic["legs"], "sl_gd": 100.0, "target_gd": 5000.0}));
@@ -119,5 +120,33 @@ fn undo_and_reopen_after_live_auto_exit() {
     // Setting the levels again re-arms auto-exit on live ticks.
     let rearm = lab(&d, json!({"action": "set_levels", "trade_id": trade_id, "sl_gd": 200.0, "target_gd": 5000.0}));
     assert!(rearm["positions"][0]["auto_exit_armed"] == true && rearm["positions"][0]["status"] == "exited");
+    d.close();
+}
+
+#[test]
+fn a_stop_waits_when_orders_have_ended_and_the_price_goes_on() {
+    let dir = TmpDir::new("lf-late");
+    let clock = TestClock::new(at(2026, 12, 10, 15, 35));
+    let d = desk_with(&dir, 7, app::state::DeskOptions { skip_broker_restore: true, ..clock.options() });
+    let ic = condor(&d);
+    lab(&d, json!({"action": "execute", "title": ic["title"], "legs": ic["legs"], "sl_gd": -50_000.0, "target_gd": 50_000.0}));
+    let frame = d.market_frame();
+    let id = d.with_inner(|g| {
+        g.simlab.set_live_mode(true);
+        g.simlab.positions[0].sl_gd = 100.0; // any price is past this stop
+        g.simlab.state()["positions"][0]["trade_id"].clone()
+    });
+    let status = |d: &DeskState| {
+        d.with_inner(|g| {
+            g.simlab.sync_live_frame(frame.clone(), None).unwrap();
+            g.simlab.state()["positions"][0]["status"].clone()
+        })
+    };
+    // any request tells the simulator the hour
+    lab(&d, json!({"action": "set_auto_exit", "trade_id": id, "armed": true}));
+    assert_eq!(status(&d), "open");
+    clock.set(at(2026, 12, 11, 9, 16));
+    lab(&d, json!({"action": "set_auto_exit", "trade_id": id, "armed": true}));
+    assert_eq!(status(&d), "exited");
     d.close();
 }

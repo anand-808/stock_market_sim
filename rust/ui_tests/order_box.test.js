@@ -193,6 +193,14 @@ run([
     assert.equal((await last("execute")).legs[0].entry, 28);
     p.close();
   }],
+  ["after 15:30 the order box says that orders ended and the price still moves", async () => {
+    const p = await ready();
+    await steer({ market_open: false, prices_open: true });
+    await p.search("RELIANCE 2960", "buy");
+    await p.until(`document.getElementById("gw-quote").innerText.includes("Orders ended")`, "orders ended");
+    assert.ok(/still moving until 15:45/.test(await p.text("gw-quote")));
+    p.close();
+  }],
   ["market closed and yesterday's close are named", async () => {
     const p = await ready();
     await steer({ market_open: false });

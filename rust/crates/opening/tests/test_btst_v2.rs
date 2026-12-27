@@ -167,3 +167,26 @@ fn test_event_times_as_text_or_time() {
     let g = world(&[fomc(t(0, 30))]).at(d(2026, 11, 18).and_time(t(15, 25)), d(2026, 11, 19).and_time(t(9, 30)), 14.0);
     assert_eq!(g["ev_overnight"], 3.0);
 }
+
+/// The packaged closes end with the training: a week later every overnight reading was 0, a US VIX of 0 among them.
+#[test]
+fn the_recorders_closes_bring_the_overnight_readings_back() {
+    let dir = std::env::temp_dir().join(format!("btst2-closes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut csv = "day,spx,ndx,us_vix,nikkei\n".to_string();
+    for (i, day) in ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"].iter().enumerate() {
+        csv += &format!("{day},{},{},{},{}\n", 7000.0 * 1.01f64.powi(i as i32), 26000.0 * 1.02f64.powi(i as i32), 20.0 + i as f64, 60000.0);
+    }
+    csv += "2026-12-25,,,,60000\n2026-12-28,,,,61200\n"; // Tokyo trades on Christmas and has closed by 15:00 IST
+    std::fs::write(dir.join(dcore::trained::WORLD_CLOSES), csv).unwrap();
+    let (now, out) = (d(2026, 12, 28).and_time(t(15, 0)), d(2026, 12, 29).and_time(t(9, 30)));
+    let old = v2::World::new(&dcore::trained::global_daily(), &[]).at(now, out, 14.0);
+    let new = v2::World::new(&dcore::trained::global_daily_with(&dir), &[]).at(now, out, 14.0);
+    std::fs::remove_dir_all(&dir).unwrap();
+    for k in ["has_global", "us_ret1", "ndx_ret1", "us_vix", "us_vix_chg", "spx_5d", "nk_ret1"] {
+        assert_eq!(old[k], 0.0, "{k}");
+    }
+    assert!(new["has_global"] == 1.0 && new["us_vix"] == 26.0 && new["us_vix_chg"] == 1.0);
+    assert!((new["us_ret1"] - 0.01).abs() < 1e-9 && (new["ndx_ret1"] - 0.02).abs() < 1e-9 && (new["nk_ret1"] - 0.02).abs() < 1e-9);
+    assert!((new["spx_5d"] - (1.01f64.powi(5) - 1.0)).abs() < 1e-9);
+}

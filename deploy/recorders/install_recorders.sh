@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # On a server, as root: sets up or switches off the recorders' systemd timers. deploy_recorders.sh runs it over ssh.
 #
-#   sudo bash install_recorders.sh quotes movers flow cues calendar predictions stocks stock_algo benchmarks   # these jobs here, any other one off
+#   sudo bash install_recorders.sh quotes movers flow cues closes calendar predictions stocks stock_algo benchmarks   # these jobs here, any other one off
 #   sudo bash install_recorders.sh none                                    # all off (the recorded files stay)
 #
 # Afterwards on the server: sudo recorders check | status | off
@@ -18,7 +18,7 @@ S2_ROOT="${S2_ROOT:-/opt/engines}"
 TOOL="${TOOL:-/usr/local/sbin/recorders}"
 say() { printf -- '-- %s\n' "$*"; }
 die() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
-ALL="quotes movers flow cues calendar predictions stocks stock_algo benchmarks"
+ALL="quotes movers flow cues closes calendar predictions stocks stock_algo benchmarks"
 [ $# -gt 0 ] || die "name the jobs: $ALL, or none"
 for j in "$@"; do case " $ALL none " in *" $j "*) ;; *) die "no job called $j; there are $ALL" ;; esac; done
 
@@ -29,7 +29,7 @@ if [ -d "$S2_ROOT/data" ] && ls "$S2_ROOT"/data/desk_*.db >/dev/null 2>&1; then
   WHERE="server 2 (engines)"
   RUN_AS=desk; WD="$S2_ROOT"; BIN="$S2_ROOT/optionselling-recorder"; DATA="$S2_ROOT/data"; RW="$DATA $S2_ROOT/.config"
   ENVS+=("HOME=$S2_ROOT" "OPTIONSELLING_BROKER_STEM=desk")
-  for db in "$DATA"/desk_*.db; do k="$(basename "$db" .db)"; INDEX_DBS="$INDEX_DBS ${k#desk_}:$db"; done
+  for db in "$DATA"/desk_*.db; do k="$(basename "$db" .db)"; [ "$k" = desk_niftynxt50 ] || INDEX_DBS="$INDEX_DBS ${k#desk_}:$db"; done # Next 50 is off the desk
   DB="$DATA/desk_banknifty.db"; [ -f "$DB" ] || DB="$(ls "$DATA"/desk_*.db | head -n1)"
 else
   WHERE="server 1 (desk)"
@@ -50,7 +50,7 @@ else
   if [ ! -f "/etc/systemd/system/$SERVICE.service.d/70-engines-server2.conf" ]; then
     stem="$(basename "$DB" .db)"
     for x in "$DATA/${stem}"_*.db; do
-      if [ -f "$x" ]; then k="$(basename "$x" .db)"; INDEX_DBS="$INDEX_DBS ${k#"${stem}"_}:$x"; fi
+      if [ -f "$x" ] && [ "$x" = "${x%_niftynxt50.db}" ]; then k="$(basename "$x" .db)"; INDEX_DBS="$INDEX_DBS ${k#"${stem}"_}:$x"; fi
     done
   fi
 fi
@@ -81,6 +81,8 @@ when() {
     # the broker's figures, then the exchange's; the morning one picks up a file that came late
     flow) for h in 15:40 19:45 07:30; do echo "OnCalendar=$d $h:00 $z"; done; echo "Persistent=true" ;;
     cues) for h in 08:00 08:30 08:45 09:00 09:07 15:31 15:35; do echo "OnCalendar=$d $h:00 $z"; done ;;
+    # New York ends at 01:30 or 02:30, Tokyo at 12:00; the later ones are for a source that answered late
+    closes) for h in 07:45 08:50 12:20 12:50 14:30; do echo "OnCalendar=$d $h:00 $z"; done; echo "Persistent=true" ;;
     calendar) for h in 08:10 20:00; do echo "OnCalendar=$d $h:00 $z"; done; echo "Persistent=true" ;;
     predictions) echo "OnCalendar=$d 16:10:00 $z"; echo "Persistent=true" ;;
     # the second time is for a day whose candles came late; it does nothing when the first one worked
@@ -147,7 +149,7 @@ if [ "$JOBS" = none ]; then say "all recorders off"; exit 0; fi
   printf 'run=(sudo -H -u %q env' "$RUN_AS"
   printf ' %q' "${ENVS[@]}" "$BIN"
   printf ')\ncase "${1:-check}" in\n'
-  echo "  status) systemctl list-timers 'optiondesk-record-*' --no-pager; journalctl -u 'optiondesk-record-*' --since '-3 days' -o short --no-pager | grep -E ' (quotes|movers|flow|cues|calendar|stocks|stock_algo|benchmarks|predictions [a-z0-9]+): ' | tail -n 40 ;;"
+  echo "  status) systemctl list-timers 'optiondesk-record-*' --no-pager; journalctl -u 'optiondesk-record-*' --since '-3 days' -o short --no-pager | grep -E ' (quotes|movers|flow|cues|closes|calendar|stocks|stock_algo|benchmarks|predictions [a-z0-9]+): ' | tail -n 40 ;;"
   printf '  off) exec bash %q none ;;\n' "$TOOL-install"
   for e in $INDEX_DBS; do printf '  %s) shift; exec "${run[@]}" --underlying %s record "$1" --db %q "${@:2}" ;;\n' "${e%%:*}" "${e%%:*}" "${e#*:}"; done
   printf '  *) exec "${run[@]}" record "${1:-check}" --db %q "${@:2}" ;;\nesac\n' "$DB"

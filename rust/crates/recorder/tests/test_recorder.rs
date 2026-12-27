@@ -14,7 +14,7 @@ use recorder::flow::{self, Chain, Line};
 use recorder::jobs::{self, Ctx, Options};
 use recorder::net::{Fetch, Reply};
 use recorder::predlog::{self, Is, Move, Prediction};
-use recorder::{calendar, cues, db, quotes, views};
+use recorder::{calendar, closes, cues, db, quotes, views};
 use serde_json::json;
 
 fn d(y: i32, m: u32, day: u32) -> NaiveDate {
@@ -521,4 +521,83 @@ fn a_closed_day_asks_nobody() {
         assert!(run(job, &s, &t.0, Options::default()).unwrap().contains("no session today"));
     }
     assert!(s.calls.borrow().is_empty());
+}
+
+// ---- the overseas closes for BTST v2 -------------------------------------------------------------------------------
+
+/// Yahoo's daily bars: (day, close) at the exchange's opening time, and the session it names as the current one.
+fn bars(offset: i64, open: i64, end: i64, days: &[(NaiveDate, Option<f64>)], session: NaiveDate) -> String {
+    let at = |d: NaiveDate, s: i64| d.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp() + s - offset;
+    json!({"chart": {"result": [{
+        "meta": {"gmtoffset": offset, "currentTradingPeriod": {"regular": {"start": at(session, open), "end": at(session, end)}}},
+        "timestamp": days.iter().map(|x| at(x.0, open)).collect::<Vec<_>>(),
+        "indicators": {"quote": [{"close": days.iter().map(|x| x.1).collect::<Vec<_>>()}]}}]}})
+    .to_string()
+}
+
+#[test]
+fn only_finished_sessions_count_as_closes() {
+    let (mon, tue, wed) = (d(2026, 12, 21), d(2026, 12, 22), d(2026, 12, 23));
+    let ny = |session, days: &[(NaiveDate, Option<f64>)]| bars(-18_000, 34_200, 57_600, days, session); // 9:30 to 16:00 in New York
+    let days = [(mon, Some(7000.0)), (tue, Some(7070.123_456))];
+    let read = |body: String, now: Dt| closes::parse(body.as_bytes(), now.timestamp()).unwrap().into_iter().map(|x| x.0).collect::<Vec<_>>();
+    // Tuesday's session: running at 22:00 IST, over at 02:30 IST on Wednesday, taken a quarter of an hour later
+    assert_eq!(read(ny(tue, &days), at(tue, 22, 0)), ["2026-12-21"]);
+    assert_eq!(read(ny(tue, &days), at(wed, 2, 35)), ["2026-12-21"]);
+    assert_eq!(read(ny(tue, &days), at(wed, 7, 45)), ["2026-12-21", "2026-12-22"]);
+    // the source already names Wednesday's session as the current one, before it has begun
+    assert_eq!(read(ny(wed, &days), at(wed, 7, 45)), ["2026-12-21", "2026-12-22"]);
+    // a day without a close is left out, and prices are kept to four decimals
+    assert_eq!(closes::parse(ny(wed, &[(mon, None), (tue, Some(7070.123_456))]).as_bytes(), at(wed, 7, 45).timestamp()).unwrap(), [("2026-12-22".to_string(), 7070.1235)]);
+    // Tokyo: 9:00 to 15:30, which is 12:00 IST
+    let tokyo = bars(32_400, 32_400, 55_800, &[(mon, Some(60_000.0)), (tue, Some(61_000.0))], tue);
+    assert_eq!(read(tokyo.clone(), at(tue, 11, 50)), ["2026-12-21"]);
+    assert_eq!(read(tokyo, at(tue, 12, 20)), ["2026-12-21", "2026-12-22"]);
+    assert!(closes::parse(b"<html>", 0).is_err() && closes::parse(b"{\"chart\":{\"result\":null}}", 0).is_err());
+}
+
+/// Yahoo with three of the four markets, and a fourth that does not answer.
+struct Yahoo {
+    spx: f64,
+    nikkei: bool,
+}
+
+impl Fetch for Yahoo {
+    fn get(&self, url: &str, _h: &[(&str, &str)], _t: f64) -> Result<Reply, String> {
+        assert!(url.contains("finance.yahoo.com/v8/finance/chart/%5E"), "{url}");
+        let days = |x: f64| [(d(2026, 12, 23), Some(x)), (d(2026, 12, 24), Some(x * 1.01))];
+        let ny = |x: f64| Ok(Reply::ok(bars(-18_000, 34_200, 46_800, &days(x), d(2026, 12, 24)))); // a half day
+        match url {
+            u if u.contains("GSPC") => ny(self.spx),
+            u if u.contains("NDX") => ny(26_000.0),
+            u if u.contains("VIX") => ny(18.0),
+            _ if self.nikkei => Ok(Reply::ok(bars(32_400, 32_400, 55_800, &[(d(2026, 12, 25), Some(60_000.0)), (d(2026, 12, 28), Some(61_200.0))], d(2026, 12, 28)))),
+            _ => Ok(Reply { status: 429, ..Default::default() }),
+        }
+    }
+    fn used(&self) -> (u64, u64) {
+        (0, 0)
+    }
+}
+
+#[test]
+fn the_closes_job_adds_to_its_file_and_keeps_what_it_had() {
+    let t = Tmp::new("closes");
+    let mon = d(2026, 12, 28);
+    let go = |f: &Yahoo, now: Dt| {
+        let (cfg, clock) = (Settings::default(), move || now);
+        let c = Ctx { cfg: &cfg, o: Options { desk_db: t.0.join("desk.db").to_string_lossy().into(), ..Default::default() }, f, clock: &clock, sleep: &|_| {} };
+        jobs::run("closes", &c)
+    };
+    // Monday 7:45: New York's last session was Thursday's half day; Tokyo does not answer
+    let said = go(&Yahoo { spx: 7000.0, nikkei: false }, at(mon, 7, 45)).unwrap();
+    assert!(said.contains("partly") && said.contains("S&P 500 to 2026-12-24") && said.contains("Nikkei 225: Yahoo HTTP 429"), "{said}");
+    let shared = t.0.join("shared");
+    assert_eq!(std::fs::read_to_string(shared.join("world_closes.csv")).unwrap(), "day,spx,ndx,us_vix,nikkei\n2026-12-23,7000,26000,18,\n2026-12-24,7070,26260,18.18,\n");
+    // 12:20: Tokyo has closed too, and the desk reads both beside the packaged days
+    assert!(go(&Yahoo { spx: 7001.0, nikkei: true }, at(mon, 12, 20)).unwrap().contains("ok."));
+    let rows = dcore::trained::global_daily_with(&shared);
+    let get = |day: &str, k: &str| rows.iter().find(|r| r.0 == day).and_then(|r| r.1.iter().find(|x| x.0 == k)?.1);
+    assert_eq!((get("2026-12-23", "spx"), get("2026-12-28", "nikkei"), get("2026-12-28", "spx")), (Some(7001.0), Some(61_200.0), None));
+    assert!(get("2026-12-09", "spx").is_some());
 }

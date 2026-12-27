@@ -109,7 +109,7 @@ pub fn parse_stooq(name: &str, body: &str) -> Res<Cue> {
     Ok(Cue { name: name.into(), value, change_pct: None, as_of: get("Date").map(str::to_string), source: "stooq" })
 }
 
-fn escape(sym: &str) -> String {
+pub(crate) fn escape(sym: &str) -> String {
     sym.replace('^', "%5E").replace('=', "%3D")
 }
 
