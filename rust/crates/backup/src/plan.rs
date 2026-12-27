@@ -92,7 +92,7 @@ pub fn walk(root: &Path, side: bool) -> Res<Vec<(String, bool)>> {
 
 // ---- outside the desk's folder ------------------------------------------------------------------------------------------
 
-/// Service files and helper scripts, which belong to the version of the program: an import puts them back.
+/// Service files, which belong to the version of the program: an import puts them back.
 fn unit(name: &str) -> bool {
     (name.starts_with("optionselling-") || name.starts_with("optiondesk-")) && !name.contains("backup") && !name.contains("bharat") && !name.contains("preview")
 }
@@ -111,13 +111,20 @@ pub fn system(abs: &str) -> bool {
                 Some(c) => unit(first) && first.ends_with(".service.d") && c.ends_with(".conf"),
             };
     }
-    abs.strip_prefix("/usr/local/sbin/").is_some_and(|n| !n.contains('/') && ["recorders", "engines-"].iter().any(|s| n.starts_with(s)))
+    false
 }
 
-/// Paths only a new server gets back: the web address's set-up and certificate, the firewall, the key between the servers.
+/// Helper scripts. A running server keeps its own: server 1 reaches server 2 through one of them, also in the middle of an
+/// import that went wrong.
+fn script(abs: &str) -> bool {
+    abs.strip_prefix("/usr/local/sbin/").is_some_and(|n| !n.contains('/') && !NAME_OUT.iter().any(|s| n.contains(s)) && ["recorders", "engines-"].iter().any(|s| n.starts_with(s)))
+}
+
+/// Paths only a new server gets back: helper scripts, the web address's set-up and certificate, the firewall, the key
+/// between the servers.
 pub fn bare(abs: &str) -> bool {
     !abs.split('/').skip(1).any(|p| p.is_empty() || p == "." || p == "..")
-        && (["/etc/caddy/Caddyfile", "/etc/iptables/rules.v4", "/root/.ssh/engines_sync", "/root/.ssh/engines_sync.pub", "/root/.ssh/engines_known_hosts"].contains(&abs) || abs.starts_with("/var/lib/caddy/.local/share/caddy/"))
+        && (script(abs) || ["/etc/caddy/Caddyfile", "/etc/iptables/rules.v4", "/root/.ssh/engines_sync", "/root/.ssh/engines_sync.pub", "/root/.ssh/engines_known_hosts"].contains(&abs) || abs.starts_with("/var/lib/caddy/.local/share/caddy/"))
 }
 
 /// Every file outside the desk's folder that is there now.
@@ -136,9 +143,8 @@ pub fn outside(cfg: &Config, with_bare: bool) -> Vec<String> {
         }
     }
     go(cfg, "/etc/systemd/system", 1, &system, &mut out);
-    go(cfg, "/usr/local/sbin", 0, &system, &mut out);
     if with_bare {
-        for d in ["/etc/caddy", "/etc/iptables", "/root/.ssh"] {
+        for d in ["/usr/local/sbin", "/etc/caddy", "/etc/iptables", "/root/.ssh"] {
             go(cfg, d, 0, &bare, &mut out);
         }
         go(cfg, "/var/lib/caddy/.local/share/caddy", 6, &bare, &mut out);
@@ -172,12 +178,13 @@ mod tests {
 
     #[test]
     fn a_zip_can_write_only_where_the_desk_lives() {
-        for p in ["/etc/systemd/system/optionselling-web.service", "/etc/systemd/system/optiondesk-x.timer", "/etc/systemd/system/optionselling-web.service.d/80-x.conf", "/usr/local/sbin/engines-sync-recv", "/usr/local/sbin/recorders-run"] {
+        for p in ["/etc/systemd/system/optionselling-web.service", "/etc/systemd/system/optiondesk-x.timer", "/etc/systemd/system/optionselling-web.service.d/80-x.conf"] {
             assert!(system(p), "{p}");
         }
-        for p in ["/etc/passwd", "/etc/systemd/system/ssh.service", "/etc/systemd/system/optiondesk-backup.service", "/etc/systemd/system/optionselling-bharat.service", "/etc/systemd/system/optiondesk-x.service.d/../../../passwd", "/etc/systemd/system/optiondesk-x/y/z", "/usr/local/sbin/ls", "/root/.ssh/authorized_keys", "/etc/caddy/Caddyfile"] {
+        for p in ["/etc/passwd", "/etc/systemd/system/ssh.service", "/etc/systemd/system/optiondesk-backup.service", "/etc/systemd/system/optionselling-bharat.service", "/etc/systemd/system/optiondesk-x.service.d/../../../passwd", "/etc/systemd/system/optiondesk-x/y/z", "/usr/local/sbin/engines-sync-recv", "/root/.ssh/authorized_keys", "/etc/caddy/Caddyfile"] {
             assert!(!system(p), "{p}");
         }
+        assert!(bare("/usr/local/sbin/engines-sync-recv") && !bare("/usr/local/sbin/ls") && !bare("/usr/local/sbin/engines-sync.bak-1"));
         assert!(bare("/etc/caddy/Caddyfile") && !bare("/root/.ssh/authorized_keys") && !bare("/var/lib/caddy/.local/share/caddy/../../x"));
     }
 }

@@ -44,6 +44,18 @@ pub fn state(cfg: &Config) -> Res<State> {
     Ok(s)
 }
 
+/// When server 2 starts: an import it was in the middle of is taken back, so that no half desk trades.
+pub fn boot(cfg: &Config) -> Res<()> {
+    let swap = Swap::new(cfg);
+    if swap.half_done() {
+        log::warn!("an import was cut off; the engines from before it come back");
+        swap.stop()?;
+        let units = swap.back()?;
+        Services::new(cfg).start(&units)?;
+    }
+    Ok(())
+}
+
 /// The open trades of the databases in place.
 pub fn open_now(cfg: &Config) -> Res<About> {
     let mut a = About { server: cfg.server, root: cfg.root.display().to_string(), ..Default::default() };

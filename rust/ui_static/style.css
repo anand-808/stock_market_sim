@@ -2334,7 +2334,7 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 .bk-checks i.no{background:var(--crit-wash);color:var(--critical)} .bk-checks i.now{background:var(--warn-wash);color:var(--warn)} .bk-checks i.wait{background:var(--wash);color:var(--text-muted)}
 .bk-checks b{color:var(--text-primary);font-weight:600}
 .bk-diff{width:100%;border-collapse:collapse;font-size:14px} .bk-diff th{font-size:12px;font-weight:600;color:var(--text-muted);text-align:right;padding:4px 0;border:0;background:none} .bk-diff th:first-child{text-align:left}
-.bk-diff td{padding:8px 0;border-top:1px solid var(--grid);text-align:right;font-variant-numeric:tabular-nums} .bk-diff td:first-child{text-align:left;color:var(--text-secondary)} .bk-diff td:last-child{font-weight:650}
+.bk-diff td{padding:8px 0 8px 12px;border-top:1px solid var(--grid);text-align:right;font-variant-numeric:tabular-nums} .bk-diff td:first-child{text-align:left;padding-left:0;color:var(--text-secondary)} .bk-diff td:last-child{font-weight:650}
 .bk-say{padding:10px 12px;border-radius:12px;background:var(--wash);font-size:13.5px;color:var(--text-secondary);line-height:1.45} .bk-say b{color:var(--text-primary)}
 .bk-say.good{background:var(--accent-wash)} .bk-say.bad{background:var(--crit-wash)}
 .bk-modal .modal-card{max-width:520px;width:520px;display:flex;flex-direction:column;gap:14px;padding:20px} .bk-modal .modal-foot{margin:0}

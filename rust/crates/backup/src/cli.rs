@@ -8,11 +8,12 @@ use crate::swap::Swap;
 use crate::system::Services;
 use crate::{key, server2, Config, Res};
 
-const HELP: &str = "optionselling-rs backup nightly | serve | watch     (the timers and the page's requests)
+const HELP: &str = "optionselling-rs backup nightly | serve | watch | boot   (the timers, the page's requests, the server's start)
                          run                          make a backup now
+                         look                         what a backup would hold here and on server 2 (copies nothing)
                          status                       what the page shows
                          check FILE                   read a zip from beginning to end (asks for the recovery key)
-                         new-server FILE SERVER [OLD=NEW ...]   put server 1's or 2's half on a new server; OLD=NEW changes an address
+                         new-server FILE SERVER [OLD=NEW ...]   put server 1's or 2's half on a new server; OLD=NEW changes an address, 1=NEW server 1's own
                          key                          show the recovery key";
 
 pub fn main(argv: &[String], ask_key: &dyn Fn() -> String) {
@@ -44,6 +45,10 @@ fn go(argv: &[String], ask_key: &dyn Fn() -> String) -> Res<()> {
         let _one = Turnstile::wait(&cfg, 300)?.ok_or("server 2 is busy with another backup job")?;
         return server2::answer(&cfg, word, &mut std::io::stdin().lock(), &mut std::io::stdout().lock());
     }
+    if word == "boot" {
+        let _one = Turnstile::wait(&cfg, 300)?.ok_or("another backup job is running")?;
+        return if cfg.server == 2 { server2::boot(&cfg) } else { Jobs::new(&cfg).serve() };
+    }
     if word == "new-server" {
         return new_server(&cfg, file.ok_or("name the zip")?, &argv[2..], ask_key);
     }
@@ -51,6 +56,12 @@ fn go(argv: &[String], ask_key: &dyn Fn() -> String) -> Res<()> {
         return Err("this runs on server 1".into());
     }
     match word {
+        "look" => {
+            for l in Jobs::new(&cfg).look()? {
+                println!("{l}");
+            }
+            Ok(())
+        }
         "status" => {
             println!("{}", serde_json::to_string_pretty(&crate::status::read(&cfg)).unwrap_or_default());
             Ok(())
@@ -87,12 +98,20 @@ fn go(argv: &[String], ask_key: &dyn Fn() -> String) -> Res<()> {
 /// Puts one half of a zip on a server that has no desk yet. The key is the owner's yes here: there is no seal to compare.
 fn new_server(cfg: &Config, zip: &Path, rest: &[String], ask_key: &dyn Fn() -> String) -> Res<()> {
     let half: u8 = rest.first().and_then(|s| s.parse().ok()).filter(|n| *n == cfg.server).ok_or("say which server this is: 1 or 2, as in its config")?;
-    let swaps: Vec<(&str, &str)> = rest[1..].iter().filter_map(|s| s.split_once('=')).collect();
     if cfg.root.join(crate::pack::PROGRAM).exists() || cfg.root.join("data").read_dir().is_ok_and(|mut d| d.any(|e| e.is_ok_and(|e| e.file_name() != crate::plan::INBOX))) {
         return Err(format!("{} already holds a desk; on a running desk use Settings, Backups", cfg.root.display()));
     }
     let k = key::read(&ask_key())?;
     let mut z = Zip::open(zip, &k, None)?;
+    let mut swaps: Vec<(String, String)> = vec![];
+    for (old, new) in rest[1..].iter().filter_map(|s| s.split_once('=')) {
+        // 1=ADDRESS: the private address server 1 has now, in place of the one it had
+        let old = match old {
+            "1" | "2" => z.list.of(old.parse().unwrap_or(0)).map(|a| a.address.clone()).filter(|a| !a.is_empty()).ok_or("the zip doesn't say that server's old address")?,
+            o => o.to_string(),
+        };
+        swaps.push((old, new.to_string()));
+    }
     if z.list.kind != "full" {
         return Err("a new server needs the whole zip, not the small one from Telegram".into());
     }
@@ -109,7 +128,7 @@ fn new_server(cfg: &Config, zip: &Path, rest: &[String], ask_key: &dyn Fn() -> S
                 let mut t = String::new();
                 r.read_to_string(&mut t).map_err(|x| format!("{}: {x}", e.item.path))?;
                 for (old, new) in &swaps {
-                    t = t.replace(old, new);
+                    t = t.replace(old.as_str(), new);
                 }
                 let mut i = e.item.clone();
                 i.size = t.len() as u64;

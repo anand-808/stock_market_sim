@@ -262,6 +262,10 @@ impl<'a> Jobs<'a> {
 
     /// The nightly round: the backup, and old undo copies let go.
     pub fn nightly(&mut self) -> Res<()> {
+        // the server was off last night and is back in market hours: the watch has told him, tonight makes the next one
+        if market_on(now(), &calendar(self.cfg)) {
+            return Ok(());
+        }
         let r = self.backup();
         let limit = now() - UNDO_DAYS * 86400;
         if Swap::new(self.cfg).forget(limit).unwrap_or(false) || self.status.undo.as_ref().is_some_and(|u| u.until < now()) {
@@ -279,6 +283,28 @@ impl<'a> Jobs<'a> {
             let last = self.status.last.as_ref().map_or("There is none yet.".to_string(), |l| format!("The last one is from {}.", when(l.made)));
             self.tell(&format!("⚠️ <b>No backup was made tonight</b>\n{last}"));
         }
+    }
+
+    /// After the installation: what a backup would hold, and whether server 2 answers. Copies nothing.
+    pub fn look(&mut self) -> Res<Vec<String>> {
+        let cfg = self.cfg;
+        let mut out = vec![];
+        let (mut n, mut size) = (0, 0u64);
+        for (p, link) in crate::plan::walk(&cfg.root, false)? {
+            n += 1;
+            size += if link { 0 } else { std::fs::metadata(cfg.root.join(&p)).map_or(0, |m| m.len()) };
+        }
+        let say_open = |a: &About| format!("{} open paper trades, {} real ones", a.open.values().sum::<i64>(), a.real);
+        out.push(format!("server 1: {n} files of the desk, {} before packing, {} service files; {}", mb(size), crate::plan::outside(cfg, false).len(), say_open(&server2::open_now(cfg)?)));
+        if self.two() {
+            let s: State = server2::ask(cfg, "backup-state", None)?;
+            out.push(format!("server 2 answers: {} of its services run; {}", s.units.len(), say_open(&s.about)));
+        }
+        out.push(format!("Telegram: {}. Google Drive: {}.", if self.status.telegram { "set up" } else { "not set up" }, if self.status.drive { "connected" } else { "not connected yet, in Settings, Backups" }));
+        key::recovery(cfg)?;
+        key::seal(cfg)?;
+        self.show();
+        Ok(out)
     }
 
     // ---- looking at a copy ----------------------------------------------------------------------------------------------

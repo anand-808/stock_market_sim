@@ -1,6 +1,7 @@
 //! The daily backup and the import, with the real program on two pretended servers: `root` folders of their own, a
 //! `systemctl` that only writes down what runs, and a Google Drive and a Telegram on this computer.
 
+#![cfg(unix)]
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -353,6 +354,7 @@ impl Desk {
         put(&self.sys(1).join("etc/systemd/system/optionselling-web.service.d/80-login-guard.conf"), "guard");
         put(&self.sys(1).join("etc/systemd/system/optionselling-bharat.service"), "his");
         put(&self.sys(1).join("etc/caddy/Caddyfile"), "the web address");
+        put(&self.sys(2).join("usr/local/sbin/engines-sync-recv"), "how server 1 comes in");
         database(&two.join("data/desk_sensex.db"), 2, 0);
         database(&two.join("data/stock_book.db"), 4, 0);
         put(&two.join("trained/model.json"), noise(300_000, 7));
@@ -654,6 +656,50 @@ fn an_import_cut_off_by_a_power_cut() {
         assert!(said.contains("back as it was before"), "{word} on {s}: {said}");
         same(&now, &d.picture(), &[]);
     }
+}
+
+/// Both halves on two new servers that hold nothing: the same desks, with the web address, the scripts between them, and a
+/// new private address where the old one stood.
+#[test]
+fn a_new_pair_of_servers() {
+    let d = Desk::new("old");
+    put(&d.sys(1).join("etc/iptables/rules.v4"), "-s 10.0.0.165 -j ACCEPT");
+    assert!(d.run(&["run"]).0);
+    let zip = std::fs::read_dir(d.dir.join("work1/here")).unwrap().next().unwrap().unwrap().path();
+    let n = Desk::new("new");
+    for s in [1, 2] {
+        for x in [n.root(s), n.sys(s).join("etc"), n.sys(s).join("usr"), n.sys(s).join("run")] {
+            let _ = std::fs::remove_dir_all(x);
+        }
+        std::fs::create_dir_all(n.root(s).join("data/backup-in")).unwrap();
+        std::fs::create_dir_all(n.sys(s).join("run")).unwrap();
+        let go = |key: &str| {
+            let mut c = Command::new(BIN).args(["backup", "new-server", zip.to_str().unwrap(), &s.to_string(), "10.0.0.165=10.0.0.7"]).env("OPTIONDESK_BACKUP_CONFIG", n.dir.join(format!("config{s}.json")))
+                .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+            c.stdin.take().unwrap().write_all(format!("{key}\n").as_bytes()).unwrap();
+            let o = c.wait_with_output().unwrap();
+            (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+        };
+        assert!(!go("ABCD-EFGH-JKLM-NPQR-STUV-WXYZ").0, "a wrong key");
+        let (ok, t) = go(&d.key().to_lowercase());
+        assert!(ok, "{t}");
+        assert!(t.contains(if s == 1 { "3 open paper trades" } else { "6 open paper trades" }), "{t}");
+        // never over a desk that is there
+        assert!(!go(&d.key()).0);
+    }
+    let (a, b) = (d.picture(), n.picture());
+    for (k, v) in &a {
+        let left = k.contains("/run/") || k.contains("/users/") || k.contains("backup-") || k.contains("instruments") || k.contains(".bak-") || k.ends_with("/ctl") || k.contains("bharat");
+        if left {
+        } else if k.ends_with("rules.v4") {
+            assert_eq!(b[k].0, b"-s 10.0.0.7 -j ACCEPT");
+        } else if k.ends_with("optionselling-web.service") {
+            assert!(!String::from_utf8_lossy(&b[k].0).contains("live-orders"));
+        } else {
+            assert_eq!(Some(v), b.get(k), "{k}");
+        }
+    }
+    assert_eq!(n.key(), d.key());
 }
 
 /// The small zip from Telegram brings trades and settings back and leaves the rest alone.

@@ -30,6 +30,8 @@ struct Mark {
     /// what ran before, and what the backup says ran then
     before: Vec<String>,
     after: Vec<String>,
+    #[serde(default)]
+    enabled: Vec<String>,
     /// what the import brought, as (area, path)
     #[serde(default)]
     fresh: BTreeSet<(String, String)>,
@@ -228,7 +230,7 @@ impl<'a> Swap<'a> {
         wipe(&self.undo_dir())?;
         let undo = self.undo_dir();
         crate::private_dir(&undo)?;
-        let mut m = Mark { phase: "out".into(), at, small, before: before.clone(), after: if small { before } else { about.running.clone() }, fresh: fresh.clone() };
+        let mut m = Mark { phase: "out".into(), at, small, before: before.clone(), after: if small { before } else { about.running.clone() }, enabled: if small { vec![] } else { about.enabled.clone() }, fresh: fresh.clone() };
         self.mark(&m)?;
         for (a, p) in &old {
             if !(a == "desk" && plan::stays(p)) {
@@ -253,6 +255,8 @@ impl<'a> Swap<'a> {
         let m = self.marked().ok_or("There is no import to start.")?;
         let s = Services::new(self.cfg);
         s.reload()?;
+        // units that were not there before the import would not come up with the server
+        s.enable(&m.after.iter().filter(|u| m.enabled.contains(u)).cloned().collect::<Vec<_>>())?;
         s.start(&m.after)?;
         Ok(m.after)
     }

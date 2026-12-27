@@ -745,6 +745,7 @@ fn main() {
         "set-login" => cmd_set_login(rest),
         "login-pass" => cmd_login_pass(rest),
         // the servers' daily backup and the import (root's own jobs, deploy/backup/)
+        #[cfg(unix)]
         "backup" => {
             struct Stderr;
             impl log::Log for Stderr {
