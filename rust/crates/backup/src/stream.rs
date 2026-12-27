@@ -20,6 +20,14 @@ pub struct Item {
     /// a link: where it points
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// the receiver has this very file in its place: no bytes are sent
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub here: bool,
+}
+impl Item {
+    fn sent(&self) -> u64 {
+        if self.here { 0 } else { self.size }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -66,7 +74,7 @@ impl<W: Write> Sender<W> {
     pub fn file(&mut self, item: &Item, known: Option<String>, from: &mut dyn Read) -> Res<()> {
         self.line(&Line { file: Some(item.clone()), known, about: None, end: None })?;
         let mut h = Sha256::new();
-        copy_exact(from, item.size, &item.path, |b| {
+        copy_exact(from, item.sent(), &item.path, |b| {
             h.update(b);
             self.to.write_all(b).map_err(say("the other server"))
         })?;
@@ -110,7 +118,7 @@ pub fn receive(from: &mut dyn BufRead, mut take: impl FnMut(&Item, Option<String
             return if end == n { Ok(l.about) } else { Err("files from the other server are missing".into()) };
         }
         let item = l.file.ok_or("the other server sent something else than files")?;
-        let mut h = Hashing { from: &mut *from, left: item.size, h: Sha256::new() };
+        let mut h = Hashing { from: &mut *from, left: item.sent(), h: Sha256::new() };
         take(&item, l.known, &mut h)?;
         if h.left > 0 {
             return Err(format!("{} was not read to its end", item.path));

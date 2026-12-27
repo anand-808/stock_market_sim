@@ -13,10 +13,10 @@ const text = (p, el) => p.js(`return document.getElementById("${el}").innerText`
 const press = (p, act, n = 0) => p.js(`document.querySelectorAll('[data-bk="${act}"]')[${n}].click()`);
 const SIZES = [["computer", { w: 1240, h: 900 }], ["phone", { w: 390, h: 844 }]];
 const NIGHT = Date.parse("2026-12-30T21:20:00+05:30") / 1000, GB = 1e9;
-const copy = (i) => ({ id: `d${i}`, name: `OptionDesk-${i}.zip`, size: 300e6 - i * 4e6, made: NIGHT - i * 86400, trades: 114 - i, sha256: "" });
-const st = (more, top) => Object.assign({ on: true, now: NIGHT + 3600, waiting: false, piece: 700000, status: Object.assign({ updated: NIGHT + 3000, keep: 5, drive: true, telegram: true, key_saved: true, room: 11.4 * GB, copies: [0, 1, 2, 3, 4].map(copy),
-  last: { made: NIGHT, size: 300e6, drive: true, telegram: true, checked: true, problem: null }, connect: null, job: null, check: null, undo: null, said: null }, more) }, top);
-const CHECK = { id: "d2", name: "OptionDesk-2.zip", made: NIGHT - 2 * 86400, size: 292e6, ok: true, problem: null, small: false, blocked: null, open_now: 114, open_then: 112, program_same: false };
+const copy = (i) => ({ id: `d${i}`, name: `OptionDesk-${i}.zip`, size: 82e6 - i * 1e6, made: NIGHT - i * 86400, trades: 114 - i, sha256: "" });
+const st = (more, top) => Object.assign({ on: true, now: NIGHT + 3600, waiting: false, piece: 700000, status: Object.assign({ updated: NIGHT + 3000, keep: 5, drive: true, telegram: true, key_saved: true, room: 11.4 * GB, copies: [0, 1, 2, 3, 4].map(copy), recordings: [6, 412e6],
+  last: { made: NIGHT, size: 82e6, drive: true, telegram: true, checked: true, problem: null }, connect: null, job: null, check: null, undo: null, said: null }, more) }, top);
+const CHECK = { id: "d2", name: "OptionDesk-2.zip", made: NIGHT - 2 * 86400, size: 80e6, ok: true, problem: null, small: false, blocked: null, open_now: 114, open_then: 112, program_same: false };
 const set = (v) => steer({ routes: { "/data/upkeep/backup": v }, sent: [] });
 // the server's answer once it has looked at the request
 const put = (v) => { v.status.updated = NIGHT + 3700; return send(v); };
@@ -36,7 +36,7 @@ run([
     const p = await start(st(), size, theme);
     await p.until(`document.querySelectorAll("#bk-body .bk-list .up-row").length === 5`, "five copies");
     const t = await text(p, "bk-body");
-    assert.ok(/The last backup is safe/.test(t) && /Wednesday 30 Dec, 9:20 PM. 300 MB/.test(t) && /5 copies in Google Drive/.test(t) && /11.4 GB free/.test(t) && !/your step/i.test(t), t);
+    assert.ok(/The last backup is safe/.test(t) && /Wednesday 30 Dec, 9:20 PM. 82 MB/.test(t) && /5 copies in Google Drive/.test(t) && /11.4 GB free/.test(t) && /Stored in Google Drive once, 412 MB/.test(t) && !/your step/i.test(t), t);
     assert.ok(await fits(p, "bk-card"), "the card fits");
     await shot(p, `backups-${name}-${theme}`);
     await press(p, "check", 2);

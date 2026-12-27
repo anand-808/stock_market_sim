@@ -2,15 +2,18 @@
 # From the laptop: brings the whole desk back on two new, empty Ubuntu servers out of one backup zip. It never touches a
 # server that already has a desk. The recovery key is asked once, here, and goes to the two servers over ssh only.
 #
-#   ZIP=~/Downloads/OptionDesk-2027-01-05-2100.zip S1=ubuntu@<new server 1> S2=ubuntu@<new server 2> \
+# Put the daily zip and every OptionDesk-recordings-*.zip from the Drive folder into one folder first.
+#
+#   ZIP=~/Downloads/desk/OptionDesk-2027-01-05-2100.zip S1=ubuntu@<new server 1> S2=ubuntu@<new server 2> \
 #     SSH_OPTS="-i ~/.ssh/key" bash deploy/backup/new_servers.sh
 #
 # Both servers must reach each other over their private network, and Oracle's security list must let in ports 80 and 443 on
 # server 1, and 8770-8779 from server 1 on server 2. After it: point the web address at the new server 1.
+# Recordings that are lost for good: WITHOUT_RECORDINGS=1 goes on without them.
 # With one server: leave S2 out only when the zip was made on one server.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-[ -n "${S1:-}" ] && [ -s "${ZIP:-}" ] || { sed -n '2,12p' "$0"; exit 2; }
+[ -n "${S1:-}" ] && [ -s "${ZIP:-}" ] || { sed -n '2,14p' "$0"; exit 2; }
 # shellcheck disable=SC2086
 on() { local h="$1"; shift; ssh -o ConnectTimeout=15 ${SSH_OPTS:-} "$h" "$@"; }
 # shellcheck disable=SC2086
@@ -27,6 +30,8 @@ prepare() { # ssh target, which server, its folder
   put "$HERE/../bin/optionselling-rs-$arch.gz" "$h" /tmp/optiondesk-backup.gz
   put "$HERE/install_backup.sh" "$h" /tmp/install_backup.sh
   put "$ZIP" "$h" /tmp/desk.zip
+  on "$h" "rm -rf /tmp/desk-recordings; mkdir -m 700 /tmp/desk-recordings" </dev/null
+  for f in "$(dirname "$ZIP")"/OptionDesk-recordings-*.zip; do if [ -f "$f" ]; then put "$f" "$h" /tmp/desk-recordings/; fi; done
   on "$h" "sudo bash -s" <<SETUP
 set -euo pipefail
 id desk >/dev/null 2>&1 || useradd --system --home-dir $root --shell /usr/sbin/nologin desk
@@ -41,7 +46,7 @@ chmod 600 /etc/optiondesk-backup/config.json
 SETUP
 }
 fill() { # ssh target, which server
-  printf '%s\n' "$KEY" | on "$1" "sudo /usr/local/lib/optiondesk-backup/optiondesk-backup backup new-server /tmp/desk.zip $2 1=$A1 ${A2:+2=$A2} && rm -f /tmp/desk.zip"
+  printf '%s\n' "$KEY" | on "$1" "sudo /usr/local/lib/optiondesk-backup/optiondesk-backup backup new-server /tmp/desk.zip $2 1=$A1 ${A2:+2=$A2} --recordings /tmp/desk-recordings ${WITHOUT_RECORDINGS:+--without-recordings} && rm -rf /tmp/desk.zip /tmp/desk-recordings"
   on "$1" "if [ -s /etc/iptables/rules.v4 ] && command -v iptables-restore >/dev/null; then sudo iptables-restore --test /etc/iptables/rules.v4 && sudo iptables-restore /etc/iptables/rules.v4; fi"
 }
 if [ -n "$A2" ]; then

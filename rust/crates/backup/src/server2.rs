@@ -13,7 +13,7 @@ use crate::swap::Swap;
 use crate::system::Services;
 use crate::{plan, say, Config, Res};
 
-pub const WORDS: [&str; 9] = ["backup-files", "backup-stage", "backup-stop", "backup-swap", "backup-start", "backup-back", "backup-again", "backup-state", "backup-clear"];
+pub const WORDS: [&str; 10] = ["backup-files", "backup-stage", "backup-stop", "backup-swap", "backup-start", "backup-back", "backup-again", "backup-have", "backup-state", "backup-clear"];
 
 /// How long the engines may take to come up: they need about six minutes on that small server.
 pub const SETTLE: Duration = Duration::from_secs(15 * 60);
@@ -51,9 +51,10 @@ pub fn boot(cfg: &Config) -> Res<()> {
         log::warn!("an import was cut off; the engines from before it come back");
         swap.stop()?;
         let units = swap.back()?;
-        Services::new(cfg).start(&units)?;
+        return Services::new(cfg).start(&units);
     }
-    Ok(())
+    // half a stage from before the restart is of no use
+    swap.clear_stage()
 }
 
 /// The open trades of the databases in place.
@@ -97,6 +98,13 @@ pub fn answer(cfg: &Config, word: &str, from: &mut dyn Read, to: &mut dyn Write)
             swap.clear_stage()?;
             stream::receive(&mut BufReader::with_capacity(1 << 17, from), |i, known, r| swap.stage(i, r, known.as_deref(), false))?;
             reply(&true)
+        }
+        // which recordings of a copy this server still has
+        "backup-have" => {
+            let mut t = String::new();
+            from.take(1 << 24).read_to_string(&mut t).map_err(say("server 1"))?;
+            let want: Vec<(String, String)> = serde_json::from_str(&t).map_err(say("server 1"))?;
+            reply(&crate::keepsake::missing(cfg, &want))
         }
         "backup-clear" => {
             swap.clear_stage()?;
@@ -202,13 +210,17 @@ pub fn files(cfg: &Config, take: impl FnMut(&stream::Item, Option<String>, &mut 
     }
 }
 
-/// Sends server 2 its half of a zip, which it checks file by file.
-pub fn stage(cfg: &Config, zip: &mut Zip) -> Res<()> {
+/// Sends server 2 its half of a zip, which it checks file by file. `near`: recordings it has in their place.
+pub fn stage(cfg: &Config, zip: &mut Zip, near: &std::collections::BTreeSet<String>) -> Res<()> {
     let mut c = start(cfg, "backup-stage")?;
     let mut s = Sender::new(BufWriter::with_capacity(1 << 17, c.stdin.take().ok_or("server 2: no answer")?));
     let mut sent = Ok(());
     for e in zip.list.files.clone().iter().filter(|e| e.server == 2 && !plan::bare(&e.item.path)) {
-        sent = zip.read(e, |r| s.file(&e.item, e.item.link.is_none().then(|| e.sha256.clone()), r));
+        sent = if e.kept.is_some() && near.contains(&e.sha256) {
+            s.file(&stream::Item { here: true, ..e.item.clone() }, Some(e.sha256.clone()), &mut std::io::empty())
+        } else {
+            zip.read(e, |r| s.file(&e.item, e.item.link.is_none().then(|| e.sha256.clone()), r))
+        };
         if sent.is_err() {
             break;
         }
@@ -222,6 +234,9 @@ pub fn stage(cfg: &Config, zip: &mut Zip) -> Res<()> {
 
 /// One word and its answer.
 pub fn ask<T: serde::de::DeserializeOwned>(cfg: &Config, word: &str, with: Option<&SwapAsk>) -> Res<T> {
+    ask_with(cfg, word, with)
+}
+pub fn ask_with<T: serde::de::DeserializeOwned>(cfg: &Config, word: &str, with: Option<&(impl Serialize + ?Sized)>) -> Res<T> {
     let mut c = start(cfg, word)?;
     if let Some(mut i) = c.stdin.take() {
         if let Some(w) = with {

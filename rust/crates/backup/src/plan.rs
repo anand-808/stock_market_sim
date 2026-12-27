@@ -56,6 +56,10 @@ pub fn stays(rel: &str) -> bool {
 pub fn small(rel: &str) -> bool {
     rel.starts_with(".config/") || (rel.starts_with("data/") && rel.matches('/').count() == 1) || rel.starts_with("data/shared/") || rel.ends_with(".db")
 }
+/// What was recorded on a day and doesn't change after it: option minutes, footprints, quotes. Packed files in data/.
+pub fn recording(rel: &str) -> bool {
+    rel.starts_with("data/") && rel.ends_with(".gz") && wanted(rel)
+}
 pub fn model(rel: &str) -> bool {
     rel.contains("trained/")
 }
@@ -177,6 +181,16 @@ mod tests {
         }
         for p in ["users/bharat/data/b.db", "venv/bin/python", "backup-dec/x", "data/instruments/x", "data/recorder/indstocks_fno_2026-12-26.csv", "data/desk.db.bak-1", ".import/desk/a", ".undo/mark.json", "data/backup-in/1.req", "a/../b", "data//x", "x.tmp"] {
             assert!(!wanted(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn recordings_are_the_packed_files_of_past_days() {
+        for p in ["data/expired_1m/a/b.csv.gz", "data/footprint_sensex/footprint-2026-12-24.jsonl.gz", "data/recorder/quotes/quotes-2026-12-24.csv.gz"] {
+            assert!(recording(p) && !small(p), "{p}");
+        }
+        for p in ["data/desk.db", "data/footprint/footprint-2026-12-24.jsonl", "trained/x.gz", "data/backup-dec/x.gz", "data/shared/day_rules.json"] {
+            assert!(!recording(p), "{p}");
         }
     }
 

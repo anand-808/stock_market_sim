@@ -1,7 +1,8 @@
 //! The daily backup of the whole desk and the way back.
 //!
 //! Every evening server 1 packs both servers' files into one zip locked with the owner's recovery key, reads it back,
-//! puts it in his Google Drive (five copies, the oldest goes when a new one is safely there) and sends a small one to
+//! puts it in his Google Drive (five copies, the oldest goes when a new one is safely there; old recordings once, [`keepsake`])
+//! and sends a small one to
 //! Telegram. Importing a copy checks all of it first, keeps the desk of that moment for seven days, and swaps the files on
 //! both servers. All of it runs as root in jobs of its own; the desk only drops a request file and reads the status file.
 //!
@@ -10,6 +11,7 @@
 pub mod cli;
 pub mod drive;
 pub mod job;
+pub mod keepsake;
 pub mod key;
 pub mod pack;
 pub mod plan;

@@ -1,12 +1,20 @@
 # Daily backup and one-click import
 
 Every evening at 9 PM server 1 packs both servers into one locked zip, reads the whole zip back, puts it in your Google
-Drive and sends a small one to Telegram. Settings, Backups shows the copies, and Import brings one back.
+Drive and sends a small one to Telegram. Old recordings, which never change, go to Drive once in zips of their own. Settings, Backups shows the copies, and Import brings one back.
 
 ## What happens to the copies
 
 - **Google Drive keeps 5.** A new copy is uploaded and compared with Google's own checksum of it. Only then is the oldest
   deleted, for good and not into Drive's bin, so its space is free at once. For a few minutes there are 6.
+- **Old recordings are stored once.** Option minutes, footprints and quotes of past days are most of what the desk weighs
+  (about 340 MB, and about 25 MB more each trading day). Each night the ones Drive doesn't have yet go up in one
+  `OptionDesk-recordings-...zip`; the daily zip (about 70 to 85 MB) only names them. A recordings zip is deleted when none of
+  the 5 copies needs it. If you delete one yourself, those recordings go up again the next night, as long as the servers
+  still have them.
+- So one daily zip by itself is the whole desk except the old recordings. Import on the page takes those from the servers,
+  where they normally still are, and fetches only lost ones from Drive.
+- Without Google Drive the zip on server 1 holds everything, recordings too.
 - Back up now makes a copy like any other, so it also counts towards the 5.
 - If an upload fails, no older copy is deleted, and Telegram says so.
 - The desk sees and changes only files it made itself. Files you put in the folder are never counted or touched.
@@ -58,6 +66,6 @@ today's.
 
 ## Both servers lost
 
-`deploy/backup/new_servers.sh` puts the desk back on two new, empty servers from one zip and the recovery key; its first
-lines say how. It runs from the laptop, so that the key never travels over an open web page. Afterwards point the web
+`deploy/backup/new_servers.sh` puts the desk back on two new, empty servers from the Drive folder (one daily zip and all
+the recordings zips) and the recovery key; its first lines say how. It runs from the laptop, so that the key never travels over an open web page. Afterwards point the web
 address at the new server 1 and connect Google Drive again.

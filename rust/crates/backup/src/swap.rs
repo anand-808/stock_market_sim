@@ -102,6 +102,19 @@ impl<'a> Swap<'a> {
             std::io::copy(from, &mut std::io::sink()).map_err(say(&item.path))?;
             return if item.area == "system" && plan::bare(&item.path) { Ok(()) } else { Err(format!("The zip holds a file that is not the desk's ({}).", item.path)) };
         }
+        // a recording that is still in its place: taken from there, and compared like any other
+        let mut near;
+        let from: &mut dyn Read = if item.here {
+            if item.area != "desk" || !plan::recording(&item.path) {
+                return Err("Only a recording can be taken from the desk itself.".into());
+            }
+            use std::os::unix::fs::OpenOptionsExt;
+            let p = self.cfg.root.join(&item.path);
+            near = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(&p).map_err(say(p.display()))?;
+            &mut near
+        } else {
+            from
+        };
         crate::private_dir(&self.stage_dir())?;
         let to = self.aside(&self.stage_dir(), &item.area, &item.path);
         let up = to.parent().ok_or("a file without a folder")?;

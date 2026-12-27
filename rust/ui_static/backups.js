@@ -85,10 +85,11 @@
       if ((!s.drive || setup) && !s.connect) parts.push(connect(s));
       const room = s.room === null || s.room === undefined ? "" : `, ${size(s.room)} free`;
       parts.push(`<div class="bk-foot"><div><div class="group-title">Where it goes, every night at 9 PM</div>
-        ${row("Google Drive", `The whole zip${room}`, s.drive ? tag("connected", "good") + button("setup", setup ? "Close" : "Change", "quiet") : tag("not connected", "warn"))}
+        ${row("Google Drive", `The daily zip and the old recordings${room}`, s.drive ? tag("connected", "good") + button("setup", setup ? "Close" : "Change", "quiet") : tag("not connected", "warn"))}
         ${row("Telegram", "A small zip with trades, settings and models", s.telegram ? tag("connected", "good") : tag("not set up"))}</div>
         <div><div class="group-title">What is kept</div>
         ${row(`${s.keep || 5} copies in Google Drive`, "The oldest is deleted for good once the new one is there and checked", "")}
+        ${s.recordings && s.recordings[0] ? row("Old recordings", `Stored in Google Drive once, ${size(s.recordings[1])}. They never change, so the copies share them`, "") : ""}
         ${row("Recovery key", s.key_saved ? "Opens a backup on a new server. You have saved it" : "Opens a backup on a new server", button("key", "Show", "quiet"))}</div></div>`);
       if (setup && s.drive) parts.push(`<div class="broker-actions">${button("disconnect", "Disconnect Google Drive", "quiet")}</div>`);
     }

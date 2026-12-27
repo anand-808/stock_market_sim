@@ -1,6 +1,7 @@
 //! Server 1's jobs: the nightly backup, and what the page asks for.
 
 use std::os::fd::AsRawFd;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -9,10 +10,11 @@ use dcore::calendar::Calendar;
 use serde_json::Value;
 
 use crate::drive::{Copy, Drive, Turn};
+use crate::keepsake::{self, Boxed, Index};
 use crate::pack::{self, Packer, Zip};
 use crate::server2::{self, State, SwapAsk};
 use crate::status::{self, Check, Connect, Last, Status, Undo};
-use crate::stream::About;
+use crate::stream::{About, Item};
 use crate::swap::Swap;
 use crate::system::{self, Services};
 use crate::{ist, key, now, say, telegram, Config, Res, KEEP, KEEP_HERE, UNDO_DAYS};
@@ -168,15 +170,28 @@ impl<'a> Jobs<'a> {
         }
         self.at(0);
         let part = cfg.work.join("making.zip");
-        let list = self.make(&part, made).inspect_err(|_| {
+        // with Drive there, recordings go aside; without it the zip is whole by itself
+        let mut d = self.drive();
+        let box_name = format!("OptionDesk-recordings-{}.zip", ist(made).format("%Y-%m-%d-%H%M%S"));
+        let box_part = cfg.work.join("making-recordings.zip");
+        let mut index = Index::load(cfg);
+        let there = if d.connected() { d.boxes().inspect_err(|e| log::warn!("Drive's recordings can't be listed: {e}")).ok() } else { None };
+        let aside = there.as_ref().map(|t| {
+            index.compare(t);
+            pack::Aside::new(index.clone(), &box_name, &box_part)
+        });
+        let tidy = || {
             let _ = std::fs::remove_file(&part);
-        })?;
+            let _ = std::fs::remove_file(&box_part);
+        };
+        let (list, new_box) = self.make(&part, made, aside).inspect_err(|_| tidy())?;
         self.at(1);
         let k = key::recovery(cfg)?;
         let mut zip = Zip::open(&part, &k, Some(&key::seal(cfg)?))?;
-        zip.check(&cfg.work.join("check.db")).inspect_err(|_| {
-            let _ = std::fs::remove_file(&part);
-        })?;
+        zip.check(&cfg.work.join("check.db")).inspect_err(|_| tidy())?;
+        if new_box.is_some() {
+            Zip::open(&box_part, &k, None)?.check(&cfg.work.join("check.db")).inspect_err(|_| tidy())?;
+        }
         let (size, sum) = crate::sha256_file(&part)?;
         let name = zip_name(made);
         crate::private_dir(&self.here())?;
@@ -187,18 +202,17 @@ impl<'a> Jobs<'a> {
         let mut trouble: Vec<String> = vec![];
 
         self.at(2);
-        let mut d = self.drive();
         if d.connected() {
-            // a fuller Drive is said before it stops a backup: the new copy is there before the oldest goes
-            match d.store(&zip_at, &name, &sum, made, list.open_trades()) {
-                Ok((copies, old)) => {
+            let r = self.to_drive(&mut d, index, new_box.as_ref().map(|b| (box_name.as_str(), box_part.as_path(), b)), &zip_at, &name, &sum, &list);
+            let _ = std::fs::remove_file(&box_part);
+            match r {
+                Ok(old) => {
                     last.drive = true;
                     trouble.extend(old);
-                    self.status.copies = copies;
-                    self.status.room = d.room();
                 }
                 Err(e) => trouble.push(e),
             }
+            self.status.room = d.room();
         } else {
             trouble.push("Google Drive is not connected yet, so this copy is only on server 1.".into());
         }
@@ -216,9 +230,45 @@ impl<'a> Jobs<'a> {
         Ok(last)
     }
 
-    fn make(&mut self, to: &Path, made: i64) -> Res<pack::Manifest> {
+    /// Tonight's new recordings first, then the copy that names them, then what is not needed any more goes: five copies stay,
+    /// and the recordings they need. The answer: what went wrong with the tidying, when the new copy itself is safe.
+    #[allow(clippy::too_many_arguments)]
+    fn to_drive(&mut self, d: &mut Drive, mut index: Index, new: Option<(&str, &Path, &pack::Manifest)>, zip: &Path, name: &str, sum: &str, list: &pack::Manifest) -> Res<Option<String>> {
+        let cfg = self.cfg;
+        if let Some((n, p, l)) = new {
+            let (size, sha256) = crate::sha256_file(p)?;
+            let c = d.store_box(p, n, &sha256, l.made)?;
+            index.boxes.insert(n.into(), Boxed { id: c.id, sha256, size, made: l.made, files: l.files.iter().map(|e| e.sha256.clone()).collect() });
+            // it stays even when the copy after it fails: the next one names it
+            index.save(cfg)?;
+        }
+        let (copies, mut trouble) = d.store(zip, name, sum, list.made, list.open_trades())?;
+        if let Some(c) = copies.iter().find(|c| c.sha256.eq_ignore_ascii_case(sum)) {
+            index.needs.insert(c.id.clone(), keepsake::needed(list));
+        }
+        let boxes = d.boxes();
+        if let (Ok(boxes), None) = (&boxes, &trouble) {
+            for c in index.unneeded(&copies, boxes) {
+                match d.erase_box(&c) {
+                    Ok(()) => {
+                        index.boxes.remove(&c.name);
+                    }
+                    Err(e) => trouble = Some(format!("Old recordings could not be deleted from Google Drive; the next backup tries again. {e}")),
+                }
+            }
+        }
+        index.save(cfg)?;
+        self.status.copies = copies;
+        self.status.recordings = Some((index.boxes.len(), index.boxes.values().map(|b| b.size).sum()));
+        Ok(trouble)
+    }
+
+    fn make(&mut self, to: &Path, made: i64, aside: Option<pack::Aside>) -> Res<(pack::Manifest, Option<pack::Manifest>)> {
         let cfg = self.cfg;
         let mut p = Packer::new(cfg, to, "full", made)?;
+        if let Some(a) = aside {
+            p.put_aside(a);
+        }
         let a = pack::own_files(cfg, &|_, _| true, |i, known, r| p.add(1, i, known, r))?;
         p.about(a);
         if self.two() {
@@ -321,10 +371,61 @@ impl<'a> Jobs<'a> {
         self.status.drive = d.connected();
         if d.connected() {
             self.status.copies = d.copies()?;
+            self.status.recordings = Some(d.boxes()?).map(|b| (b.len(), b.iter().map(|c| c.size).sum()));
             self.status.room = d.room();
         }
         self.show();
         Ok(())
+    }
+
+    // ---- recordings an import needs --------------------------------------------------------------------------------------
+
+    fn boxes_here(&self) -> PathBuf {
+        self.cfg.work.join("import-recordings")
+    }
+
+    /// Which recordings of the copy each server still has in their place (by SHA-256): [server 1's, server 2's].
+    fn near(&self, list: &pack::Manifest) -> Res<[BTreeSet<String>; 2]> {
+        let want = |s: u8| -> Vec<(String, String)> { keepsake::kept(list, s).map(|e| (e.item.path.clone(), e.sha256.clone())).collect() };
+        let (one, two) = (want(1), want(2));
+        let gone1: BTreeSet<String> = keepsake::missing(self.cfg, &one).into_iter().collect();
+        let gone2: BTreeSet<String> = if two.is_empty() || !self.two() { BTreeSet::new() } else { server2::ask_with::<Vec<String>>(self.cfg, "backup-have", Some(&two))?.into_iter().collect() };
+        let left = |v: Vec<(String, String)>, gone: &BTreeSet<String>| v.into_iter().map(|x| x.1).filter(|s| !gone.contains(s)).collect();
+        Ok([left(one, &gone1), left(two, &gone2)])
+    }
+
+    /// Fetches the boxes with recordings a server has lost, and reads what is needed of them. Mostly there is nothing to fetch.
+    fn fetch_boxes(&self, list: &pack::Manifest) -> Res<()> {
+        let dir = self.boxes_here();
+        let _ = std::fs::remove_dir_all(&dir);
+        let near = self.near(list)?;
+        let lost: Vec<&pack::Entry> = [1u8, 2].iter().flat_map(|s| keepsake::kept(list, *s)).filter(|e| !near[e.server as usize - 1].contains(&e.sha256)).collect();
+        let names: BTreeSet<&String> = lost.iter().filter_map(|e| e.kept.as_ref()).collect();
+        if names.is_empty() {
+            return Ok(());
+        }
+        let mut d = self.drive();
+        if !d.connected() {
+            return Err("Some old recordings of this copy are only in Google Drive. Connect Drive first.".into());
+        }
+        crate::private_dir(&dir)?;
+        let all = d.boxes()?;
+        for n in names {
+            let c = all.iter().find(|c| c.name == *n).ok_or_else(|| format!("Recordings this copy needs ({n}) are not in Google Drive any more."))?;
+            if system::free_bytes(&self.cfg.root).is_some_and(|r| r < c.size + (500 << 20)) {
+                return Err(format!("Server 1 has no room to fetch the recordings; they need {}.", mb(c.size)));
+            }
+            d.download(c, &dir.join(n))?;
+        }
+        let mut boxes = self.open_boxes()?;
+        for e in lost {
+            boxes.iter_mut().find(|b| b.has(&e.sha256)).ok_or_else(|| format!("The recording {} is missing in Google Drive.", e.item.path))?.prove(&e.sha256, e.item.size)?;
+        }
+        Ok(())
+    }
+    fn open_boxes(&self) -> Res<Vec<Zip>> {
+        let k = key::recovery(self.cfg)?;
+        std::fs::read_dir(self.boxes_here()).into_iter().flatten().flatten().map(|e| Zip::open(&e.path(), &k, None)).collect()
     }
 
     fn import_zip(&self) -> PathBuf {
@@ -396,6 +497,7 @@ impl<'a> Jobs<'a> {
         }
         c.program_same = zip.list.of(1).is_some_and(|a| a.program == mine.program);
         zip.check(&cfg.work.join("check.db"))?;
+        self.fetch_boxes(&zip.list)?;
         c.blocked = self.may_swap().err();
         (c.size, c.sha256) = crate::sha256_file(&to)?;
         Ok(())
@@ -432,6 +534,7 @@ impl<'a> Jobs<'a> {
         self.status.job = None;
         self.status.check = None;
         let _ = std::fs::remove_file(self.import_zip());
+        let _ = std::fs::remove_dir_all(self.boxes_here());
         match &r {
             Ok(()) => {
                 self.status.undo = Some(Undo { imported: now(), made: c.made, until: now() + UNDO_DAYS * 86400 });
@@ -501,11 +604,17 @@ impl<'a> Jobs<'a> {
     }
 
     fn stage_both(&self, swap: &Swap, zip: &mut Zip) -> Res<()> {
+        let near = self.near(&zip.list)?;
+        zip.boxes = self.open_boxes()?;
         if self.two() {
-            server2::stage(self.cfg, zip)?;
+            server2::stage(self.cfg, zip, &near[1])?;
         }
         swap.clear_stage()?;
         for e in zip.list.files.clone().iter().filter(|e| e.server == 1 && !crate::plan::bare(&e.item.path)) {
+            if e.kept.is_some() && near[0].contains(&e.sha256) {
+                swap.stage(&Item { here: true, ..e.item.clone() }, &mut std::io::empty(), Some(&e.sha256), false)?;
+                continue;
+            }
             zip.read(e, |r| swap.stage(&e.item, r, e.item.link.is_none().then_some(e.sha256.as_str()), false))?;
         }
         Ok(())
@@ -703,6 +812,7 @@ impl<'a> Jobs<'a> {
             "forget_check" => {
                 self.status.check = None;
                 let _ = std::fs::remove_file(self.import_zip());
+                let _ = std::fs::remove_dir_all(self.boxes_here());
                 Ok(())
             }
             "import" => self.import(&text("id")),

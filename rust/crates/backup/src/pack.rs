@@ -15,7 +15,7 @@ use zip::{AesMode, CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::stream::{copy_exact, About, Item};
 use crate::system::Owners;
-use crate::{hex, key, plan, say, Config, Res};
+use crate::{hex, keepsake, key, plan, say, Config, Res};
 
 pub const LIST: &str = "manifest.json";
 pub const SEAL: &str = "manifest.seal";
@@ -31,6 +31,9 @@ pub struct Entry {
     /// stored once under this other name
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub same_as: Option<String>,
+    /// a recording that is in this other zip in Drive, under its SHA-256
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
 }
 impl Entry {
     pub fn name(&self) -> String {
@@ -44,7 +47,7 @@ fn entry_name(server: u8, i: &Item) -> String {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Manifest {
     pub format: u32,
-    /// "full" or "small"
+    /// "full", "small" or "recordings"
     pub kind: String,
     pub made: i64,
     pub servers: Vec<About>,
@@ -65,6 +68,20 @@ pub struct Packer {
     seal: String,
     seen: HashMap<String, String>,
     list: Manifest,
+    aside: Option<Aside>,
+}
+
+/// Recordings go elsewhere: those Drive has already are only named, new ones go into tonight's box.
+pub struct Aside {
+    pub index: keepsake::Index,
+    pub name: String,
+    pub to: std::path::PathBuf,
+    files: Option<Box<Packer>>,
+}
+impl Aside {
+    pub fn new(index: keepsake::Index, name: &str, to: &Path) -> Aside {
+        Aside { index, name: name.into(), to: to.into(), files: None }
+    }
 }
 
 fn options(key: &str, packed: bool, big: bool) -> FileOptions<'_, 'static, ()> {
@@ -79,20 +96,51 @@ fn is_packed(path: &str) -> bool {
 
 impl Packer {
     pub fn new(cfg: &Config, to: &Path, kind: &str, made: i64) -> Res<Packer> {
+        Packer::with(key::recovery(cfg)?, key::seal(cfg)?, to, kind, made)
+    }
+    fn with(key: String, seal: String, to: &Path, kind: &str, made: i64) -> Res<Packer> {
         let f = private_file(to)?;
         Ok(Packer {
             zip: ZipWriter::new(BufWriter::with_capacity(1 << 18, f)),
-            key: key::recovery(cfg)?,
-            seal: key::seal(cfg)?,
+            key,
+            seal,
             seen: HashMap::new(),
+            aside: None,
             list: Manifest { format: 1, kind: kind.into(), made, servers: vec![], files: vec![] },
         })
+    }
+
+    pub fn put_aside(&mut self, a: Aside) {
+        self.aside = Some(a);
+    }
+
+    /// One recording for tonight's box.
+    fn add_kept(&mut self, server: u8, item: &Item, sha256: String, from: &mut dyn Read) -> Res<()> {
+        let (key, seal, made) = (self.key.clone(), self.seal.clone(), self.list.made);
+        let Some(a) = &mut self.aside else { return Err("no box for recordings".into()) };
+        let had = a.index.holds(&sha256).cloned();
+        let new = a.files.as_ref().is_some_and(|p| p.seen.contains_key(&sha256));
+        if had.is_some() || new {
+            // the bytes are in the way of the next file
+            std::io::copy(from, &mut std::io::sink()).map_err(say(&item.path))?;
+        } else {
+            if a.files.is_none() {
+                a.files = Some(Box::new(Packer::with(key, seal, &a.to, "recordings", made)?));
+            }
+            a.files.as_mut().ok_or("no box for recordings")?.write(server, item, sha256.clone(), Some(sha256.clone()), from)?;
+        }
+        let name = had.unwrap_or_else(|| a.name.clone());
+        self.list.files.push(Entry { server, item: item.clone(), sha256, same_as: None, kept: Some(name) });
+        Ok(())
     }
 
     /// `known`: the SHA-256 when it was worked out before.
     pub fn add(&mut self, server: u8, item: &Item, known: Option<String>, from: &mut dyn Read) -> Res<()> {
         let name = entry_name(server, item);
-        let mut e = Entry { server, item: item.clone(), sha256: String::new(), same_as: None };
+        let mut e = Entry { server, item: item.clone(), sha256: String::new(), same_as: None, kept: None };
+        if let (Some(_), Some(k), None, true) = (&self.aside, &known, &item.link, item.area == "desk" && plan::recording(&item.path)) {
+            return self.add_kept(server, item, k.clone(), from);
+        }
         if let Some(l) = &item.link {
             e.sha256 = hex(&Sha256::digest(l.as_bytes()));
             self.list.files.push(e);
@@ -106,6 +154,11 @@ impl Packer {
             self.list.files.push(e);
             return Ok(());
         }
+        self.write(server, item, name, known, from)
+    }
+
+    fn write(&mut self, server: u8, item: &Item, name: String, known: Option<String>, from: &mut dyn Read) -> Res<()> {
+        let mut e = Entry { server, item: item.clone(), sha256: String::new(), same_as: None, kept: None };
         self.zip.start_file(name.as_str(), options(&self.key, is_packed(&item.path), item.size > 3 << 30)).map_err(say("the zip"))?;
         let mut h = Sha256::new();
         copy_exact(from, item.size, &item.path, |b| {
@@ -125,7 +178,9 @@ impl Packer {
         self.list.servers.push(a);
     }
 
-    pub fn finish(mut self) -> Res<Manifest> {
+    /// The list, and tonight's box (its list) when there was something new for it.
+    pub fn finish(mut self) -> Res<(Manifest, Option<Manifest>)> {
+        let new = self.aside.take().and_then(|a| a.files).map(|p| p.finish()).transpose()?.map(|m| m.0);
         let text = serde_json::to_vec(&self.list).map_err(say("the list"))?;
         let tag = key::sign(&self.seal, &text);
         for (n, t) in [(LIST, &text[..]), (SEAL, tag.as_bytes())] {
@@ -134,7 +189,7 @@ impl Packer {
         }
         let f = self.zip.finish().map_err(say("the zip"))?.into_inner().map_err(say("the zip"))?;
         f.sync_all().map_err(say("the zip"))?;
-        Ok(self.list)
+        Ok((self.list, new))
     }
 }
 
@@ -201,7 +256,7 @@ pub fn own_files(cfg: &Config, only: &dyn Fn(&str, &str) -> bool, mut take: impl
         // a file that went away between the list and now is not one of this moment's
         let Ok(m) = std::fs::symlink_metadata(at) else { return Ok(()) };
         use std::os::unix::fs::PermissionsExt;
-        let mut item = Item { area: area.into(), path, size: m.len(), mode: m.permissions().mode() & 0o7777, owner: owners.of(&m), link: None };
+        let mut item = Item { area: area.into(), path, size: m.len(), mode: m.permissions().mode() & 0o7777, owner: owners.of(&m), link: None, here: false };
         if link {
             let to = std::fs::read_link(at).map_err(say(at.display()))?;
             item.link = Some(to.to_string_lossy().to_string());
@@ -219,7 +274,7 @@ pub fn own_files(cfg: &Config, only: &dyn Fn(&str, &str) -> bool, mut take: impl
             let _ = std::fs::remove_file(&tmp);
             return r;
         }
-        let known = if m.len() >= LOOK_UP && !item.path.starts_with("data/") { Some(crate::sha256_file(at)?.1) } else { None };
+        let known = if (m.len() >= LOOK_UP && !item.path.starts_with("data/")) || (area == "desk" && plan::recording(&item.path) && settled(&m)) { Some(crate::sha256_file(at)?.1) } else { None };
         if area == "desk" && item.path == PROGRAM {
             about.program = known.clone().unwrap_or_default().chars().take(16).collect();
         }
@@ -240,6 +295,11 @@ pub fn own_files(cfg: &Config, only: &dyn Fn(&str, &str) -> bool, mut take: impl
         one("system", p, &at, false)?;
     }
     Ok(about)
+}
+
+/// Nobody has written to it for an hour, so it is a finished recording.
+fn settled(m: &std::fs::Metadata) -> bool {
+    m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 3600)
 }
 
 pub const PROGRAM: &str = "optionselling-rs";
@@ -269,6 +329,8 @@ pub struct Zip {
     key: String,
     pub list: Manifest,
     pub sealed: bool,
+    /// opened zips with recordings this one names
+    pub boxes: Vec<Zip>,
 }
 
 fn cant(e: impl std::fmt::Display) -> String {
@@ -300,7 +362,24 @@ impl Zip {
         if list.format != 1 {
             return Err("This zip was made by a newer desk.".into());
         }
-        Ok(Zip { zip, key: key.into(), list, sealed })
+        Ok(Zip { zip, key: key.into(), list, sealed, boxes: vec![] })
+    }
+
+    /// Whether this box holds a recording, and that it is what its name says.
+    pub fn has(&self, sha256: &str) -> bool {
+        self.zip.index_for_name(sha256).is_some()
+    }
+    pub fn prove(&mut self, sha256: &str, size: u64) -> Res<()> {
+        let i = self.zip.index_for_name(sha256).ok_or_else(|| cant("a recording is missing"))?;
+        let mut f = self.zip.by_index_decrypt(i, self.key.as_bytes()).map_err(cant)?;
+        let mut h = Sha256::new();
+        let n = std::io::copy(&mut f, &mut h).map_err(cant)?;
+        if n == size && hex(&h.finalize()) == sha256 { Ok(()) } else { Err("One of the recordings in Google Drive is damaged.".into()) }
+    }
+
+    /// In a box a file's name is its SHA-256.
+    fn name_of(&self, e: &Entry) -> String {
+        if self.list.kind == "recordings" { e.sha256.clone() } else { e.same_as.clone().unwrap_or_else(|| e.name()) }
     }
 
     /// Reads one file of the list.
@@ -308,7 +387,16 @@ impl Zip {
         if e.item.link.is_some() {
             return use_it(&mut std::io::empty());
         }
-        let name = e.same_as.clone().unwrap_or_else(|| e.name());
+        if e.kept.is_some() {
+            for b in &mut self.boxes {
+                if let Some(i) = b.zip.index_for_name(&e.sha256) {
+                    let mut f = b.zip.by_index_decrypt(i, b.key.as_bytes()).map_err(cant)?;
+                    return use_it(&mut f);
+                }
+            }
+            return Err(format!("The recording {} is not in any zip that is here.", e.item.path));
+        }
+        let name = self.name_of(e);
         let i = self.zip.index_for_name(&name).ok_or_else(|| cant(format!("{name} is missing")))?;
         let mut f = self.zip.by_index_decrypt(i, self.key.as_bytes()).map_err(cant)?;
         use_it(&mut f)
@@ -317,7 +405,7 @@ impl Zip {
     /// Reads all of it: every file against the list, nothing that is not on it, and every database opened.
     pub fn check(&mut self, tmp: &Path) -> Res<()> {
         let files = self.list.files.clone();
-        let stored: BTreeSet<String> = files.iter().filter(|e| e.item.link.is_none() && e.same_as.is_none()).map(Entry::name).collect();
+        let stored: BTreeSet<String> = files.iter().filter(|e| e.item.link.is_none() && e.same_as.is_none() && e.kept.is_none()).map(|e| self.name_of(e)).collect();
         let there: BTreeSet<String> = self.zip.file_names().filter_map(|n| n.ok()).filter(|n| n != LIST && n != SEAL).map(|n| n.into_owned()).collect();
         if stored != there {
             return Err("Files in the zip don't match its list.".into());
@@ -325,6 +413,10 @@ impl Zip {
         let sums: BTreeMap<String, String> = files.iter().filter(|e| e.same_as.is_none()).map(|e| (e.name(), e.sha256.clone())).collect();
         let mut bad = 0;
         for e in &files {
+            // a recording is checked in its box, or where it is used
+            if e.kept.is_some() {
+                continue;
+            }
             if let Some(l) = &e.item.link {
                 bad += usize::from(hex(&Sha256::digest(l.as_bytes())) != e.sha256);
                 continue;

@@ -44,11 +44,19 @@ struct World {
     no_delete: bool,
     ended: bool,
     lag: usize,
+    fetched: Vec<String>,
     said: Vec<String>,
     sent: Vec<(String, Vec<u8>)>,
     calls: Vec<String>,
 }
 impl World {
+    /// (name, size) of each box of recordings
+    fn boxes(&self) -> Vec<(String, usize)> {
+        self.files.values().filter(|f| f.props.get("optiondesk").is_some_and(|v| v == "recordings")).map(|f| (f.name.clone(), f.body.len())).collect()
+    }
+    fn newest(&self) -> &File {
+        self.files.iter().filter(|(_, f)| f.props.get("optiondesk").is_some_and(|v| v == "backup")).max_by_key(|x| x.0.clone()).unwrap().1
+    }
     fn copies(&self) -> usize {
         self.files.values().filter(|f| f.props.get("optiondesk").is_some_and(|v| v == "backup")).count()
     }
@@ -230,7 +238,10 @@ fn one(w: &mut World, url: &str, method: &str, path: &str, range: &str, auth: &s
             w.most = w.most.max(w.copies());
             j(200, json!({"id": id}))
         }
-        _ if q.get("alt").is_some_and(|a| a == "media") => Some((200, String::new(), f.body)),
+        _ if q.get("alt").is_some_and(|a| a == "media") => {
+            w.fetched.push(f.name);
+            Some((200, String::new(), f.body))
+        }
         _ => j(200, shown(&id, &f)),
     }
 }
@@ -281,6 +292,12 @@ fn open_in(p: &Path) -> i64 {
 fn noise(n: usize, seed: u32) -> Vec<u8> {
     let mut x = seed.wrapping_mul(2654435761).max(1);
     (0..n).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x as u8 }).collect()
+}
+
+/// A finished recording: packed, and not written to since yesterday.
+fn recording(p: &Path, seed: u32) {
+    put(p, noise(900_000, seed));
+    std::fs::File::options().write(true).open(p).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(86400)).unwrap();
 }
 
 const CTL: &str = r#"#!/bin/sh
@@ -347,6 +364,12 @@ impl Desk {
         put(&one.join("users/bharat/data/b.db"), "his");
         put(&one.join("trained/model.json"), noise(300_000, 7));
         put(&one.join("history/2024/chain.csv.gz"), noise(5_000_000, 1));
+        for (d, n) in [("16", 21), ("17", 22), ("18", 23)] {
+            recording(&one.join(format!("data/footprint/footprint-2026-12-{d}.jsonl.gz")), n);
+            // the same day on both servers, from before the engines moved
+            recording(&two.join(format!("data/footprint_sensex/footprint-2026-12-{d}.jsonl.gz")), if d == "16" { 21 } else { n + 10 });
+        }
+        put(&one.join("data/footprint/footprint-2026-12-19.jsonl"), "today");
         put(&one.join("optionselling-rs"), noise(1_200_000, 2));
         put(&one.join("current/readme"), "x");
         let _ = symlink("current", one.join("link"));
@@ -464,6 +487,97 @@ fn five_copies_stay_in_drive_and_the_oldest_goes() {
     let s = d.status();
     assert_eq!((s["copies"].as_array().unwrap().len(), s["last"]["drive"].as_bool(), s["last"]["telegram"].as_bool(), s["last"]["checked"].as_bool()), (5, Some(true), Some(true), Some(true)));
     assert_eq!(s["last"]["problem"], Value::Null);
+}
+
+/// Old recordings go up once, however many copies there are; new ones in a box of their own; and a box goes when no copy
+/// needs it any more.
+#[test]
+fn old_recordings_are_stored_once() {
+    let d = Desk::new("once");
+    d.connect();
+    let night = |i: i64| {
+        let (ok, t) = d.run(&["run"]);
+        assert!(ok, "{t}");
+        assert_eq!(d.status()["last"]["problem"], Value::Null);
+        // an evening later
+        let mut w = d.net.w.lock().unwrap();
+        for f in w.files.values_mut().filter(|f| f.props.get("made").is_some_and(|m| m.parse::<i64>().unwrap() > 1_750_000_000)) {
+            f.props.insert("made".into(), (1_700_000_000 + i * 86400).to_string());
+        }
+    };
+    night(0);
+    {
+        let w = d.net.w.lock().unwrap();
+        let b = w.boxes();
+        // five different files of 0.9 MB: the one both servers have is in it once
+        assert!(b.len() == 1 && (4_500_000..4_700_000).contains(&b[0].1), "{b:?}");
+        assert!(w.newest().body.len() < 7_500_000, "the copy itself holds none of them");
+    }
+    night(1);
+    assert_eq!(d.net.w.lock().unwrap().boxes().len(), 1, "nothing new, no new box");
+    // the next day's
+    recording(&d.root(2).join("data/recorder/quotes/quotes-2026-12-19.csv.gz"), 50);
+    night(2);
+    {
+        let w = d.net.w.lock().unwrap();
+        let mut b = w.boxes();
+        b.sort_by_key(|x| x.1);
+        assert!(b.len() == 2 && b[0].1 < 1_000_000, "{b:?}");
+        assert_eq!((w.copies(), d.status()["recordings"][0].as_i64()), (3, Some(2)));
+    }
+    // somebody deletes that box from his Drive: the recording goes up again
+    {
+        let mut w = d.net.w.lock().unwrap();
+        let id = w.files.iter().find(|(_, f)| f.props["optiondesk"] == "recordings" && f.body.len() < 1_000_000).unwrap().0.clone();
+        w.files.remove(&id);
+    }
+    night(3);
+    assert_eq!(d.net.w.lock().unwrap().boxes().len(), 2);
+    // that day's recording is not on the server any more: its box goes once five copies without it are there
+    std::fs::remove_file(d.root(2).join("data/recorder/quotes/quotes-2026-12-19.csv.gz")).unwrap();
+    for i in 4..8 {
+        night(i);
+            assert_eq!(d.net.w.lock().unwrap().boxes().len(), 2, "evening {i}");
+    }
+    night(8);
+    let w = d.net.w.lock().unwrap();
+    assert_eq!((w.boxes().len(), w.copies()), (1, 5));
+}
+
+/// An import takes recordings from the servers while they are there, and from Drive when they are lost.
+#[test]
+fn an_import_finds_the_old_recordings() {
+    let d = Desk::new("lost");
+    d.connect();
+    let then = d.picture();
+    assert!(d.run(&["run"]).0);
+    let id = d.ask(json!({"action": "refresh"}))["copies"][0]["id"].as_str().unwrap().to_string();
+    let fetched = |d: &Desk| d.net.w.lock().unwrap().fetched.clone();
+    let but = ["sys1/etc/systemd/system/optionselling-web.service"];
+    for lost in [false, true] {
+        d.live_on();
+        let _ = std::fs::remove_file(d.sys(2).join("run/optiondesk-new.service"));
+        if lost {
+            std::fs::remove_file(d.root(1).join("data/footprint/footprint-2026-12-17.jsonl.gz")).unwrap();
+            put(&d.root(2).join("data/footprint_sensex/footprint-2026-12-18.jsonl.gz"), "damaged on the disk");
+        }
+        std::fs::remove_dir_all(d.dir.join("work1/here")).unwrap_or(());
+        d.net.w.lock().unwrap().fetched.clear();
+        let c = d.ask(json!({"action": "check", "id": id}))["check"].clone();
+        assert_eq!(c["ok"], true, "{c}");
+        assert_eq!(fetched(&d).iter().filter(|n| n.contains("recordings")).count(), usize::from(lost), "{:?}", fetched(&d));
+        let s = d.ask(json!({"action": "import", "id": id}));
+        assert_eq!(s["said"]["good"], true, "{s}");
+        same(&then, &d.picture(), &[but[0], "root1/data/desk.logins.jsonl"]);
+        assert!(!d.dir.join("work1/import-recordings").exists());
+    }
+    // lost here and in Drive: said before anything is touched
+    std::fs::remove_file(d.root(1).join("data/footprint/footprint-2026-12-17.jsonl.gz")).unwrap();
+    let now = d.picture();
+    d.net.w.lock().unwrap().files.retain(|_, f| f.props.get("optiondesk").is_none_or(|v| v != "recordings"));
+    let c = d.ask(json!({"action": "check", "id": id}))["check"].clone();
+    assert!(c["problem"].as_str().unwrap().contains("not in Google Drive any more"), "{c}");
+    same(&now, &d.picture(), &[]);
 }
 
 /// Whatever goes wrong on the way to Drive, no older copy is lost.
@@ -663,9 +777,15 @@ fn an_import_cut_off_by_a_power_cut() {
 #[test]
 fn a_new_pair_of_servers() {
     let d = Desk::new("old");
+    d.connect();
     put(&d.sys(1).join("etc/iptables/rules.v4"), "-s 10.0.0.165 -j ACCEPT");
     assert!(d.run(&["run"]).0);
     let zip = std::fs::read_dir(d.dir.join("work1/here")).unwrap().next().unwrap().unwrap().path();
+    // the folder as it comes out of his Drive
+    let boxes = d.dir.join("from-drive");
+    for f in d.net.w.lock().unwrap().files.values().filter(|f| f.name.contains("recordings")) {
+        put(&boxes.join(&f.name), &f.body);
+    }
     let n = Desk::new("new");
     for s in [1, 2] {
         for x in [n.root(s), n.sys(s).join("etc"), n.sys(s).join("usr"), n.sys(s).join("run")] {
@@ -673,19 +793,22 @@ fn a_new_pair_of_servers() {
         }
         std::fs::create_dir_all(n.root(s).join("data/backup-in")).unwrap();
         std::fs::create_dir_all(n.sys(s).join("run")).unwrap();
-        let go = |key: &str| {
-            let mut c = Command::new(BIN).args(["backup", "new-server", zip.to_str().unwrap(), &s.to_string(), "10.0.0.165=10.0.0.7"]).env("OPTIONDESK_BACKUP_CONFIG", n.dir.join(format!("config{s}.json")))
+        let go = |key: &str, with: &[&str]| {
+            let mut c = Command::new(BIN).args(["backup", "new-server", zip.to_str().unwrap(), &s.to_string(), "10.0.0.165=10.0.0.7"]).args(with).env("OPTIONDESK_BACKUP_CONFIG", n.dir.join(format!("config{s}.json")))
                 .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
             c.stdin.take().unwrap().write_all(format!("{key}\n").as_bytes()).unwrap();
             let o = c.wait_with_output().unwrap();
             (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
         };
-        assert!(!go("ABCD-EFGH-JKLM-NPQR-STUV-WXYZ").0, "a wrong key");
-        let (ok, t) = go(&d.key().to_lowercase());
+        let with = ["--recordings", boxes.to_str().unwrap()];
+        assert!(!go("ABCD-EFGH-JKLM-NPQR-STUV-WXYZ", &with).0, "a wrong key");
+        let (ok, t) = go(&d.key(), &[]);
+        assert!(!ok && t.contains("OptionDesk-recordings-"), "{t}");
+        let (ok, t) = go(&d.key().to_lowercase(), &with);
         assert!(ok, "{t}");
         assert!(t.contains(if s == 1 { "3 open paper trades" } else { "6 open paper trades" }), "{t}");
         // never over a desk that is there
-        assert!(!go(&d.key()).0);
+        assert!(!go(&d.key(), &with).0);
     }
     let (a, b) = (d.picture(), n.picture());
     for (k, v) in &a {

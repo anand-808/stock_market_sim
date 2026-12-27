@@ -333,6 +333,26 @@ impl<'a> Drive<'a> {
     /// Uploads a zip, compares it, and only then lets the oldest copies go until five are left. The second answer: what went
     /// wrong with the old ones, when the new copy itself is safe.
     pub fn store(&mut self, zip: &Path, name: &str, sha256: &str, made: i64, trades: i64) -> Res<(Vec<Copy>, Option<String>)> {
+        let new = self.put("backup", zip, name, sha256, made, trades)?;
+        Ok(match self.trim(&new.id) {
+            Ok(r) => r,
+            Err(e) => (vec![new], Some(format!("The new copy is in Google Drive, but the old ones could not be tidied up: {e}"))),
+        })
+    }
+
+    /// The boxes of recordings (keepsake.rs). They are not copies: the rule of five passes them by.
+    pub fn boxes(&mut self) -> Res<Vec<Copy>> {
+        self.list("recordings")
+    }
+    pub fn store_box(&mut self, zip: &Path, name: &str, sha256: &str, made: i64) -> Res<Copy> {
+        self.put("recordings", zip, name, sha256, made, 0)
+    }
+    pub fn erase_box(&mut self, c: &Copy) -> Res<()> {
+        self.erase(&c.id)
+    }
+
+    /// Uploads one zip and compares it with Google's own checksum; it counts as a `kind` only after that.
+    fn put(&mut self, kind: &str, zip: &Path, name: &str, sha256: &str, made: i64, trades: i64) -> Res<Copy> {
         let folder = self.folder()?;
         // left over from an upload that was cut off: never counted as a copy, and in the way of nothing but space
         for c in self.list("uploading")? {
@@ -359,15 +379,12 @@ impl<'a> Drive<'a> {
             return Err("The copy in Google Drive was not the same as the zip, so it was taken away again. The older copies are untouched.".into());
         }
         // from here on it counts
-        let a = self.call("PATCH", &self.api(&format!("/files/{}?fields=id", quote(&id))), Some(&json!({"appProperties": {"optiondesk": "backup"}})))?;
+        let a = self.call("PATCH", &self.api(&format!("/files/{}?fields=id", quote(&id))), Some(&json!({"appProperties": {"optiondesk": kind}})))?;
         if !a.ok() {
             let _ = self.erase(&id);
             return Err(a.why());
         }
-        Ok(match self.trim(&id) {
-            Ok(r) => r,
-            Err(e) => (vec![Copy { id, name: name.into(), size, made, trades, sha256: sha256.into() }], Some(format!("The new copy is in Google Drive, but the old ones could not be tidied up: {e}"))),
-        })
+        Ok(Copy { id, name: name.into(), size, made, trades, sha256: sha256.into() })
     }
 
     /// Keeps the newest five. `new`: the copy just made, which stays whatever its date says.

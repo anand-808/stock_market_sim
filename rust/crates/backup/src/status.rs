@@ -19,6 +19,8 @@ pub struct Status {
     pub room: Option<u64>,
     pub last: Option<Last>,
     pub copies: Vec<Copy>,
+    /// old recordings, in Drive once: how many zips, and their size
+    pub recordings: Option<(usize, u64)>,
     /// the code to type on Google's page
     pub connect: Option<Connect>,
     pub job: Option<Job>,
