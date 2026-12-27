@@ -189,6 +189,11 @@ http.createServer(async (req, res) => {
   }
   if (url.pathname === "/data/simlab" && req.method === "GET" && state.books) return patch(req, res, body, (v) => Object.assign(v, { outrights: books() }));
   if ((state.fail || []).includes(url.pathname)) return send(res, 502, { error: "not now" });
+  if (url.pathname === "/data/upkeep/backup" && req.method === "POST" && state.routes[url.pathname]) {
+    const b = JSON.parse(body.toString());
+    state.sent.push(b);
+    if (b.action === "key") return send(res, b.password === "right" ? 200 : 400, b.password === "right" ? { key: "ABCD-EFGH-JKLM-NPQR-STUV-WXYZ" } : { error: "That is not the desk's password." });
+  }
   if (state.routes[url.pathname]) return send(res, 200, state.routes[url.pathname]);
   if (url.pathname.startsWith("/data") || url.pathname.startsWith("/auth")) return forward(req, res, body);
   const file = path.join(root, url.pathname === "/" ? "index.html" : path.normalize(url.pathname));

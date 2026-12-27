@@ -237,6 +237,10 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         println!("warning: the desk is open without a login (--no-login)");
     } else {
         let login_file = args.get("login-file").map(Path::new);
+        if let Some(p) = login_file {
+            // the pages that ask for the password again read the same file
+            std::env::set_var(misc::desk_login::LOGIN_FILE_ENV, p);
+        }
         let login = match load_login(login_file, None) {
             Ok(l) => l,
             Err(err) => {
@@ -701,6 +705,7 @@ fn main() {
             println!("     engines on server 2: with $OPTIONSELLING_ENGINES_HOST (that server's private address) and");
             println!("     $OPTIONSELLING_ENGINES_KEY_FILE set, the desk starts none and forwards to them there (fixed ports 8771-8775)");
             println!("  record JOB --db DATABASE: one recorder's job ({})", recorder::jobs::JOBS.join(", "));
+            println!("  backup WORD: the daily backup and the import, as root on the servers (optionselling-rs backup --help)");
             println!("  login-pass --db DATABASE [--minutes 15] [--codes-off]: the guarded login's way back in, run on the server: one login with");
             println!("     the password alone (no location, no code, no block); --codes-off also switches the authenticator codes off");
             println!("  --underlying: the index this process trades (default: $OPTIONSELLING_UNDERLYING, else nifty)");
@@ -739,6 +744,25 @@ fn main() {
         "record" => cmd_record(config, rest),
         "set-login" => cmd_set_login(rest),
         "login-pass" => cmd_login_pass(rest),
+        // the servers' daily backup and the import (root's own jobs, deploy/backup/)
+        #[cfg(unix)]
+        "backup" => {
+            struct Stderr;
+            impl log::Log for Stderr {
+                fn enabled(&self, m: &log::Metadata) -> bool {
+                    m.level() <= log::Level::Warn
+                }
+                fn log(&self, r: &log::Record) {
+                    if self.enabled(r.metadata()) {
+                        eprintln!("backup: {}", r.args());
+                    }
+                }
+                fn flush(&self) {}
+            }
+            static LOG: Stderr = Stderr;
+            let _ = log::set_logger(&LOG).map(|()| log::set_max_level(log::LevelFilter::Warn));
+            backup::cli::main(rest, &|| read_hidden("Recovery key: "))
+        }
         "telegram-setup" => cmd_telegram_setup(rest),
         "telegram-test" => cmd_telegram_test(rest),
         other if PYTHON_ONLY.contains(&other) => {

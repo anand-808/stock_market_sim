@@ -6,10 +6,12 @@
 #   export   for switching back: stops the engines and the Bank Nifty exit guard, then writes a tar of their
 #            data (databases, sessions, footprint folders) to stdout.
 #   status   one line per engine service: name and state.
+#   backup-* the daily backup and the import (deploy/backup/): what server 1 asks of this server.
 set -euo pipefail
 . /usr/local/sbin/engines-common.sh
 mode="${1:-}"
 case "$mode" in
+  backup-*) exec /usr/local/lib/optiondesk-backup/optiondesk-backup backup "$mode" ;;
   sync)
     tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
     head -c 2000000 | tar xf - -C "$tmp" --no-same-owner --no-overwrite-dir 2>/dev/null || true

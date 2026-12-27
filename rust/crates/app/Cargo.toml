@@ -31,3 +31,10 @@ log = { workspace = true }
 rusqlite = { workspace = true }
 indexmap = "2"
 libc = "0.2"
+
+# the servers' own jobs; the preview on Windows has none
+[target.'cfg(unix)'.dependencies]
+backup = { path = "../backup" }
+
+[dev-dependencies]
+sha2 = "0.10"
