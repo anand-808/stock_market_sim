@@ -266,6 +266,13 @@ impl<'a> Jobs<'a> {
         if market_on(now(), &calendar(self.cfg)) {
             return Ok(());
         }
+        // server 2 may be starting again, or the line between the two down for a moment: ten minutes cost nothing at night
+        for _ in 0..20 {
+            if !self.two() || server2::ask::<State>(self.cfg, "backup-state", None).is_ok() {
+                break;
+            }
+            std::thread::sleep(self.patience * 6);
+        }
         let r = self.backup();
         let limit = now() - UNDO_DAYS * 86400;
         if Swap::new(self.cfg).forget(limit).unwrap_or(false) || self.status.undo.as_ref().is_some_and(|u| u.until < now()) {
@@ -609,7 +616,7 @@ impl<'a> Jobs<'a> {
         match &r {
             Ok(()) => {
                 self.status.undo = None;
-                self.tell("↩️ <b>Import undone</b>\nThe desk is as it was before the import. Real orders are off.");
+                self.tell("↩️ <b>Import undone</b>\nThe desk is as it was before the import.");
                 self.status.say(true, "The import is undone. The desk is as it was before it.");
             }
             Err(e) => {

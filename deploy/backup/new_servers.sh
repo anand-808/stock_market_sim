@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # From the laptop: brings the whole desk back on two new, empty Ubuntu servers out of one backup zip. It never touches a
-# server that already has a desk. The recovery key is asked on each server and goes over ssh only.
+# server that already has a desk. The recovery key is asked once, here, and goes to the two servers over ssh only.
 #
 #   ZIP=~/Downloads/OptionDesk-2027-01-05-2100.zip S1=ubuntu@<new server 1> S2=ubuntu@<new server 2> \
 #     SSH_OPTS="-i ~/.ssh/key" bash deploy/backup/new_servers.sh
@@ -16,13 +16,14 @@ on() { local h="$1"; shift; ssh -o ConnectTimeout=15 ${SSH_OPTS:-} "$h" "$@"; }
 # shellcheck disable=SC2086
 put() { scp -q -o ConnectTimeout=15 ${SSH_OPTS:-} "$1" "$2:$3"; }
 say() { printf '\n== %s\n' "$*"; }
-private() { on "$1" "hostname -I" | awk '{print $1}'; }
+private() { on "$1" "hostname -I" </dev/null | awk '{print $1}'; }
+printf 'Recovery key: ' >&2; read -rs KEY; echo >&2
 A1="$(private "$S1")"; A2=""
 [ -z "${S2:-}" ] || A2="$(private "$S2")"
 prepare() { # ssh target, which server, its folder
   local h="$1" n="$2" root="$3" arch
-  on "$h" "test ! -e $root/data" || { echo "STOPPED: $h already holds a desk in $root" >&2; exit 1; }
-  arch="$(on "$h" uname -m)"; case "$arch" in arm64) arch=aarch64 ;; amd64) arch=x86_64 ;; esac
+  on "$h" "test ! -e $root/data" </dev/null || { echo "STOPPED: $h already holds a desk in $root" >&2; exit 1; }
+  arch="$(on "$h" uname -m </dev/null)"; case "$arch" in arm64) arch=aarch64 ;; amd64) arch=x86_64 ;; esac
   put "$HERE/../bin/optionselling-rs-$arch.gz" "$h" /tmp/optiondesk-backup.gz
   put "$HERE/install_backup.sh" "$h" /tmp/install_backup.sh
   put "$ZIP" "$h" /tmp/desk.zip
@@ -40,10 +41,7 @@ chmod 600 /etc/optiondesk-backup/config.json
 SETUP
 }
 fill() { # ssh target, which server
-  local t=()
-  [ -t 0 ] && t=(-t)
-  # shellcheck disable=SC2086
-  ssh "${t[@]}" -o ConnectTimeout=15 ${SSH_OPTS:-} "$1" "sudo /usr/local/lib/optiondesk-backup/optiondesk-backup backup new-server /tmp/desk.zip $2 1=$A1 ${A2:+2=$A2} && rm -f /tmp/desk.zip"
+  printf '%s\n' "$KEY" | on "$1" "sudo /usr/local/lib/optiondesk-backup/optiondesk-backup backup new-server /tmp/desk.zip $2 1=$A1 ${A2:+2=$A2} && rm -f /tmp/desk.zip"
   on "$1" "if [ -s /etc/iptables/rules.v4 ] && command -v iptables-restore >/dev/null; then sudo iptables-restore --test /etc/iptables/rules.v4 && sudo iptables-restore /etc/iptables/rules.v4; fi"
 }
 if [ -n "$A2" ]; then
@@ -52,8 +50,8 @@ if [ -n "$A2" ]; then
 fi
 say "server 1: the desk's half"
 prepare "$S1" 1 "${S1_ROOT:-/opt/optionselling}"
-[ -z "$A2" ] || { say "server 2 asks for the recovery key"; fill "$S2" 2; }
-say "server 1 asks for the recovery key"
+[ -z "$A2" ] || { say "server 2: unpacking"; fill "$S2" 2; }
+say "server 1: unpacking"
 fill "$S1" 1
 if [ -n "$A2" ]; then
   say "the key between the two servers"

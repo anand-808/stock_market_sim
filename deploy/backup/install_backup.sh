@@ -43,7 +43,7 @@ if [ -s /tmp/optiondesk-backup.gz ]; then
   install -d -m 755 "$LIB"
   gunzip -c /tmp/optiondesk-backup.gz >"$BIN.new"
   chmod 755 "$BIN.new"
-  "$BIN.new" backup --help | grep -q "make a backup now" || die "the new program does not run here, or knows no backup"
+  case "$("$BIN.new" backup --help)" in *"make a backup now"*) ;; *) false ;; esac || die "the new program does not run here, or knows no backup"
   mv -f "$BIN.new" "$BIN"
   rm -f /tmp/optiondesk-backup.gz
 fi

@@ -177,6 +177,10 @@ fn end(mut c: Child) -> Res<()> {
     if s.success() {
         return Ok(());
     }
+    if s.code() == Some(255) {
+        // ssh's own trouble, not the program's
+        return Err("Server 2 can't be reached.".into());
+    }
     let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no answer").trim().trim_start_matches("backup: ").to_string();
     Err(format!("Server 2: {last}"))
 }
