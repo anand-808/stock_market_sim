@@ -1,0 +1,16 @@
+{
+ "cost_bps": 6.9268800000000015,
+ "winner": "stock-led index forecast, 5min bars: ridge, nifty, horizon close, surest 20%",
+ "choose_net_rs": 12432.388961315155,
+ "choose_trades": 66,
+ "test_net_rs": -29753.107421875,
+ "test_trades": 16,
+ "test_gross_bps": -4.695427894592285,
+ "test_hit": 0.5,
+ "luck_95": 154276.97598934162,
+ "luck_median": 45151.99065208435,
+ "verdict": "fail",
+ "failed": ["Choices against trades", "Nearby settings", "Chosen period against the later one", "Many tries against luck", "Concentration", "Bootstrap", "Slippage on every leg", "Costs"],
+ "cells": 384,
+ "cells_above_cost_in_both": 1
+}

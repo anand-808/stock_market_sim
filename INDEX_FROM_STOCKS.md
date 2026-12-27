@@ -23,3 +23,21 @@ between stocks. Compared with: the index's own history (ridge, trees), the weigh
 Walk-forward, 3 seeds. Forecasts start one minute (minutes), one bar's open (hourly) or the same close (daily) after the inputs end.
 `tests/test_index_from_stocks.py`: finds a planted lead, finds nothing in noise, inputs do not change when later prices do.
 Before Sep 2024 Nifty has no weight list on file, so older weights use the first list's units with that day's prices and members.
+
+## Results: every version fails the reviewer
+
+"corr" is the forecast's correlation with the index's later move. Costs are 6.9 points in 10,000 a futures round trip.
+
+| test | stock-led forecasts, Nifty | gain a trade before costs (bps) | winner on the choose period, judged later |
+|---|---|---|---|
+| 5-minute, Jul 2025 to Dec 2026 | corr 0.01 to 0.04 up to 1 hour, 0.05 to 0.09 to the close | 0 to 1.0 up to 1 hour, about 2 to 3 to the close | ridge, Nifty, close: +Rs 12,432, then -Rs 29,753 (16 trades) |
+| hourly, 2025-26 | net 0.04 to 0.06 | 0.2 to 1.2 | net, Bank Nifty, next day: +Rs 65,353, then -Rs 1,39,571 |
+| daily, 2018-26 | 0.05 to 0.07 next day; no different from 0 since 2024 | about 4.5 next day | blend, Bank Nifty, 5 days: +Rs 17.4 lakh, then +Rs 8.2 lakh, within luck |
+
+- The stocks' real moves rolled up match the index above 0.98, so the weak part is forecasting a stock: about half the directions are right.
+- On minutes, 17 of 48 stock-led scores have a 5% bound above zero (overlapping tests): a faint signal, far below cost.
+- To the close, trading every time would need a correlation near 0.24. The blend scored 0.09, 0.13 and 0.05 in the three half-years.
+- Over the index's own history the gain is within luck (hourly and daily, Nifty). The same paired check is not done on minutes.
+- No broker minutes: CAIRN, HDFC, IDFC, INDIABULLS. The minute forecasts and prices stay on the laptop; `5min_scores.csv` holds scores only.
+
+Next: leave the models as they are and score the to-the-close forecast on new months.
