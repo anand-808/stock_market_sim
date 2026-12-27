@@ -90,6 +90,9 @@ impl Desk for DeskState {
     fn stock_chain(&self, query: &Query) -> DeskResult {
         self.stock_chain_impl(query)
     }
+    fn index_map(&self, query: &Query) -> DeskResult {
+        self.index_map_impl(query)
+    }
     fn recorder(&self, what: &str, query: &Query) -> DeskResult {
         self.recorder_impl(what, query)
     }

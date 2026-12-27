@@ -147,6 +147,10 @@ pub trait Desk: Send + Sync + 'static {
     fn stock_chain(&self, _query: &Query) -> DeskResult {
         Err(DeskError::bad("stock option chains are not available on this desk"))
     }
+    /// GET /data/index_map?index=nifty: which stocks move the index, by weight, in points of it.
+    fn index_map(&self, _query: &Query) -> DeskResult {
+        Err(DeskError::bad("the index map is not available on this desk"))
+    }
     /// GET /data/stock_chart?symbol=RELIANCE&range=1W (or code= and name=): a stock page's graph.
     fn stock_chart(&self, _query: &Query) -> DeskResult {
         Err(DeskError::bad("stock graphs are not available on this desk"))
@@ -477,6 +481,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             "/data/instrument_chart" => return Ok((200, state.instrument_chart(&query)?)),
             "/data/fno_stocks" => return Ok((200, state.fno_stocks()?)),
             "/data/stock_chart" => return Ok((200, state.stock_chart(&query)?)),
+            "/data/index_map" => return Ok((200, state.index_map(&query)?)),
             "/data/stock_chain" => return Ok((200, state.stock_chain(&query)?)),
             "/data/stock_picks" => {
                 let refresh = matches!(first("refresh"), Some("1") | Some("true") | Some("yes"));
