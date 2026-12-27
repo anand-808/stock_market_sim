@@ -21,7 +21,7 @@ pub struct Embedded {
 include!(concat!(env!("OUT_DIR"), "/assets_gen.rs"));
 
 /// URL path -> file name in ui_static (webui.py `STATIC_FILES`).
-pub const STATIC_FILES: [(&str, &str); 33] = [
+pub const STATIC_FILES: [(&str, &str); 34] = [
     ("/", "index.html"),
     ("/index.html", "index.html"),
     ("/desk.js", "desk.js"),
@@ -40,6 +40,7 @@ pub const STATIC_FILES: [(&str, &str); 33] = [
     ("/stocks.js", "stocks.js"),
     ("/plan.js", "plan.js"),
     ("/movers.js", "movers.js"),
+    ("/indexmap.js", "indexmap.js"),
     ("/upkeep.js", "upkeep.js"),
     ("/backups.js", "backups.js"),
     ("/logins.js", "logins.js"),

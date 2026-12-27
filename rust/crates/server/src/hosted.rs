@@ -68,8 +68,9 @@ pub fn desk_index(cookie: Option<&str>) -> Option<String> {
 /// picker and one option chain, so none of it depends on the index switch.
 pub fn stays_here(target: &str) -> bool {
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    // the market calendar, the brokers' login and the stops at Groww are one for every index
-    path.starts_with("/data/upkeep/") || matches!(path, "/data/fno_stocks" | "/data/stock_chain" | "/data/stock_chart" | "/data/stock_picks") || query.split('&').any(|kv| kv == "book=stocks")
+    // the market calendar, the brokers' login and the stops at Groww are one for every index; so are the stocks behind the
+    // indices, read in one call for all of them
+    path.starts_with("/data/upkeep/") || matches!(path, "/data/fno_stocks" | "/data/stock_chain" | "/data/stock_chart" | "/data/stock_picks" | "/data/index_map") || query.split('&').any(|kv| kv == "book=stocks")
 }
 
 /// Compares two secrets without stopping at the first difference.
@@ -195,7 +196,7 @@ mod tests {
 
     #[test]
     fn the_stocks_side_is_one_desk() {
-        for t in ["/data/simlab?book=stocks", "/data/simlab?x=1&book=stocks", "/data/stock_picks", "/data/stock_picks?refresh=1", "/data/stock_chain?symbol=TCS", "/data/fno_stocks", "/data/quote?code=NFO:1&book=stocks", "/data/upkeep/days"] {
+        for t in ["/data/simlab?book=stocks", "/data/simlab?x=1&book=stocks", "/data/stock_picks", "/data/stock_picks?refresh=1", "/data/stock_chain?symbol=TCS", "/data/fno_stocks", "/data/quote?code=NFO:1&book=stocks", "/data/upkeep/days", "/data/index_map?index=banknifty"] {
             assert!(stays_here(t), "{t}");
         }
         for t in ["/data/simlab", "/data/simlab?source_mode=live", "/data/view", "/data/algo", "/data/simlab?book=fno"] {

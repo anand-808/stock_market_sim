@@ -2346,3 +2346,57 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 .bk-setup summary { cursor: pointer; }
 .bk-steps { margin: 10px 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text-secondary); }
 .bk-setup .broker-actions { margin-top: 10px; }
+
+/* What moves the index, the map on Today (indexmap.js) */
+#ix-card .pos { color: var(--good-text); }
+#ix-card .neg { color: var(--critical); }
+#ix-card > .note { margin: 6px 0 0; }
+.ix-right { display: flex; align-items: center; gap: 10px; flex: none; }
+#ix-card > .ix-lead { margin: -8px 0 0; font-size: 13px; color: var(--text-secondary); }
+.ix-cols { display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 26px; align-items: start; }
+.ix-l { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ix-l b { color: var(--text-primary); font-weight: 700; }
+.ix-cols .ix-tug { margin-bottom: 10px; }
+.ix-bar { display: flex; gap: 3px; height: 9px; margin: 5px 0; }
+.ix-bar i { min-width: 3px; border-radius: 5px; }
+.ix-bar .up, .ix-line .up { background: var(--good); }
+.ix-bar .dn, .ix-line .dn { background: var(--critical); }
+.ix-map { position: relative; overflow: hidden; }
+.ix-box { position: absolute; padding: 0; border: 1px solid var(--surface-1); border-radius: 5px; background: var(--surface-1); color: var(--text-primary); overflow: hidden; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.25; min-height: 0; }
+.ix-box b { position: absolute; inset: 0; border-radius: 4px; }
+.ix-box.up b, .ix-key .up b { background: var(--good); }
+.ix-box.dn b, .ix-key .dn b { background: var(--critical); }
+.ix-box.others { background: var(--wash); color: var(--text-secondary); }
+.ix-box span { position: relative; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ix-box i { font-style: normal; font-weight: 500; font-size: 0.92em; }
+.ix-box.strong { color: #fff; }
+.ix-box[aria-pressed="true"], .ix-box:focus-visible { outline: 2.5px solid var(--text-primary); outline-offset: -2.5px; z-index: 1; }
+@media (hover: hover) { .ix-box:hover { outline: 2px solid var(--text-secondary); outline-offset: -2px; } }
+:root[data-theme="dark"] .ix-box.strong { color: #121212; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ix-box.strong { color: #121212; } }
+.ix-key { display: flex; align-items: center; gap: 3px; margin-top: 10px; }
+.ix-key i { position: relative; width: 17px; height: 10px; border-radius: 2px; overflow: hidden; }
+.ix-key i b { position: absolute; inset: 0; }
+.ix-key span { margin-left: 6px; }
+.ix-one { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+.ix-one .ix-l:first-child b { font-size: 15px; }
+.ix-one .btns { margin-top: 6px; }
+.ix-one .btns button { flex: 1; min-height: 40px; }
+.ix-side { margin-top: 12px; }
+.ix-side > .ix-l { padding-bottom: 5px; border-bottom: 1px solid var(--grid); font-weight: 600; }
+.ix-side > .ix-more { padding: 7px 0 0; border: 0; font-weight: 500; }
+.ix-more b { font-weight: 600; }
+.ix-row { display: grid; grid-template-columns: minmax(92px, 1.2fr) 50px 54px minmax(30px, 1fr) 48px; gap: 6px; align-items: center; width: 100%; min-height: 30px; padding: 0; border: 0; border-bottom: 1px solid var(--grid); border-radius: 0; background: none; font: inherit; font-size: 13px; color: var(--text-primary); text-align: right; font-variant-numeric: tabular-nums; }
+.ix-row > :first-child { text-align: left; font-weight: 600; }
+.ix-row span { font-size: 12px; color: var(--text-muted); }
+.ix-row b { font-weight: 700; }
+.ix-line { display: block; height: 8px; border-radius: 4px; background: var(--wash); }
+.ix-line i { display: block; height: 100%; border-radius: 4px; }
+.ix-list .ix-row { min-height: 34px; }
+.ix-list .ix-top { min-height: 24px; }
+.ix-list .ix-top :first-child { font-weight: 500; }
+.ix-sum { padding-top: 10px; }
+.ix-sum b { font-size: 15px; }
+#ix-card > .ix-foot { margin: 0; }
+.card-head.ix-head { flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between; }
+.ix-head > .h2 { min-width: 0; flex: 1; }
