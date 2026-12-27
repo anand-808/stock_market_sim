@@ -7,6 +7,8 @@ const URL_ = process.env.PAGE_URL || "http://127.0.0.1:8801/";
 const SHOTS = process.env.SHOTS;
 const steer = (p) => fetch(URL_ + "__test", { method: "POST", body: JSON.stringify(Object.assign({ reset: true }, p)) });
 const sent = () => fetch(URL_ + "__test").then((r) => r.json()).then((s) => s.sent);
+// the n-th thing the page asked for
+const asked = async (n) => { for (let i = 0; i < 60; i++) { const s = await sent(); if (s.length > n) return s[n]; await sleep(100); } throw new Error(`nothing was asked for the ${n + 1}. time`); };
 const text = (p, el) => p.js(`return document.getElementById("${el}").innerText`);
 const press = (p, act, n = 0) => p.js(`document.querySelectorAll('[data-bk="${act}"]')[${n}].click()`);
 const SIZES = [["computer", { w: 1240, h: 900 }], ["phone", { w: 390, h: 844 }]];
@@ -26,7 +28,7 @@ async function start(v, size, theme = "light") {
   await p.js(`deskShowPage("settings")`);
   return p;
 }
-const shot = async (p, name, h) => { if (SHOTS) { await p.js(`document.getElementById("bk-card").scrollIntoView({ block: "start" }); scrollBy(0, -76)`); await sleep(200); await p.shot(`${SHOTS}/${name}.png`, h); } };
+const shot = async (p, name, h) => { if (SHOTS) { await p.js(`document.getElementById("bk-card").scrollIntoView({ block: "start" }); scrollBy(0, innerWidth > 700 ? -112 : -76)`); await sleep(200); await p.shot(`${SHOTS}/${name}.png`, h); } };
 const fits = (p, el) => p.js(`const w=innerWidth; return [...document.getElementById("${el}").querySelectorAll("*")].filter((e)=>e.offsetParent && e.getBoundingClientRect().right > w + 1).length === 0 && document.documentElement.scrollWidth <= w + 1`);
 
 run([
@@ -39,23 +41,23 @@ run([
     await shot(p, `backups-${name}-${theme}`);
     await press(p, "check", 2);
     await p.until(`/Asked the server/.test(document.getElementById("bk-body").innerText)`, "the ask");
-    assert.deepEqual((await sent())[0], { action: "check", id: "d2" });
+    assert.deepEqual(await asked(0), { action: "check", id: "d2" });
     await put(st({ check: CHECK }));
     await p.until(`document.getElementById("bk-modal")`, "the check's window");
     const m = await text(p, "bk-modal");
     assert.ok(/Import the backup of Monday 28 Dec, 9:20 PM\?/.test(m) && /The zip is whole/.test(m) && /114\s+112/.test(m) && /that day's/.test(m) && /Undo/.test(m), m);
-    assert.ok(await fits(p, "bk-modal"), "the window fits");
+    assert.ok(await fits(p, "bk-modal") && await p.js(`const c=document.querySelector("#bk-modal .modal-card"); return c.scrollWidth <= c.clientWidth`), "the window fits");
     await shot(p, `check-${name}-${theme}`);
     await put(st({ check: null, undo: { imported: NIGHT, made: CHECK.made, until: NIGHT + 7 * 86400 } }));
     await press(p, "import");
     await p.until(`/The desk from before it is kept until 6 Jan/.test(document.getElementById("bk-body").innerText) && !document.getElementById("bk-modal")`, "the undo");
-    assert.deepEqual((await sent())[1], { action: "import", id: "d2" });
+    assert.deepEqual(await asked(1), { action: "import", id: "d2" });
     assert.ok(await fits(p, "bk-card"), "the undo fits");
     await p.js(`window.confirm = () => true`);
     await p.until(`!document.querySelector('[data-bk="undo"]').disabled`, "undo is ready");
     await press(p, "undo");
     await sleep(300);
-    assert.deepEqual((await sent())[2], { action: "undo" });
+    assert.deepEqual(await asked(2), { action: "undo" });
     assert.deepEqual(p.errors.filter((e) => /backups/.test(e)), []);
     p.close();
   }])),
@@ -78,7 +80,7 @@ run([
     await sleep(900);
     await p.js(`document.querySelector('[data-bk="connect"]').click()`);
     await sleep(300);
-    assert.deepEqual((await sent())[0], { action: "connect", client_id: "1.apps.googleusercontent.com", client_secret: "s3cret" });
+    assert.deepEqual(await asked(0), { action: "connect", client_id: "1.apps.googleusercontent.com", client_secret: "s3cret" });
     await put(st({ ...none, connect: { code: "ABCD-EFGH", url: "https://www.google.com/device", until: NIGHT + 5400 } }));
     await p.until(`document.getElementById("bk-code")`, "the code");
     assert.equal(await text(p, "bk-code"), "ABCD-EFGH");

@@ -41,6 +41,10 @@ pub fn wanted(rel: &str) -> bool {
     if top == "data" && parts.len() > 1 && (DATA_OUT.contains(&parts[1]) || DATA_OUT_STARTS.iter().any(|s| parts[1].starts_with(s))) {
         return false;
     }
+    // the recorders' own copy of today's instrument list
+    if rel.starts_with("data/recorder/indstocks_") {
+        return false;
+    }
     !parts.iter().any(|p| NAME_OUT.iter().any(|s| p.contains(s)) || *p == "__pycache__") && !ENDS_OUT.iter().any(|s| name.ends_with(s))
 }
 
@@ -171,7 +175,7 @@ mod tests {
         for p in ["data/desk.db", "data/shared/brokers/token.json", ".config/x", "optionselling-rs", "trained/a.json", "data/replay/a.gz", "src/ui/app.js"] {
             assert!(wanted(p), "{p}");
         }
-        for p in ["users/bharat/data/b.db", "venv/bin/python", "backup-dec/x", "data/instruments/x", "data/desk.db.bak-1", ".import/desk/a", ".undo/mark.json", "data/backup-in/1.req", "a/../b", "data//x", "x.tmp"] {
+        for p in ["users/bharat/data/b.db", "venv/bin/python", "backup-dec/x", "data/instruments/x", "data/recorder/indstocks_fno_2026-12-26.csv", "data/desk.db.bak-1", ".import/desk/a", ".undo/mark.json", "data/backup-in/1.req", "a/../b", "data//x", "x.tmp"] {
             assert!(!wanted(p), "{p}");
         }
     }
