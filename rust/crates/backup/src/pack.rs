@@ -256,7 +256,7 @@ pub fn own_files(cfg: &Config, only: &dyn Fn(&str, &str) -> bool, mut take: impl
         // a file that went away between the list and now is not one of this moment's
         let Ok(m) = std::fs::symlink_metadata(at) else { return Ok(()) };
         use std::os::unix::fs::PermissionsExt;
-        let mut item = Item { area: area.into(), path, size: m.len(), mode: m.permissions().mode() & 0o7777, owner: owners.of(&m), link: None, here: false };
+        let mut item = Item { area: area.into(), path, size: m.len(), mode: m.permissions().mode() & 0o7777, owner: owners.of(&m), time: std::os::unix::fs::MetadataExt::mtime(&m), link: None, here: false };
         if link {
             let to = std::fs::read_link(at).map_err(say(at.display()))?;
             item.link = Some(to.to_string_lossy().to_string());

@@ -17,6 +17,9 @@ pub struct Item {
     pub size: u64,
     pub mode: u32,
     pub owner: String,
+    /// last written, seconds since 1970
+    #[serde(default)]
+    pub time: i64,
     /// a link: where it points
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,

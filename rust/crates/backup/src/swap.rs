@@ -138,6 +138,10 @@ impl<'a> Swap<'a> {
                 f.write_all(b).map_err(say("no room for the import"))
             })?;
         }
+        // a recording that comes back is as old as it was, so tonight's backup knows it for a finished one
+        if let (true, Ok(t)) = (item.time > 0, u64::try_from(item.time)) {
+            f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(t)).map_err(say(to.display()))?;
+        }
         drop(f);
         if sum.is_some_and(|s| s != hex(&h.finalize())) {
             return Err(format!("{} doesn't match the zip's list.", item.path));

@@ -571,6 +571,12 @@ fn an_import_finds_the_old_recordings() {
         same(&then, &d.picture(), &[but[0], "root1/data/desk.logins.jsonl"]);
         assert!(!d.dir.join("work1/import-recordings").exists());
     }
+    // what came back is known for what it is: the next copy is as small as the first
+    assert!(d.run(&["run"]).0);
+    {
+        let w = d.net.w.lock().unwrap();
+        assert!(w.boxes().len() == 1 && w.newest().body.len() < 7_500_000, "{:?} {}", w.boxes(), w.newest().body.len());
+    }
     // lost here and in Drive: said before anything is touched
     std::fs::remove_file(d.root(1).join("data/footprint/footprint-2026-12-17.jsonl.gz")).unwrap();
     let now = d.picture();
