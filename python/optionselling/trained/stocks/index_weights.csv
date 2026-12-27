@@ -465,3 +465,78 @@ day,index,symbol,weight,source
 2026-11-30,banknifty,CANBK,3.18,Axis Nifty ETF monthly portfolio filed with NSE
 2026-11-30,banknifty,UNIONBANK,3.02,Axis Nifty ETF monthly portfolio filed with NSE
 2026-11-30,banknifty,YESBANK,2.17,Axis Nifty ETF monthly portfolio filed with NSE
+2026-11-30,finnifty,HDFCBANK,19.54,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,ICICIBANK,15.38,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,KOTAKBANK,10.54,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,SBIN,10.25,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,AXISBANK,9.81,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,BAJFINANCE,8.38,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,BSE,4.63,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,SHRIRAMFIN,3.68,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,BAJAJFINSV,3.06,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,SBILIFE,2.37,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,CHOLAFIN,2.19,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,JIOFIN,2.06,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,HDFCLIFE,1.80,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,PFC,1.38,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,ICICIGI,1.17,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,RECLTD,1.07,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,MFSL,1.05,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,MUTHOOTFIN,0.77,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,LICHSGFIN,0.51,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,finnifty,SBICARD,0.48,Tata Nifty Financial Services Index Fund portfolio
+2026-11-30,midcpnifty,MCX,7.410,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,FEDERALBNK,6.620,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,PAYTM,5.618,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,INDHOTEL,5.588,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,PERSISTENT,5.345,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,HEROMOTOCO,5.284,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,BHEL,4.494,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,INDUSINDBK,4.434,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,AUBANK,4.221,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,GVT&D,3.887,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,DIXON,3.857,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,LICI,3.705,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,LUPIN,3.644,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,AUROPHARMA,3.644,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,BHARATFORG,3.614,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,INDUSTOWER,3.462,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,MARICO,3.432,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,NAUKRI,3.340,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,SUZLON,3.158,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,ASHOKLEY,3.097,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,POLICYBZR,2.885,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,SRF,2.703,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,INDIANB,2.399,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,YESBANK,2.247,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-11-30,midcpnifty,SWIGGY,1.913,SBI Nifty Midcap 150 Index Fund portfolio: the 25 members scaled to 100
+2026-12-24,sensex,HDFCBANK,13.462,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,ICICIBANK,11.878,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,RELIANCE,8.385,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,BHARTIARTL,6.135,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,LT,5.050,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,SBIN,4.645,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,AXISBANK,4.110,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,INFY,3.934,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,KOTAKBANK,3.864,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,M&M,3.169,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,ETERNAL,2.995,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,BAJFINANCE,2.954,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,ITC,2.938,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,TCS,2.584,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,SUNPHARMA,2.342,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,TITAN,2.005,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,HINDUNILVR,1.970,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,MARUTI,1.739,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,NTPC,1.524,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,HCLTECH,1.520,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,BEL,1.519,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,ADANIPORTS,1.457,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,ULTRACEMCO,1.431,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,TATASTEEL,1.337,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,SHRIRAMFIN,1.250,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,POWERGRID,1.240,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,INDIGO,1.216,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,ASIANPAINT,1.146,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,TECHM,1.146,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec
+2026-12-24,sensex,BAJAJFINSV,1.053,Axis BSE Sensex ETF portfolio of 30 Nov 2026 moved by price; Shriram Finance for Trent since 21 Dec

@@ -6,6 +6,9 @@
 //! of a point; what is left over is sent as `rest`, never spread over the stocks. It explains the move so far and says
 //! nothing about the next one. No trade, algo or order reads it.
 //!
+//! Sensex is made from BSE's prices, and a share's last close there can be 1% away from NSE's, so its stocks are read on
+//! BSE too. Where BSE has no believable price, NSE's stands in and the answer names the stock.
+//!
 //! The broker is asked only while a page shows the map: one quotes call for every stock of every index here, at most
 //! every [`EVERY`] seconds however many pages are open.
 
@@ -21,7 +24,13 @@ use server::DeskError;
 use crate::state::DeskState;
 
 /// The indices with a weight list: key, the page's name, the broker's code.
-const INDICES: [(&str, &str, &str); 2] = [("nifty", "Nifty", "NIDX_40000001"), ("banknifty", "Bank Nifty", "NIDX_40000003")];
+const INDICES: [(&str, &str, &str); 5] = [
+    ("nifty", "Nifty", "NIDX_40000001"),
+    ("banknifty", "Bank Nifty", "NIDX_40000003"),
+    ("sensex", "Sensex", "BIDX_40000006"),
+    ("finnifty", "Fin Nifty", "NIDX_40000100"),
+    ("midcpnifty", "Midcap Select", "NIDX_40000093"),
+];
 /// Seconds between two readings while prices move, and once they have stopped.
 pub const EVERY: u64 = 5;
 const EVERY_CLOSED: u64 = 600;
@@ -31,11 +40,16 @@ const AFTER_FAILURE: u64 = 10;
 const SPLIT: (f64, f64) = (0.6, 1.7);
 /// A move this big in a day is a last close from before a split, not a move: that price is left out.
 const ODD: f64 = 0.3;
+/// BSE's and NSE's price of one share are never this far apart: a BSE price outside it is another share's or an old one.
+const APART: f64 = 0.03;
 /// Under this share of the weight with a price the map is not drawn.
 const ENOUGH: f64 = 0.9;
 
 /// Closing prices on the day of each index's last list.
 const CLOSES: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/stocks/index_weight_closes.csv"));
+
+/// BSE's own code of every Sensex stock, which the broker uses too ("BSE_500325").
+const BSE_CODES: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../python/optionselling/trained/stocks/bse_codes.csv"));
 
 /// The last close and the price now.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,7 +58,8 @@ pub struct Px {
     pub last: f64,
 }
 
-/// One reading of the broker: every stock and every index, by symbol (an index by its key).
+/// One reading of the broker: every stock and every index, by symbol (an index by its key, a stock's BSE price as
+/// "BSE:SYMBOL").
 #[derive(Clone, Debug)]
 pub struct Reading {
     pub at: String,
@@ -74,6 +89,21 @@ fn list_close(day: &str, symbol: &str) -> Option<f64> {
     })
 }
 
+/// The price an index counts a stock at, and whether NSE's had to stand in for BSE's.
+fn price(key: &str, symbol: &str, r: &Reading) -> Option<(Px, bool)> {
+    let nse = r.px.get(symbol).copied().filter(|p| (p.last / p.prev - 1.0).abs() < ODD);
+    if key != "sensex" {
+        return nse.map(|p| (p, false));
+    }
+    let bse = r.px.get(&format!("BSE:{symbol}")).copied().filter(|p| (p.last / p.prev - 1.0).abs() < ODD);
+    let near = |a: f64, b: f64| (a / b - 1.0).abs() < APART;
+    match (bse, nse) {
+        (Some(b), Some(n)) if near(b.last, n.last) && near(b.prev, n.prev) => Some((b, false)),
+        (_, Some(n)) => Some((n, true)),
+        (b, None) => b.map(|b| (b, false)),
+    }
+}
+
 fn tenth(x: f64) -> f64 {
     let v = (x * 10.0).round() / 10.0;
     if v == 0.0 { 0.0 } else { v }
@@ -84,18 +114,21 @@ pub fn draw(key: &str, label: &str, r: &Reading) -> Result<Value, String> {
     let (day, list) = opening::stock_forecaster::last_list(key).ok_or_else(|| format!("The desk has no stock weights for {label} yet."))?;
     let index = r.px.get(key).ok_or_else(|| format!("The broker gave no price for {label}."))?;
     let (iso, sectors) = (day.to_string(), opening::stock_forecaster::sectors());
-    let mut missing = vec![];
+    let (mut missing, mut from_nse) = (vec![], vec![]);
     // today's weight before scaling: the list's, moved with the price from the list's day to the last close
     let mut raw: Vec<(&str, f64, Px)> = vec![];
     let (mut all, mut priced) = (0.0, 0.0);
     for (s, w) in &list {
         all += w;
-        let Some(p) = r.px.get(s).filter(|p| (p.last / p.prev - 1.0).abs() < ODD) else {
+        let Some((p, stand_in)) = price(key, s, r) else {
             missing.push(s.as_str());
             continue;
         };
+        if stand_in {
+            from_nse.push(s.as_str());
+        }
         let since = list_close(&iso, s).map_or(1.0, |c| p.prev / c);
-        raw.push((s, w * if (SPLIT.0..SPLIT.1).contains(&since) { since } else { 1.0 }, *p));
+        raw.push((s, w * if (SPLIT.0..SPLIT.1).contains(&since) { since } else { 1.0 }, p));
         priced += w;
     }
     if priced < ENOUGH * all {
@@ -119,6 +152,7 @@ pub fn draw(key: &str, label: &str, r: &Reading) -> Result<Value, String> {
         "ready": true, "index": key, "label": label, "at": r.at, "open": r.open, "every": EVERY, "list_day": iso,
         "last": index.last, "change": change, "pct": change / index.prev * 100.0,
         "up": up, "down": down, "rest": tenth(change - up - down), "missing": missing,
+        "exchange": if key == "sensex" { "BSE" } else { "NSE" }, "from_nse": from_nse,
         "stocks": stocks.into_iter().map(|s| s.1).collect::<Vec<_>>(),
     }))
 }
@@ -172,7 +206,7 @@ impl DeskState {
         }
     }
 
-    /// Every stock of the indices here, and the indices, in one call.
+    /// Every stock of the indices here, Sensex's on BSE as well, and the indices, in one call.
     fn read_index_stocks(&self) -> Result<BTreeMap<String, Px>, String> {
         let feed = self.active_feed().ok_or("Connect INDstocks in Settings to see which stocks move the index.")?;
         let mut names: Vec<String> = INDICES.iter().filter_map(|i| opening::stock_forecaster::last_list(i.0)).flat_map(|l| l.1.into_keys()).collect();
@@ -183,6 +217,12 @@ impl DeskState {
             return Err("The broker's list of shares could not be read.".into());
         }
         let (mut keys, mut ask): (Vec<String>, Vec<Value>) = shares.into_iter().unzip();
+        for (symbol, code) in BSE_CODES.lines().skip(1).filter_map(|l| l.trim().split_once(',')) {
+            let key = format!("BSE:{symbol}");
+            // the whole code as the id: the bare number could be the id of an option on NSE
+            ask.push(json!({"id": format!("BSE_{code}"), "symbol": key, "ws_code": format!("BSE:{code}"), "rest_code": format!("BSE_{code}")}));
+            keys.push(key);
+        }
         for (key, _, code) in INDICES {
             keys.push(key.into());
             ask.push(json!({"id": code.trim_start_matches("NIDX_"), "symbol": key, "ws_code": code.replace('_', ":"), "rest_code": code}));

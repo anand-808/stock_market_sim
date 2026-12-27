@@ -1,5 +1,5 @@
 // The map of what moves the index, on Today: the sums on the page, a tap, the full list, other indices, the market closed,
-// old prices, a phone and a computer. The prices are NSE closes of 9 and 10 Dec 2026. See README.md.
+// old prices, a phone and a computer. The prices are closes: NSE's of 9 and 10 Dec 2026, and for Sensex BSE's of 23 and 24 Dec. See README.md.
 "use strict";
 const fs = require("fs"), path = require("path");
 const { open, run, sleep } = require("./page.js");
@@ -11,17 +11,18 @@ const PHONE = { w: 390, h: 844, page: "today" }, PC = { w: 1440, h: 1000, page: 
 // the server's answer (rust/crates/app/src/index_map.rs) for one day's closes
 const csv = (f) => fs.readFileSync(path.join(__dirname, f), "utf8").trim().split("\n").slice(1).map((l) => l.split(","));
 const px = {};
-for (const [d, s, c] of csv("../crates/app/tests/index_map_closes.csv")) (px[d] = px[d] || {})[s] = Number(c);
+for (const [d, s, c] of [...csv("../crates/app/tests/index_map_closes.csv"), ...csv("../crates/app/tests/index_map_bse_closes.csv")]) (px[d] = px[d] || {})[s] = Number(c);
 const SECTOR = Object.fromEntries(csv("../../python/optionselling/trained/stocks/sectors.csv"));
 const tenth = (x) => Math.round(x * 10) / 10 || 0;
 function answer(key, label, extra) {
-  const [a, b] = [px["2026-12-09"], px["2026-12-10"]], then = Object.fromEntries(csv("../../python/optionselling/trained/stocks/index_weight_closes.csv").map((r) => [r[1], Number(r[2])]));
-  const raw = csv("../../python/optionselling/trained/stocks/index_weights.csv").filter((r) => r[0] === "2026-11-30" && r[1] === key).map((r) => [r[2], (Number(r[3]) * a[r[2]]) / then[r[2]]]), all = raw.reduce((t, r) => t + r[1], 0);
+  const bse = key === "sensex", day = bse ? "2026-12-24" : "2026-12-10", list_day = bse ? "2026-12-24" : "2026-11-30";
+  const [a, b] = [px[bse ? "2026-12-23" : "2026-12-09"], px[day]], then = Object.fromEntries(csv("../../python/optionselling/trained/stocks/index_weight_closes.csv").filter((r) => r[0] === list_day).map((r) => [r[1], Number(r[2])]));
+  const raw = csv("../../python/optionselling/trained/stocks/index_weights.csv").filter((r) => r[0] === list_day && r[1] === key).map((r) => [r[2], (Number(r[3]) * a[r[2]]) / then[r[2]]]), all = raw.reduce((t, r) => t + r[1], 0);
   const stocks = raw.map(([s, w]) => ({ symbol: s, sector: SECTOR[s] || null, weight: (w / all) * 100, pct: (b[s] / a[s] - 1) * 100, points: tenth(a[key] * (w / all) * (b[s] / a[s] - 1)), last: b[s] })).sort((x, y) => y.weight - x.weight);
   const side = (f) => tenth(stocks.filter(f).reduce((t, s) => t + s.points, 0)), up = side((s) => s.points > 0), down = side((s) => s.points < 0), change = b[key] - a[key];
-  return Object.assign({ ready: true, index: key, label, at: "2026-12-10T11:42:03+05:30", open: true, every: 5, list_day: "2026-11-30", last: b[key], change, pct: (change / a[key]) * 100, up, down, rest: tenth(change - up - down), missing: [], stocks }, extra);
+  return Object.assign({ ready: true, index: key, label, at: `${day}T11:42:03+05:30`, open: true, every: 5, list_day, exchange: bse ? "BSE" : "NSE", from_nse: [], last: b[key], change, pct: (change / a[key]) * 100, up, down, rest: tenth(change - up - down), missing: [], stocks }, extra);
 }
-const NIFTY = answer("nifty", "Nifty"), BANK = answer("banknifty", "Bank Nifty");
+const NIFTY = answer("nifty", "Nifty"), BANK = answer("banknifty", "Bank Nifty"), SENSEX = answer("sensex", "Sensex"), FIN = answer("finnifty", "Fin Nifty"), MID = answer("midcpnifty", "Midcap Select");
 
 async function page(o, v) {
   await set({ reset: true, routes: { "/data/index_map": v } });
@@ -82,7 +83,18 @@ run([
       const p = await page(Object.assign({}, o, { theme: "dark" }), BANK); ok(/Bank Nifty/.test(await clean(p)), "its name"); await tidy(p, name); await shot(p, name);
       ok((await p.js(`return document.querySelectorAll(".ix-map [data-sym]").length`)) === 14, "14 banks"); p.close();
     }
-    const q = await page(PHONE, { ready: false, no_weights: true }); ok(/works for Nifty and Bank Nifty/.test(await text(q, "#ix-card")) && !(await p0(q)), "says why"); await tidy(q, "no weights"); q.close();
+    const q = await page(PHONE, { ready: false, no_weights: true }); ok(/no stock weights for/.test(await text(q, "#ix-card")) && !(await p0(q)), "says why"); await tidy(q, "no weights"); q.close();
+  }],
+  ["Sensex, Fin Nifty and Midcap Select: every stock on the map and the sums right, on a phone and a computer", async () => {
+    for (const [v, n, moved] of [[SENSEX, 30, "Sensex is −786.1 points"], [FIN, 20, "Fin Nifty is −252.2 points"], [MID, 25, "Midcap Select is −112.2 points"]]) {
+      for (const o of [PC, PHONE]) {
+        const p = await page(o, v), t = await clean(p); await tidy(p, v.label); await shot(p, `${o === PC ? "pc" : "ph"}-${v.index}`);
+        const b = await p.js(`return [...document.querySelectorAll(".ix-map button")].map((e)=>e.innerText)`), foot = await text(p, ".ix-foot");
+        ok(b.length === (o === PC ? n : 15) && b.every((x) => x.trim()) && (o === PC || b[14].startsWith(`${n - 14} others`)), `${v.label}: ${b.length} boxes, ${b[14]}`);
+        ok(foot.includes(moved) && foot.includes(`its ${n} stocks`) && /BSE prices from/.test(foot) === (v === SENSEX) && Math.abs(v.rest) < 3, foot + v.rest); ok(t.includes(`What moves ${v.label}`), t); p.close();
+      }
+    }
+    const q = await page(PHONE, Object.assign({}, SENSEX, { from_nse: ["ITC", "INFY"] })); ok(/BSE gave no price for ITC, INFY, so NSE's is used/.test(await text(q, ".ix-foot")), "NSE stands in"); await tidy(q, "NSE stands in"); q.close();
   }],
   ["the market closed, old prices, a missing stock, a flat start and no broker", async () => {
     let p = await page(PHONE, Object.assign({}, NIFTY, { open: false })); ok(/Market closed/i.test(await text(p, "#ix-card")) && /last session/.test(await text(p, ".ix-foot")), "closed"); await tidy(p, "closed"); p.close();

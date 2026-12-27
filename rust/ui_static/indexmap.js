@@ -119,14 +119,15 @@
   function page(v, c) {
     const name = `<div class="h2" role="heading" aria-level="2">What moves ${esc(v.label || c.label)}</div>`;
     if (!v.ready) {
-      const why = v.no_weights ? `The map works for Nifty and Bank Nifty. The desk has no stock weights for ${esc(c.label)} yet.` : esc(v.why || v.failed || "The desk could not read the prices.");
+      const why = v.no_weights ? `The desk has no stock weights for ${esc(c.label)} yet.` : esc(v.why || v.failed || "The desk could not read the prices.");
       return `${name}<p class="note">${why}</p>`;
     }
     const all = v.stocks.length, few = c.width < NARROW, rail = c.width >= RAIL, old = v.open && c.old > 45;
     const tag = old ? `<span class="tag warn">Prices are old</span>` : !v.open ? `<span class="tag">Market closed</span>` : "";
     const sum = add(v.stocks), left = `${esc(v.label)} is ${sg(v.change)} points from its last close, and its ${all} stocks add up to ${sg(sum)}.`;
     const miss = v.missing && v.missing.length ? ` No price for ${v.missing.map(esc).join(", ")}.` : "";
-    const foot = `<p class="note ix-foot">${left}${miss} It explains the move so far, not the next one. ${v.open ? `Prices from ${time(v.at)}, read again every ${v.every} seconds.` : "Prices of the last session."} Weights from ${dayMon(v.list_day)}, moved with prices since.</p>`;
+    const nse = v.from_nse && v.from_nse.length ? ` BSE gave no price for ${v.from_nse.length > 3 ? `${v.from_nse.length} stocks` : v.from_nse.map(esc).join(", ")}, so NSE's is used and the sum can be off.` : "";
+    const foot = `<p class="note ix-foot">${left}${miss}${nse} It explains the move so far, not the next one. ${v.open ? `${v.exchange === "BSE" ? "BSE prices" : "Prices"} from ${time(v.at)}, read again every ${v.every} seconds.` : "Prices of the last session."} Weights from ${dayMon(v.list_day)}, moved with prices since.</p>`;
     const map_ = c.list ? list(v) : map(v, c);
     const body = !rail || c.list ? `${tug(v)}${map_}` : `<div class="ix-cols"><div>${map_}</div><div class="ix-rail">${tug(v)}${side("Pulling down", down(v), v.down, v)}${side("Pulling up", up(v), v.up, v)}</div></div>`;
     return `<div class="card-head ix-head">${name}<div class="ix-right">${tag}<button type="button" class="link" data-ixlist="${c.list ? "" : "1"}">${c.list ? "Show the map" : `All ${all}${few ? "" : " stocks"}`}</button></div></div><p class="note ix-lead">${lead(v)}</p>${body}${foot}`;

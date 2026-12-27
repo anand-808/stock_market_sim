@@ -29,3 +29,11 @@ trading day.
 ## Undo
 
 The two "to roll back later" lines the deploy prints. Nothing was stored, so there is nothing to clean up.
+
+## Second release: Sensex, Fin Nifty and Midcap Select
+
+Branch `feature/index-map-rest`. The same steps, checks and undo as above, and only the servers' program (x86_64) was rebuilt.
+Not between 21:00 and 21:15: the daily backup runs then. The recorders are not changed. What changes for the broker: the one
+call every 5 seconds asks for 123 codes instead of 61.
+
+With live prices, open Today with Sensex: the line under the map must say "BSE prices" and name no stock that BSE gave no price for.
