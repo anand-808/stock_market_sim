@@ -22,6 +22,7 @@ decide = { path = "../decide" }
 rank = { path = "../rank" }
 server = { path = "../server" }
 recorder = { path = "../recorder" }
+backup = { path = "../backup" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }
@@ -31,3 +32,6 @@ log = { workspace = true }
 rusqlite = { workspace = true }
 indexmap = "2"
 libc = "0.2"
+
+[dev-dependencies]
+sha2 = "0.10"
