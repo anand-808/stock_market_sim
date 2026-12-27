@@ -76,6 +76,8 @@ pub struct Check {
     pub ok: bool,
     pub problem: Option<String>,
     pub small: bool,
+    /// why it can't go in right now, though nothing is wrong with it
+    pub blocked: Option<String>,
     pub open_now: i64,
     pub open_then: i64,
     pub program_same: bool,

@@ -1,6 +1,7 @@
 //! The desk (`DeskState` from optionselling/webui.py) behind the HTTP server's [`server::Desk`] trait, and the
 //! pieces of the `optionselling-rs` binary.
 
+pub mod backup_page;
 pub mod feed;
 pub mod helpers;
 pub mod market;

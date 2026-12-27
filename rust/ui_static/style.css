@@ -2319,3 +2319,30 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 .guard-qr > div { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .guard-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; overflow-wrap: anywhere; user-select: all; }
 .guard-backup { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+
+/* Backups (backups.js) */
+#bk-body { display: flex; flex-direction: column; gap: 16px; }
+.bk-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px}
+.bk-top b{font-size:17px;font-weight:650;display:block}
+.bk-top .bk-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.bk-list{display:flex;flex-direction:column}
+.bk-foot{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-top:1px solid var(--grid);padding-top:14px}
+.bk-foot .up-row:first-of-type{border-top:0}
+.bk-checks{display:flex;flex-direction:column;gap:8px;font-size:14px}
+.bk-checks div{display:flex;gap:9px;align-items:flex-start;color:var(--text-secondary)}
+.bk-checks i{font-style:normal;flex:none;width:18px;height:18px;border-radius:50%;background:var(--accent-wash);color:var(--good-text);font-size:11px;font-weight:800;display:grid;place-items:center;margin-top:1px}
+.bk-checks i.no{background:var(--crit-wash);color:var(--critical)} .bk-checks i.now{background:var(--warn-wash);color:var(--warn)} .bk-checks i.wait{background:var(--wash);color:var(--text-muted)}
+.bk-checks b{color:var(--text-primary);font-weight:600}
+.bk-diff{width:100%;border-collapse:collapse;font-size:14px} .bk-diff th{font-size:12px;font-weight:600;color:var(--text-muted);text-align:right;padding:4px 0;border:0;background:none} .bk-diff th:first-child{text-align:left}
+.bk-diff td{padding:8px 0;border-top:1px solid var(--grid);text-align:right;font-variant-numeric:tabular-nums} .bk-diff td:first-child{text-align:left;color:var(--text-secondary)} .bk-diff td:last-child{font-weight:650}
+.bk-say{padding:10px 12px;border-radius:12px;background:var(--wash);font-size:13.5px;color:var(--text-secondary);line-height:1.45} .bk-say b{color:var(--text-primary)}
+.bk-say.good{background:var(--accent-wash)} .bk-say.bad{background:var(--crit-wash)}
+.bk-modal .modal-card{max-width:520px;width:520px;display:flex;flex-direction:column;gap:14px;padding:20px} .bk-modal .modal-foot{margin:0}
+.bk-undo{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+@media(max-width:640px){.bk-foot{grid-template-columns:1fr;gap:6px}.bk-top>.broker-actions{width:100%}.bk-top>.broker-actions button{flex:1}.bk-modal .modal-card{width:100%;max-width:none}}
+.bk-code, .bk-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 22px; font-weight: 650; letter-spacing: .04em; color: var(--text-primary); margin: 6px 0; user-select: all; overflow-wrap: anywhere; }
+.bk-key { font-size: 18px; padding: 12px; border-radius: 12px; background: var(--wash); margin: 0; }
+.bk-say a, .bk-setup a { color: var(--accent-text); }
+.bk-setup summary { cursor: pointer; }
+.bk-steps { margin: 10px 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text-secondary); }
+.bk-setup .broker-actions { margin-top: 10px; }

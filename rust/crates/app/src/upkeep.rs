@@ -138,6 +138,8 @@ impl DeskState {
             ("login", None) => Ok(self.login_view()),
             ("login", Some(b)) => self.login_action(b, &*crate::auto_login::real_http()),
             ("real", None) => self.real_view(),
+            ("backup", None) => Ok(self.backup_view()),
+            ("backup", Some(b)) => self.backup_action(b),
             ("gaps", None) => Ok(json!({"reports": self.gaps_everywhere(30)?})),
             ("gaps_here", None) => Ok(json!({"reports": self.gaps_here(30)?})),
             _ => Err(DeskError::bad("no such page")),

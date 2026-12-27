@@ -237,6 +237,10 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
         println!("warning: the desk is open without a login (--no-login)");
     } else {
         let login_file = args.get("login-file").map(Path::new);
+        if let Some(p) = login_file {
+            // the pages that ask for the password again read the same file
+            std::env::set_var(misc::desk_login::LOGIN_FILE_ENV, p);
+        }
         let login = match load_login(login_file, None) {
             Ok(l) => l,
             Err(err) => {

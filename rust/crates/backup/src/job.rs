@@ -363,6 +363,7 @@ impl<'a> Jobs<'a> {
         }
         c.program_same = zip.list.of(1).is_some_and(|a| a.program == mine.program);
         zip.check(&cfg.work.join("check.db"))?;
+        c.blocked = self.may_swap().err();
         (c.size, c.sha256) = crate::sha256_file(&to)?;
         Ok(())
     }
@@ -688,6 +689,8 @@ impl<'a> Jobs<'a> {
                 self.status.say(true, "Google Drive is not connected any more. Your copies stay in your Drive.");
                 Ok(())
             }
+            // the page has stopped waiting by then, and a key is not left lying about
+            "key" if q["at"].as_i64().is_none_or(|t| now() - t > 20) => Ok(()),
             "key" => inbox.give(&format!("key-{}.json", text("nonce")), &serde_json::json!({"key": key::recovery(self.cfg)?}).to_string()),
             "key_saved" => {
                 crate::write_private(&self.cfg.secrets.join("key-saved"), &format!("{}\n", now()))?;

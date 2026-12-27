@@ -700,11 +700,11 @@ fn secrets_stay_where_they_belong() {
         assert_eq!(std::fs::metadata(d.dir.join(f)).unwrap().permissions().mode() & 0o777, m, "{f}");
     }
     assert!(!d.dir.join("secrets2").exists(), "server 2 holds no key");
-    d.ask(json!({"action": "key", "nonce": "abc123"}));
+    d.ask(json!({"action": "key", "nonce": "abc123", "at": chrono::Utc::now().timestamp()}));
     let at = d.root(1).join("data/backup-in/key-abc123.json");
     assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&at).unwrap()).unwrap()["key"], key.as_str());
     assert_eq!(std::fs::metadata(&at).unwrap().permissions().mode() & 0o777, 0o600);
-    d.ask(json!({"action": "key", "nonce": "../../x"}));
+    d.ask(json!({"action": "key", "nonce": "../../x", "at": chrono::Utc::now().timestamp()}));
     assert!(!d.root(1).join("x.json").exists());
     // a link in the inbox is not followed
     std::fs::remove_file(&at).unwrap();
