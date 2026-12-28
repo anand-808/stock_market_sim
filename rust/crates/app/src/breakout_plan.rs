@@ -1,7 +1,13 @@
-//! The breakout plan (`recorder::plan`) by Telegram: the morning's plan at 8:45, and a line when one of its prices is
-//! reached. In the "opening" category, so Settings switches it off with the other messages before the open.
+//! Breakouts by Telegram, in the "opening" category, so Settings switches them off with the other messages of the morning:
 //!
-//! It reads the desk's own route and sends text. Nothing here opens a trade or asks the broker for anything.
+//! * 10:20 on **every** trading day: the stocks that are breaking out today (`recorder::movers`), or that there are none,
+//!   or that the list could not be read. A day never passes without it: until 28 Dec 2026 a list that was missing meant
+//!   no message at all.
+//! * 8:45, only when there is something to do before the open: the plan's stocks (`recorder::plan`) with their prices,
+//!   or a last session. A morning without either is told in the 10:20 message.
+//! * a line when one of the plan's prices is reached.
+//!
+//! It reads the desk's own routes and sends text. Nothing here opens a trade or asks the broker for anything.
 
 use chrono::Timelike;
 use dcore::clock::{date_iso, localize, parse_date};
@@ -14,6 +20,14 @@ use crate::state::DeskState;
 const MORNING: std::ops::Range<i64> = 525..554;
 /// When reached prices are told. The quotes are read every five minutes from 9:15:40.
 const SESSION: std::ops::Range<i64> = 556..940;
+/// The day's breakouts: from here on, once. The list's round of 10:19 has the prices of 10:15 and later.
+const LIST: std::ops::Range<i64> = 620..915;
+/// Until here a list that is missing or old is tried again each minute; after it, the message says what is wrong.
+const LIST_TRIES: i64 = 640;
+/// Prices older than this many minutes are not "now".
+const FRESH: i64 = 10;
+/// Stocks named in the message, with options and without.
+const NAMED: (usize, usize) = (8, 7);
 const FILE: &str = "breakout_plan_told.json";
 
 fn px(v: &Value) -> String {
@@ -53,16 +67,88 @@ fn list<'a>(v: &'a Value, k: &str) -> impl Iterator<Item = &'a Value> {
     v[k].as_array().into_iter().flatten()
 }
 
-/// The morning's message, or None when the newest plan is not for `today`. `cal`: the ban list and results dates.
+fn minute_of(iso: &Value) -> Option<i64> {
+    let (h, m) = iso.as_str()?.split_once('T')?.1.split_once(':')?;
+    Some(h.parse::<i64>().ok()? * 60 + m.get(..2)?.parse::<i64>().ok()?)
+}
+
+fn clock(minute: i64) -> String {
+    format!("{}:{:02} {}", (minute / 60 + 11) % 12 + 1, minute % 60, if minute < 720 { "AM" } else { "PM" })
+}
+
+/// Whether the live movers list is today's and was read in the last few minutes.
+pub fn fresh(movers: &Value, today: &str, minute: i64) -> bool {
+    movers["ready"] == true && movers["day"] == today && minute_of(&movers["read_at"]).is_some_and(|m| (0..=FRESH).contains(&(minute - m)))
+}
+
+/// What the evening before had planned for today, in a line.
+fn plan_line(plan: &Value, today: &str) -> String {
+    if plan["ready"] != true || plan["day"] != today {
+        return "No plan was made last evening, so there is none for today.".into();
+    }
+    let names: Vec<&str> = list(plan, "plans").filter_map(|p| p["symbol"].as_str()).collect();
+    match names.len() {
+        0 => "Last evening's plan: no stock was strong enough.".into(),
+        _ => format!("Last evening's plan: {}.", esc(&names.join(", "))),
+    }
+}
+
+/// The day's message: the stocks breaking out now, or that there are none, or that the list could not be read. Always a
+/// text. `plan` and `cal` may be missing.
+pub fn breakouts(movers: &Value, plan: &Value, cal: &Value, today: &str, minute: i64) -> String {
+    let title = b(&format!("Breakouts today, {}", day(&json!(today))));
+    if !fresh(movers, today, minute) {
+        let last = minute_of(&movers["read_at"]).filter(|_| movers["day"] == today).map(|m| format!(" Its last prices are from {}.", clock(m))).unwrap_or_default();
+        return format!("⚠️ {title}\nNo list at {}: its prices could not be read, so I can't say if a stock is breaking out.{last}\n\n{}", clock(minute), plan_line(plan, today));
+    }
+    let at = clock(minute_of(&movers["read_at"]).unwrap_or(minute));
+    // the list is sorted, the biggest rise first; one that gave back half of its rise is no breakout any more
+    let (with, without): (Vec<&Value>, Vec<&Value>) = list(movers, "moves").filter(|m| m["state"] != "faded").partition(|m| m["fno"] == true);
+    let n = with.len() + without.len();
+    if n == 0 {
+        return format!("🚀 {title}\nNo breakout stocks. At {at} no stock is up 4% or more.\n\n{}", plan_line(plan, today));
+    }
+    let mut out = vec![format!("🚀 {title}"), format!("{n} {} up 4% or more at {at}", if n == 1 { "stock is" } else { "stocks are" })];
+    let row = |m: &Value| {
+        let word = match m["state"].as_str() {
+            Some("locked") => ", at its day limit",
+            Some("high") => ", at its high",
+            _ => "",
+        };
+        let ban = if m["fno"] == true && list(cal, "banned").any(|s| *s == m["symbol"]) { ", in the F&amp;O ban" } else { "" };
+        format!("{} +{:.1}% at {}{word}{ban}", b(m["symbol"].as_str().unwrap_or("")), m["pct"].as_f64().unwrap_or(0.0), px(&m["last"]))
+    };
+    for (head, rows, most) in [("With options", &with, NAMED.0), ("Shares only", &without, NAMED.1)] {
+        if rows.is_empty() {
+            if head == "With options" {
+                out.push("\nNone of them has options.".into());
+            }
+            continue;
+        }
+        out.push(format!("\n{}", b(head)));
+        out.extend(rows.iter().take(most).map(|m| row(m)));
+        if rows.len() > most {
+            out.push(format!("and {} more on the Breakouts page", rows.len() - most));
+        }
+    }
+    out.push(format!("\n{}", plan_line(plan, today)));
+    out.push("Not a buy signal: in tests, buying at this time made about nothing after costs.".into());
+    out.join("\n")
+}
+
+/// The message before the open, or None when there is nothing to do before it: no stock with a price to buy at and no
+/// last session, or no plan for `today`. `cal`: the ban list and results dates.
 pub fn morning(v: &Value, cal: &Value, today: &str) -> Option<String> {
     if v["ready"] != true || v["day"] != today {
         return None;
     }
-    let mut out = vec![format!("🌅 {}", b(&format!("Breakouts for {}", day(&v["day"]))))];
+    let mut out = vec![format!("🌅 {}", b(&format!("Breakout plan for {}", day(&v["day"]))))];
     let plans: Vec<&Value> = list(v, "plans").filter(|p| p["state"] == "waiting").collect();
-    if plans.is_empty() {
-        out.push("No stock is strong enough today. The ones to watch are on the Breakouts page.".into());
-    } else {
+    let ends = |p: &&Value| p["state"] == "bought" && p["sell_by"] == today;
+    if plans.is_empty() && !list(v, "running").any(|p| ends(&p)) {
+        return None;
+    }
+    if !plans.is_empty() {
         out.push(if plans.len() == 1 { "1 stock to buy if it crosses its price".into() } else { format!("{} stocks to buy if they cross their price", plans.len()) });
     }
     for (i, p) in plans.iter().enumerate() {
@@ -138,8 +224,8 @@ impl DeskState {
         use std::sync::atomic::Ordering;
         let local = localize(self.now(), &self.cfg);
         let (today, minute) = (local.date_naive(), i64::from(local.hour() * 60 + local.minute()));
-        let morning_now = MORNING.contains(&minute);
-        if !(morning_now || (SESSION.contains(&minute) && minute % 5 == 2)) || self.plan_minute.swap(minute, Ordering::SeqCst) == minute {
+        let (morning_now, changes_now, list_now) = (MORNING.contains(&minute), SESSION.contains(&minute) && minute % 5 == 2, LIST.contains(&minute));
+        if !(morning_now || changes_now || list_now) || self.plan_minute.swap(minute, Ordering::SeqCst) == minute {
             return;
         }
         if Self::is_engine() || !dcore::underlyings::active().is_nifty() || !dcore::clock::is_operating_day(today, &self.holidays()) {
@@ -150,24 +236,24 @@ impl DeskState {
         }
         let me = self.arc();
         // the other server may be slow to answer, and the beat also watches stops
-        let _ = std::thread::Builder::new().name("breakout-plan".into()).spawn(move || me.tell_plan(&date_iso(today), morning_now));
+        let _ = std::thread::Builder::new().name("breakout-plan".into()).spawn(move || {
+            let today = date_iso(today);
+            if list_now {
+                me.tell_breakouts(&today, minute);
+            }
+            if morning_now || changes_now {
+                me.tell_plan(&today, morning_now);
+            }
+        });
     }
 
-    /// Sends what has not been sent yet; what was sent is kept in a file, so that a restart does not repeat it.
-    pub fn tell_plan(&self, today: &str, morning_now: bool) {
-        let file = self.shared_dir().join(FILE);
-        let mut told: Vec<String> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let key = format!("{today} morning");
-        if morning_now && told.contains(&key) {
-            return;
-        }
-        let Ok(v) = self.recorder_impl("breakout_plan", &Default::default()) else { return };
-        let news = if morning_now {
-            let cal = self.recorder_impl("calendar", &Default::default()).unwrap_or(Value::Null);
-            morning(&v, &cal, today).map(|t| (key, t)).into_iter().collect()
-        } else {
-            changes(&v, today)
-        };
+    fn told(&self) -> Vec<String> {
+        std::fs::read_to_string(self.shared_dir().join(FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    /// Sends each text not sent yet; what was sent is kept in a file, so that a restart does not repeat it.
+    fn tell_once(&self, news: Vec<(String, String)>) {
+        let mut told = self.told();
         let new: Vec<(String, String)> = news.into_iter().filter(|x| !told.contains(&x.0)).collect();
         if new.is_empty() {
             return;
@@ -177,9 +263,39 @@ impl DeskState {
             told.push(k);
         }
         let keep = told.len().saturating_sub(300);
-        if let Err(e) = std::fs::write(&file, json!(told[keep..]).to_string()) {
-            log::warn!("breakout plan: could not note what was sent: {e}");
+        if let Err(e) = std::fs::write(self.shared_dir().join(FILE), json!(told[keep..]).to_string()) {
+            log::warn!("breakout messages: could not note what was sent: {e}");
         }
+    }
+
+    /// The day's breakouts, once a day: as soon as the list has fresh prices, or what is wrong with it after 20 minutes.
+    pub fn tell_breakouts(&self, today: &str, minute: i64) {
+        let key = format!("{today} breakouts");
+        if self.told().contains(&key) {
+            return;
+        }
+        let get = |what: &str| self.recorder_impl(what, &Default::default()).unwrap_or(Value::Null);
+        let movers = get("movers");
+        if minute < LIST_TRIES && !fresh(&movers, today, minute) {
+            return;
+        }
+        let text = breakouts(&movers, &get("breakout_plan"), &get("calendar"), today, minute);
+        log::info!("the day's breakout message: {}", text.lines().nth(1).unwrap_or(""));
+        self.tell_once(vec![(key, text)]);
+    }
+
+    pub fn tell_plan(&self, today: &str, morning_now: bool) {
+        let key = format!("{today} morning");
+        if morning_now && self.told().contains(&key) {
+            return;
+        }
+        let Ok(v) = self.recorder_impl("breakout_plan", &Default::default()) else { return };
+        self.tell_once(if morning_now {
+            let cal = self.recorder_impl("calendar", &Default::default()).unwrap_or(Value::Null);
+            morning(&v, &cal, today).map(|t| (key, t)).into_iter().collect()
+        } else {
+            changes(&v, today)
+        });
     }
 }
 
@@ -196,13 +312,49 @@ mod tests {
         let v = json!({"ready": true, "day": "2026-12-24", "plans": [plan()], "running": [{"symbol": "BSE", "state": "bought", "sell_by": "2026-12-24"}, {"symbol": "TCS", "state": "bought", "sell_by": "2026-12-30"}]});
         let cal = json!({"banned": ["M&M"], "results": [{"symbol": "M&M", "day": "2026-12-28", "days_away": 4}]});
         let t = morning(&v, &cal, "2026-12-24").unwrap();
-        assert!(t.contains("Breakouts for Thu 24 Dec") && t.contains("1 stock to buy if it crosses its price"), "{t}");
+        assert!(t.contains("Breakout plan for Thu 24 Dec") && t.contains("1 stock to buy if it crosses its price"), "{t}");
         assert!(t.contains("M&amp;M") && !t.contains("M&M") && t.contains("in the F&amp;O ban, results Mon 28 Dec"), "{t}");
         assert!(t.contains("Buy above 10,310, not above 10,448\nStop 9,896, target 11,138") && t.contains("until Tue 29 Dec"), "{t}");
         assert!(t.contains("Last session for BSE: sell before the close.") && t.contains("1 from earlier mornings still held") && t.contains("failed the reviewer"), "{t}");
         assert_eq!(morning(&v, &cal, "2026-12-28"), None);
-        let none = morning(&json!({"ready": true, "day": "2026-12-24", "plans": []}), &Value::Null, "2026-12-24").unwrap();
-        assert!(none.contains("No stock is strong enough today") && !none.contains("reviewer"));
+        // nothing to do before the open: the day's message has it
+        let mut none = json!({"ready": true, "day": "2026-12-24", "plans": [], "running": [{"symbol": "TCS", "state": "bought", "sell_by": "2026-12-30"}]});
+        assert_eq!(morning(&none, &Value::Null, "2026-12-24"), None);
+        none["running"][0]["sell_by"] = json!("2026-12-24");
+        let last = morning(&none, &Value::Null, "2026-12-24").unwrap();
+        assert!(last.contains("Last session for TCS") && !last.contains("reviewer"), "{last}");
+    }
+
+    fn mover(symbol: &str, fno: bool, pct: f64, last: f64, state: &str) -> Value {
+        json!({"symbol": symbol, "fno": fno, "pct": pct, "last": last, "state": state})
+    }
+
+    #[test]
+    fn the_days_message_always_says_something() {
+        let today = "2026-12-28";
+        let plan = json!({"ready": true, "day": today, "plans": []});
+        let mut v = json!({"ready": true, "day": today, "read_at": "2026-12-28T10:19:03+05:30", "moves": [
+            mover("SHALPAINTS", false, 9.9, 115.5, "locked"), mover("M&M", true, 6.3, 3210.0, "high"), mover("YESBANK", true, 5.2, 20.71, "holding"), mover("OLECTRA", false, 4.1, 1009.0, "faded")]});
+        let cal = json!({"banned": ["YESBANK"]});
+        assert_eq!(
+            breakouts(&v, &plan, &cal, today, 620),
+            "🚀 <b>Breakouts today, Mon 28 Dec</b>\n3 stocks are up 4% or more at 10:19 AM\n\n<b>With options</b>\n<b>M&amp;M</b> +6.3% at 3,210, at its high\n<b>YESBANK</b> +5.2% at 20.71, in the F&amp;O ban\n\n<b>Shares only</b>\n<b>SHALPAINTS</b> +9.9% at 115.50, at its day limit\n\nLast evening's plan: no stock was strong enough.\nNot a buy signal: in tests, buying at this time made about nothing after costs."
+        );
+        // no stock, no plan for the day: said, not silent
+        let old = json!({"ready": true, "day": "2026-12-25", "plans": []});
+        v["moves"] = json!([mover("OLECTRA", false, 4.1, 1009.0, "faded")]);
+        assert_eq!(breakouts(&v, &old, &Value::Null, today, 621), "🚀 <b>Breakouts today, Mon 28 Dec</b>\nNo breakout stocks. At 10:19 AM no stock is up 4% or more.\n\nNo plan was made last evening, so there is none for today.");
+        // a long list is cut, and says so
+        v["moves"] = (0..20).map(|i| mover(&format!("S{i}"), false, 9.0, 100.0, "high")).collect();
+        let t = breakouts(&v, &plan, &cal, today, 620);
+        assert!(t.contains("20 stocks are") && t.contains("None of them has options.") && t.contains("S6<") && !t.contains("S7<") && t.contains("and 13 more on the Breakouts page"), "{t}");
+        // old prices, another day's list, no list at all
+        assert!(fresh(&v, today, 629) && !fresh(&v, today, 630) && !fresh(&v, "2026-12-29", 620) && !fresh(&Value::Null, today, 620));
+        let t = breakouts(&v, &plan, &cal, today, 640);
+        assert!(t.contains("No list at 10:40 AM") && t.contains("last prices are from 10:19 AM") && !t.contains("S0"), "{t}");
+        assert!(!breakouts(&v, &plan, &cal, "2026-12-29", 640).contains("last prices"));
+        assert!(breakouts(&Value::Null, &Value::Null, &Value::Null, today, 640).contains("could not be read"));
+        assert_eq!((clock(620), clock(720), clock(785), clock(5)), ("10:20 AM".into(), "12:00 PM".into(), "1:05 PM".into(), "12:05 AM".into()));
     }
 
     #[test]

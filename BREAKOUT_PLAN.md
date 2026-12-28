@@ -50,11 +50,22 @@ from 2024. The rule was picked on 2014-24 alone. Results are on the share's own 
 |---|---|
 | Evening | `record stocks` forecasts, settles yesterday's plans on the day's candles, writes the next morning's plan |
 | 8:10 AM, 9:15 AM | the `calendar` and `quotes` jobs write it when the evening did not (no broker call) |
-| 8:45 AM | the Nifty desk sends it by Telegram, in the category "opening" |
+| 8:45 AM | the Nifty desk sends it by Telegram, in the category "opening", when it has a stock to buy or a last session |
+| 10:20 AM | every trading day: the day's breakouts by Telegram, with a line on last evening's plan (below) |
 | 9:15 AM to 3:30 PM | every 5 minutes the `quotes` job's own stock price call also moves the plans on; a message when one is bought, reaches its target or stop, or opened too far away |
 
 **Broker calls added: none.** The quotes job already asks for every stock's price once a round. It now asks for the day's open, high and low in
 the same call. A plan is only judged on what a round saw, so its times are to the round.
+
+## The day's breakout message (29 Dec 2026)
+
+At 10:20 AM on **every** trading day one message lists the stocks up 4% or more then (LIVE_MOVERS.md): those with options first, then
+shares only, without the ones that gave back half of their rise. With no such stock it says "No breakout stocks". When the list has no
+prices of the last 10 minutes it is tried again each minute, and at 10:40 AM the message says that there is no list. So silence means
+that the desk or Telegram is down. It takes the place of the 8:45 message on the two mornings in three that have no plan.
+
+Why: on 28 Dec 2026 nothing was sent. The plan of 24 Dec had been written for 25 Dec, because the desk did not know the holiday yet, and
+a plan for another day was skipped without a word. A plan written for a day that turns out closed now moves to the next session (`redate`).
 
 ## Where things are
 
