@@ -30,12 +30,12 @@ const start = () => ({
 let state = start();
 
 // The opening model's answers. state.opening: "ran" (before the open), "scored", "waiting" (yesterday's shows), "failed",
-// "late" (failed and the market has opened), "first" (nothing yet), "closing" (9:14:58 when first asked, then 9:15).
+// "part" (scored without the nearest expiry), "late" (failed and the market has opened), "first" (nothing yet), "closing" (9:14:58 when first asked, then 9:15).
 function opening(body) {
   const mode = state.opening || "scored";
   const day = (n) => new Date(Date.now() + 330 * 60000 + n * 86400000).toISOString().slice(0, 10);
   const before = mode === "ran" || mode === "closing", again = state.refetched && before;
-  const last = before || mode === "scored" ? 0 : -1;
+  const last = before || mode === "scored" || mode === "part" ? 0 : -1;
   const scoredDay = (n) => !(n === 0 && before);
   const make = (n) => {
     const close = 25180 - n * 12, gap = [45, -82, 6, 120, -31, 18, -140, 64, 22, -9][n % 10] + (n === 0 && again ? 24 : 0), fwd = close + gap;
@@ -45,7 +45,7 @@ function opening(body) {
         const t = 150 + 90 * e, val = (f) => { const x = kind === "CE" ? f - k : k - f; return Math.max(0.6, x / 2 + Math.sqrt(x * x / 4 + t * t / 6)); };
         const point = val(fwd), prev = val(close), miss = 1 + (body && body.action === "rescore" ? 0.042 : 0.05) * Math.sin(k / 70 + n + (kind === "CE" ? 0 : 2));
         const r = (x) => Math.round(x * 100) / 100;
-        rows.push({ strike: k, kind, point: r(point), p10: r(point * 0.93), p50: r(point), p90: r(point * 1.08), prev_close: r(prev), actual: scoredDay(n) ? r(point * miss) : null });
+        rows.push({ strike: k, kind, point: r(point), p10: r(point * 0.93), p50: r(point), p90: r(point * 1.08), prev_close: r(prev), actual: scoredDay(n) && !(mode === "part" && n === 0 && e === 0 && !(body && body.action === "rescore")) ? r(point * miss) : null });
       }
       const s = rows.filter((x) => x.actual !== null), tot = s.reduce((a, x) => a + x.actual, 0), sum = (k) => s.reduce((a, x) => a + Math.abs(x[k] - x.actual), 0);
       return { run_id: n * 10 + e, expiry, rows, summary: s.length ? { scored: s.length, mae: { model: sum("point") / s.length, prev_close: sum("prev_close") / s.length },
@@ -68,7 +68,7 @@ function opening(body) {
     failed ? { state: "error", job: "predict", at_time: `${day(0)}T09:11:05+05:30`, message: "The broker sent no pre-open price for Nifty futures." } : { state: "waiting" });
   if (body && body.action === "fetch") { state.opening = "ran"; state.refetched = true; return opening({ action: "batch", batch_id: 100 }); }
   return { batches: all.map((b) => Object.assign({}, b, { runs: b.runs.map(({ rows, ...r }) => r) })), auto,
-    scores: all.filter((b) => b.scored_at).flatMap((b) => b.runs.map((r) => ({ open_date: b.open_time.slice(0, 10), expiry: r.expiry, gap: b.inputs.fut_preopen - b.inputs.fut_close, contracts: r.summary.scored,
+    scores: all.filter((b) => b.scored_at).flatMap((b) => b.runs.filter((r) => r.summary.scored).map((r) => ({ open_date: b.open_time.slice(0, 10), expiry: r.expiry, gap: b.inputs.fut_preopen - b.inputs.fut_close, contracts: r.summary.scored,
       pct_model: r.summary.pct.model, pct_prev_close: r.summary.pct.prev_close, pct_median: 0.03, mae_model: r.summary.mae.model, mae_prev_close: r.summary.mae.prev_close, bias_model: 0.2, in_band: r.summary.in_band, source: b.score_source }))) };
 }
 

@@ -311,3 +311,57 @@ fn the_page_lists_one_batch_per_open_preferring_the_automatic_one() {
     score_batch(&store.conn(), auto["batch_id"].as_i64().unwrap(), &first, "test", None).unwrap();
     assert_eq!(ids(&store), [auto["batch_id"].as_i64().unwrap()]);
 }
+
+/// The candles of a whole chain take minutes to read at the login's pace. Begun at 9:15:20, the nearest expiry was
+/// asked for before its candle was there and the later ones after it: the day was saved without the nearest expiry
+/// and never read again.
+#[test]
+fn the_nearest_expiry_is_never_left_without_its_first_trades() {
+    let dir = TempDir::new("nearest");
+    let store = store_with_close(&dir, "desk.db");
+    let mut inputs = gather(&store, &at(open(), 9, 10, 0), Typed::default(), Some("candle_live")).unwrap();
+    let result = predict_batch(&store, &mut inputs, &at(open(), 9, 10, 0), "auto", &Default::default(), &cfg(), 100).unwrap();
+    let bid = result["batch_id"].as_i64().unwrap();
+    let mut all: IndexMap<NaiveDate, IndexMap<String, Option<f64>>> = IndexMap::new();
+    for (e, tags) in wanted_contracts(&store.conn(), bid).unwrap() {
+        all.insert(e, tags.into_iter().map(|t| (t, Some(123.45))).collect());
+    }
+    let near = *all.keys().min().unwrap();
+    let mut early = all.clone();
+    early[&near].values_mut().for_each(|v| *v = None);
+
+    // with candles the score waits until the 9:15 minute is over; a plain feed is read at once, as before
+    let auto = OpeningAuto::new(cfg(), None);
+    assert_eq!(auto.due(&store, &at(open(), 9, 15, 25), false).unwrap(), Some("score"));
+    assert_eq!(auto.due(&store, &at(open(), 9, 15, 25), true).unwrap(), None);
+    assert_eq!(auto.due(&store, &at(open(), 9, 16, 5), true).unwrap(), Some("score"));
+
+    // the nearest expiry not in yet: nothing is saved, and it is tried again
+    let desk = FakeOpeningDesk::new(store, Some(Arc::new(CandleBroker::new(early.clone()))), false);
+    auto.run(&desk, "score", &at(open(), 9, 16, 5));
+    assert_eq!(auto.status()["state"], "error", "{}", auto.status());
+    assert!(desk.notes.lock().is_empty() && batches(&desk.store.conn(), 1).unwrap()[0]["scored_at"].is_null());
+    *desk.feed.lock() = Some(Arc::new(CandleBroker::new(all.clone())));
+    auto.run(&desk, "score", &at(open(), 9, 17, 5));
+    assert_eq!(auto.status()["state"], "scored", "{}", auto.status());
+    assert!(!nearest_missing(&desk.store.conn(), bid).unwrap());
+    assert_eq!(auto.due(&desk.store, &at(open(), 9, 30, 0), true).unwrap(), None);
+
+    // a day saved without it (as 28 Dec 2026 looked) is read again, and given up when it stays that way
+    let some = prints_from_candles(&CandleBroker::new(early.clone()), open(), &wanted_contracts(&desk.store.conn(), bid).unwrap(), &cfg(), Some(open())).unwrap();
+    score_batch(&desk.store.conn(), bid, &some, CANDLE_SOURCE, None).unwrap();
+    let evening = at(open(), 16, 0, 0);
+    assert!(nearest_missing(&desk.store.conn(), bid).unwrap());
+    *desk.feed.lock() = Some(Arc::new(CandleBroker::new(early)));
+    for _ in 0..GIVE_UP_TRIES {
+        assert_eq!(auto.due(&desk.store, &evening, true).unwrap(), Some("catch_up"));
+        auto.run(&desk, "catch_up", &evening);
+    }
+    assert_eq!(auto.due(&desk.store, &evening, true).unwrap(), None);
+    *desk.feed.lock() = Some(Arc::new(CandleBroker::new(all)));
+    let auto = OpeningAuto::new(cfg(), None); // the desk started again
+    assert_eq!(auto.due(&desk.store, &evening, true).unwrap(), Some("catch_up"));
+    auto.run(&desk, "catch_up", &evening);
+    assert!(!nearest_missing(&desk.store.conn(), bid).unwrap());
+    assert_eq!(auto.due(&desk.store, &evening, true).unwrap(), None);
+}

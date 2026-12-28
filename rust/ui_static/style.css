@@ -1886,14 +1886,15 @@ button.exec-sim.is-sell, button.exec-sim.is-sell:hover { background: var(--criti
 .op-head .group-title { margin: 0 0 4px; }
 .op-say { font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
 .op-head .note { margin-top: 6px; max-width: 68ch; }
-.op-key { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.op-key { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; }
 .op-tile { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
 .op-tile > span { font-size: 12px; color: var(--text-muted); }
-.op-tile > b { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.op-tile dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 4px 0; max-width: 420px; }
+.op-tile dt { font-size: 12px; color: var(--text-secondary); }
+.op-tile dd { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .op-tile small { font-size: 12px; color: var(--text-secondary); }
-.op-tile small.gd-pos, .op-cell .gd-pos { color: var(--good-text); }
-.op-tile small.gd-neg, .op-cell .gd-neg { color: var(--critical); }
-.op-real { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--grid); }
+.op-tile dd.gd-pos, .op-strikes .gd-pos, .op-legend .gd-pos { color: var(--good-text); }
+.op-tile dd.gd-neg, .op-strikes .gd-neg, .op-legend .gd-neg { color: var(--critical); }
 .op-fail { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border: 1px solid #c98a16; border-radius: 12px; padding: 12px 14px; }
 .op-fail > div { flex: 1 1 260px; }
 .op-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; max-width: 640px; }
@@ -1902,17 +1903,21 @@ button.exec-sim.is-sell, button.exec-sim.is-sell:hover { background: var(--criti
 .op-acts small { font-size: 12px; line-height: 1.4; color: var(--text-muted); }
 .op-act-say { font-size: 14px; }
 .op-act-say.bad { color: var(--critical); }
-.op-strikes { font-variant-numeric: tabular-nums; }
-.op-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--grid); padding: 7px 0; }
-.op-row > div:first-child { text-align: right; }
-.op-rowhead { color: var(--text-muted); font-size: 12px; padding: 4px 0; }
-.op-rowhead > div:nth-child(2), .op-k { text-align: center; }
-.op-k { font-weight: 650; }
-.op-row.atm { background: var(--accent-wash); border-radius: 10px; }
-.op-cell { padding: 0 10px; }
-.op-cell b { font-size: 15px; font-weight: 650; }
-.op-cell i { font-style: normal; font-size: 12px; }
-.op-cell small { display: block; font-size: 12px; color: var(--text-muted); }
+.op-side { display: none; }
+.op-legend[hidden] { display: none; }
+.op-legend { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 13px; color: var(--text-secondary); }
+table.op-strikes { width: 100%; max-width: 940px; margin: 0 auto; border-collapse: collapse; table-layout: fixed; font-size: 15px; font-variant-numeric: tabular-nums; }
+.op-strikes th, .op-strikes td { padding: 0 6px; height: 44px; text-align: center; border: 0; border-bottom: 1px solid var(--grid); background: none; position: static; }
+.op-strikes thead th { height: 32px; font-size: 12px; font-weight: 500; color: var(--text-secondary); text-transform: none; letter-spacing: 0; }
+.op-strikes thead .op-sides th, .op-strikes thead .op-sides td { height: 26px; border: 0; font-size: 14px; font-weight: 650; color: var(--text-primary); }
+.op-strikes tbody th.op-k { color: var(--text-primary); }
+.op-strikes td.op-act, .op-strikes td.op-gap { font-weight: 650; }
+.op-strikes .op-row { cursor: pointer; }
+.op-strikes .atm > * { background: var(--accent-wash); }
+.op-strikes .op-k button { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; min-height: 40px; padding: 0 8px; }
+.op-strikes .op-about td { height: auto; padding: 10px; font-size: 13px; color: var(--text-secondary); }
+.op-about span { display: inline-block; margin: 0 12px; }
+.op-tip { text-align: center; }
 .op-more { align-self: center; min-height: 40px; }
 .op-days { display: grid; gap: 8px; max-width: 720px; }
 .op-key-line { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); }
@@ -1930,12 +1935,21 @@ button.exec-sim.is-sell, button.exec-sim.is-sell:hover { background: var(--criti
 .op-how { max-width: 72ch; line-height: 1.55; }
 @media (max-width: 760px) {
   .op-say { font-size: 21px; }
-  .op-key { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .op-key .op-tile:nth-child(3) { grid-column: 1 / -1; }
-  .op-row { grid-template-columns: minmax(0, 1fr) 66px minmax(0, 1fr); }
-  .op-cell { padding: 0 6px; }
+  .op-key { grid-template-columns: minmax(0, 1fr); }
+  .op-side { display: flex; }
+  .op-side button { flex: 1; }
+  /* one side at a time, the strike first */
+  .op-strikes .op-sides, .op-strikes[data-side="CE"] .PE, .op-strikes[data-side="PE"] .CE { display: none; }
+  .op-strikes thead tr, .op-strikes tbody .op-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .op-strikes thead .op-sides { display: none; }
+  .op-strikes tr > .op-k { order: -1; }
+  .op-strikes .op-row > *, .op-strikes thead th { display: grid; place-content: center; }
+  .op-strikes, .op-strikes thead, .op-strikes tbody { display: block; }
+  .op-strikes .op-about { display: block; }
+  .op-strikes .op-about td { display: block; }
+  .op-about span { display: block; margin: 2px 0; }
+  .op-strikes[data-side="CE"] .op-row > .PE, .op-strikes[data-side="PE"] .op-row > .CE, .op-strikes[data-side="CE"] thead .PE, .op-strikes[data-side="PE"] thead .CE { display: none; }
 }
-.op-strikes { max-width: 640px; width: 100%; margin: 0 auto; }
 #ox-card { scroll-margin-top: 96px; }
 table.sp-table th, table.sp-table td { white-space: nowrap; vertical-align: top; }
 table.sp-table td.sp-why { white-space: normal; min-width: 220px; max-width: 360px; color: var(--text-secondary); font-size: 12px; }

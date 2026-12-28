@@ -290,15 +290,14 @@
 
   // ---------------------------------------------------------------- opening-price model
 
-  // The server runs the model by itself at 9:10 and scores it after the open, so the page asks for nothing: it says
-  // where options should open, when that was worked out, and how far off it has been.
-  const op = { batch: null, again: null, expiry: null, all: false, auto: {}, timer: null, close: null, busy: "" };
+  // The server runs the model by itself at 9:10 and reads the first trades after the open, so the page asks for nothing:
+  // it shows the predicted price, the actual one and the difference, and how far off the model has been.
+  const op = { batch: null, again: null, expiry: null, all: false, side: "CE", openRow: null, auto: {}, timer: null, close: null, busy: "" };
   const hhmm = (iso) => String(iso || "").replace("T", " ").slice(0, 16);
   const clockOf = (iso) => String(iso || "").slice(11, 16).replace(/^0/, "");
   const dayLabel = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
   const longDay = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
   const pct1 = (x) => (x == null || !isFinite(x) ? "–" : (100 * x).toFixed(1) + "%");
-  const px = (x) => "₹" + fmt(x, x < 100 ? 2 : 1);
   const istToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   const ixName = () => (window.DESK && window.DESK.label) || "Nifty";
 
@@ -318,7 +317,9 @@
       if (!op.auto.no_fetch && op.auto.fetch_left > 0) op.close = setTimeout(() => { if (page === "opening") loadOpening(op.picked); }, Math.min(op.auto.fetch_left * 1000 + 300, 2e9));
       op.picked = pick && list.some((b) => b.batch_id === pick) ? pick : null;
       const id = op.picked || (list[0] && list[0].batch_id);
-      if (id && (!op.batch || op.batch.batch_id !== id || !op.batch.scored_at)) op.batch = await api("/data/opening", { action: "batch", batch_id: id });
+      const listed = list.find((b) => b.batch_id === id);
+      // read again until it is scored, and when a later reading of the first trades filled in what was missing
+      if (id && (!op.batch || op.batch.batch_id !== id || !op.batch.scored_at || (listed && listed.scored_at !== op.batch.scored_at))) op.batch = await api("/data/opening", { action: "batch", batch_id: id });
       if (!id) op.batch = null;
       if (op.again && op.again.batch_id !== id) { op.again = null; actSay(""); }
       drawAnswer();
@@ -374,7 +375,7 @@
     const early = b && b.open_time.slice(0, 10) >= deskNow.slice(0, 10) && deskNow < String(a.score_from || "");
     byId("op-again").disabled = !!op.busy || !b || early;
     byId("op-again").textContent = op.busy === "score" ? "Scoring…" : "Score again";
-    byId("op-again-why").textContent = !b ? "There is no forecast to score yet." : early ? "Works after 9:15, once options have traded." : "Only shows you the result. The saved score stays.";
+    byId("op-again-why").textContent = !b ? "There is no forecast to score yet." : early ? "Works after 9:15, once options have traded." : "Reads the actual prices once more to show you. The saved score stays.";
   }
 
   function drawAnswer() {
@@ -404,29 +405,45 @@
     const inp = b.inputs || {};
     const gap = inp.fut_preopen - inp.fut_close;
     const flat = Math.abs(gap) < inp.fut_close * 0.0005;
-    const done = !!b.scored_at;
-    byId("op-for").textContent = `${isToday ? "Today" : longDay(openDay)}${op.picked && !isToday ? ", an earlier run" : ""}`;
-    byId("op-say").textContent = flat ? `${ixName()} ${done ? "was" : "is"} set to open about flat`
-      : `${ixName()} ${done ? "was" : "is"} set to open ${fmt(Math.abs(gap), 0)} points ${gap > 0 ? "higher" : "lower"}`;
-    byId("op-why").textContent = `Futures settled at ${fmt(inp.fut_preopen, 0)} before the open, against ${fmt(inp.fut_close, 0)} at the last close. ` + (isToday && !done ? "The score follows after 9:15." : nextRunText(a)) +
+    const off = offBy(b, "model"), offPrev = offBy(b, "prev_close");
+    const opened = String(a.now || "") >= b.open_time;
+    const dir = flat ? "about flat" : `${fmt(Math.abs(gap), 0)} points ${gap > 0 ? "higher" : "lower"}`;
+    byId("op-for").textContent = `${isToday ? "Today" : longDay(openDay)}${op.picked && !isToday ? ", an earlier run" : ""}${op.again ? `, scored again at ${clockOf(op.again.rescored.at)}` : ""}`;
+    byId("op-say").textContent = off === null ? `${ixName()} ${opened ? "was" : "is"} set to open ${dir}` : `The predictions were ${pct1(off)} off on average`;
+    byId("op-why").textContent = (off === null
+      ? `Futures settled at ${fmt(inp.fut_preopen, 0)} before the open, against ${fmt(inp.fut_close, 0)} at the last close. ` + (!opened ? "The actual prices follow a few minutes after 9:15." : isToday ? "The actual prices are not in yet." : nextRunText(a))
+      : `${offPrev > off ? "Better" : "Worse"} than using the last close, which was ${pct1(offPrev)} off. ${ixName()} was set to open ${dir}. ` + nextRunText(a)) +
       (b.made_at >= b.open_time ? " This run was made after the open, so it is not a fair test." : "");
     const p = atmPair(b);
     const tile = (name, r) => {
       if (!r) return "";
       const chg = r.point - r.prev_close;
-      return `<div class="op-tile"><span>${esc(name)}</span><b>${px(r.point)}</b><small class="${chg >= 0 ? "gd-pos" : "gd-neg"}">${chg >= 0 ? "up" : "down"} ${fmt(Math.abs(chg), 1)} from ${fmt(r.prev_close, 1)}</small>` +
-        `<small>likely ${fmt(r.p10, 1)} to ${fmt(r.p90, 1)}</small>` + (r.actual !== null && r.actual !== undefined ? `<small class="op-real">opened at <b>${px(r.actual)}</b></small>` : "") + "</div>";
+      return `<div class="op-tile"><span>${esc(name)}</span><dl><div><dt>Predicted</dt><dd>₹${fmt(r.point, 1)}</dd></div><div><dt>Actual</dt><dd>${has(r) ? "₹" + fmt(r.actual, 1) : "–"}</dd></div><div><dt>Difference</dt><dd class="${gapTone(r)}">${gapText(r)}</dd></div></dl>` +
+        `<small>Last close ₹${fmt(r.prev_close, 1)}${has(r) ? "" : `, so ${fmt(Math.abs(chg), 1)} ${chg >= 0 ? "higher" : "lower"} is expected`}. Likely ${fmt(r.p10, 1)} to ${fmt(r.p90, 1)}.</small></div>`;
     };
-    let score = "";
-    const runs = (b.runs || []).filter((r) => r.summary && r.summary.scored);
-    if (runs.length) {
-      const n = runs.reduce((s, r) => s + r.summary.scored, 0);
-      const w = (k) => offBy(b, k);
-      const better = w("model") < w("prev_close");
-      score = `<div class="op-tile"><span>${op.again ? `Scored again at ${clockOf(op.again.rescored.at)}` : "How close it was"}</span><b>${pct1(w("model"))} off</b><small class="${better ? "gd-pos" : "gd-neg"}">${better ? "better" : "worse"} than using yesterday's close, ${pct1(w("prev_close"))} off</small><small>over ${fmt(n, 0)} options that traded</small></div>`;
-    }
     key.hidden = !p;
-    if (p) key.innerHTML = tile(`${fmt(p.strike, 0)} call, ${dayLabel(p.expiry)}`, p.CE) + tile(`${fmt(p.strike, 0)} put, ${dayLabel(p.expiry)}`, p.PE) + score;
+    if (p) key.innerHTML = tile(`${fmt(p.strike, 0)} call, ${dayLabel(p.expiry)}`, p.CE) + tile(`${fmt(p.strike, 0)} put, ${dayLabel(p.expiry)}`, p.PE);
+  }
+
+  // The actual price is the option's first trade of the day. The difference is how far it lies from the predicted one:
+  // green above it, red below it.
+  const has = (r) => r.actual !== null && r.actual !== undefined;
+  const gapPct = (r) => (100 * (r.actual - r.point)) / r.point;
+  const gapText = (r) => { if (!has(r)) return "–"; const d = gapPct(r); return Math.abs(d) < 0.05 ? "0.0%" : `${d > 0 ? "+" : "−"}${fmt(Math.abs(d), 1)}%`; };
+  const gapTone = (r) => (!has(r) || Math.abs(gapPct(r)) < 0.05 ? "" : gapPct(r) > 0 ? "gd-pos" : "gd-neg");
+
+  // Why the actual prices are not there, or how these rows did.
+  function strikesNote(b, rows) {
+    const a = op.auto, got = rows.filter(has);
+    if (got.length) {
+      const inside = got.filter((r) => r.p10 <= r.actual && r.actual <= r.p90).length;
+      return `${fmt(inside, 0)} of the ${fmt(got.length, 0)} options that traded opened inside their likely range.`;
+    }
+    const now = String(a.now || ""), isToday = b.open_time.slice(0, 10) === now.slice(0, 10);
+    if (isToday && now < b.open_time) return "The actual prices come in a few minutes after 9:15.";
+    if (b.scored_at) return "The actual prices of this expiry are missing. Score again reads them now.";
+    if (isToday && now.slice(11, 16) < "09:25") return "The desk is reading the actual prices now.";
+    return "The actual prices are not in yet." + (a.state === "error" && a.job !== "predict" && a.message ? ` The last try said: ${a.message}` : "") + " Score again reads them now.";
   }
 
   function drawStrikes() {
@@ -445,18 +462,20 @@
     const fwd = (b.inputs || {}).fut_preopen;
     const at = strikes.reduce((best, k, i) => (Math.abs(k - fwd) < Math.abs(strikes[best] - fwd) ? i : best), 0);
     const show = op.all ? strikes : strikes.slice(Math.max(0, at - 5), at + 6);
-    const scored = rows.some((r) => r.actual !== null && r.actual !== undefined);
-    byId("op-result-note").textContent = scored ? "Where each option should have opened, and where it did. Green means inside the likely range." : "Where each option should open, with yesterday's close and the likely range.";
-    const cell = (r) => {
-      if (!r) return "<div></div>";
-      const chg = r.point - r.prev_close;
-      const has = r.actual !== null && r.actual !== undefined;
-      const hit = has && r.p10 <= r.actual && r.actual <= r.p90;
-      return `<div class="op-cell"><b>${fmt(r.point, 1)}</b> <i class="${chg >= 0 ? "gd-pos" : "gd-neg"}">${chg >= 0 ? "+" : "−"}${fmt(Math.abs(chg), 1)}</i><small>${fmt(r.p10, 1)} to ${fmt(r.p90, 1)}</small>` +
-        (scored ? `<small class="${!has ? "" : hit ? "gd-pos" : "gd-neg"}">${has ? `opened ${fmt(r.actual, 1)}` : "no trade"}</small>` : "") + "</div>";
-    };
-    byId("op-table").innerHTML = `<div class="op-row op-rowhead"><div>Call</div><div>Strike</div><div>Put</div></div>` + show.map((k) =>
-      `<div class="op-row${k === strikes[at] ? " atm" : ""}">${cell(by[k].CE)}<div class="op-k">${fmt(k, 0)}</div>${cell(by[k].PE)}</div>`).join("");
+    byId("op-result-note").textContent = strikesNote(b, rows);
+    byId("op-side").innerHTML = [["CE", "Calls"], ["PE", "Puts"]].map(([k, name]) => `<button type="button" role="tab" data-side="${k}" aria-selected="${op.side === k}">${name}</button>`).join("");
+    byId("op-legend").hidden = !rows.some(has);
+    const table = byId("op-table");
+    table.dataset.side = op.side;
+    const cells = (r, k) => (!r ? `<td class="${k}"></td>`.repeat(3)
+      : `<td class="${k}">${fmt(r.point, 1)}</td><td class="${k} op-act">${has(r) ? fmt(r.actual, 1) : rows.some(has) ? "no trade" : "–"}</td><td class="${k} op-gap ${gapTone(r)}">${gapText(r)}</td>`);
+    const about = (r, name) => (r ? `<span><b>${name}</b> last close ${fmt(r.prev_close, 1)}, likely ${fmt(r.p10, 1)} to ${fmt(r.p90, 1)}</span>` : "");
+    const heads = (k) => `<th class="${k}">Predicted</th><th class="${k}">Actual</th><th class="${k}">Difference</th>`;
+    table.innerHTML = `<thead><tr class="op-sides"><th class="CE" colspan="3">Calls</th><td></td><th class="PE" colspan="3">Puts</th></tr><tr>${heads("CE")}<th class="op-k">Strike</th>${heads("PE")}</tr></thead><tbody>` + show.map((k) => {
+      const on = op.openRow === k;
+      return `<tr class="op-row${k === strikes[at] ? " atm" : ""}" data-strike="${k}">${cells(by[k].CE, "CE")}<th scope="row" class="op-k"><button type="button" aria-expanded="${on}" aria-label="${fmt(k, 0)}, last close and likely range">${fmt(k, 0)}</button></th>${cells(by[k].PE, "PE")}</tr>` +
+        (on ? `<tr class="op-about"><td colspan="7">${about(by[k].CE, "Call")}${about(by[k].PE, "Put")}</td></tr>` : "");
+    }).join("") + "</tbody>";
     const more = byId("op-more");
     more.hidden = strikes.length <= 11;
     more.textContent = op.all ? "Show only the nearest strikes" : `Show all ${strikes.length} strikes`;
@@ -466,6 +485,20 @@
     if (!b) return;
     op.expiry = b.dataset.exp;
     drawStrikes();
+  });
+  byId("op-side").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-side]");
+    if (!b) return;
+    op.side = b.dataset.side;
+    drawStrikes();
+  });
+  byId("op-table").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-strike]");
+    if (!row) return;
+    const k = Number(row.dataset.strike), typed = document.activeElement && document.activeElement.closest("#op-table");
+    op.openRow = op.openRow === k ? null : k;
+    drawStrikes();
+    if (typed) byId("op-table").querySelector(`[data-strike="${k}"] button`).focus();
   });
   byId("op-more").addEventListener("click", () => { op.all = !op.all; drawStrikes(); });
 
@@ -515,11 +548,11 @@
     if (list.length) {
       const mean = (k) => list.reduce((s, d) => s + d[k], 0) / list.length;
       const beat = list.filter((d) => d.model < d.prev).length;
-      byId("op-past-say").textContent = `Over ${list.length} open${list.length === 1 ? "" : "s"} it was ${pct1(mean("model"))} off on average. Using yesterday's close would have been ${pct1(mean("prev"))} off. It was closer on ${beat} of ${list.length}.`;
+      byId("op-past-say").textContent = `Over ${list.length} open${list.length === 1 ? "" : "s"} it was ${pct1(mean("model"))} off on average. Using the last close would have been ${pct1(mean("prev"))} off. It was closer on ${beat} of ${list.length}.`;
     }
     const top = list.slice(0, 10);
     const most = Math.max(0.0001, ...top.map((d) => Math.max(d.model, d.prev)));
-    byId("op-days").innerHTML = top.length ? `<div class="op-key-line"><span class="k model">The model</span><span class="k prev">Yesterday's close</span></div>` + top.map((d) =>
+    byId("op-days").innerHTML = top.length ? `<div class="op-key-line"><span class="k model">The model</span><span class="k prev">The last close</span></div>` + top.map((d) =>
       `<div class="op-day"><span>${esc(dayLabel(d.day))}</span><div><i class="model" style="width:${(100 * d.model / most).toFixed(1)}%"></i><em>${pct1(d.model)}</em></div><div><i class="prev" style="width:${(100 * d.prev / most).toFixed(1)}%"></i><em>${pct1(d.prev)}</em></div></div>`).join("") : "";
     // a later forecast before the same open took its place, so it is never scored
     const replaced = (b) => b.source !== "manual" && batches.some((n) => n.open_time === b.open_time && n.batch_id > b.batch_id && n.source !== "manual" && n.made_at < n.open_time);
@@ -528,7 +561,7 @@
       : '<div class="note">No runs yet.</div>';
     byId("op-scores-wrap").hidden = !scores.length;
     byId("op-errors-csv").hidden = !scores.length;
-    byId("op-scores").innerHTML = scores.length ? "<thead><tr><th class='text'>Open</th><th class='text'>Expiry</th><th>Gap, points</th><th>Options</th><th>Model off by</th><th>Yesterday's close off by</th><th>In the likely range</th></tr></thead><tbody>" +
+    byId("op-scores").innerHTML = scores.length ? "<thead><tr><th class='text'>Open</th><th class='text'>Expiry</th><th>Gap, points</th><th>Options</th><th>Model off by</th><th>Last close off by</th><th>In the likely range</th></tr></thead><tbody>" +
       scores.map((r) => `<tr><td class="text">${esc(dayLabel(r.open_date))}</td><td class="text">${esc(r.expiry ? dayLabel(r.expiry) : "–")}</td><td>${r.gap >= 0 ? "+" : ""}${fmt(r.gap, 0)}</td><td>${r.contracts}</td>` +
         `<td class="${r.mae_model < r.mae_prev_close ? "gd-pos" : "gd-neg"}">${pct1(r.pct_model)}</td><td>${pct1(r.pct_prev_close)}</td><td>${r.in_band} of ${r.contracts}</td></tr>`).join("") + "</tbody>" : "";
   }

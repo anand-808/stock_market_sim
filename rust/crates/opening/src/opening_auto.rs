@@ -49,6 +49,12 @@ pub fn fetch_from() -> NaiveTime {
 pub fn score_at() -> NaiveTime {
     hms(9, 15, 20)
 }
+/// The 09:15 one-minute candles are whole from here. Reading them all takes minutes at the login's pace of calls
+/// (`feeds::pace`): begun earlier, the first ones asked for, the nearest expiry's, are not there yet while the later
+/// ones are, and the day would be saved without the nearest expiry.
+pub fn candles_from() -> NaiveTime {
+    hms(9, 16, 5)
+}
 /// Give up scoring from the live chain after this.
 pub fn score_last() -> NaiveTime {
     hms(9, 45, 0)
@@ -579,8 +585,19 @@ impl PendingScore {
     }
 }
 
+/// Whether a batch's nearest expiry has no first trade saved. It trades in the first minute of every open, so a scored
+/// batch without them was read too early.
+pub fn nearest_missing(conn: &Connection, batch_id: i64) -> PyResult<bool> {
+    let run: Option<i64> = conn
+        .query_row("SELECT run_id FROM opening_runs WHERE batch_id = ? AND expiry IS NOT NULL ORDER BY expiry LIMIT 1", [batch_id], |r| r.get(0))
+        .optional()?;
+    let Some(run) = run else { return Ok(false) };
+    Ok(conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM opening_predictions WHERE run_id = ? AND actual IS NOT NULL)", [run], |r| r.get(0))?)
+}
+
 /// Batches to score from candles: opens of the last `days` days (today's from SCORE_AT on) that were never
-/// scored or were scored from a chain rather than the 09:15 candles. Automatic runs first, oldest first.
+/// scored, were scored from a chain rather than the 09:15 candles, or miss their nearest expiry. Automatic runs first,
+/// oldest first.
 pub fn pending_scores(conn: &Connection, now: &Dt, days: i64) -> PyResult<Vec<PendingScore>> {
     let wall = now.naive_local();
     let since = naive_iso(&(wall.date() - Duration::days(days)).and_time(NaiveTime::MIN));
@@ -598,7 +615,7 @@ pub fn pending_scores(conn: &Connection, now: &Dt, days: i64) -> PyResult<Vec<Pe
         if (ot.date() == wall.date() && wall.time() < score_at()) || ot.date() > wall.date() {
             continue;
         }
-        if scored_at.is_none() || score_source.as_deref() != Some(CANDLE_SOURCE) {
+        if scored_at.is_none() || score_source.as_deref() != Some(CANDLE_SOURCE) || nearest_missing(conn, batch_id)? {
             out.push(PendingScore { batch_id, open_time: ot, source, scored: scored_at.is_some() });
         }
     }
@@ -803,11 +820,14 @@ impl OpeningAuto {
             return Ok(Some("predict"));
         }
         if let Some((_, None)) = row {
-            if score_at() <= t && t <= score_last() {
+            let from = if candles { candles_from() } else { score_at() };
+            if from <= t && t <= score_last() {
                 return Ok(Some("score"));
             }
         }
-        if candles && pending_scores(&conn, now, CATCH_UP_DAYS)?.iter().any(|b| self.tries_of(b.batch_id) < GIVE_UP_TRIES) {
+        // not in the first minute: its candles are not whole yet
+        let whole = t < score_at() || t >= candles_from();
+        if candles && whole && pending_scores(&conn, now, CATCH_UP_DAYS)?.iter().any(|b| self.tries_of(b.batch_id) < GIVE_UP_TRIES) {
             return Ok(Some("catch_up"));
         }
         Ok(None)
@@ -985,11 +1005,11 @@ impl OpeningAuto {
         let feed = feed.ok_or_else(|| PyErr::value("no live broker connected to read the first trades"))?;
         let mut prints = Prints::new();
         let mut source = String::new();
+        let wanted = {
+            let _g = state.desk_lock().lock();
+            wanted_contracts(&store.conn(), batch_id)?
+        };
         let got = (|| -> PyResult<Prints> {
-            let wanted = {
-                let _g = state.desk_lock().lock();
-                wanted_contracts(&store.conn(), batch_id)?
-            };
             let broker = feed
                 .broker()
                 .ok_or_else(|| PyErr::new("AttributeError", "the feed has no candle history"))?;
@@ -1001,6 +1021,11 @@ impl OpeningAuto {
                 source = CANDLE_SOURCE.to_string();
             }
             Err(err) => log::info!("opening model: no candles ({err}); using the live chain"),
+        }
+        // the nearest expiry trades from the first second: without it the candles are not all in yet
+        let nearest = wanted.keys().next().and_then(|e| prints.get(e)).is_some_and(|p| !p.is_empty());
+        if source == CANDLE_SOURCE && !nearest && now.time() < candle_wait() {
+            return Err(PyErr::value("no contract of the nearest expiry has traded yet"));
         }
         if !prints.values().any(|p| !p.is_empty()) {
             if now.time() < candle_wait() && has_candles(Some(&*feed)) {
@@ -1067,7 +1092,13 @@ impl OpeningAuto {
         };
         let result = {
             let _g = state.desk_lock().lock();
-            score_batch(&store.conn(), b.batch_id, &prints, CANDLE_SOURCE, Some(now.naive_local()))?
+            let conn = store.conn();
+            let out = score_batch(&conn, b.batch_id, &prints, CANDLE_SOURCE, Some(now.naive_local()))?;
+            if nearest_missing(&conn, b.batch_id)? {
+                // read again a few times, not for ever
+                *self.tries.lock().entry(b.batch_id).or_insert(0) += 1;
+            }
+            out
         };
         let what = if b.scored { "re-scored" } else { "scored" };
         let line = fmt_summary(&result["summary"]);
