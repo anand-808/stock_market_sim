@@ -349,6 +349,7 @@ fn the_nearest_expiry_is_never_left_without_its_first_trades() {
 
     // a day saved without it (as 28 Dec 2026 looked) is read again, and given up when it stays that way
     let some = prints_from_candles(&CandleBroker::new(early.clone()), open(), &wanted_contracts(&desk.store.conn(), bid).unwrap(), &cfg(), Some(open())).unwrap();
+    opening::opening_auto::clear_score(&desk.store.conn(), bid).unwrap(); // a score keeps the first trades of an expiry it got none for
     score_batch(&desk.store.conn(), bid, &some, CANDLE_SOURCE, None).unwrap();
     let evening = at(open(), 16, 0, 0);
     assert!(nearest_missing(&desk.store.conn(), bid).unwrap());
