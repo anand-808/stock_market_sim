@@ -462,8 +462,9 @@ pub fn ensure(dir: &Path, h: &Holidays, now: &Dt, cfg: &Settings) -> Res<Option<
         return Ok(None); // a plan made after its open proves nothing
     }
     let c = open(dir)?;
-    if c.query_row("SELECT 1 FROM mornings WHERE list_day = ?", [&date_iso(list_day)], |_| Ok(())).optional().map_err(text)?.is_some() {
-        return Ok(None);
+    let written: Option<String> = c.query_row("SELECT day FROM mornings WHERE list_day = ?", [&date_iso(list_day)], |r| r.get(0)).optional().map_err(text)?;
+    if let Some(was) = written {
+        return redate(c, list_day, &was, day, h);
     }
     let d = db::open(dir)?;
     let mut st = l
@@ -509,6 +510,23 @@ pub fn ensure(dir: &Path, h: &Holidays, now: &Dt, cfg: &Settings) -> Res<Option<
     let n = write(&c, list_day, &all, h, &dcore::clock::dt_iso_seconds(now))?.unwrap_or(0);
     let left = if without.is_empty() { String::new() } else { format!(" (no day's high for {})", without.join(", ")) };
     Ok(Some(format!("breakout plan for {day}: {n} stocks{left}")))
+}
+
+/// A morning written for a day that turned out closed (Christmas 2026, before the desk knew the holidays) moves to the
+/// session it is really for. The prices stand: they come from the same close.
+fn redate(mut c: Connection, list_day: NaiveDate, was: &str, day: NaiveDate, h: &Holidays) -> Res<Option<String>> {
+    let to = date_iso(day);
+    if was >= to.as_str() {
+        return Ok(None);
+    }
+    let tx = c.transaction().map_err(text)?;
+    for (id, mut p, _) in running(&tx)?.into_iter().filter(|(_, p, s)| p.day == was && s.state == State::Waiting) {
+        (p.day, p.buy_by) = (to.clone(), date_iso(session(day, VALID, h)));
+        tx.execute("UPDATE plans SET day = ?, body = ? WHERE id = ?", params![to, serde_json::to_string(&p).map_err(text)?, id]).map_err(text)?;
+    }
+    tx.execute("UPDATE mornings SET day = ? WHERE list_day = ?", params![to, date_iso(list_day)]).map_err(text)?;
+    tx.commit().map_err(text)?;
+    Ok(Some(format!("the breakout plan written for {was}, a closed day, is now for {to}")))
 }
 
 // ---- following them ----------------------------------------------------------------------------------------------------------

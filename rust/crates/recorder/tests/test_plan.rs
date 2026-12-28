@@ -195,6 +195,20 @@ fn a_morning_is_written_once_and_never_after_its_open() {
     assert_eq!((v["day"].as_str(), p["symbol"].as_str(), p["buy"].as_f64(), p["state"].as_str(), p["why"].as_str()),
         (Some("2026-12-24"), Some("ABC"), Some(1000.0), Some("waiting"), Some("Closed 1.4% under its 20-day high, up 2.1% on the day with 2.4 times its usual volume.")));
 
+    // written before the holiday was known: it moves to the next session, with its prices and its last day to buy
+    let closed: Holidays = h.iter().copied().chain([d(12, 24)]).collect();
+    let other = Tmp::new("closed-day");
+    let moved = db::folder(&other.0.join("desk.db").to_string_lossy());
+    std::fs::create_dir_all(&moved).unwrap();
+    for f in std::fs::read_dir(&dir).unwrap().flatten().filter(|f| f.path().is_file()) {
+        std::fs::copy(f.path(), moved.join(f.file_name())).unwrap();
+    }
+    let said = plan::ensure(&moved, &closed, &at(d(12, 28), 8, 10), &cfg).unwrap().unwrap();
+    assert!(said.contains("written for 2026-12-24, a closed day, is now for 2026-12-28"), "{said}");
+    assert_eq!(plan::ensure(&moved, &closed, &at(d(12, 28), 8, 11), &cfg).unwrap(), None);
+    let m = plan::view(&moved, 30).unwrap();
+    assert_eq!((&m["day"], &m["plans"][0]["day"], &m["plans"][0]["buy"], &m["plans"][0]["buy_by"]), (&serde_json::json!("2026-12-28"), &serde_json::json!("2026-12-28"), &p["buy"], &serde_json::json!("2026-12-30")));
+
     // the day's rounds, then the evening's candle and the next list
     let round = |l: Look| HashMap::from([("ABC".to_string(), l), ("OTHER".to_string(), l)]);
     assert_eq!(plan::follow(&dir, d(12, 24), "09:20", &round(q(985.0, 992.0, 980.0, 990.0)), &h).unwrap(), 0);

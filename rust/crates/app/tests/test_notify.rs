@@ -94,6 +94,75 @@ fn desk_notify_routes_and_trade_messages() {
     d.close();
 }
 
+/// The day's breakouts through the desk's own beat: every trading day has its one message, whatever is missing.
+#[test]
+fn every_trading_day_gets_one_breakout_message() {
+    let dir = TmpDir::new("notify-breakouts");
+    let telegram = FakeTelegram { token: made_up_token(), st: Arc::default() };
+    let path = dir.join("telegram.json");
+    save_telegram(&telegram.token, "999001", Some(&path), Some(&HashMap::new()), Some(&["opening"])).unwrap();
+    let clock = TestClock::new(at(2026, 12, 29, 8, 40));
+    let start = || {
+        let tg = load_telegram(Some(&path), Some(&HashMap::new())).unwrap().unwrap();
+        let client = TelegramClient::with_transport(&tg.token, "fake://telegram", 10.0, Arc::new(telegram.clone())).unwrap();
+        let n = Arc::new(Notifier::with_categories(client, &tg.chat_id, tg.categories.clone(), NotifierOptions::default()));
+        let d = desk_with(&dir, 5, server_options(&clock));
+        d.set_notifier(Some(n.clone()), Some(path.clone()));
+        (d, n)
+    };
+    fn server_options(clock: &TestClock) -> app::state::DeskOptions {
+        app::state::DeskOptions { skip_broker_restore: true, ..clock.options() }
+    }
+    let texts = || telegram.texts().into_iter().filter(|t| t.contains("Breakout")).collect::<Vec<_>>();
+    let beat = |d: &Arc<app::state::DeskState>, n: &Notifier, day: u32, h: u32, m: u32| {
+        clock.set(at(2026, 12, day, h, m));
+        d.background_tick_at(None).unwrap();
+        // the message is made on a thread of its own
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        assert!(n.flush(10.0));
+    };
+    let folder = recorder::db::folder(&dir.join("desk.db").to_string_lossy());
+    let movers = recorder::movers::open(&folder).unwrap();
+    let round = |day: &str, read_at: &str| {
+        movers.execute("INSERT OR REPLACE INTO days (day, first_at, read_at, rounds, stocks) VALUES (?1, ?1 || 'T09:16:30+05:30', ?2, 26, 1161)", [day, read_at]).unwrap();
+    };
+    let (d, n) = start();
+    // Tuesday: nothing to do before the open, so nothing is said at 8:45
+    beat(&d, &n, 29, 8, 45);
+    assert!(texts().is_empty(), "{:?}", texts());
+    // 10:20 with prices of 10:19: the day's stocks
+    round("2026-12-29", "2026-12-29T10:19:02+05:30");
+    movers.execute("INSERT INTO moves (day, symbol, name, fno, usual, prev, open, at, price, high, last, value) VALUES ('2026-12-29', 'YESBANK', 'YES BANK', 1, 1e9, 19.69, 19.8, '09:29', 20.56, 21.3, 21.25, 2e9)", []).unwrap();
+    beat(&d, &n, 29, 10, 20);
+    assert_eq!(texts().len(), 1, "{:?}", telegram.texts());
+    assert!(texts()[0].contains("1 stock is up 4% or more at 10:19 AM") && texts()[0].contains("<b>YESBANK</b> +7.9% at 21.25, at its high") && texts()[0].contains("No plan was made last evening"), "{}", texts()[0]);
+    // once a day, also after a restart
+    beat(&d, &n, 29, 10, 21);
+    d.close();
+    let (d, n) = start();
+    beat(&d, &n, 29, 10, 45);
+    assert_eq!(texts().len(), 1);
+    // Wednesday: a list with no stock on it says so
+    round("2026-12-30", "2026-12-30T10:19:02+05:30");
+    beat(&d, &n, 30, 10, 20);
+    assert!(texts().len() == 2 && texts()[1].contains("No breakout stocks. At 10:19 AM no stock is up 4% or more."), "{:?}", texts());
+    // Thursday: no list at all. It is tried until 10:40, then the message says that there is none
+    beat(&d, &n, 31, 10, 20);
+    beat(&d, &n, 31, 10, 39);
+    assert_eq!(texts().len(), 2);
+    beat(&d, &n, 31, 10, 40);
+    assert!(texts().len() == 3 && texts()[2].contains("No list at 10:40 AM"), "{:?}", texts());
+    d.close();
+    // a day off has no message
+    let (d, n) = start();
+    clock.set(at(2027, 1, 2, 10, 45));
+    d.background_tick_at(None).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert!(n.flush(10.0));
+    assert_eq!(texts().len(), 3);
+    d.close();
+}
+
 #[test]
 fn desk_without_telegram_says_how_to_set_it_up() {
     let dir = TmpDir::new("notify-none");

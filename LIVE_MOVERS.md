@@ -23,6 +23,8 @@ the evening before. They can be seen in the first hour.
 The words on the page: *At its limit* is at the day's price limit with nobody selling, *At its high* is within 0.5% of
 the day's high, *Fading* has given back half of its best rise or is under 4% again, *Holding* is anything else.
 
+The Nifty desk sends the list once a day by Telegram, at 10:20 AM, also when it is empty or missing (BREAKOUT_PLAN.md).
+
 ## What the test says
 
 F&O stocks up 4% or more at 10:15 AM, on the hourly prices of 2024 to 2026:
