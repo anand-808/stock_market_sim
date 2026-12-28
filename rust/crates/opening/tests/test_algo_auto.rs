@@ -344,3 +344,29 @@ fn a_book_says_when_its_index_has_no_model() {
     let text = opening::algo_auto::no_rules_text("Bank Nifty", true);
     assert!(text.contains("older rule book") && text.contains("carry on"));
 }
+
+#[test]
+fn paper_digest_sums_the_half_hour_on_every_index() {
+    use opening::algo_auto::digest_text;
+    let (lo, hi) = (1_000, 2_800);
+    let nifty = json!({
+        "open": [{"shadow": 0, "entry_ts": 1_500, "open_pnl": 300}, {"shadow": 1, "entry_ts": 1_600, "open_pnl": 999}],
+        "closed": [{"shadow": 0, "entry_ts": 100, "exit_ts": 2_000, "net": 1_800}, {"shadow": 1, "entry_ts": 1_100, "exit_ts": 1_200, "net": 5_000}],
+        "live": {"sims": [
+            {"name": "Profile 1", "positions": [{"entry_ts": 1_200, "mark": -100}], "closed": [{"entry_ts": 50, "exit_ts": 900, "net": 700}]},
+            {"name": "Profile 2", "positions": [], "closed": [{"entry_ts": 1_300, "exit_ts": 2_500, "net": -400}]}
+        ]}
+    });
+    let bank = json!({"open": [], "closed": [], "live": {"sims": [{"name": "Profile 1", "positions": [], "closed": [{"entry_ts": 10, "exit_ts": 2_700, "net": -560}]}]}});
+    let quiet = json!({"open": [], "closed": [], "live": {"sims": []}});
+    let parts = vec![("Nifty 50".to_string(), nifty), ("Bank Nifty".to_string(), bank), ("Sensex".to_string(), quiet.clone())];
+    let text = digest_text(&parts, lo, hi, "10:00–10:30").unwrap();
+    // Nifty: book +1,800 closed, profile -400 closed; opened: book 1 (shadow left out), Profile 1 one, Profile 2 one
+    let want = "🟢 <b>Paper 10:00–10:30: +₹840</b> · 3 closed, 3 opened\n\
+🟢 Nifty 50 <b>+₹1,400</b> · 2 closed, 3 opened\n\
+🔴 Bank Nifty <b>−₹560</b> · 1 closed\n\
+Open now: 2 · open P&amp;L +₹200\n\
+<i>Paper digest, every 30 min · details on the Algo page</i>";
+    assert_eq!(text, want);
+    assert!(digest_text(&[("Sensex".to_string(), quiet)], lo, hi, "10:00–10:30").is_none());
+}

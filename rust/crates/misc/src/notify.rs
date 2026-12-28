@@ -229,6 +229,38 @@ fn write_settings(file: &Path, body: &Value) -> Result<(), TelegramConfigError> 
     Ok(())
 }
 
+/// How paper trades (the algo book and the profiles) go to Telegram: "digest" (one message every half hour from the
+/// main desk, the default) or "each" (a message per trade, as before Dec 28 2026). Read from the settings file's
+/// "paper" key; anything else, or no file, is the default.
+pub const PAPER_MODES: [&str; 2] = ["digest", "each"];
+
+pub fn paper_each_in(path: Option<&Path>, env: Env) -> bool {
+    let file = settings_path(path, env);
+    let Ok(text) = std::fs::read_to_string(&file) else { return false };
+    serde_json::from_str::<Value>(&text).ok().and_then(|v| v.get("paper").and_then(Value::as_str).map(|m| m == "each")).unwrap_or(false)
+}
+
+/// Keep how paper trades go out in the settings file; everything else in it stays as it is. None without a file.
+pub fn save_paper_mode(mode: &str, path: Option<&Path>, env: Env) -> Result<Option<PathBuf>, TelegramConfigError> {
+    if !PAPER_MODES.contains(&mode) {
+        return Err(TelegramConfigError(format!("paper must be one of {}", PAPER_MODES.join(", "))));
+    }
+    let file = settings_path(path, env);
+    if !file.exists() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&file).map_err(|e| TelegramConfigError(e.to_string()))?;
+    let mut data: Value = serde_json::from_str(&text).map_err(|e| TelegramConfigError(e.to_string()))?;
+    match data.as_object_mut() {
+        Some(m) => {
+            m.insert("paper".into(), Value::String(mode.into()));
+        }
+        None => return Err(TelegramConfigError("the Telegram settings file does not hold a JSON object".into())),
+    }
+    write_settings(&file, &data)?;
+    Ok(Some(file))
+}
+
 /// Keep the chosen categories in the settings file; the token and chat in it stay as they are.
 /// None when there is no settings file (settings from the environment).
 pub fn save_categories<S: AsRef<str>>(categories: &[S], path: Option<&Path>, env: Env) -> Result<Option<PathBuf>, TelegramConfigError> {
@@ -1067,7 +1099,13 @@ pub fn describe(record: &Value) -> Option<Described> {
                 Some(format!("exit-{trade_id}")),
             )
         }
-        "alert" => out("alerts", tg::Card::new("⚠️", &tg::b(&format!("{tname} needs a look"))).text(&s(d, "reason")), None),
+        // the exit manager can raise the same alert on every check: once a trade and reason (the cooldown is the
+        // notifier's, an hour for these)
+        "alert" => out(
+            "alerts",
+            tg::Card::new("⚠️", &tg::b(&format!("{tname} needs a look"))).text(&s(d, "reason")),
+            Some(format!("alert-{trade_id}-{}", s(d, "reason"))),
+        ),
         "safe_exit_armed" => out(
             "alerts",
             tg::Card::new("🛡️", &format!("{} · {tname}", tg::b("Safe Exit armed")))
@@ -1140,7 +1178,8 @@ pub fn describe(record: &Value) -> Option<Described> {
 pub fn journal_listener(notifier: Arc<Notifier>) -> impl Fn(&Value) + Send + Sync {
     move |record: &Value| {
         if let Some((category, text, key)) = describe(record) {
-            let _ = notifier.notify(&category, &text, key.as_deref(), None);
+            let cooldown = key.as_deref().filter(|k| k.starts_with("alert-")).map(|_| 3600.0);
+            let _ = notifier.notify(&category, &text, key.as_deref(), cooldown);
         }
     }
 }

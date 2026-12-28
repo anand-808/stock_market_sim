@@ -3110,6 +3110,28 @@
       : "Messages from the desk to your phone.";
     const box = byId("notify-cats");
     box.querySelectorAll("label").forEach((n) => n.remove());
+    let paper = byId("notify-paper");
+    if (!paper) {
+      paper = document.createElement("div");
+      paper.id = "notify-paper";
+      paper.className = "notify-paper";
+      const text = document.createElement("span");
+      text.textContent = "Paper trades (algo book and profiles): ";
+      const sel = document.createElement("select");
+      sel.id = "notify-paper-mode";
+      [["digest", "one message every 30 minutes"], ["each", "one message per trade"]].forEach(([v, t]) => {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = t;
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", () => saveNotifyPaper(sel.value, sel));
+      paper.append(text, sel);
+      box.prepend(paper);
+    }
+    const sel = byId("notify-paper-mode");
+    sel.value = st.paper === "each" ? "each" : "digest";
+    sel.disabled = !st.configured;
     for (const name of Object.keys(st.labels || {})) {
       const label = st.labels[name];
       const row = document.createElement("label");
@@ -3164,6 +3186,19 @@
 
   async function loadNotify() {
     try { drawNotify(await getJson("/data/notify")); } catch (e) { /* the pill keeps its last text */ }
+  }
+
+  async function saveNotifyPaper(mode, sel) {
+    sel.disabled = true;
+    try {
+      const st = await getJson("/data/notify", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "paper", mode }) });
+      drawNotify(st);
+      notifyMessage(mode === "each" ? "Paper trades: one message per trade." : "Paper trades: one message every 30 minutes.", "ok");
+    } catch (e) {
+      sel.disabled = false;
+      notifyMessage(e.message, "err");
+    }
   }
 
   async function saveNotifyCategory(name, on, cb) {

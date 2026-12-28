@@ -26,6 +26,7 @@ const FROM: (u32, u32) = (7, 5);
 /// The first warning, before the market opens, and how often it is said again.
 const WARN_BEFORE_OPEN_MINUTES: i64 = 45;
 const WARN_EVERY_MINUTES: i64 = 15;
+const WARN_EVERY_MINUTES_IN_SESSION: i64 = 60;
 /// After a failure of the network or the broker the next try waits this long, and this many tries make a day.
 const AGAIN_MINUTES: i64 = 5;
 const MOST_A_DAY: i64 = 12;
@@ -302,7 +303,9 @@ impl DeskState {
         }
         // a desk that never had a login is told once a day, not every quarter of an hour
         let used = self.login_read("broker")["credentials"].as_object().is_some_and(|m| !m.is_empty()) || !self.login_read("login")["indstocks"].is_null();
-        let every = if used { WARN_EVERY_MINUTES } else { 20 * 60 };
+        // every 15 minutes before the open, while it can still be fixed in time; then once an hour, so a day
+        // without the token is not a message every quarter of an hour all session
+        let every = if !used { 20 * 60 } else if now <= open { WARN_EVERY_MINUTES } else { WARN_EVERY_MINUTES_IN_SESSION };
         if now < open - Duration::minutes(WARN_BEFORE_OPEN_MINUTES) || now > close || warned.is_some_and(|t| now - t < Duration::minutes(every) && t <= now) {
             return;
         }
@@ -318,7 +321,7 @@ impl DeskState {
             }
         }
         if used {
-            card = card.text("This comes every 15 minutes until it works.");
+            card = card.text(if now < open { "This comes every 15 minutes until the open, then once an hour, until it works." } else { "This comes once an hour until it works." });
         }
         let card = card.foot(&now.format("%H:%M").to_string()).html();
         self.notify_text("feed", &card, Some(&format!("token-missing-{}", now.timestamp() / 60)), None);

@@ -190,7 +190,7 @@ fn a_refused_login_does_not_lock_the_account() {
     let t = b.texts();
     assert!(t.len() == 1 && t[0].contains("the automatic login was refused") && t[0].contains("Invalid TOTP code."), "{t:?}");
 
-    // from 08:30 every quarter of an hour, until the token is typed at 09:20
+    // from 08:30 every quarter of an hour until the open, then once an hour, until the token is typed at 09:20
     b.until(at(2026, 12, 21, 9, 19));
     let t = b.texts();
     assert_eq!(t.iter().filter(|t| t.contains("No INDstocks token for today")).count(), 4, "{t:?}");
@@ -261,4 +261,17 @@ fn server_2_says_when_server_1_is_gone() {
     // at night nobody is woken
     let mut w = Server1Watch::default();
     assert_eq!(w.round(Some(t0), true, t0 + 9000.0, &at(2026, 12, 21, 23, 30)), None);
+}
+
+#[test]
+fn without_a_token_the_reminder_slows_to_hourly_after_the_open() {
+    let _s = serial();
+    let b = Bench::new("auto_hourly", at(2026, 12, 21, 7, 0), false);
+    post(&b.d, "/data/upkeep/login", &login());
+    *b.answer.lock().unwrap() = (400, json!({"message": "Invalid TOTP code."}));
+    b.until(at(2026, 12, 21, 12, 0));
+    let t = b.texts();
+    let at_: Vec<String> = t.iter().filter(|t| t.contains("No INDstocks token for today")).map(|t| t.rsplit("<i>").next().unwrap_or("").chars().take(5).collect()).collect();
+    assert_eq!(at_, vec!["08:30", "08:45", "09:00", "09:15", "10:15", "11:15"], "{t:?}");
+    b.d.close();
 }

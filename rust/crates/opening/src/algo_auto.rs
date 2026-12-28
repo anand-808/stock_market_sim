@@ -1461,6 +1461,87 @@ pub fn profile_exits_text(live: &crate::algo_live::LiveSims, rows: &[Row]) -> Op
     Some(c.foot("Profile paper").html())
 }
 
+// ---- the half-hourly paper digest -----------------------------------------------------------------------------
+
+/// One index's paper trades in a window of the digest: (trades opened, trades closed, net of the closed, open
+/// positions now, their open P and L).
+pub fn digest_counts(view: &Value, lo: i64, hi: i64) -> (i64, i64, f64, i64, f64) {
+    let inside = |v: &Value| v.as_i64().is_some_and(|t| t >= lo && t < hi);
+    let n = |v: &Value| v.as_f64().unwrap_or(0.0);
+    let book = |k: &str| view[k].as_array().cloned().unwrap_or_default().into_iter().filter(|r| r["shadow"].as_i64().unwrap_or(0) == 0);
+    let (mut opened, mut closed, mut net, mut open_now, mut open_pnl) = (0i64, 0i64, 0.0, 0i64, 0.0);
+    for r in book("open") {
+        opened += inside(&r["entry_ts"]) as i64;
+        open_now += 1;
+        open_pnl += n(&r["open_pnl"]);
+    }
+    for r in book("closed") {
+        opened += inside(&r["entry_ts"]) as i64;
+        if inside(&r["exit_ts"]) {
+            closed += 1;
+            net += n(&r["net"]);
+        }
+    }
+    for s in view["live"]["sims"].as_array().into_iter().flatten() {
+        for r in s["positions"].as_array().into_iter().flatten() {
+            opened += inside(&r["entry_ts"]) as i64;
+            open_now += 1;
+            open_pnl += n(&r["mark"]);
+        }
+        for r in s["closed"].as_array().into_iter().flatten() {
+            opened += inside(&r["entry_ts"]) as i64;
+            if inside(&r["exit_ts"]) {
+                closed += 1;
+                net += n(&r["net"]);
+            }
+        }
+    }
+    (opened, closed, net, open_now, open_pnl)
+}
+
+/// The half-hourly paper digest (HTML): what the algo book and the profiles opened and closed in the window on
+/// every index, the result first; None when nothing opened or closed. In place of one message per trade.
+pub fn digest_text(parts: &[(String, Value)], lo: i64, hi: i64, window: &str) -> Option<String> {
+    use dcore::tgfmt as tg;
+    let rows: Vec<(String, (i64, i64, f64, i64, f64))> = parts.iter().map(|(l, v)| (l.clone(), digest_counts(v, lo, hi))).collect();
+    let (opened, closed): (i64, i64) = (rows.iter().map(|r| r.1 .0).sum(), rows.iter().map(|r| r.1 .1).sum());
+    if opened == 0 && closed == 0 {
+        return None;
+    }
+    let net: f64 = rows.iter().map(|r| r.1 .2).sum();
+    let open_now: i64 = rows.iter().map(|r| r.1 .3).sum();
+    let open_pnl: f64 = rows.iter().map(|r| r.1 .4).sum();
+    let what = |o: i64, c: i64| {
+        let mut w = vec![];
+        if c > 0 {
+            w.push(format!("{c} closed"));
+        }
+        if o > 0 {
+            w.push(format!("{o} opened"));
+        }
+        w.join(", ")
+    };
+    let mut c = if closed > 0 {
+        tg::Card::new(tg::dot(net), &format!("{} · {}", tg::b(&format!("Paper {window}: {}", tg::rs_signed(net))), what(opened, closed)))
+    } else {
+        tg::Card::new("📥", &tg::b(&format!("Paper {window}: {}", what(opened, closed))))
+    };
+    for (label, (o, cl, nt, _, _)) in &rows {
+        if *o == 0 && *cl == 0 {
+            continue;
+        }
+        if *cl > 0 {
+            c = c.line(format!("{} {} {} · {}", tg::dot(*nt), tg::esc(label), tg::b(&tg::rs_signed(*nt)), what(*o, *cl)));
+        } else {
+            c = c.line(format!("📥 {} · {}", tg::esc(label), what(*o, *cl)));
+        }
+    }
+    if open_now > 0 {
+        c = c.text(&format!("Open now: {open_now} · open P&L {}", tg::rs_signed(open_pnl)));
+    }
+    Some(c.foot("Paper digest, every 30 min · details on the Algo page").html())
+}
+
 // ---- the day's report -----------------------------------------------------------------------------------------
 
 /// One index's day for the report, read from its Algo page data (`day_summary` and the profile books' view).
@@ -1683,6 +1764,11 @@ pub trait AlgoDesk: Send + Sync {
     fn other_indices_algo(&self) -> Vec<(String, Result<Value, String>)> {
         vec![]
     }
+    /// Whether paper trades go out as one half-hourly digest from this desk (the main desk, when Telegram is set
+    /// to the quieter way), in place of a message per trade.
+    fn paper_digest(&self) -> bool {
+        false
+    }
     /// `state.db_path` (None: ".").
     fn db_path(&self) -> Option<String> {
         None
@@ -1719,6 +1805,8 @@ struct AutoState {
     last_minute: Option<NaiveDateTime>,
     last_half: Option<NaiveDateTime>,
     reported: Option<NaiveDate>,
+    /// the end of the last half hour the paper digest covered
+    digested: Option<NaiveDateTime>,
     preopen: Option<Value>,
     preopen_day: Option<NaiveDate>,
     stale_since: Option<Dt>,
@@ -1771,6 +1859,7 @@ impl AlgoAuto {
                 last_minute: None,
                 last_half: None,
                 reported: None,
+                digested: None,
                 preopen: None,
                 preopen_day: None,
                 stale_since: None,
@@ -1928,6 +2017,12 @@ impl AlgoAuto {
             if t >= report_at() && s.reported != Some(wall.date()) {
                 drop(s);
                 return spawn("algo-report", |a, st, now| a.report(&**st, now));
+            }
+            let half = wall.with_minute(wall.minute() - wall.minute() % 30).and_then(|w| w.with_second(0)).and_then(|w| w.with_nanosecond(0));
+            if hm(9, 30) <= t && t <= hm(15, 31) && half.is_some() && s.digested != half && wall.second() >= STEP_AFTER_SECONDS && state.paper_digest() {
+                s.digested = half;
+                drop(s);
+                return spawn("algo-digest", |a, st, now| a.digest(&**st, now));
             }
             let late = t > hm(15, 31) && t < hm(15, 46) && dcore::clock::after_orders(&(now - Duration::minutes(1)), &self.cfg, &Holidays::new());
             if !(late || hm(9, 16) <= t && t <= hm(15, 31)) || wall.second() < STEP_AFTER_SECONDS {
@@ -2672,6 +2767,37 @@ impl AlgoAuto {
         match made {
             Ok(text) => Self::tell(state, &text, &format!("algo-report-{}", date_iso(today))),
             Err(err) => log::error!("algo report failed: {err}"),
+        }
+    }
+
+    /// The half-hourly paper digest: the half hour that just ended, on every index.
+    pub fn digest(&self, state: &dyn AlgoDesk, now: &Dt) {
+        let wall = now.naive_local();
+        let Some(hi) = wall.with_minute(wall.minute() - wall.minute() % 30).and_then(|w| w.with_second(0)).and_then(|w| w.with_nanosecond(0)) else {
+            return;
+        };
+        let lo = hi - Duration::minutes(30);
+        let epoch = |w: NaiveDateTime| dcore::clock::combine(w.date(), w.time(), &self.cfg).timestamp();
+        let mine = match self.view(state) {
+            Ok(mut v) => {
+                v["live"] = self.live_view(state).unwrap_or(Value::Null);
+                v
+            }
+            Err(err) => {
+                log::error!("paper digest: own view failed: {err}");
+                Value::Null
+            }
+        };
+        let mut parts = vec![(dcore::underlyings::active().label.to_string(), mine)];
+        for (label, got) in state.other_indices_algo() {
+            match got {
+                Ok(v) => parts.push((label, v)),
+                Err(e) => log::warn!("paper digest: {label} not read ({e})"),
+            }
+        }
+        let window = format!("{}–{}", lo.format("%H:%M"), hi.format("%H:%M"));
+        if let Some(text) = digest_text(&parts, epoch(lo), epoch(hi), &window) {
+            Self::tell(state, &text, &format!("algo-digest-{}", hi.format("%Y%m%d%H%M")));
         }
     }
 

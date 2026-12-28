@@ -440,3 +440,43 @@ fn test_bad_formatting_is_sent_as_plain_text_and_long_messages_in_pieces() {
     assert_eq!(n.failed(), 0);
     assert!(clock.slept().iter().sum::<f64>() >= 31.0);
 }
+
+#[test]
+fn test_paper_mode_is_kept_in_the_settings_file() {
+    let dir = std::env::temp_dir().join(format!("paper-mode-{}", std::process::id()));
+    let path = dir.join("telegram.json");
+    let env = std::collections::HashMap::new();
+    assert!(!misc::notify::paper_each_in(Some(&path), Some(&env))); // no file: the digest
+    misc::notify::save_telegram("1:A", "9", Some(&path), Some(&env), None::<&[&str]>).unwrap();
+    assert!(!misc::notify::paper_each_in(Some(&path), Some(&env)));
+    misc::notify::save_paper_mode("each", Some(&path), Some(&env)).unwrap();
+    assert!(misc::notify::paper_each_in(Some(&path), Some(&env)));
+    let tg = misc::notify::load_telegram(Some(&path), Some(&env)).unwrap().unwrap();
+    assert_eq!(tg.token, "1:A"); // token and chat untouched
+    misc::notify::save_categories(&["trades"], Some(&path), Some(&env)).unwrap();
+    assert!(misc::notify::paper_each_in(Some(&path), Some(&env))); // kept when categories change
+    assert!(misc::notify::save_paper_mode("loud", Some(&path), Some(&env)).is_err());
+    misc::notify::save_paper_mode("digest", Some(&path), Some(&env)).unwrap();
+    assert!(!misc::notify::paper_each_in(Some(&path), Some(&env)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_repeated_exit_manager_alerts_go_once_an_hour() {
+    let token = made_up_token();
+    let telegram = FakeTelegram::new(&token);
+    let clock = Clock::default();
+    let opts = NotifierOptions { sync: true, clock: clock.clock_fn(), sleep: clock.sleep_fn(), ..Default::default() };
+    let n = Arc::new(Notifier::new(client(&telegram, &token), "55", Some(&["alerts"]), opts).unwrap());
+    let listen = journal_listener(n.clone());
+    for m in 0..30 {
+        clock.add(60.0);
+        listen(&json!({"ts": format!("2026-12-28T10:{m:02}:00+05:30"), "trade_id": "S0003", "action": "alert", "detail": {"reason": "delta drifted"}}));
+    }
+    assert_eq!(telegram.texts().len(), 1);
+    listen(&json!({"ts": "2026-12-28T10:31:00+05:30", "trade_id": "S0003", "action": "alert", "detail": {"reason": "near the stop"}}));
+    assert_eq!(telegram.texts().len(), 2); // a new reason is new
+    clock.add(3600.0);
+    listen(&json!({"ts": "2026-12-28T11:40:00+05:30", "trade_id": "S0003", "action": "alert", "detail": {"reason": "delta drifted"}}));
+    assert_eq!(telegram.texts().len(), 3);
+}

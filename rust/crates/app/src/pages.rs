@@ -54,6 +54,9 @@ impl DeskState {
         if let Some(m) = v.as_object_mut() {
             let file = self.notify_settings_file.lock().clone();
             m.insert("saved_in_file".into(), json!(file.is_some()));
+            if m.get("configured") == Some(&json!(true)) {
+                m.insert("paper".into(), json!(if self.paper_each() { "each" } else { "digest" }));
+            }
         }
         v
     }
@@ -152,7 +155,17 @@ impl DeskState {
                     misc::notify::save_categories(&cats, Some(&file), None).map_err(|e| DeskError::bad(e.to_string()))?;
                 }
             }
-            _ => return Err(DeskError::bad("action must be setup, remove, test or categories")),
+            Some("paper") => {
+                let mode = body.get("mode").and_then(Value::as_str).unwrap_or("");
+                if !misc::notify::PAPER_MODES.contains(&mode) {
+                    return Err(DeskError::bad("mode must be digest or each"));
+                }
+                if let Some(file) = self.notify_settings_file.lock().clone() {
+                    misc::notify::save_paper_mode(mode, Some(&file), None).map_err(|e| DeskError::bad(e.to_string()))?;
+                }
+                self.paper_each.store(mode == "each", std::sync::atomic::Ordering::SeqCst);
+            }
+            _ => return Err(DeskError::bad("action must be setup, remove, test, categories or paper")),
         }
         Ok(self.notify_status_impl())
     }

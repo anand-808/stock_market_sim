@@ -244,6 +244,9 @@ pub struct DeskState {
     pub(crate) notify_file_seen: Mutex<(Option<std::time::Instant>, Option<std::time::SystemTime>)>,
     /// The other indices' engines behind this desk (the day's report reads their Algo data).
     pub hosted: Mutex<Option<Arc<server::hosted::HostedDesks>>>,
+    /// Paper trades as a message each (true) or as the main desk's half-hourly digest (false, the default): the
+    /// settings file's "paper" key, taken up with the categories.
+    pub(crate) paper_each: std::sync::atomic::AtomicBool,
     pub(crate) track_replay: Arc<Mutex<Value>>,
     pub(crate) track_stop: Arc<AtomicBool>,
     pub(crate) background: AtomicBool,
@@ -411,6 +414,7 @@ impl DeskState {
             notify_listening: std::sync::atomic::AtomicBool::new(false),
             notify_file_seen: Mutex::new((None, None)),
             hosted: Mutex::new(None),
+            paper_each: std::sync::atomic::AtomicBool::new(false),
             track_replay: Arc::new(Mutex::new(json!({"state": "idle", "done": 0, "total": 0, "written": 0}))),
             track_stop: Arc::new(AtomicBool::new(false)),
             background: AtomicBool::new(false),
@@ -512,6 +516,9 @@ impl DeskState {
 
     /// Send journal records (trades, alerts, news, generator) and desk events to Telegram.
     pub fn set_notifier(&self, notifier: Option<Arc<Notifier>>, settings_file: Option<PathBuf>) {
+        if let Some(f) = &settings_file {
+            self.paper_each.store(misc::notify::paper_each_in(Some(f), None), std::sync::atomic::Ordering::SeqCst);
+        }
         *self.notify_settings_file.lock() = settings_file;
         if notifier.is_some() && !self.notify_listening.swap(true, std::sync::atomic::Ordering::SeqCst) {
             // One listener for the desk's life: it sends through whichever notifier is set now, so Telegram can be
@@ -560,11 +567,25 @@ impl DeskState {
                 return; // as loaded at start
             }
         }
+        self.paper_each.store(misc::notify::paper_each_in(Some(&file), None), std::sync::atomic::Ordering::SeqCst);
         if let Ok(Some(tg)) = misc::notify::load_telegram(Some(&file), None) {
             let chosen: Vec<(String, bool)> =
                 misc::notify::CATEGORIES.iter().map(|(c, _)| (c.to_string(), tg.categories.contains(*c))).collect();
             let _ = n.set_categories(&chosen);
         }
+    }
+
+    /// Whether paper trades go out one message each (the settings file's "paper": "each").
+    pub fn paper_each(&self) -> bool {
+        self.paper_each.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// A message that the quieter way leaves out: a paper trade's own entry or exit (the main desk's half-hourly
+    /// digest has it), and another index's opening-model messages (the Nifty desk's stay).
+    pub fn quieted(category: &str, key: Option<&str>, engine: bool) -> bool {
+        let k = key.unwrap_or("");
+        (category == "algo" && ["algo-open-", "algo-close-", "live-open-", "live-close-"].iter().any(|p| k.starts_with(p)))
+            || (category == "opening" && engine && k.starts_with("opening-"))
     }
 
     pub fn notify_text(&self, category: &str, text: &str, key: Option<&str>, cooldown: Option<f64>) {
@@ -575,6 +596,9 @@ impl DeskState {
         let n = self.notifier.lock().clone();
         if let Some(n) = n {
             self.refresh_categories(&n);
+            if !self.paper_each() && Self::quieted(category, key, Self::is_engine()) {
+                return;
+            }
             if let Err(e) = n.notify(category, text, key, cooldown) {
                 log::error!("notification failed: {e}");
             }
@@ -650,4 +674,27 @@ pub fn py_min_all(xs: &[f64]) -> f64 {
 
 pub fn days(n: i64) -> Duration {
     Duration::days(n)
+}
+
+#[cfg(test)]
+mod quieter_tests {
+    use super::DeskState;
+
+    #[test]
+    fn the_quieter_way_leaves_out_paper_trades_and_other_indices_opening_messages() {
+        for k in ["algo-open-5", "algo-close-5", "live-open-3-4", "live-close-9"] {
+            assert!(DeskState::quieted("algo", Some(k), false) && DeskState::quieted("algo", Some(k), true), "{k}");
+        }
+        // kept: the day report, the digest, warnings, and the Nifty desk's opening model
+        for k in ["algo-report-2026-12-28", "algo-digest-202612281000", "algo-preopen-2026-12-28", "algo-stale-2026-12-28", "algo-fail-2026122810"] {
+            assert!(!DeskState::quieted("algo", Some(k), false), "{k}");
+        }
+        assert!(!DeskState::quieted("opening", Some("opening-predict-2026-12-28"), false));
+        assert!(DeskState::quieted("opening", Some("opening-predict-2026-12-28"), true));
+        assert!(!DeskState::quieted("opening", Some("plan 2026-12-28 morning"), false));
+        // safety messages are never left out
+        for (c, k) in [("feed", "token-missing-1"), ("alerts", "real-1-true"), ("alerts", "gap-1"), ("generator", ""), ("login", ""), ("trades", "exit-S1")] {
+            assert!(!DeskState::quieted(c, Some(k), true) && !DeskState::quieted(c, Some(k), false), "{c} {k}");
+        }
+    }
 }

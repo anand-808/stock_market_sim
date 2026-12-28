@@ -101,7 +101,11 @@ fn notify_messages_payloads_and_files() {
     // dedupe key still match Python's, and a record Python does not send is not sent
     for case in g["describe"].as_array().unwrap() {
         let got = notify::describe(&case[0]).map(|(c, _t, k)| json!([c, k]));
-        let want = if case[1].is_null() { Value::Null } else { json!([case[1][0], case[1][2]]) };
+        let mut want = if case[1].is_null() { Value::Null } else { json!([case[1][0], case[1][2]]) };
+        // an exit-manager alert goes once a trade and reason now (Python keyed it by its text)
+        if case[0]["action"] == "alert" && !want.is_null() {
+            want[1] = json!(format!("alert-{}-{}", misc::util::py_str(&case[0]["trade_id"]), misc::util::py_str(&case[0]["detail"]["reason"])));
+        }
         assert_eq!(got.unwrap_or(Value::Null), want, "{}", case[0]);
     }
     for case in g["n"].as_array().unwrap() {
