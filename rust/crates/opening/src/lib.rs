@@ -13,4 +13,5 @@ pub mod opening;
 pub mod opening_auto;
 pub mod option_estimator;
 pub mod stock_forecaster;
+pub mod unseen;
 pub mod util;

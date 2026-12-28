@@ -136,6 +136,7 @@
       <div class="apos-pnl ${cls(r.mark)}">${signed(r.mark)}</div></div>
       ${lv.bar}${lv.line ? `<div class="apos-dist">${lv.line}</div>` : ""}
       ${window.deskAreas ? window.deskAreas.advice(r) : ""}${plain(r)}
+      ${has(r.stale) ? `<div class="apos-when">No price since ${esc(when(r.stale))}: this P&amp;L is from then</div>` : ""}
       <div class="apos-when">Exits by itself · closes by ${esc(when(r.last_ts))}</div>
       <details class="apos-more"><summary>Details</summary>
         <div class="apos-legs">${(r.legs || []).map((g) => legRow(g, undefined, g.now, true)).join("")}</div>

@@ -420,6 +420,8 @@ pub struct AlgoEngine {
     pub last_decision: Option<i64>,
     /// today's signals and what was done with each
     pub decisions: Vec<Value>,
+    /// prices of options the open trades hold on strikes beyond the chain (`AlgoAuto::hold`)
+    pub held: HashMap<crate::catch_up::Contract, Quote>,
 }
 
 impl AlgoEngine {
@@ -451,6 +453,7 @@ impl AlgoEngine {
             lot_size: lot_size(),
             last_decision: None,
             decisions: vec![],
+            held: HashMap::new(),
         })
     }
 
@@ -461,11 +464,23 @@ impl AlgoEngine {
         let mut n = 0;
         for r in self.rows("status = 'open'", &[])? {
             let Some(e) = dcore::clock::parse_date(rs(&r, "expiry")).filter(|e| *e > today) else { continue };
-            let Some(mid) = rf(&r, "strike").and_then(|k| quote(e, k, rs(&r, "kind") == "CE")).map(|q| q.mid).filter(|m| m.is_finite() && *m > 0.0) else { continue };
+            let Some(mid) = rf(&r, "strike").and_then(|k| self.price(quote, e, k, rs(&r, "kind") == "CE")).map(|q| q.mid).filter(|m| m.is_finite() && *m > 0.0) else { continue };
             self.conn.lock().execute("UPDATE algo_trades SET mark = ? WHERE id = ?", rusqlite::params![mid, ri0(&r, "id")])?;
             n += 1;
         }
         Ok(n)
+    }
+
+    /// An open trade's option: from the chain, or from [`AlgoEngine::held`] when its strike is beyond it.
+    fn price(&self, quote: QuoteFn<'_>, e: NaiveDate, x: f64, call: bool) -> Option<Quote> {
+        quote(e, x, call).filter(|q| q.mid.is_finite()).or_else(|| self.held.get(&crate::catch_up::contract(e, x, call)).copied())
+    }
+
+    /// The options of the open trades that have not expired.
+    pub fn contracts_open(&self, today: NaiveDate) -> PyResult<Vec<crate::catch_up::Contract>> {
+        let rows = self.rows("status = 'open'", &[])?;
+        let of = |r: &Row| Some(crate::catch_up::contract(dcore::clock::parse_date(rs(r, "expiry"))?, rf(r, "strike")?, rs(r, "kind") == "CE"));
+        Ok(rows.iter().filter_map(of).filter(|c| c.0 >= today).collect())
     }
 
     /// `SELECT * FROM algo_trades WHERE <where> ORDER BY id`.
@@ -692,7 +707,7 @@ impl AlgoEngine {
             reason = Some("time");
             spot_out = fallback_spot;
         }
-        let mark = quote(expiry, strike, is_call).filter(|q| q.mid.is_finite()).map(|q| q.mid);
+        let mark = self.price(quote, expiry, strike, is_call).map(|q| q.mid);
         if reason.is_none() && ob.is_none() {
             if let (Some(m), Some(ps)) = (mark, prem_stop) {
                 if (buying && m <= ps) || (!buying && m >= ps) {
@@ -1752,6 +1767,11 @@ pub trait AlgoDesk: Send + Sync {
     }
     /// `state._ensure_live_frame_for_simlab()`: the live chain, if any.
     fn live_frame(&self) -> PyResult<Option<ChainFrame>>;
+    /// Prices of options that open trades hold and [`AlgoDesk::live_frame`] does not have: strikes the index has moved
+    /// away from. One without a price is left out.
+    fn held_quotes(&self, _wanted: &[crate::catch_up::Contract]) -> HashMap<crate::catch_up::Contract, Quote> {
+        HashMap::new()
+    }
     /// `state._notify(kind, text, key=key)`.
     fn notify(&self, kind: &str, text: &str, key: &str) -> Result<(), String>;
     /// Whether this desk sends the day's report: an index engine behind the Nifty desk does not (the Nifty desk's
@@ -2240,6 +2260,31 @@ impl AlgoAuto {
         Ok(())
     }
 
+    /// The one replay of the minutes some open trades had no price (`unseen`), when it is asked for. True while the books
+    /// have to wait for it: the broker's minutes have not come yet.
+    fn waits_for_replay(&self, state: &Arc<dyn AlgoDesk>, now: &Dt) -> bool {
+        let run = || -> PyResult<bool> {
+            if self.frame().is_none() || !crate::unseen::due(&**state)? {
+                return Ok(false);
+            }
+            let live = self.live(&**state)?;
+            if let Err(err) = crate::unseen::run(&**state, &live, now) {
+                let last = crate::unseen::give_up(&live)?;
+                log::error!("algo: the unseen minutes were not gone through{}: {}", if last { ", and are left" } else { ", again in a minute" }, err.described());
+                if !last {
+                    return Ok(true);
+                }
+            }
+            drop(live);
+            dcore::gaps::mark(&Self::store_of(&**state)?.conn(), crate::unseen::DONE, now.timestamp())?;
+            Ok(false)
+        };
+        run().unwrap_or_else(|err| {
+            log::error!("algo: the unseen minutes: {}", err.described());
+            false
+        })
+    }
+
     /// Leaves the mark that the books have been looked at on live prices, and saves what a catch-up found.
     fn looked(&self, state: &dyn AlgoDesk, live: &mut crate::algo_live::LiveSims, now: &Dt) -> PyResult<bool> {
         if live.gap.is_some() || self.frame().is_none() || state.history_feed().is_none() {
@@ -2279,6 +2324,34 @@ impl AlgoAuto {
         }
         let expiries = frame.expiries();
         (Box::new(move |e, k, c| book.get(&(e, (k + 0.0).to_bits(), c)).copied()), Some(expiries))
+    }
+
+    /// Prices for the open trades whose options are not in the chain the models read. That chain is a fixed number of
+    /// strikes around the index, and a trade held for days can be left outside it: it must still see its stop, its target
+    /// and its last day.
+    pub fn hold(&self, state: &dyn AlgoDesk, now: &Dt, quote: QuoteFn<'_>) -> PyResult<()> {
+        let today = localize(*now, &self.cfg).date_naive();
+        self.ensure_engine(state)?;
+        let mut want = vec![];
+        // no chain at all: no price of any kind, as before
+        if self.frame().is_some() {
+            want = self.live(state)?.contracts_open(today)?;
+            if let Some(e) = self.engine.lock().as_ref() {
+                want.extend(e.contracts_open(today)?);
+            }
+            want.sort();
+            want.dedup();
+            want.retain(|c| quote(c.0, f64::from_bits(c.1), c.2).is_none_or(|q| !q.mid.is_finite()));
+        }
+        let got = if want.is_empty() { HashMap::new() } else { state.held_quotes(&want) };
+        for c in want.iter().filter(|c| !got.contains_key(c)) {
+            log::warn!("algo: no price for an open trade's option, {} {} {}: its stop and target wait", date_iso(c.0), f64::from_bits(c.1), if c.2 { "CE" } else { "PE" });
+        }
+        if let Some(e) = self.engine.lock().as_mut() {
+            e.held = got.clone();
+        }
+        self.live(state)?.held = got;
+        Ok(())
     }
 
     /// `_option_bars_fn`: today's 1-minute candles of a contract from INDstocks (for the premium stop), or None
@@ -2413,8 +2486,13 @@ impl AlgoAuto {
             self.set_status(status);
             return Ok(());
         }
+        self.hold(&**state, now, &*quote)?;
         if let Err(err) = self.look_back(state, now) {
             log::error!("algo: the time without prices was not gone through: {}", err.described());
+        }
+        if self.waits_for_replay(state, now) {
+            self.set_live_status(json!({"state": "waiting", "at": dt_iso_seconds(now), "message": "going through the minutes some open trades had no price"}));
+            return Ok(());
         }
         // every day, whether or not the loop is on
         self.live_step(&**state, now, &m1, vx.as_ref(), daily.as_ref(), &*quote, expiries.as_deref());
@@ -2595,6 +2673,10 @@ impl AlgoAuto {
         }
         let got = (|| -> PyResult<()> {
             self.ensure_engine(&**state)?;
+            if crate::unseen::due(&**state)? {
+                return Ok(()); // the minute's step goes through them first
+            }
+            self.hold(&**state, now, &*quote)?;
             let (est, clock, holidays) = self.engine_parts();
             let live = self.live(&**state)?;
             let spot = frame.spot;
@@ -2622,6 +2704,7 @@ impl AlgoAuto {
         let got = (|| -> PyResult<()> {
             self.ensure_engine(&**state)?;
             let today = localize(*now, &self.cfg).date_naive();
+            self.hold(&**state, now, &*quote)?;
             if let Some(e) = self.engine.lock().as_ref() {
                 e.revalue(today, &*quote)?;
             }

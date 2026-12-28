@@ -1,7 +1,7 @@
 //! The server's background beat: autorun steps, the "while you were away" notes, SimLab's live paper check, the
 //! exit guard hand-off, the model timers, the day's own bar and the track record.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -11,7 +11,8 @@ use dcore::model::{finite, strike_key};
 use dcore::{ChainFrame, Holidays, Kind};
 use decide::models_view::{market_now, model_cards, position_insights, runtime_map, LabLeg, LabPosition, LabView};
 use decide::track_record as tr;
-use opening::algo_auto::AlgoDesk;
+use opening::algo_auto::{AlgoDesk, Quote};
+use opening::catch_up::Contract;
 use opening::opening_auto::{LiveFeed, OpeningDesk};
 use opening::util::{PyErr, PyResult};
 use parking_lot::ReentrantMutex;
@@ -126,6 +127,9 @@ impl AlgoDesk for AlgoAdapter {
             Ok(f) => Ok(Some((*f).clone())),
             Err(e) => Err(PyErr::new(&desk_kind(&e), e.to_string())),
         }
+    }
+    fn held_quotes(&self, wanted: &[Contract]) -> HashMap<Contract, Quote> {
+        self.0.held_quotes(wanted)
     }
     fn notify(&self, kind: &str, text: &str, key: &str) -> Result<(), String> {
         self.0.notify_text(kind, text, Some(key), None);

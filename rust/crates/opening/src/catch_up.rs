@@ -223,7 +223,7 @@ impl LiveSims {
                 let Some(close) = close_of(m1, e) else { return Ok(true) };
                 py_max(if call { close - x } else { x - close }, 0.0)
             } else {
-                match (ctx.quote)(e, x, call).map(|q| q.mid).filter(|m| m.is_finite()) {
+                match self.price(ctx, e, x, call).map(|q| q.mid) {
                     Some(m) => m,
                     None => return Ok(true), // its later leg has no price yet: the next step tries again
                 }

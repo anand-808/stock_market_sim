@@ -13,6 +13,8 @@ use feeds::feeds::{available_brokers, BrokerError, ChainExtra, BROKER_SPECS};
 use feeds::groww::GrowwOptions;
 use misc::util::{format_g, py_str};
 use quant::util::Bar;
+use opening::algo_auto::Quote;
+use opening::catch_up::{contract, Contract};
 use quant::volatility::synthetic_daily_bars;
 use rank::desk::{desk_view, news_view, DeskOptions, EvaluationContext, PickContext, Templates};
 use serde_json::{json, Map, Value};
@@ -961,6 +963,55 @@ impl DeskState {
         g.live_frame = Some(got);
         g.live_last_fetch_wall = (self.mono)();
         Ok(())
+    }
+
+    /// Prices of options on strikes beyond the chain the models read, for the algo's open trades: from the wider chain the
+    /// broker already sent with it (ticks laid over it), and past its end from one quote call.
+    pub(crate) fn held_quotes(&self, wanted: &[Contract]) -> HashMap<Contract, Quote> {
+        let (feed, frame) = {
+            let g = self.inner.lock();
+            (g.live_feed.clone(), g.live_frame.clone())
+        };
+        let (Some(feed), Some(frame)) = (feed, frame) else { return HashMap::new() };
+        let sent = frame.expiries();
+        let kind = |c: &Contract| if c.2 { Kind::Upper } else { Kind::Lower };
+        let mut far = ChainFrame::new(frame.ts, frame.spot);
+        for c in wanted.iter().filter(|c| sent.contains(&c.0)) {
+            // only an expiry of this very chain: an older one's far strikes may still be there
+            let Some(x) = feed.chain_extra(c.0) else { continue };
+            far.rows.extend(x.far.iter().find(|r| r.kind == kind(c) && (r.strike + 0.0).to_bits() == c.1).cloned());
+        }
+        let snap = TickSnap::of(&*feed);
+        let mut out: HashMap<Contract, Quote> = overlay_live_ticks(&Arc::new(far), &snap, frame.ts)
+            .rows
+            .iter()
+            .filter(|r| r.mid().is_finite() && r.mid() > 0.0)
+            .map(|r| (contract(r.expiry, r.strike, r.kind == Kind::Upper), Quote { mid: r.mid(), bid: r.bid, ask: r.ask }))
+            .collect();
+        let rest: Vec<(Contract, Value)> = wanted
+            .iter()
+            .filter(|c| !out.contains_key(c))
+            .filter_map(|c| Some((*c, snap.fno.as_ref()?.get(&(c.0, dcore::model::strike_key(f64::from_bits(c.1)), kind(c)))?.clone())))
+            .collect();
+        if rest.is_empty() {
+            return out;
+        }
+        let asked: Vec<Value> = rest.iter().map(|x| x.1.clone()).collect();
+        match feed.fetch_quotes(&asked) {
+            Ok(got) => {
+                for ((c, _), q) in rest.iter().zip(got.unwrap_or_default()) {
+                    // yesterday's close is not a price of now
+                    let Some(q) = q.filter(|q| q["stream"] != "close") else { continue };
+                    let num = |k: &str| q[k].as_f64().unwrap_or(f64::NAN);
+                    let row = ChainRow { ltp: num("ltp"), bid: num("bid"), ask: num("ask"), ..ChainRow::new(c.0, f64::from_bits(c.1), kind(c)) };
+                    if row.mid().is_finite() && row.mid() > 0.0 {
+                        out.insert(*c, Quote { mid: row.mid(), bid: row.bid, ask: row.ask });
+                    }
+                }
+            }
+            Err(e) => log::warn!("quotes of {} open algo options: {e}", rest.len()),
+        }
+        out
     }
 
     fn live_failure(&self, needs_token: bool, error: String) -> Value {

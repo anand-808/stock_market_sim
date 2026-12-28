@@ -301,9 +301,9 @@ fn compare(a: &Value, b: &Value, path: &str, out: &mut Vec<String>, worst: &mut 
         }
         (Value::Object(x), Value::Object(y)) => {
             let kx: Vec<&String> = x.keys().collect();
-            // keys the Rust desk adds on top of the Python one (such as a leg's leg_spec, or Profile 6's trade manager)
+            // keys the Rust desk adds on top of the Python one (such as a leg's leg_spec, Profile 6's trade manager or the time of a trade's last price)
             // are not compared
-            let ours = |k: &str| dcore::pyjson::is_extension_key(k) || k == "manager" || k == "twin";
+            let ours = |k: &str| dcore::pyjson::is_extension_key(k) || k == "manager" || k == "twin" || k == "priced_ts";
             let ky: Vec<&String> = y.keys().filter(|k| x.contains_key(*k) || !ours(k)).collect();
             if kx != ky {
                 out.push(format!("{path}: keys python {kx:?} != rust {ky:?}"));

@@ -101,11 +101,13 @@ pub fn close_step() -> NaiveTime {
 /// the multi-day slots inside the day
 pub const MD_SLOTS: [(&str, &str); 3] = [("0920", "09:20"), ("1100", "11:00"), ("1300", "13:00")];
 
-pub const REPORT_COLUMNS: [(&str, &str); 10] = [
+pub const REPORT_COLUMNS: [(&str, &str); 11] = [
     ("mfe", "REAL"), ("mae", "REAL"), ("why_in", "TEXT"), ("why_out", "TEXT"), ("choices", "INTEGER"),
     ("vix_in", "REAL"), ("gross_at_best", "REAL"), ("advice", "TEXT"),
     // Profile 6 only: what the trade manager did (JSON), and on a copy run by today's exits the id of the real trade
     ("manager", "TEXT"), ("twin", "INTEGER"),
+    // when every option of an open trade last had a price: its P and L is as old as this
+    ("priced_ts", "INTEGER"),
 ];
 
 /// A copy of a managed trade belongs to its book's id with this ending: no book lists it.
@@ -288,6 +290,27 @@ fn multiday_v2() -> bool {
 pub const MIN_EXIT_PRICE: f64 = 1.0;
 
 const ONE_RUPEE_WHY: &str = "Every option in the position was worth Rs 1 or less: nothing left to wait for.";
+
+/// What an open trade keeps of a look at its prices: each option's price and the time.
+fn seen(legs: &[Map<String, Value>], now: i64) -> Vec<(&'static str, Value)> {
+    if python_rules() {
+        return vec![]; // the recorded sessions kept neither
+    }
+    let legs: Vec<Value> = legs.iter().cloned().map(Value::Object).collect();
+    vec![("legs", json!(py_dumps(&Value::Array(legs), None))), ("priced_ts", json!(now))]
+}
+
+/// An open trade counts as without a price when its last one is this much older than the newest any trade has.
+const STALE_SECONDS: i64 = 600;
+
+/// Since when an open trade has had no price, for the page (None: it is being priced).
+fn stale_since(r: &Row, newest: i64) -> Option<i64> {
+    ri(r, "priced_ts").filter(|t| rs(r, "status") == "open" && newest - t > STALE_SECONDS)
+}
+
+fn newest_price<'a>(rows: impl Iterator<Item = &'a Row>) -> i64 {
+    rows.filter(|r| rs(r, "status") == "open").filter_map(|r| ri(r, "priced_ts")).max().unwrap_or(0)
+}
 
 /// The position has nothing left to wait for: every option in it is worth Rs 1 or less.
 fn all_at_one_rupee(legs: &[Map<String, Value>]) -> bool {
@@ -1709,6 +1732,16 @@ impl Models {
     }
 }
 
+/// The most a position can make in practice (Anand, 28 Dec 2026): its most at the expiry `mp`, less the Rs 1 each sold option
+/// costs at least to buy back. An option sold at 162 can make 161, so no target may ask for more.
+fn most_reachable(b: &StrategyBuild, mp: f64) -> f64 {
+    if python_rules() {
+        return mp;
+    }
+    let sold: i64 = b.legs.iter().filter(|g| g.side < 0).map(|g| g.units).sum();
+    mp - MIN_EXIT_PRICE * (sold * b.multiple) as f64
+}
+
 /// multiday_lab.rr_exit: (risk, target) in rupees, or None. Err: Python's ValueError (from `extremes`).
 pub fn rr_exit(b: &StrategyBuild, reward_risk: f64) -> Result<Option<(f64, f64)>, String> {
     let prem = b.net_premium();
@@ -1730,7 +1763,7 @@ pub fn rr_exit(b: &StrategyBuild, reward_risk: f64) -> Result<Option<(f64, f64)>
         loss = floor;
         tgt = reward_risk * floor;
     }
-    if mp.is_finite() && mp < tgt {
+    if most_reachable(b, mp) < tgt {
         return Ok(None);
     }
     Ok(Some((loss, tgt)))
@@ -1854,6 +1887,8 @@ pub struct LiveSims {
     pub gap: Option<crate::catch_up::Pending>,
     /// what the last step found in it
     pub caught: Option<dcore::gaps::Report>,
+    /// prices of options the open trades hold whose strikes the models' chain does not reach (`AlgoAuto::hold`)
+    pub held: HashMap<crate::catch_up::Contract, Quote>,
 }
 
 impl LiveSims {
@@ -1887,6 +1922,7 @@ impl LiveSims {
             manager: crate::master_watch::wanted(),
             gap: None,
             caught: None,
+            held: HashMap::new(),
         })
     }
 
@@ -2833,7 +2869,7 @@ impl LiveSims {
             let expiry = g.get("e").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let strike = gf(g, "x");
             let live = dcore::clock::parse_date(&expiry).filter(|e| *e >= ctx.today);
-            let quote = live.and_then(|e| (ctx.quote)(e, strike, kind == "CE"));
+            let quote = live.and_then(|e| self.price(ctx, e, strike, kind == "CE"));
             let (mid, bid, ask) = match quote {
                 Some(q) => (q.mid, q.bid, q.ask),
                 None => (f64::NAN, f64::NAN, f64::NAN),
@@ -2866,6 +2902,12 @@ impl LiveSims {
         }
     }
 
+    /// An option's price now: from the chain the models read, or for a trade already open on a strike the index has moved
+    /// away from, from [`LiveSims::held`]. Entries see the chain alone.
+    pub(crate) fn price(&self, ctx: &Ctx, e: NaiveDate, x: f64, call: bool) -> Option<Quote> {
+        (ctx.quote)(e, x, call).filter(|q| q.mid.is_finite()).or_else(|| self.held.get(&crate::catch_up::contract(e, x, call)).copied())
+    }
+
     // -- exits
     pub(crate) fn value(&self, legs: &mut [Map<String, Value>], ctx: &Ctx, at_expiry: bool) -> Option<f64> {
         let mut total = 0.0;
@@ -2879,11 +2921,7 @@ impl LiveSims {
                     py_max(x - ctx.spot, 0.0)
                 }
             } else {
-                let q: Quote = (ctx.quote)(e, x, call)?;
-                if !q.mid.is_finite() {
-                    return None;
-                }
-                q.mid
+                self.price(ctx, e, x, call)?.mid
             };
             g.insert("now".into(), fnum(px));
             total += gf(g, "q") * (px - gf(g, "in"));
@@ -2928,6 +2966,7 @@ impl LiveSims {
         if let Some(v) = v {
             upd.push(("mfe", fnum(py_max(rf0(pos, "mfe"), v))));
             upd.push(("mae", fnum(py_min(rf0(pos, "mae"), v))));
+            upd.extend(seen(&legs, now_ts));
         }
         let fmt1 = |x: f64| fmt(x, ",.1f");
         let fmt0 = |x: f64| fmt(x, ",.0f");
@@ -3004,7 +3043,7 @@ impl LiveSims {
                 "checked_ts",
                 if m1.is_empty() { pos.get("checked_ts").cloned().unwrap_or(Value::Null) } else { json!(utc_of_minute(m1.ts[m1.len() - 1])) },
             ));
-            if reason.is_none() && rf(pos, "prem_stop").is_some() && legs.len() == 1 && legs[0].contains_key("now") {
+            if reason.is_none() && v.is_some() && rf(pos, "prem_stop").is_some() && legs.len() == 1 {
                 let (px, q, ps) = (gf(&legs[0], "now"), gf(&legs[0], "q"), rf(pos, "prem_stop").unwrap_or(f64::NAN));
                 if (q > 0.0 && px <= ps) || (q < 0.0 && px >= ps) {
                     reason = Some("premium_stop");
@@ -3194,7 +3233,9 @@ impl LiveSims {
                 continue;
             }
             if let Some(v) = self.value(&mut legs, ctx, false).filter(|v| v.is_finite()) {
-                self.update(&pos["id"], &[("mark", fnum(v))])?;
+                let mut upd = vec![("mark", fnum(v))];
+                upd.extend(seen(&legs, ctx.now.timestamp()));
+                self.update(&pos["id"], &upd)?;
                 n += 1;
             }
         }
@@ -3276,7 +3317,9 @@ impl LiveSims {
         }
         let (mfe, mae) = (py_max(rf0(pos, "mfe"), v), py_min(rf0(pos, "mae"), v));
         let Some(r) = reason else {
-            self.update(&pos["id"], &[("mark", fnum(v)), ("mfe", fnum(mfe)), ("mae", fnum(mae))])?;
+            let mut upd = vec![("mark", fnum(v)), ("mfe", fnum(mfe)), ("mae", fnum(mae))];
+            upd.extend(seen(&legs, ctx.now.timestamp()));
+            self.update(&pos["id"], &upd)?;
             return Ok(None);
         };
         let mut pos = pos.clone();
@@ -3294,11 +3337,15 @@ impl LiveSims {
         let s = self.sim(sim_id).ok_or_else(|| PyErr::value(format!("no simulator {}", py_repr_str(sim_id))))?;
         let copies = self.rows("sim = ?", &[json!(format!("{sim_id}{TWIN}"))])?;
         let twins: HashMap<i64, &Row> = copies.iter().filter_map(|r| Some((ri(r, "twin")?, r))).collect();
+        let newest = newest_price(self.rows("status = 'open'", &[])?.iter());
         let trades: Vec<Value> = self
             .rows("sim = ?", &[json!(sim_id)])?
             .iter()
             .map(|r| {
                 let mut t = report_trade(r)?;
+                if let Some(at) = stale_since(r, newest) {
+                    t["stale"] = json!(ist(at).format("%Y-%m-%d %H:%M").to_string());
+                }
                 if let Some(p) = ri(r, "id").and_then(|id| twins.get(&id)) {
                     t["plain"] = plain_json(p);
                 }
@@ -3358,6 +3405,7 @@ impl LiveSims {
             got
         };
         let twins: HashMap<i64, &Row> = all_rows.iter().filter_map(|r| Some((ri(r, "twin")?, r))).collect();
+        let newest = newest_price(all_rows.iter());
         let mut out = vec![];
         for s in &self.sims {
             let mine: Vec<&Row> = all_rows.iter().filter(|r| rs(r, "sim") == s.id).collect();
@@ -3386,6 +3434,9 @@ impl LiveSims {
             let start = closed.len().saturating_sub(60);
             let mut card_of = |r: &&Row| -> PyResult<Value> {
                 let mut c = card(r)?;
+                if let Some(at) = stale_since(r, newest) {
+                    c["stale"] = json!(at);
+                }
                 if let Some(t) = r.get("id").and_then(Value::as_i64).and_then(|id| twins.get(&id)) {
                     c["plain"] = plain_json(t);
                 }

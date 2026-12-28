@@ -2,7 +2,7 @@
 //! with a stand-in for the broker's history and chain. What was reached meanwhile closes at the prices of now and is
 //! reported once; nothing opens at an old price.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 
 use app::algo_kit::DeskRankKit;
@@ -12,7 +12,8 @@ use dcore::gaps;
 use dcore::model::{ChainFrame, ChainRow, Kind};
 use dcore::num::py_round0;
 use dcore::Settings;
-use opening::algo_auto::{AlgoAuto, AlgoDesk, GAP_KEY};
+use opening::algo_auto::{AlgoAuto, AlgoDesk, Quote, GAP_KEY};
+use opening::catch_up::Contract;
 use opening::algo_live as al;
 use opening::option_estimator::{OptionEstimator, TauClock, TradingClock};
 use parking_lot::Mutex;
@@ -80,6 +81,10 @@ struct Fake {
     told: Mutex<Vec<(String, String)>>,
     /// a price that never moves, as on a closed day
     frozen: AtomicBool,
+    /// strikes each side of the money in the chain (40, or 20 as on the desk)
+    reach: AtomicI64,
+    /// the desk prices options beyond the chain for the open trades
+    far: AtomicBool,
 }
 
 struct Feed {
@@ -156,7 +161,8 @@ impl AlgoDesk for Fake {
                 continue;
             }
             let centre = py_round0(spot / 50.0) * 50.0;
-            for n in -40..=40 {
+            let reach = self.reach.load(Ordering::SeqCst);
+            for n in -reach..=reach {
                 let x = centre + 50.0 * n as f64;
                 for call in [true, false] {
                     let p = self.w.option(priced, e, x, call);
@@ -167,6 +173,13 @@ impl AlgoDesk for Fake {
             }
         }
         Ok(Some(f))
+    }
+    fn held_quotes(&self, wanted: &[Contract]) -> std::collections::HashMap<Contract, Quote> {
+        if !self.far.load(Ordering::SeqCst) {
+            return Default::default();
+        }
+        let now = *self.now.lock();
+        wanted.iter().map(|c| (*c, Quote::mid(self.w.option(now, c.0, f64::from_bits(c.1), c.2)))).collect()
     }
     fn notify(&self, _kind: &str, text: &str, key: &str) -> Result<(), String> {
         self.told.lock().push((key.into(), text.into()));
@@ -218,6 +231,8 @@ impl Desk {
             asked: Default::default(),
             told: Default::default(),
             frozen: AtomicBool::new(false),
+            reach: AtomicI64::new(40),
+            far: AtomicBool::new(true),
         };
         Desk { fake: Arc::new(fake), dir }
     }
@@ -395,4 +410,140 @@ fn a_closed_day_the_calendar_does_not_know() {
     assert!(a.frozen_on(day()));
     assert_eq!(d.opened_since(0), 1, "nothing opens");
     assert_eq!(d.trade(id)["status"], "open", "and nothing closes");
+}
+
+// ---- an option the index has moved away from -----------------------------------------------------------------------
+
+impl Desk {
+    /// One option sold at 10:00 on the Monday, multi-day kind.
+    fn sold(&self, x: f64, call: bool, expiry: NaiveDate, stop: f64, target: f64) -> i64 {
+        let id = self.strangle(stop, target, expiry);
+        let p = self.fake.w.option(day().and_time(t(10, 0)), expiry, x, call);
+        let leg = json!([{"q": -65, "k": if call { "CE" } else { "PE" }, "x": x, "e": date_iso(expiry), "in": p, "mid0": p, "mult": 65}]);
+        self.fake.store.conn().execute("UPDATE live_trades SET name = 'short_call', legs = ? WHERE id = ?", rusqlite::params![leg.to_string(), id]).unwrap();
+        id
+    }
+    fn row(&self, id: i64) -> Value {
+        let c = self.fake.store.conn();
+        c.query_row("SELECT mark, priced_ts, legs, status FROM live_trades WHERE id = ?", [id], |r| {
+            Ok(json!({"mark": r.get::<_, Option<f64>>(0)?, "priced": r.get::<_, Option<i64>>(1)?, "legs": serde_json::from_str::<Value>(&r.get::<_, String>(2)?).unwrap(), "status": r.get::<_, String>(3)?}))
+        })
+        .unwrap()
+    }
+}
+
+/// 22 strikes above the money: outside a chain of 20 each side, inside it only while the index is 450 higher.
+const FAR: f64 = 25_100.0;
+
+#[test]
+fn an_option_outside_the_chain_is_priced_and_stopped() {
+    let d = Desk::new("far");
+    d.fake.reach.store(20, Ordering::SeqCst);
+    let a = d.start();
+    d.run(&a, day(), 10, 1);
+    let e = day() + Duration::days(8);
+    let (calm, near) = (d.sold(FAR, true, e, -1e9, 1e9), d.sold(24_200.0, true, e, -1e9, 1e9));
+    d.run(&a, day(), 10, 20);
+    let now = at(day(), 10, 20);
+    for id in [calm, near] {
+        let r = d.row(id);
+        let g = &r["legs"][0];
+        let px = d.fake.w.option(now.naive_local(), e, g["x"].as_f64().unwrap(), true);
+        assert_eq!(r["priced"].as_i64(), Some(now.timestamp()), "{r}");
+        assert!((g["now"].as_f64().unwrap() - px).abs() < 1e-6, "the leg shows its own price: {r}, {px}");
+        assert!((r["mark"].as_f64().unwrap() - (-65.0) * (px - g["in"].as_f64().unwrap())).abs() < 1e-6, "{r}");
+    }
+
+    // without a price for it the trade keeps the old numbers and says since when; the others go on
+    d.fake.far.store(false, Ordering::SeqCst);
+    d.run(&a, day(), 10, 35);
+    assert_eq!(d.row(calm)["priced"].as_i64(), Some(now.timestamp()));
+    assert_eq!(d.row(near)["priced"].as_i64(), Some(at(day(), 10, 35).timestamp()));
+    let state: Arc<dyn AlgoDesk> = d.fake.clone();
+    let view = a.live_view(&*state).unwrap();
+    let book = view["sims"].as_array().unwrap().iter().find(|s| s["id"] == "p2").unwrap();
+    let card = |id: i64| book["positions"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone();
+    assert_eq!((card(calm)["stale"].as_i64(), card(near)["stale"].is_null()), (Some(now.timestamp()), true), "{book}");
+
+    // its target is reached at once when there is a price again
+    d.fake.store.conn().execute("UPDATE live_trades SET pnl_target = -1e8 WHERE id = ?", [calm]).unwrap();
+    d.run(&a, day(), 10, 36);
+    assert_eq!(d.trade(calm)["status"], "open");
+    d.fake.far.store(true, Ordering::SeqCst);
+    d.run(&a, day(), 10, 37);
+    assert_eq!((d.trade(calm)["status"].as_str(), d.trade(calm)["reason"].as_str()), (Some("closed"), Some("target")));
+}
+
+#[test]
+fn a_far_option_ends_on_its_last_day() {
+    let d = Desk::new("last-day");
+    d.fake.reach.store(20, Ordering::SeqCst);
+    let a = d.start();
+    d.run(&a, day(), 10, 1);
+    let e = day() + Duration::days(1);
+    let id = d.sold(FAR, true, e, -1e9, 1e9);
+    // above Rs 1 so that only its time ends it
+    d.fake.store.conn().execute("UPDATE live_trades SET last_ts = ? WHERE id = ?", rusqlite::params![at(day(), 10, 30).timestamp(), id]).unwrap();
+    d.run(&a, day(), 10, 31);
+    assert_eq!(d.trade(id)["status"], "closed", "{}", d.trade(id));
+}
+
+#[test]
+fn the_unseen_minutes_are_gone_through_once_and_only_when_asked() {
+    let d = Desk::new("unseen");
+    d.fake.reach.store(20, Ordering::SeqCst);
+    d.fake.far.store(false, Ordering::SeqCst);
+    let a = d.start();
+    d.run(&a, day(), 10, 1);
+    let e = day() + Duration::days(8);
+    let entry = d.fake.w.option(day().and_time(t(10, 0)), e, FAR, true);
+    // the 450 points of 10:40 to 10:50 bring the strike back into the chain: the books saw those minutes themselves
+    let jump = -65.0 * (d.fake.w.option(day().and_time(t(10, 41)), e, FAR, true) - entry);
+    let seen = d.sold(FAR, true, e, jump * 0.5, 1e9);
+    // a put that far below is out of sight all along, and the jump takes it to its target
+    let put = 22_800.0;
+    let p0 = d.fake.w.option(day().and_time(t(10, 0)), e, put, false);
+    let made = 65.0 * (p0 - d.fake.w.option(day().and_time(t(10, 41)), e, put, false));
+    assert!(made > 5.0, "{made}");
+    let hit = d.sold(put, false, e, -1e9, made * 0.9);
+    d.run(&a, day(), 11, 30);
+    assert_eq!((d.trade(seen)["status"].as_str(), d.trade(hit)["status"].as_str()), (Some("open"), Some("open")));
+
+    // asked for: the put is closed at the minute it was reached and at the price of then
+    let shared = d.dir.join("shared");
+    std::fs::write(shared.join(opening::unseen::ASK), "").unwrap();
+    d.run(&a, day(), 12, 0);
+    let got = d.trade(hit);
+    assert_eq!((got["status"].as_str(), got["reason"].as_str(), got["exit"].as_i64()), (Some("closed"), Some("target"), Some(at(day(), 10, 41).timestamp() - 5)), "{got}");
+    assert!((got["net"].as_f64().unwrap() - (made - 100.0)).abs() < 1.0, "{got} {made}");
+    assert!(got["why"].as_str().unwrap().contains("too far from the index"), "{got}");
+    assert_eq!(d.trade(seen)["status"], "open", "a stop crossed while the option was in sight is the books' own business");
+    let list: Value = serde_json::from_str(&std::fs::read_to_string(shared.join("replay_unseen_nifty.json")).unwrap()).unwrap();
+    assert_eq!((list.as_array().unwrap().len(), list[0]["id"].as_i64()), (1, Some(hit)), "{list}");
+
+    // once: a second trade of the same kind is not touched
+    let later = d.sold(put, false, e, -1e9, made * 0.9);
+    d.run(&a, day(), 12, 2);
+    assert_eq!(d.trade(later)["status"], "open");
+}
+
+#[test]
+fn no_target_asks_for_more_than_a_sold_option_can_make() {
+    use strat::strategies::{build, FULL_LIBRARY};
+    let d = Desk::new("reachable");
+    let mut frame = d.fake.live_frame().unwrap().unwrap();
+    let e = day() + Duration::days(1);
+    for (px, taken) in [(162.0, true), (51.5, true), (50.5, false), (30.0, false)] {
+        for r in frame.rows.iter_mut().filter(|r| r.expiry == e) {
+            (r.ltp, r.bid, r.ask) = (px, px, px);
+        }
+        let cfg = Settings::default();
+        let priced = quant::pricing::price_chain_arc(Arc::new(frame.clone()), &cfg, Some(frame.ts), "black-76").unwrap();
+        let b = build(&FULL_LIBRARY["short_call"], &priced, Some(e), 1, Some(65), "mid", &cfg).unwrap();
+        let got = al::rr_exit(&b, 2.0).unwrap();
+        assert_eq!(got.is_some(), taken, "sold at {px}: {got:?}");
+        if let Some((loss, target)) = got {
+            assert!(target <= (px - 1.0) * 65.0 && (loss - target / 2.0).abs() < 1e-6, "sold at {px}: {loss} {target}");
+        }
+    }
 }

@@ -260,6 +260,8 @@ function row(t) {
   const sub = [fd(t.entry), PN[t.piece], open ? `out by ${fd(t.out_by)}` : EXIT[t.reason] || t.reason].filter(Boolean).map(esc).join(" · ");
   const net = open ? t.mark : t.net;
   const legs = t.legs.map((l) => `<tr><td>${l.side > 0 ? "Buy" : "Sell"} ${l.qty} × ${num(l.strike, 0)} ${esc(l.kind)} ${fd(l.expiry)}</td><td>${num(l.in, 2)}</td><td>${open ? (l.now == null ? "—" : num(l.now, 2)) : (l.out == null ? "—" : num(l.out, 2))}</td></tr>`).join("");
+  // its options have had no price since then: the P&L is as old as that
+  const stale = open && t.stale ? `<p class="why"><b>No price since ${fd(t.stale)}.</b> The P&amp;L is from then, and the stop and target wait for a price.</p>` : "";
   const levels = t.kind === "directional"
     ? `<div><span>Stop / target on ${IX()}</span><b>${num(t.stop, 0)} / ${num(t.target, 0)}${t.moved ? " (trailed)" : ""}</b></div>`
     : `<div><span>Stop / target on P&amp;L</span><b>${srs(t.pnl_stop)} / ${srs(t.pnl_target)}</b></div>`;
@@ -268,7 +270,7 @@ function row(t) {
       <div class="tmain"><b>${esc(dir)} ${esc(t.name)}</b>${open ? '<span class="tag op">Open</span>' : ""}<div class="s">${sub}</div></div>
       <div class="tnet"><b class="${cls(net)}">${srs(net)}</b><div class="s">${open ? "open P&amp;L" : (t.r >= 0 ? "+" : "") + num(t.r, 2) + "R"}</div></div></summary>
     <div class="tdet">
-      ${runBar(t.mae, t.mfe, open ? (t.mark || 0) : (t.gross || 0), open)}
+      ${runBar(t.mae, t.mfe, open ? (t.mark || 0) : (t.gross || 0), open)}${stale}
       <div class="kv"><div><span>Entry</span><b>${fd(t.entry)}</b></div><div><span>${open ? "Out by" : "Exit"}</span><b>${fd(open ? t.out_by : t.exit)}</b></div>${levels}
         <div><span>Lots</span><b>${t.lots}</b></div><div><span>Risk</span><b>${rs(t.risk)}</b></div><div><span>Costs</span><b>${open ? "at exit" : rs(t.costs)}</b></div>
         <div><span>${IX()} in → out</span><b>${num(t.spot_in, 0)}${open ? "" : " → " + num(t.spot_out, 0)}</b></div><div><span>Expected</span><b>${num(t.pred, 2)}R</b></div></div>

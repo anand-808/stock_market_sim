@@ -527,8 +527,14 @@ fn after_the_last_order_open_trades_are_valued_and_nothing_else() {
     let after = row();
     assert!(after["status"] == "open" && after["mark"].as_f64().unwrap() < before["mark"].as_f64().unwrap_or(f64::MAX) - 50.0, "{after:?}");
     for (k, v) in &before {
-        assert!(k == "mark" || after[k] == *v, "{k}: {v} became {}", after[k]);
+        assert!(["mark", "legs", "priced_ts"].contains(&k.as_str()) || after[k] == *v, "{k}: {v} became {}", after[k]);
     }
+    // the option's own price and the time of the look are kept with it, and nothing else of the leg changes
+    assert_eq!(after["priced_ts"], json!(now.timestamp()));
+    let leg = |r: &serde_json::Map<String, Value>| serde_json::from_str::<Value>(r["legs"].as_str().unwrap()).unwrap()[0].as_object().unwrap().clone();
+    let (mut a, b) = (leg(&after), leg(&before));
+    assert!(a.remove("now").is_some_and(|x| x.as_f64().unwrap() > 0.0));
+    assert!(b.iter().filter(|x| x.0 != "now").all(|(k, v)| a[k] == *v), "{a:?} {b:?}");
     // an option of the day itself has no price after 15:30: it keeps the last one
     assert_eq!(value(spot + 200.0, day() + Duration::days(1)), 0);
     assert_eq!(row()["mark"], after["mark"]);

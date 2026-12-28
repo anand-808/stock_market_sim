@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 struct FarFeed {
     frame: ChainFrame,
     extra: Arc<ChainExtra>,
+    /// strikes the broker sends no chain for, only quotes
+    beyond: bool,
 }
 
 impl FarFeed {
@@ -31,7 +33,7 @@ impl FarFeed {
                 x.prev_oi.insert((strike_key(strike), kind), 600.0);
             }
         }
-        FarFeed { frame, extra: Arc::new(x) }
+        FarFeed { frame, extra: Arc::new(x), beyond: false }
     }
 }
 
@@ -48,6 +50,14 @@ impl DeskFeed for FarFeed {
     fn chain_extra(&self, expiry: chrono::NaiveDate) -> Option<Arc<ChainExtra>> {
         (expiry == self.frame.expiries()[0]).then(|| self.extra.clone())
     }
+    fn fno_contracts(&self) -> Option<Arc<app::feed::FnoMap>> {
+        let e = self.frame.expiries()[0];
+        self.beyond.then(|| Arc::new([30_000.0, 31_000.0].iter().map(|k| ((e, strike_key(*k), Kind::Upper), json!({"id": format!("{k}")}))).collect()))
+    }
+    fn fetch_quotes(&self, instruments: &[Value]) -> FeedResult<Option<Vec<Option<Value>>>> {
+        // the second one has only yesterday's close
+        Ok(Some(instruments.iter().map(|i| Some(json!({"ltp": 0.6, "bid": 0.5, "ask": 0.6, "stream": if i["id"] == "30000" { "rest" } else { "close" }}))).collect()))
+    }
 }
 
 #[test]
@@ -56,7 +66,7 @@ fn far_strikes_show_and_mark_but_stay_out_of_the_models() {
     let d = desk(&dir, 7);
     let feed = Arc::new(FarFeed::new(&d.now()));
     let live = json!({"source": {"mode": "live", "action": "none"}});
-    d.with_inner(|g| g.live_feed = Some(Arc::new(FarFeed { frame: feed.frame.clone(), extra: Arc::default() })));
+    d.with_inner(|g| g.live_feed = Some(Arc::new(FarFeed { frame: feed.frame.clone(), extra: Arc::default(), beyond: false })));
     let plain = post_view(&d, live.clone());
     assert_eq!(plain["mode"], "live", "{}", plain["error"]);
     d.with_inner(|g| g.live_feed = Some(feed.clone()));
@@ -88,4 +98,26 @@ fn far_strikes_show_and_mark_but_stay_out_of_the_models() {
     let leg = json!({"kind": "L", "side": "direct", "strike": bottom, "expiry": e, "units": 1, "entry": 3.0, "entry_iv": cell["iv"]});
     let s = post(&d, "/data/simlab", &json!({"action": "execute", "title": "Far 2", "legs": [leg], "source_mode": "live", "live_mode": true}));
     assert_eq!((s["positions"][1]["status"].as_str(), f(&s["positions"][1]["legs"][0]["mark"])), (Some("open"), 3.0), "{}", s["positions"]);
+}
+
+/// The algo's open trades get a price for any strike they hold; the chain they choose from stays as it was.
+#[test]
+fn the_algos_open_trades_are_priced_beyond_the_chain() {
+    use opening::algo_auto::AlgoDesk;
+    use opening::catch_up::contract;
+    let dir = TmpDir::new("far-algo");
+    let d = desk(&dir, 7);
+    let mut feed = FarFeed::new(&d.now());
+    feed.beyond = true;
+    let (e, frame) = (feed.frame.expiries()[0], feed.frame.clone());
+    let top = feed.extra.far.iter().map(|r| r.strike).fold(0.0, f64::max);
+    d.with_inner(|g| g.live_feed = Some(Arc::new(feed)));
+    let algo = app::background::AlgoAdapter(d.clone());
+    let seen = algo.live_frame().unwrap().unwrap();
+    assert_eq!(seen.rows.len(), frame.rows.len());
+    let far = contract(e, top, true);
+    let (quoted, closed, unknown) = (contract(e, 30_000.0, true), contract(e, 31_000.0, true), contract(e, 32_000.0, true));
+    let got = algo.held_quotes(&[far, quoted, closed, unknown]);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(approx(got[&far].mid, 3.0) && approx(got[&quoted].mid, 0.55), "{got:?}");
 }
