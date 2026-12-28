@@ -42,9 +42,10 @@ if [ -s /tmp/optionselling-trained.tgz ]; then
   chown -R desk:desk "$T"
   say "models: index folders updated in $T (old ones in $S2_ROOT/backup-$STAMP)"
 fi
-# INDstocks allows the shared login 5 calls a second. This server, with four engines and the recorders, takes 3 of them;
-# server 1 takes 2, which is what a machine without this file takes (rust/crates/feeds/src/pace.rs)
-echo 3 >"$S2_ROOT/data/shared/indstocks_share"
+# INDstocks allows the shared login 5 calls a second. This server takes 2 of them and server 1 takes 2, which is what a
+# machine without this file takes (rust/crates/feeds/src/pace.rs). The fifth stays free: with 3 and 2 small delays on the
+# way put a sixth call into some seconds, and about 700 option chains were refused on 28 Dec 2026 (REQUEST_LIMIT.md)
+echo 2 >"$S2_ROOT/data/shared/indstocks_share"
 chown desk:desk "$S2_ROOT/data/shared/indstocks_share"
 if [ -n "$RETIRE" ]; then
   systemctl disable --now --quiet "optiondesk-engine-$R" # it saves its session as it stops
