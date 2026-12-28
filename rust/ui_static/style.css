@@ -1410,6 +1410,39 @@ table.gchain.bk-picking td.bk-sell .gc-val { background: var(--critical); border
 .archive-total.gd-pos { color: var(--good-text); }
 .archive-total.gd-neg { color: var(--critical); }
 .simlab-pos.pos-archived { opacity: 0.85; }
+/* payoff.js: the payoff on each open basket, beside its options with room, under them without */
+.simlab-positions { container-type: inline-size; }
+.sl-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.sl-row .sl-body th, .sl-row .sl-body td { padding-left: 6px; padding-right: 6px; }
+.sl-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sl-pay { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 14px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-1); }
+.sl-pay [hidden] { display: none; }
+.sl-pay .note { margin: 0; }
+.sl-pay-read { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.sl-pay-read b { color: var(--text-primary); font-weight: 600; }
+.sl-pay .bk-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.sl-pay .bk-facts[hidden] { display: none; }
+.sl-pay .bk-facts span { font-size: 11.5px; }
+.sl-pay .bk-facts i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: linear-gradient(90deg, var(--good) 50%, var(--critical) 50%); }
+.sl-pay .bk-facts i.today { background: var(--text-primary); }
+.sl-pay svg { cursor: ew-resize; touch-action: pan-y; border-radius: 8px; }
+.sl-pay svg:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.sl-pay-rail { stroke: var(--axis); stroke-width: 4; stroke-linecap: round; }
+.sl-pay-mark { stroke: var(--accent); stroke-width: 1.5; }
+.sl-pay-dot { stroke: var(--surface-1); stroke-width: 2; }
+.sl-pay-dot.today { fill: var(--text-primary); }
+.sl-pay-knob { fill: var(--accent); stroke: var(--surface-1); stroke-width: 2.5; }
+@container (min-width: 1040px) { .sl-row { grid-template-columns: minmax(0, 1fr) 310px; } }
+@container (min-width: 600px) and (max-width: 1039.9px) {
+  .sl-pay { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); column-gap: 28px; }
+  .sl-pay .bk-head, .sl-pay .note { grid-column: 1 / -1; }
+  .sl-pay-read, .sl-pay .bk-graph { grid-column: 1; }
+  .sl-pay .bk-facts { grid-column: 2; grid-row: 2 / span 2; align-self: center; }
+  .sl-pay.folded .bk-facts { grid-column: 1 / -1; grid-row: auto; }
+}
+.sl-drag-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; }
+.sl-drag-foot button { flex: none; }
+.sl-drag-foot [hidden] { display: none; }
 .simlab-drag-chart svg { cursor: ew-resize; touch-action: none; }
 .drag-line { stroke: var(--text-secondary); stroke-dasharray: 3 3; }
 .drag-dot { stroke: var(--surface-1); stroke-width: 2; }

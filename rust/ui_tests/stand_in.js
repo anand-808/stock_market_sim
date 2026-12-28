@@ -151,9 +151,36 @@ function patch(req, res, body, change) {
   http.get({ host: desk.hostname, port: desk.port, path: req.url }, (r) => { const b = []; r.on("data", (c) => b.push(c)); r.on("end", () => send(res, r.statusCode, change(JSON.parse(Buffer.concat(b).toString())))); }).on("error", (e) => send(res, 502, { error: e.message }));
 }
 
+// The index simulator on live prices, with no broker: state.sim_live = { ms, by } moves the desk's practice price by up to
+// `by` points every `ms` and sends the book on the stream the way the live desk does. Every figure is the desk's own.
+const asLive = (v) => Object.assign(v, { live_mode: true, last_live_ts: ist(Date.now()) });
+const lab = (payload) => new Promise((ok, no) => {
+  const b = Buffer.from(JSON.stringify(payload));
+  const r = http.request({ host: desk.hostname, port: desk.port, method: "POST", path: "/data/simlab", headers: { host: desk.host, origin: desk.origin, referer: desk.origin + "/", "content-type": "application/json", "content-length": b.length } },
+    (x) => { const c = []; x.on("data", (d) => c.push(d)); x.on("end", () => ok(JSON.parse(Buffer.concat(c).toString()))); });
+  r.on("error", no);
+  r.end(b);
+});
+function stream(req, res) {
+  let n = 0, busy = false;
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+  res.write(": ok\n\n");
+  const t = setInterval(async () => {
+    if (busy || !state.sim_live) return;
+    busy = true;
+    const { by, base } = state.sim_live;
+    const v = await lab({ action: "set_market", spot: Math.round((base + by * Math.sin(++n * 1.3)) * 100) / 100 }).catch(() => null);
+    if (v && v.positions) res.write(`event: ticks\ndata: ${JSON.stringify({ simlab: asLive(v) })}\n\n`);
+    busy = false;
+  }, (state.sim_live && state.sim_live.ms) || 1000);
+  req.on("close", () => clearInterval(t));
+  res.on("close", () => clearInterval(t));
+}
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const body = await read(req);
+  if (url.pathname === "/data/stream" && state.sim_live) return stream(req, res);
   if (url.pathname === "/__test") {
     if (req.method === "POST") { const p = JSON.parse(body.toString() || "{}"); if (p.reset) state = start(); delete p.reset; Object.assign(state, p); }
     return send(res, 200, state);
@@ -187,6 +214,7 @@ http.createServer(async (req, res) => {
     state.sent.push(b);
     return send(res, 200, b.action === "trade" ? { title: `${b.ranking === "learned" ? "Learned picker" : "Picker"} · ${b.symbol}`, lots: 1, notes: [] } : { settings: b });
   }
+  if (url.pathname === "/data/simlab" && req.method === "GET" && state.sim_live && !url.searchParams.get("book")) return patch(req, res, body, asLive);
   if (url.pathname === "/data/simlab" && req.method === "GET" && state.books) return patch(req, res, body, (v) => Object.assign(v, { outrights: books() }));
   if ((state.fail || []).includes(url.pathname)) return send(res, 502, { error: "not now" });
   if (url.pathname === "/data/upkeep/backup" && req.method === "POST" && state.routes[url.pathname]) {
