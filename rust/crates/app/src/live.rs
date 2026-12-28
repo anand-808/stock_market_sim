@@ -24,6 +24,22 @@ use crate::feed::{DeskFeed, FeedRequest, FnoMap};
 use crate::helpers::{bad, db_err, INDEX_TTL_SECONDS, LIVE_CHAIN_TTL_SECONDS, ORDER_ACTIONS};
 use crate::state::{DeskState, Inner};
 
+/// Expiries that come with every fetch of the chain (`IndstocksOptions::expiries`).
+const NEAREST_EXPIRIES: usize = 2;
+/// How long a later expiry is still fetched after a page last asked for it, and how many of other pages' at once.
+const ASKED_SECONDS: f64 = 120.0;
+const ASKED_MOST: usize = 2;
+/// The Strategies page offers the expiries of the next days up to this one, and at least so many: every weekly one the
+/// exchange lists and the next three months' ends. The quarterly and yearly ones behind them hardly trade.
+const STRATEGY_DAYS: i64 = 100;
+const STRATEGY_LEAST: usize = 4;
+
+/// The expiries the Strategies page offers, out of all that run (in order).
+pub fn strategy_expiries(running: &[NaiveDate], today: NaiveDate) -> &[NaiveDate] {
+    let near = running.iter().take_while(|e| (**e - today).num_days() <= STRATEGY_DAYS).count();
+    &running[..near.max(STRATEGY_LEAST).min(running.len())]
+}
+
 /// A feed failure as the HTTP layer tells it apart.
 pub fn broker_err(e: BrokerError) -> DeskError {
     match e {
@@ -923,6 +939,45 @@ impl DeskState {
         r.unwrap_or(false)
     }
 
+    /// Tells the feed which expiries to fetch besides the nearest: the ones asked for now, the ones the simulator's open
+    /// trades and waiting orders are on (their stops need the price), and [`ASKED_MOST`] that other pages looked at in the
+    /// last [`ASKED_SECONDS`]. Each is one more broker call at every fetch, so nothing else is kept. True when one asked
+    /// for now is new and not in the chain there: worth a fetch at once.
+    pub(crate) fn want_expiries(&self, feed: &dyn DeskFeed, now: &Dt, asked: &BTreeSet<NaiveDate>) -> bool {
+        let Some(have) = feed.extra_expiries() else { return false };
+        let mut wanted: BTreeSet<NaiveDate> = {
+            let g = self.inner.lock();
+            let open = g.simlab.positions.iter().flat_map(|p| &p.legs).filter(|l| l.status.as_str() == "open").map(|l| l.expiry);
+            let waiting = g.simlab.gtts.iter().filter(|t| t.status == "pending").flat_map(|t| &t.legs).filter_map(sim::simlab::leg_contract).map(|c| c.0);
+            open.chain(waiting).chain(asked.iter().copied()).collect()
+        };
+        let mut recent = self.asked_expiries.lock();
+        if wanted.is_empty() && recent.is_empty() && have.is_empty() {
+            return false;
+        }
+        // the nearest come with every fetch, and one that has run out has no chain
+        let later: Option<BTreeSet<NaiveDate>> = match feed.available_expiries(now) {
+            Some(Ok(l)) if !l.is_empty() => Some(l.into_iter().skip(NEAREST_EXPIRIES).collect()),
+            _ => None,
+        };
+        let fetched_apart = |e: &NaiveDate| later.as_ref().is_none_or(|l| l.contains(e));
+        let at = (self.mono)();
+        recent.extend(asked.iter().filter(|e| fetched_apart(e)).map(|e| (*e, at)));
+        recent.retain(|_, t| at - *t < ASKED_SECONDS);
+        let mut others: Vec<(NaiveDate, f64)> = recent.iter().filter(|(e, _)| !wanted.contains(e)).map(|(e, t)| (*e, *t)).collect();
+        others.sort_by(|a, b| b.1.total_cmp(&a.1));
+        wanted.extend(others.into_iter().take(ASKED_MOST).map(|x| x.0));
+        wanted.retain(fetched_apart);
+        drop(recent);
+        if wanted == have {
+            return false;
+        }
+        let got = self.inner.lock().live_frame.as_ref().map(|f| f.expiries()).unwrap_or_default();
+        let missing = asked.iter().any(|e| wanted.contains(e) && !got.contains(e));
+        feed.set_extra_expiries(wanted);
+        missing
+    }
+
     /// Fetches the live chain when the one there is [`LIVE_CHAIN_TTL_SECONDS`] old (always with `force`). One fetch at a
     /// time: pages, the simulator's checks and the algo that ask during it wait for it and take what it brought, a
     /// failure too, instead of each asking the broker again.
@@ -992,25 +1047,10 @@ impl DeskState {
         let now = localize((self.clock)(), use_cfg);
         let mut force = force_refresh;
         let fetched: Result<(Arc<ChainFrame>, Option<Arc<ChainFrame>>), BrokerError> = (|| {
-            // A later expiry the page picked is fetched with the nearest ones until another is picked.
+            // A later expiry the page picked is fetched with the nearest ones while the page shows it.
             // (the strategy expiry the Strategies page picked is fetched the same way)
-            let wanted: BTreeSet<NaiveDate> = chain_expiry.into_iter().chain(strategy_expiry).collect();
-            if let Some(have_set) = feed.extra_expiries() {
-                if wanted != have_set {
-                    feed.set_extra_expiries(wanted.clone());
-                    let have = {
-                        let g = self.inner.lock();
-                        match &g.live_frame {
-                            Some(f) => {
-                                let got = f.expiries();
-                                wanted.iter().all(|e| got.contains(e))
-                            }
-                            None => false,
-                        }
-                    };
-                    force = force || (!wanted.is_empty() && !have);
-                }
-            }
+            let picked: BTreeSet<NaiveDate> = chain_expiry.into_iter().chain(strategy_expiry).collect();
+            force |= self.want_expiries(&*feed, &now, &picked);
             self.refresh_live_chain(&*feed, &now, force)?;
             let snap = TickSnap::of(&*feed);
             let now2 = self.now();
@@ -1059,6 +1099,9 @@ impl DeskState {
         let eval_ctx = eval_key.as_deref().map(|k| EvaluationContext { key: Some(k), bars: &bars, holding: Some(&eval_holding), news: &news_items, levels: order_levels(evaluate), ..Default::default() });
         let flag = |k: &str| picker.and_then(|p| p.get(k)).map(dcore::pyjson::truthy).unwrap_or(false);
         let pick_ctx = PickContext { bars: &bars, rank: flag("rank"), suggest: flag("suggest"), news: &news_items, ..Default::default() };
+        let far = strategy_expiry.and_then(|e| feed.chain_extra(e)).map(|x| {
+            overlay_live_ticks(&Arc::new(ChainFrame { rows: x.far.clone(), ..(*frame).clone() }), &TickSnap::of(&*feed), frame.ts)
+        });
         let o = DeskOptions {
             prev: prev.as_deref(),
             now: Some(frame.ts),
@@ -1072,6 +1115,7 @@ impl DeskState {
             pick_context: Some(&pick_ctx),
             chain_expiry,
             strategy_expiry,
+            strategy_far: far.as_ref().map_or(&[], |f| &f.rows),
             ..Default::default()
         };
         let mut view = desk_view(&frame, use_cfg, &o).map_err(bad)?;
@@ -1086,6 +1130,7 @@ impl DeskState {
         let m = view.as_object_mut().expect("the view is an object");
         if !later.is_empty() {
             m.insert("chain_expiries".into(), json!(later.iter().map(|d| date_iso(*d)).collect::<Vec<_>>()));
+            m.insert("strategy_expiries".into(), json!(strategy_expiries(&later, now.date_naive()).iter().map(|d| date_iso(*d)).collect::<Vec<_>>()));
         }
         m.insert("news".into(), news_view(&news_items, &events, &frame.ts, use_cfg, None, 20));
         m.insert("mode".into(), json!("live"));

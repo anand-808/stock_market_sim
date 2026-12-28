@@ -266,6 +266,8 @@ pub struct DeskState {
     pub(crate) stock_equity_list: Mutex<Option<(NaiveDate, std::collections::HashMap<String, serde_json::Value>)>>,
     /// the stock pick books' last finished part of the day: (day, the morning's opening or the afternoon's closing)
     pub(crate) picker_done: Mutex<Option<(NaiveDate, bool)>>,
+    /// the option expiries someone looked at lately, with when they last did (`live::want_expiries`)
+    pub(crate) asked_expiries: Mutex<BTreeMap<NaiveDate, f64>>,
     /// a stock page's graphs, by code and range, with when they were read (`stock_chains`)
     pub(crate) graphs: Mutex<HashMap<(String, String), (std::time::Instant, Value)>>,
     /// the stocks that move the index, as last read (`index_map`)
@@ -430,6 +432,7 @@ impl DeskState {
             stock_equity_list: Mutex::new(None),
             picker_done: Mutex::new(None),
             graphs: Mutex::new(HashMap::new()),
+            asked_expiries: Mutex::new(BTreeMap::new()),
             index_map: Default::default(),
             picker_busy: AtomicBool::new(false),
             chain_failed: Mutex::new(None),

@@ -1,7 +1,9 @@
 //! SimLab on the desk: which chain seeds it, live monitoring, and `simlab_action`.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use chrono::NaiveDate;
 use dcore::pyjson::fnum;
 use dcore::{ChainFrame, Settings};
 use decide::levels::swing_levels;
@@ -86,12 +88,18 @@ impl DeskState {
     }
 
     pub(crate) fn ensure_live_frame_for_simlab(&self) -> Result<Arc<ChainFrame>, DeskError> {
+        self.live_frame_with(&BTreeSet::new())
+    }
+
+    /// The live chain for the simulator, with `expiries` in it (an order's own).
+    fn live_frame_with(&self, expiries: &BTreeSet<NaiveDate>) -> Result<Arc<ChainFrame>, DeskError> {
         let feed = self.inner.lock().live_feed.clone();
         let Some(feed) = feed else {
             return Err(DeskError::bad("No live broker connected. Connect your data broker in Settings first."));
         };
         let now = self.now();
-        self.refresh_live_chain(&*feed, &now, false).map_err(broker_err)?;
+        let force = self.want_expiries(&*feed, &now, expiries);
+        self.refresh_live_chain(&*feed, &now, force).map_err(broker_err)?;
         let snap = TickSnap::of(&*feed);
         let lf = {
             let g = self.inner.lock();
@@ -105,7 +113,7 @@ impl DeskState {
     /// A leg's price is its mid, or its last trade when there is no quote; null for a contract the chain has not got.
     pub(crate) fn quote_legs(&self, raw: &[Value], source_mode: Option<&str>) -> Result<Value, DeskError> {
         let (frame, mode) = if source_mode == Some("live") {
-            let lf = self.ensure_live_frame_for_simlab()?;
+            let lf = self.live_frame_with(&raw.iter().filter_map(leg_contract).map(|c| c.0).collect())?;
             let feed = self.inner.lock().live_feed.clone();
             let lf = match &feed {
                 Some(f) => {

@@ -498,3 +498,37 @@ fn far_strikes_are_kept_out_of_the_frame() {
     assert_eq!((x.prev_close.len(), x.prev_oi.len()), (2 * 101, 2 * 101));
     assert!(plain.chain_extra(d(2026, 12, 10)).unwrap().far.is_empty());
 }
+
+/// A later expiry someone looks at: when the broker refuses it, the nearest ones still come.
+#[test]
+fn a_later_expiry_that_fails_does_not_take_the_chain_away() {
+    let days = ["2026-12-10", "2026-12-17", "2026-12-24"];
+    let one = sample_http(days[0]);
+    let refused = Arc::new(Mutex::new(days[2]));
+    let which = refused.clone();
+    let get: Get = Arc::new(move |url: &str, h: &[(String, String)], params: &[(String, Value)], t: f64| -> Result<HttpResponse, String> {
+        let p = |k: &str| params.iter().find(|(n, _)| n == k).and_then(|(_, v)| v.as_str()).unwrap_or("").to_string();
+        if url.ends_with("/market/option-chain") && p("expiry") == *which.lock() {
+            return Ok(HttpResponse::new(400, "Invalid expiry"));
+        }
+        let got = one.get(url, h, params, t)?;
+        if !(url.ends_with("/market/instruments") && p("source") == "fno") {
+            return Ok(got);
+        }
+        // the same contracts on all three days
+        let text = got.text();
+        let rows: Vec<String> = days.iter().flat_map(|d| text.lines().skip(1).map(|l| l.replace(days[0], d)).collect::<Vec<_>>()).collect();
+        Ok(HttpResponse::new(200, format!("{}\n{}\n", text.lines().next().unwrap(), rows.join("\n"))))
+    });
+    let dir = TempDir::new("ind-later-fails");
+    let now = at(d(2026, 12, 8), 10, 0, 0);
+    let feed = IndstocksFeed::new(IndstocksOptions { token_set_at: Some(now), clock: pinned(now), sleep: Some(Arc::new(|_| {})), ..opts(&dir, get, "tok-123456") }).unwrap();
+    feed.set_extra_expiries([d(2026, 12, 24)].into_iter().collect());
+    let have = |f: &IndstocksFeed| f.fetch_chain(&now).map(|c| c.expiries());
+    assert_eq!(have(&feed).unwrap(), [d(2026, 12, 10), d(2026, 12, 17)]);
+    *refused.lock() = "none";
+    assert_eq!(have(&feed).unwrap().len(), 3);
+    // one of the nearest is needed by everything: that is still an error
+    *refused.lock() = days[1];
+    assert!(have(&feed).is_err());
+}

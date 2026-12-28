@@ -1403,6 +1403,8 @@ table.gchain.bk-picking td.bk-sell .gc-val { background: var(--critical); border
 /* ---------------------------------------------------------------- strategies expiry, simulator archive and payoff marker */
 
 .strat-expiry-card .seg button { white-space: nowrap; }
+.basket-expiry { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: var(--warn-wash); color: var(--warn); }
+.basket-expiry[hidden] { display: none; }
 .archive-panel { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; background: var(--wash); }
 .archive-panel[hidden] { display: none; }
 .archive-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

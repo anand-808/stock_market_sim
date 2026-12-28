@@ -480,6 +480,25 @@ impl PricedChain {
         self.rows.keys().copied().find(|h| self.taus.get(h).copied().unwrap_or(f64::NAN) > 0.0)
     }
 
+    /// The same chain with `first` as its nearest expiry: the earlier ones left out, as if they had run out. What
+    /// reads "the nearest expiry" then reads the one that was picked.
+    pub fn from_expiry(&self, first: NaiveDate) -> PricedChain {
+        fn keep<T: Clone>(m: &BTreeMap<NaiveDate, T>, first: NaiveDate) -> BTreeMap<NaiveDate, T> {
+            m.range(first..).map(|(e, v)| (*e, v.clone())).collect()
+        }
+        let rows = self.frame.rows.iter().filter(|r| r.expiry >= first).cloned().collect();
+        PricedChain {
+            frame: Arc::new(ChainFrame { rows, ..(*self.frame).clone() }),
+            now: self.now,
+            rate: self.rate,
+            model: self.model.clone(),
+            rows: keep(&self.rows, first),
+            curves: keep(&self.curves, first),
+            futures: keep(&self.futures, first),
+            taus: keep(&self.taus, first),
+        }
+    }
+
     /// Rows of one expiry (all kinds when `kind` is None), in strike order.
     pub fn rows_of(&self, expiry: NaiveDate, kind: Option<Kind>) -> Vec<&PricedRow> {
         match self.rows.get(&expiry) {

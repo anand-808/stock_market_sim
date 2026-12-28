@@ -582,9 +582,18 @@ impl DeskState {
             return Err(DeskError::bad("holding must be one of ('intraday', 'btst', 'swing')"));
         }
         let key_s = key.as_str().unwrap_or("");
+        // the expiry the page built the strategy on: that one or none
+        let picked = match spec.get("expiry").filter(|v| dcore::pyjson::truthy(v)).map(misc::util::py_str) {
+            Some(s) => Some(
+                dcore::clock::parse_date(&s)
+                    .filter(|e| priced.taus.get(e).is_some_and(|t| *t > 0.0))
+                    .ok_or_else(|| DeskError::bad(format!("The practice market has no {s} expiry now, so nothing was placed.")))?,
+            ),
+            None => None,
+        };
         let b = if key_s == CUSTOM_KEY {
             let Some(c) = custom.filter(|c| dcore::pyjson::truthy(c)) else { return Err(DeskError::bad("the custom strategy has no legs yet")) };
-            let expiry = priced.nearest_expiry().ok_or_else(|| DeskError::bad("frame has no live expiry"))?;
+            let expiry = picked.or_else(|| priced.nearest_expiry()).ok_or_else(|| DeskError::bad("frame has no live expiry"))?;
             custom_build(c, &priced, expiry, cfg).map_err(bad)?
         } else if let Some(default) = FULL_LIBRARY.get(key_s) {
             let (mut template, mut units) = match templates.get(key_s) {
@@ -597,7 +606,11 @@ impl DeskState {
             if template.family == "buying" {
                 template = with_holding(&template, &holding, None).map_err(bad)?;
             }
-            let expiry = if template.expiry_rule.is_some() { pick_expiry(&priced, template.expiry_rule.as_ref()) } else { priced.nearest_expiry() };
+            let expiry = match &template.expiry_rule {
+                _ if picked.is_some() => picked,
+                Some(rule) => pick_expiry(&priced, Some(rule)),
+                None => priced.nearest_expiry(),
+            };
             build(&template, &priced, expiry, units, None, "mid", cfg).map_err(bad)?
         } else {
             return Err(DeskError::bad(format!("unknown strategy {}", misc::util::py_str(&key))));

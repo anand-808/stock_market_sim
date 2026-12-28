@@ -427,24 +427,36 @@ fn outlook_about(key: &str) -> (&'static str, &'static str) {
     strategy_info(key).unwrap_or(("neutral", ""))
 }
 
+/// The expiry a strategy is built on: the one picked on the page, whatever the strategy's own rule says. Only with
+/// none picked does a strategy with a rule (every buying one has it) choose for itself; the rest take the nearest.
+fn expiry_for(template: &StrategyTemplate, priced: &PricedChain, on: BuildOn) -> NaiveDate {
+    if on.picked || template.expiry_rule.is_none() {
+        return on.expiry;
+    }
+    pick_expiry(priced, template.expiry_rule.as_ref()).unwrap_or(on.expiry)
+}
+
+/// The page's expiry for the strategies, and whether it was picked there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildOn {
+    pub expiry: NaiveDate,
+    pub picked: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn library_view(
     key: &str,
     template: &StrategyTemplate,
     units: i64,
     priced: &PricedChain,
-    expiry: NaiveDate,
+    on: BuildOn,
     cfg: &Settings,
     edited: bool,
     after_days: f64,
     memo: &mut (LegCurves, LegCurves),
 ) -> Value {
     let mut built = || -> Result<Value, String> {
-        let mut expiry = expiry;
-        if template.expiry_rule.is_some() {
-            expiry = pick_expiry(priced, template.expiry_rule.as_ref()).unwrap_or(expiry);
-        }
-        let b = build(template, priced, Some(expiry), units, None, "mid", cfg)?;
+        let b = build(template, priced, Some(expiry_for(template, priced, on)), units, None, "mid", cfg)?;
         let mut view = strategy_view_with(&b, priced, cfg, after_days, &mut memo.0, &mut memo.1)?;
         view.as_object_mut().unwrap().insert("icon".into(), payoff_icon(&b, priced.frame.spot, 41));
         Ok(view)
@@ -725,6 +737,7 @@ impl<V: Clone> Recent<V> {
 type Base = (Arc<PricedChain>, Arc<ChainFeatures>);
 
 static BASE_CACHE: Lazy<Recent<Base>> = Lazy::new(|| Recent::new(8));
+static LATER_CACHE: Lazy<Recent<Arc<PricedChain>>> = Lazy::new(|| Recent::new(8));
 static LIBRARY_CACHE: Lazy<Recent<Arc<Vec<Value>>>> = Lazy::new(|| Recent::new(8));
 static VIEW_CACHE: Lazy<Recent<Arc<Value>>> = Lazy::new(|| Recent::new(32));
 static REGIME_CACHE: Lazy<Recent<Arc<Option<RegimeView>>>> = Lazy::new(|| Recent::new(4));
@@ -733,6 +746,7 @@ static TEMPLATE_DICTS: Lazy<Value> = Lazy::new(|| Value::Array(FULL_LIBRARY.valu
 /// Drop every cached desk result (tests, or to free memory).
 pub fn clear_caches() {
     BASE_CACHE.items.lock().clear();
+    LATER_CACHE.items.lock().clear();
     LIBRARY_CACHE.items.lock().clear();
     VIEW_CACHE.items.lock().clear();
     REGIME_CACHE.items.lock().clear();
@@ -861,7 +875,7 @@ fn carry_view(priced: &PricedChain, ctx: Option<&CarryContext>, cfg: &Settings, 
 pub fn build_for(
     key: &str,
     priced: &PricedChain,
-    expiry: NaiveDate,
+    on: BuildOn,
     cfg: &Settings,
     templates: Option<&Templates>,
     custom: Option<&Value>,
@@ -870,7 +884,7 @@ pub fn build_for(
     if key == CUSTOM_KEY {
         return match custom.filter(|c| truthy(c)) {
             None => Err("the custom strategy has no legs yet".into()),
-            Some(c) => custom_build(c, priced, expiry, cfg),
+            Some(c) => custom_build(c, priced, on.expiry, cfg),
         };
     }
     let Some(default) = FULL_LIBRARY.get(key) else {
@@ -884,11 +898,7 @@ pub fn build_for(
         // an unknown holding is a KeyError in Python (raised past the view's ValueError handler)
         template = with_holding(&template, holding, None).map_err(|e| format!("{KEY_ERROR}{e}"))?;
     }
-    let mut expiry = expiry;
-    if template.expiry_rule.is_some() {
-        expiry = pick_expiry(priced, template.expiry_rule.as_ref()).unwrap_or(expiry);
-    }
-    build(&template, priced, Some(expiry), units, None, "mid", cfg)
+    build(&template, priced, Some(expiry_for(&template, priced, on)), units, None, "mid", cfg)
 }
 
 /// Prefix of an error that is a KeyError in Python (not a ValueError): `desk_view` passes it up as it is, and
@@ -919,7 +929,7 @@ pub struct EvaluationContext<'a> {
 #[allow(clippy::too_many_arguments)]
 fn evaluation_view(
     priced: &PricedChain,
-    expiry: NaiveDate,
+    on: BuildOn,
     ctx: Option<&EvaluationContext>,
     templates: Option<&Templates>,
     custom: Option<&Value>,
@@ -933,7 +943,7 @@ fn evaluation_view(
         return Ok(None);
     }
     let holding = ctx.holding.unwrap_or("intraday");
-    let b = match build_for(key, priced, expiry, cfg, templates, custom, holding) {
+    let b = match build_for(key, priced, on, cfg, templates, custom, holding) {
         Ok(b) => b,
         Err(err) if err.starts_with(KEY_ERROR) => return Err(err),
         Err(err) => return Ok(Some(json!({"key": key, "error": err}))),
@@ -1131,6 +1141,9 @@ pub struct DeskOptions<'a> {
     /// the expiry the strategy library, the custom legs and the entry evaluator are built on (default: the
     /// nearest, as before)
     pub strategy_expiry: Option<NaiveDate>,
+    /// strikes of that expiry outside the frame. A later expiry moves further, so its strategies reach past the
+    /// strikes around the money that the frame holds (an iron condor two months out). Not used on the nearest one.
+    pub strategy_far: &'a [ChainRow],
 }
 
 impl Default for DeskOptions<'_> {
@@ -1150,6 +1163,7 @@ impl Default for DeskOptions<'_> {
             pick_context: None,
             chain_expiry: None,
             strategy_expiry: None,
+            strategy_far: &[],
         }
     }
 }
@@ -1248,15 +1262,35 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
         _ => Value::Null,
     };
 
-    // The strategies are built on the chosen strategy expiry (the nearest unless the page picks another).
-    let sexp = match o.strategy_expiry {
-        Some(h) if h != expiry && priced.rows.contains_key(&h) && priced.taus.contains_key(&h) => h,
-        _ => expiry,
+    // The strategies are built on the chosen strategy expiry (the nearest unless the page picks another). The page
+    // compares `strategy_expiry` with its pick: the nearest here for a pick the chain has not got is not that pick.
+    let picked = o.strategy_expiry.filter(|h| priced.rows.contains_key(h) && priced.taus.get(h).is_some_and(|t| *t > 0.0));
+    let sexp = picked.unwrap_or(expiry);
+    let on = BuildOn { expiry: sexp, picked: picked.is_some() };
+    // On a later expiry the strategies, their checks, the picker and the suggestions see the chain from that expiry on,
+    // with its far strikes.
+    let later;
+    let (built_on, built_key): (&PricedChain, u128) = if sexp > expiry {
+        let far: Vec<&ChainRow> = o.strategy_far.iter().filter(|r| r.expiry == sexp && frame.lookup(sexp, r.strike, r.kind).is_none()).collect();
+        let mut f = Fingerprint::new("later");
+        f.add(&frame_key).add(&date_iso(sexp)).add(&far);
+        let key = f.finish();
+        later = LATER_CACHE.get_or(key, || {
+            if far.is_empty() {
+                return Ok(Arc::new(priced.from_expiry(sexp)));
+            }
+            let mut rows: Vec<ChainRow> = frame.rows.iter().filter(|r| r.expiry >= sexp).cloned().collect();
+            rows.extend(far.iter().map(|r| (*r).clone()));
+            price_chain(&ChainFrame { rows, ..frame.clone() }, cfg, o.now, "black-76").map(Arc::new)
+        })?;
+        (&later, key)
+    } else {
+        (priced, frame_key)
     };
     let after_days = bounded_f("after days", &o.after_days, 0.0, 60.0)?;
     let mut lib_fp = Fingerprint::new("library");
-    lib_fp.add(&frame_key).add(templates).add(&after_days.to_bits());
-    if sexp != expiry {
+    lib_fp.add(&built_key).add(templates).add(&after_days.to_bits());
+    if on.picked {
         lib_fp.add(&date_iso(sexp));
     }
     let library = LIBRARY_CACHE.get_or(lib_fp.finish(), || -> Result<_, String> {
@@ -1270,14 +1304,14 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                         Some((t, u)) => (t, *u),
                         None => (default, 1),
                     };
-                    library_view(key, template, units, priced, sexp, cfg, templates.contains_key(key), after_days, &mut memo)
+                    library_view(key, template, units, built_on, on, cfg, templates.contains_key(key), after_days, &mut memo)
                 })
                 .collect(),
         ))
     })?;
     let mut strategies: Vec<Value> = (*library).clone();
     if let Some(c) = custom {
-        strategies.push(custom_view(c, priced, sexp, cfg, after_days));
+        strategies.push(custom_view(c, built_on, sexp, cfg, after_days));
     }
 
     let bars = o.volatility_bars.filter(|b| !b.is_empty());
@@ -1296,6 +1330,15 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
             Some(cached_view(key, || {
                 volatility_view(priced, expiry, Some(b), &o.edge_window_days, cfg, o.events).map(|v| v.unwrap_or(Value::Null))
             })?)
+        }
+        _ => None,
+    };
+
+    // the edge check beside the strategies is on their expiry (the rest of the page keeps the nearest one's forecast)
+    let strategy_volatility = match bars {
+        Some(b) if b.len() >= 60 && sexp != expiry => {
+            let key = Fingerprint::new("volatility").add(&built_key).add(&bars_key).add(&o.edge_window_days).add(&events_key).finish();
+            Some(cached_view(key, || volatility_view(built_on, sexp, Some(b), &o.edge_window_days, cfg, o.events).map(|v| v.unwrap_or(Value::Null)))?)
         }
         _ => None,
     };
@@ -1325,7 +1368,7 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
     let evaluation = match o.evaluation_context {
         Some(ctx) if ctx.fall_table.is_none() && ctx.premium_model.is_none() => {
             let mut f = Fingerprint::new("evaluation");
-            f.add(&frame_key)
+            f.add(&built_key)
                 .add(&ctx.key)
                 .add(&bar_keys.of(ctx.bars))
                 .add(&ctx.holding)
@@ -1338,23 +1381,23 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                 .add(&custom)
                 .add(&events_key)
                 .add(&regime_name);
-            if sexp != expiry {
+            if on.picked {
                 f.add(&date_iso(sexp));
             }
             let key = f.finish();
             let v = cached_view(key, || {
-                evaluation_view(priced, sexp, Some(ctx), Some(templates), custom, cfg, o.events, regime_name)
+                evaluation_view(built_on, on, Some(ctx), Some(templates), custom, cfg, o.events, regime_name)
                     .map(|v| v.unwrap_or(Value::Null))
             })?;
             (!v.is_null()).then_some(v)
         }
-        ctx => evaluation_view(priced, sexp, ctx, Some(templates), custom, cfg, o.events, regime_name)?,
+        ctx => evaluation_view(built_on, on, ctx, Some(templates), custom, cfg, o.events, regime_name)?,
     };
 
     let picks = match o.pick_context {
         Some(ctx) => {
             let key = Fingerprint::new("picks")
-                .add(&frame_key)
+                .add(&built_key)
                 .add(&bar_keys.of(ctx.bars))
                 .add(&ctx.rank)
                 .add(&ctx.book)
@@ -1365,7 +1408,7 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
                 .add(templates)
                 .finish();
             let v = cached_view(key, || {
-                picks_view(priced, Some(ctx), cfg, o.events, Some(templates)).map(|v| v.unwrap_or(Value::Null))
+                picks_view(built_on, Some(ctx), cfg, o.events, Some(templates)).map(|v| v.unwrap_or(Value::Null))
             })?;
             (!v.is_null()).then_some(v)
         }
@@ -1374,6 +1417,9 @@ pub fn desk_view(frame: &ChainFrame, cfg: &Settings, o: &DeskOptions) -> Result<
 
     let mut m = Map::new();
     m.insert("volatility".into(), volatility.unwrap_or(Value::Null));
+    if let Some(v) = strategy_volatility {
+        m.insert("strategy_volatility".into(), v);
+    }
     m.insert("carry".into(), carry.unwrap_or(Value::Null));
     m.insert("regime".into(), regime.as_ref().as_ref().map(|r| r.to_json()).unwrap_or(Value::Null));
     m.insert("evaluation".into(), evaluation.unwrap_or(Value::Null));

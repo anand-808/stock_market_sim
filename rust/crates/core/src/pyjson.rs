@@ -250,6 +250,7 @@ pub const RUST_EXTENSION_KEYS: &[&str] = &[
     "strategy_expiry",
     "strategy_days_to_expiry",
     "strategy_expiries",
+    "strategy_volatility",
     "chain_far",
     "day_change_pct",
     "day_oi_change_pct",

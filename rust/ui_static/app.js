@@ -64,9 +64,10 @@
   const UI_KEEP = ["mode", "strategy", "chainView", "settings", "edits", "custom", "family", "afterDays",
     "holding", "riskLimits", "edgeWindow", "pickRank", "suggest", "gttLoadedLegs", "gttLoadedTitle",
     "simlabPrevMode", "autoStep", "orderHold"];
-  // Each index has its own basket: a Nifty strike means nothing on Bank Nifty's chain.
+  // Each index has its own basket, and its own expiry picked for the strategies: a Nifty strike means nothing on Bank
+  // Nifty's chain, nor does a weekly date.
   const BASKET_STORE = `desk.basket.v1.${(window.DESK && window.DESK.key) || "nifty"}`;
-  const BASKET_KEEP = ["basket", "basketTitle", "basketExitRules", "basketSLOverride", "basketTargetOverride", "basketTrailingSL"];
+  const BASKET_KEEP = ["basket", "basketTitle", "basketExitRules", "basketSLOverride", "basketTargetOverride", "basketTrailingSL", "strategyExpiry"];
   const UI_MODES = ["synthetic", "live", "stored", "simlab", "groww"];
   // How long an order is meant to be held (the basket's and the order gateway's choice).
   const HOLD_CHOICES = [["intraday", "Today only"], ["btst", "Till tomorrow"], ["swing", "Up to 3 days"], ["expiry", "Until expiry"]];
@@ -564,7 +565,7 @@
       risk_limits: ui.riskLimits, edge_window_days: ui.edgeWindow, carry_sessions: carrySessions(),
       evaluate: { key: ui.strategy, holding: ui.holding }, picker: { rank: ui.pickRank, suggest: ui.suggest },
       generator: Object.assign({}, ui.generator), chain_expiry: ui.chainExpiry || null,
-      strategy_expiry: ui.strategyExpiry || null };
+      strategy_expiry: ui.strategyExpiry || (ui.data && ui.data.mode === ui.mode && ui.data.expiry) || null };
     if (ui.mode === "synthetic") {
       body.source = { mode: "synthetic", action };
       if (action === "reset") {
@@ -827,7 +828,9 @@
       `the rule-based pick in ${m.beats_rules_years} of ${m.years} years and always selling a straddle in ` +
       `${m.beats_straddle_years}`;
     if (m.real_days) text += `; checked on ${m.real_days} days of real NSE prices too`;
-    return text + ". Ties keep its order. Other ideas below are ranked by rules.";
+    const later = ui.data && pickedExpiry(ui.data) !== ui.data.expiry
+      ? ` It learned on the nearest expiry, so on ${expiryLabel(pickedExpiry(ui.data))} take its order as a rough guide.` : "";
+    return text + ". Ties keep its order. Other ideas below are ranked by rules." + later;
   }
 
   function drawSuggest(d) {
@@ -873,7 +876,7 @@
 
   function drawEvaluation(d) {
     const box = byId("eval-box");
-    const e = d.evaluation;
+    const e = onPickedExpiry(d) ? d.evaluation : null;
     box.hidden = !e;
     if (!e) return;
     const verdict = byId("eval-verdict");
@@ -975,13 +978,13 @@
 
   function drawEdge(d) {
     const box = byId("edge-box");
-    const v = d.volatility;
+    const v = onPickedExpiry(d) ? d.strategy_volatility || d.volatility : null;
     box.hidden = !(v && ui.family === "buying");
     if (box.hidden) return;
     const pctile = isNum(v.iv_percentile) ? ` · ATM IV at the ${num(v.iv_percentile)}th percentile of its history` : "";
     const richOnes = v.edges.filter((e) => e.verdict === "rich");
     byId("edge-note").textContent =
-      `Holding window ${num(v.window_days, 2)} day(s), forecast volatility ${num(v.window_sigma * 100, 2)}% (${v.model.replace("_", " ")})${pctile}. ` +
+      `Options of the ${expiryLabel(pickedExpiry(d))} expiry. Holding window ${num(v.window_days, 2)} day(s), forecast volatility ${num(v.window_sigma * 100, 2)}% (${v.model.replace("_", " ")})${pctile}. ` +
       (richOnes.length ? richOnes[0].suggestion + "." : "No candidate is rich.") +
       " Trades flagged cheap should do better than trades flagged rich, after costs; check that in backtests.";
     simpleTable(byId("edge-table"),
@@ -1831,6 +1834,7 @@
 
   function drawStrategy(d) {
     drawStrategyTabs(d);
+    byId("add-to-basket").textContent = `Add to basket for ${expiryLabel(pickedExpiry(d))}`;
     const isCustom = ui.strategy === CUSTOM;
     const editor = byId("custom-editor");
     editor.hidden = !isCustom;
@@ -1842,9 +1846,11 @@
     if (isCustom) updateCustomPlaceholders(d);
 
     const stats = byId("strategy-stats");
-    const s = findStrategy(d, ui.strategy);
+    const ready = onPickedExpiry(d);
+    const s = ready ? findStrategy(d, ui.strategy) : null;
     if (!s || s.error) {
-      stats.replaceChildren(stat(s ? "Could not place this strategy" : "Building…", s ? s.error : "", true));
+      byId("add-to-basket").disabled = true;
+      stats.replaceChildren(stat(s ? "Could not place this strategy" : ready ? "Building…" : "Waiting for prices", s ? s.error : ready ? "" : waitingFor(d), true));
       if (s) stats.firstChild.classList.add("error");
       byId("payoff-chart").replaceChildren();
       byId("legs").replaceChildren();
@@ -1898,13 +1904,13 @@
       const tr = body.insertRow();
       const isBuy = c.side === "direct";
       addTd(tr, isBuy ? "BUY" : "SELL", isBuy ? "text act-buy" : "text act-sell");
-      const contract = `${c.expiry} · ${num(c.strike)} ${KINDS[c.kind] || c.kind}`;
+      const contract = `${expiryLabel(c.expiry)} · ${num(c.strike)} ${KINDS[c.kind] || c.kind}`;
       addTd(tr, contract, "text");
       addTd(tr, `${c.units} (${c.units * mult})`);
       addTd(tr, num(c.entry, 2));
       addTd(tr, ivPct(c.entry_iv));
       const cell = tr.insertCell();
-      cell.append(button("+ Basket", () => addLegsToBasket([c], s.title, false), "quiet row-btn", `Add ${contract} to basket`));
+      cell.append(button("+ Basket", () => addStrategyLegs([c], s.title), "quiet row-btn", `Add ${contract} to basket`));
     }
   }
 
@@ -2306,7 +2312,7 @@
     if (!d) return;
     const s = findStrategy(d, ui.strategy);
     const units = ui.edits[ui.strategy] ? ui.edits[ui.strategy].units : 1;
-    simAct({ action: "place", key: ui.strategy, units, holding: s && s.side === "buying" ? ui.holding : "intraday" });
+    simAct({ action: "place", key: ui.strategy, units, holding: s && s.side === "buying" ? ui.holding : "intraday", expiry: pickedExpiry(d) });
   });
   byId("sim-exit-all").addEventListener("click", () => simAct({ action: "exit_all" }));
   function syncExitManagerButtons() {
@@ -2482,12 +2488,27 @@
 
   // The expiry the strategies page builds on (nearest by default): every strategy, the payoff, the evaluator
   // and the legs added to the basket use it.
+  const pickedExpiry = (d) => ui.strategyExpiry || d.expiry;
+  // The desk answers with the nearest expiry while it has no prices for the picked one, and until its answer comes the
+  // page still holds the strategies of the last pick. Those are not the picked expiry's: they are not shown as its own
+  // and nothing of them goes into the basket.
+  const onPickedExpiry = (d) => !!d && (d.strategy_expiry || d.expiry) === pickedExpiry(d);
+
   function drawStrategyExpiries(d) {
     const box = byId("strategy-expiries");
     if (!box) return;
-    const list = d.expiries || [];
-    const current = d.strategy_expiry || d.expiry;
-    if (ui.strategyExpiry && !list.includes(ui.strategyExpiry)) ui.strategyExpiry = null;
+    // live, the desk lists every expiry worth offering; without that list it is the ones it has prices for
+    const list = (d.strategy_expiries || d.expiries || []).slice();
+    if (ui.strategyExpiry && !list.includes(ui.strategyExpiry)) {
+      const runs = d.mode === "live" && !d.strategy_expiries && ui.strategyExpiry >= String(d.ts || "").slice(0, 10);
+      if (runs) list.push(ui.strategyExpiry);
+      else {
+        setNotice(`${expiryLabel(ui.strategyExpiry)} is not offered here any more, so the strategies are back on the nearest expiry, ${expiryLabel(d.expiry)}.`);
+        ui.strategyExpiry = null;
+      }
+    }
+    const current = pickedExpiry(d);
+    const ready = onPickedExpiry(d);
     box.replaceChildren(...list.map((e) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -2498,18 +2519,31 @@
       return b;
     }));
     const days = d.strategy_days_to_expiry !== undefined ? d.strategy_days_to_expiry : d.days_to_expiry;
-    byId("strategy-expiry-note").textContent = current
+    const sel = box.querySelector('[aria-selected="true"]');
+    if (sel && box.dataset.shown !== current) {
+      box.dataset.shown = current;
+      scrollWithin(box.parentElement, sel);
+    }
+    drawBasketExpiry();
+    byId("strategy-expiry-note").textContent = current && !ready ? waitingFor(d) : current
       ? `Strategies built for the ${expiryLabel(current)} expiry` + (isNum(days) ? ` · ${num(days, 1)} days left` : "") +
-        ". Pick another expiry to rebuild every strategy, its payoff, the evaluator and the basket legs on it."
+        ". Every strategy below, buying and selling, its payoff, the checks and the legs for the basket are on it."
       : "Pick the expiry first: every strategy below is built on it.";
   }
+  const waitingFor = (d) => ui.expiryAsked || ui.queued ? `Getting the prices for ${expiryLabel(pickedExpiry(d))}…`
+    : `The broker has not sent prices for ${expiryLabel(pickedExpiry(d))} yet. Trying again by itself; nothing can be added until they are here.`;
 
   byId("strategy-expiries").addEventListener("click", (e) => {
     const b = e.target.closest("[data-exp]");
     if (!b || !ui.data) return;
     ui.strategyExpiry = b.dataset.exp === ui.data.expiry ? null : b.dataset.exp;
-    byId("strategy-expiries").querySelectorAll("[data-exp]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    saveUi();
+    ui.expiryAsked = true;
     refresh("none");
+    drawStrategyExpiries(ui.data);   // until the answer is here, the last pick's strategies are taken away
+    drawStrategy(ui.data);
+    drawEvaluation(ui.data);
+    drawEdge(ui.data);
   });
 
   // The day's figures under each index: previous close, open, high, low, close. Live, open/high/low wait for 09:15
@@ -2573,6 +2607,7 @@
   function renderAll() {
     const d = ui.data;
     if (!d) return;
+    ui.expiryAsked = false;
     drawIndexStrip(d);
     byId("stamp").textContent = headerStamp(d);
     drawTiles(d);
@@ -3768,6 +3803,34 @@
     renderBasket();
   }
 
+  // A strategy's legs go in only on the expiry picked at the top of the page.
+  function addStrategyLegs(legs, title, rules) {
+    const want = ui.data && pickedExpiry(ui.data);
+    if (!onPickedExpiry(ui.data) || legs.some((l) => l.expiry !== want)) {
+      setNotice(`Nothing was added: these legs are not on ${expiryLabel(want)}, the expiry you picked. Wait for its prices and add the strategy again.`);
+      return false;
+    }
+    addLegsToBasket(legs, title, false, rules);
+    return true;
+  }
+
+  // Which day the basket expires, and a warning when that is not the picked expiry or not one day.
+  function basketExpiries() {
+    return [...new Set(ui.basket.map((l) => l.expiry))].sort();
+  }
+  const dayList = (days) => days.map(expiryLabel).join(days.length === 2 ? " and " : ", ");
+  function drawBasketExpiry() {
+    const box = byId("basket-expiry");
+    const days = basketExpiries();
+    const want = ui.data && pickedExpiry(ui.data);
+    const n = ui.basket.length;
+    byId("basket-count").textContent = n ? `(${n} leg${n === 1 ? "" : "s"}${days.length === 1 ? `, ${expiryLabel(days[0])} expiry` : ""})` : "";
+    const odd = days.length > 1 ? `These legs expire on different days: ${dayList(days)}. Check that you want ${days.length === 2 ? "both" : "all of them"}.`
+      : days.length && want && days[0] !== want ? `This basket is on ${expiryLabel(days[0])}, not on ${expiryLabel(want)} that you picked above. To trade ${expiryLabel(want)}, clear it and add the strategy again.` : "";
+    box.hidden = !odd;
+    box.textContent = odd;
+  }
+
   function addSingleChainLegToBasket(d, strike, kind, cell) {
     const side = ui.family === "selling" ? "inverse" : "direct";
     const entry = isNum(cell.value) ? cell.value : (isNum(cell.ltp) ? cell.ltp : 0);
@@ -3898,13 +3961,12 @@
     saveUi();
     if (window.deskBasket) window.deskBasket.redraw();
     const table = byId("basket-table");
-    const countEl = byId("basket-count");
     const sumEl = byId("basket-summary");
     const execSim = byId("exec-sim");
     const execReal = byId("exec-real");
     const clearBtn = byId("basket-clear");
     table.replaceChildren();
-    countEl.textContent = ui.basket.length ? `(${ui.basket.length} leg${ui.basket.length === 1 ? "" : "s"})` : "";
+    drawBasketExpiry();
     execSim.disabled = !ui.basket.length;
     clearBtn.disabled = !ui.basket.length;
     refreshRealExecButton();
@@ -3926,7 +3988,7 @@
         leg.side = isBuy ? "inverse" : "direct";
         renderBasket();
       }, isBuy ? "quiet row-btn act-buy" : "quiet row-btn act-sell"));
-      addTd(tr, `${leg.expiry} · ${num(leg.strike)} ${KINDS[leg.kind] || leg.kind}`, "text");
+      addTd(tr, `${expiryLabel(leg.expiry)} · ${num(leg.strike)} ${KINDS[leg.kind] || leg.kind}`, "text");
       const unitsTd = tr.insertCell();
       const uIn = numberInput({ step: 1, min: 1, max: 1000, int: true, aria: "Basket leg lots" }, leg.units, (v) => {
         leg.units = v;
@@ -3965,7 +4027,7 @@
     const rules = ui.edits[ui.strategy] ? ui.edits[ui.strategy].template.exit
       : (ui.strategy === CUSTOM && ui.custom ? ui.custom.exit
       : (defaultTemplate(d, ui.strategy) ? defaultTemplate(d, ui.strategy).exit : null));
-    addLegsToBasket(s.legs, s.title, false, rules);
+    if (!addStrategyLegs(s.legs, s.title, rules)) return;
     byId("basket-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
   byId("basket-clear").addEventListener("click", () => {
