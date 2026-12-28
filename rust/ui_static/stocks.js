@@ -515,7 +515,7 @@
   const clockAt = (ms) => new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).toUpperCase();
   function drawChain() {
     const v = ch.view, status = byId("sc-status"), sim = v.mode === "sim";
-    byId("stk-expiries").replaceChildren(...(v.expiries || []).map((x) => { const b = el("button", "", app().expiryLabel(x)); b.type = "button"; b.setAttribute("role", "tab"); b.dataset.exp = x; b.setAttribute("aria-selected", String(x === v.expiry)); return b; }));
+    app().tabRow(byId("stk-expiries"), "exp", (v.expiries || []).map((x) => [x, app().expiryLabel(x)]), v.expiry);
     byId("sc-sim").hidden = !sim;
     byId("sc-wrap").hidden = !(v.rows || []).length;
     status.className = "stk-status note";

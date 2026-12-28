@@ -33,3 +33,8 @@ about 6 minutes to settle. The recorders and the sync need nothing.
 ## Undo
 
 The two "to roll back later" lines the deploy prints. `70-master-watch.conf` on server 1 stays.
+
+**Rows of tabs on a phone (29 Dec 2026).** Each price used to replace the tabs of the big payoff's row, so a phone lost the tap and the
+scroll under the finger. `tabRow` in app.js now keeps the buttons and writes only what changed; the expiries (chain, Strategies, a
+stock's chain, Opening prices) and the stock algo's books use it too. "All open" stays at the left edge. A finger going up or down on
+the big chart scrolls the page, sideways it moves the marker.

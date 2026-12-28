@@ -83,11 +83,8 @@
     if (!sims.some((x) => x.id === sel)) sel = "s6";
     const x = sims.find((y) => y.id === sel) || sims[0], scan = v.scan;
     el("sa-msg").textContent = [s.message, scan && scan.ts ? `Last decision look ${when(scan.ts)}: ${num(scan.stocks)} stocks, ${num(scan.signals)} new signal${scan.signals === 1 ? "" : "s"}, ${num(scan.opened)} trade${scan.opened === 1 ? "" : "s"} opened.` : ""].filter(Boolean).join(" ");
-    el("sa-tabs").innerHTML = sims.map((y) => `<button type="button" role="tab" data-sim="${esc(y.id)}" aria-selected="${y.id === x.id}"><span>${esc(y.name)}</span>
-      <b class="${cls(dayOf(y))}">${y.off ? "Off" : signed(dayOf(y))}</b>${y.open ? `<i>${num(y.open)} open</i>` : ""}</button>`).join("");
-    // on a phone the row of books scrolls: keep the picked one in sight
-    const row = el("sa-tabs"), on = row.querySelector("[aria-selected=true]");
-    if (on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth || on.offsetLeft < row.scrollLeft) row.scrollLeft = on.offsetLeft - 8;
+    window.deskApp.tabRow(el("sa-tabs"), "sim", sims.map((y) => [y.id, `<span>${esc(y.name)}</span>
+      <b class="${cls(dayOf(y))}">${y.off ? "Off" : signed(dayOf(y))}</b>${y.open ? `<i>${num(y.open)} open</i>` : ""}`]), x.id);
     el("sa-total").textContent = x.off ? "Off" : signed(dayOf(x));
     el("sa-total").className = "ah-big " + cls(dayOf(x));
     const open = x.positions || [], now = (r) => r.exit_ts && A.istDay(r.exit_ts) === A.today();

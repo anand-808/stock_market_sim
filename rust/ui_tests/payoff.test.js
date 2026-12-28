@@ -128,7 +128,8 @@ run([
       const worst = await p.js(`const s=${JSON.stringify({ c: s.curve.prices, k: s.position_curves })}, b=${JSON.stringify({ p: back.positions, c: back.curve.prices, k: back.position_curves, t: back.base_ts })}; let w=0;
         for (const q of b.p) { const d={ legs:q.legs, xs:b.c, now:b.k[q.trade_id].now, exp:b.k[q.trade_id].at_expiry }, line=deskPayoff.expiryLine(d);
           s.c.forEach((x,i)=>{ w=Math.max(w, Math.abs(deskPayoff.valueOn(d,line,x,Date.parse(b.t)+${days}*86400000)-s.k[q.trade_id].now[i])); }); } return w;`);
-      assert.ok(worst < 0.5, `${days} days on: ${worst} rupees apart`);
+      // unmoved, the desk shows its own last prices, rounded to the tick: up to 0.05 on a lot of 65 at the price of now
+      assert.ok(worst < (days ? 0.5 : 3.25), `${days} days on: ${worst} rupees apart`);
     }
     p.close();
     await steer({ sim_live: LIVE });

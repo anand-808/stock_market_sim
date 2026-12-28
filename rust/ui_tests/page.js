@@ -11,7 +11,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function open(url, opts) {
   const o = Object.assign({ w: 1280, h: 900, theme: "light", page: null }, opts);
-  const w = new BrowserWindow({ width: o.w, height: o.h, show: false, useContentSize: true, webPreferences: { offscreen: true, partition: "p" + Math.random() } });
+  // screen: a real window, for what needs real scrolling by touch
+  const w = new BrowserWindow({ width: o.w, height: o.h, show: !!o.screen, frame: !o.screen, useContentSize: true, webPreferences: { offscreen: !o.screen, partition: "p" + Math.random() } });
   const errors = [];
   w.webContents.on("console-message", (e, level, message) => { const m = message || (e && e.message); const l = level === undefined ? e.level : level; if (l === 3 || l === "error") errors.push(m); });
   w.setContentSize(o.w, o.h);

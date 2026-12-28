@@ -276,8 +276,18 @@ input:disabled { opacity: 0.55; cursor: not-allowed; }
 
 
 
-.tabs-scroll { overflow-x: auto; scrollbar-width: thin; }
-.tabs-scroll .seg { flex-wrap: nowrap; }
+.tabs-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.tabs-scroll .seg { display: inline-flex; flex-wrap: nowrap; width: max-content; }
+/* the tab that is always at hand, however far the row is scrolled */
+.tabs-scroll .seg button.pin { position: sticky; left: 0; z-index: 1; background: var(--surface-1); border-radius: 9px 0 0 9px; box-shadow: 1px 0 0 var(--border), 8px 0 6px -3px var(--surface-1); }
+.tabs-scroll .seg button.pin[aria-selected="true"] { background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--surface-1); }
+@media (max-width: 700px) {
+  .tabs-scroll .seg button.pin span { display: none; }
+  /* a row that does not fit scrolls inside its own frame */
+  .seg:not(.wrap) { max-width: 100%; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .seg:not(.wrap)::-webkit-scrollbar { display: none; }
+  .tabs-scroll .seg { max-width: none; overflow: visible; }
+}
 .seg button.edited::after { content: " •"; color: var(--series-1); }
 .strategy-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .strategy-inputs { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--grid); }
@@ -1457,7 +1467,7 @@ table.gchain.bk-picking td.bk-sell .gc-val { background: var(--critical); border
 .sl-drag-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; }
 .sl-drag-foot button { flex: none; }
 .sl-drag-foot [hidden] { display: none; }
-.simlab-drag-chart svg { cursor: ew-resize; touch-action: none; }
+.simlab-drag-chart svg { cursor: ew-resize; touch-action: pan-y; }
 .drag-line { stroke: var(--text-secondary); stroke-dasharray: 3 3; }
 .drag-dot { stroke: var(--surface-1); stroke-width: 2; }
 .drag-dot.d1 { fill: var(--series-1, #5367ff); }
@@ -1747,6 +1757,7 @@ button.ln2.tap:first-child { border-top: 0; }
 .sl-info { font-size: 12px; }
 .sl-empty { padding: 18px 4px; text-align: center; }
 .simlab-pos-title { align-items: center; }
+@media (max-width: 700px) { .simlab-pos-title .pnl-pill { min-width: calc(12ch + 20px); text-align: center; font-variant-numeric: tabular-nums; } }     /* its width stays as the figure changes, so the page never jumps */
 .simlab-pos-actions .danger { color: var(--critical); }
 @media (max-width: 700px) {
   .sl-baskets .card-head { flex-direction: column; align-items: stretch; }

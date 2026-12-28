@@ -453,8 +453,7 @@
     card.hidden = !runs.length;
     if (!runs.length) return;
     if (!runs.some((r) => r.expiry === op.expiry)) op.expiry = runs[0].expiry;
-    byId("op-expiries").innerHTML = runs.map((r) =>
-      `<button type="button" role="tab" data-exp="${esc(r.expiry)}" aria-selected="${r.expiry === op.expiry}">${esc(dayLabel(r.expiry))}</button>`).join("");
+    window.deskApp.tabRow(byId("op-expiries"), "exp", runs.map((r) => [r.expiry, esc(dayLabel(r.expiry))]), op.expiry);
     const rows = runs.find((r) => r.expiry === op.expiry).rows;
     const by = {};
     for (const r of rows) (by[r.strike] = by[r.strike] || {})[r.kind] = r;

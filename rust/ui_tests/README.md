@@ -10,6 +10,8 @@ They open the pages in `ui_static` as they are on disk in Electron and use them 
 3. `NODE_PATH=<electron's node_modules> electron areas.test.js --no-sandbox` (under `xvfb-run -a` with no screen).
    The others are `order_box.test.js`, `opening.test.js`, `stock_page.test.js`, `strategies.test.js`, `basket.test.js`, `indexmap.test.js`, `backups.test.js` and `upkeep.test.js` (`SHOTS=folder` also takes its pictures). `PAGE_URL` names another stand-in, `ONLY=text` runs the tests whose name has it.
 
+`payoff.test.js` and `tab_rows.test.js` (rows of tabs scrolled and pressed by finger while prices come in) need a desk with an empty simulator.
+
 `settings.test.js` needs the desk started with `--indices sensex,finnifty,midcpnifty`, as the servers run it.
 
 `login.test.js` needs the desk started with a login (no `--no-login`) and the same `--indices`; its first lines say how.

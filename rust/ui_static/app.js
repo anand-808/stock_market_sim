@@ -2451,15 +2451,7 @@
     const list = d.chain_expiries || d.expiries || [];
     const current = d.chain_expiry || d.expiry;
     const box = byId("chain-expiries");
-    box.replaceChildren(...list.map((e) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.setAttribute("role", "tab");
-      b.dataset.exp = e;
-      b.setAttribute("aria-selected", String(e === current));
-      b.textContent = expiryLabel(e);
-      return b;
-    }));
+    tabRow(box, "exp", list.map((e) => [e, escapeHtml(expiryLabel(e))]), current);
     box.parentElement.hidden = list.length < 2;
     const days = d.chain_days_to_expiry !== undefined ? d.chain_days_to_expiry : d.days_to_expiry;
     const fut = d.chain_futures !== undefined ? d.chain_futures : d.futures;
@@ -2468,11 +2460,6 @@
         (isNum(fut) ? ` · futures ${num(fut, 1)}` : "") +
         (current !== d.expiry ? " · the rest of the page uses the nearest expiry" : "")
       : "";
-    const sel = box.querySelector('[aria-selected="true"]');
-    if (sel && box.dataset.shown !== current) {
-      box.dataset.shown = current;
-      scrollWithin(box.parentElement, sel);   // only the expiry row: scrollIntoView also moved the page
-    }
   }
 
   function chooseChainExpiry(exp) {
@@ -2509,21 +2496,8 @@
     }
     const current = pickedExpiry(d);
     const ready = onPickedExpiry(d);
-    box.replaceChildren(...list.map((e) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.setAttribute("role", "tab");
-      b.dataset.exp = e;
-      b.setAttribute("aria-selected", String(e === current));
-      b.textContent = expiryLabel(e) + (e === d.expiry ? " (nearest)" : "");
-      return b;
-    }));
+    tabRow(box, "exp", list.map((e) => [e, escapeHtml(expiryLabel(e) + (e === d.expiry ? " (nearest)" : ""))]), current);
     const days = d.strategy_days_to_expiry !== undefined ? d.strategy_days_to_expiry : d.days_to_expiry;
-    const sel = box.querySelector('[aria-selected="true"]');
-    if (sel && box.dataset.shown !== current) {
-      box.dataset.shown = current;
-      scrollWithin(box.parentElement, sel);
-    }
     drawBasketExpiry();
     byId("strategy-expiry-note").textContent = current && !ready ? waitingFor(d) : current
       ? `Strategies built for the ${expiryLabel(current)} expiry` + (isNum(days) ? ` · ${num(days, 1)} days left` : "") +
@@ -2562,14 +2536,36 @@
       `${cell("High", "high")}${cell("Low", "low")}${cell("Close", "close")}</span>`;
   }
 
-  // Bring a child into view inside its own sideways-scrolling box without moving the page. (scrollIntoView
-  // scrolls every scrolling ancestor, the window too: opening the Live tab jumped down to the option chain.)
-  function scrollWithin(box, el, center) {
-    if (!box || !el) return;
-    const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
-    if (center) box.scrollLeft += (r.left + r.width / 2) - (b.left + b.width / 2);
-    else if (r.left < b.left) box.scrollLeft += r.left - b.left;
-    else if (r.right > b.right) box.scrollLeft += r.right - b.right;
+  // A row of tabs that scrolls sideways. Prices redraw the page every few seconds, and a phone drops the scroll or the
+  // tap when the tab under the finger is replaced: so a tab stays the same button and only what changed in it is
+  // written. items: [key, html]. The row moves by itself only when another tab is picked, to bring that one into view.
+  // A tab with the class "pin" stays at the left edge.
+  function tabRow(box, attr, items, current) {
+    const old = new Map([...box.children].map((b) => [b.dataset[attr], b]));
+    const keep = new Set(items.map(([key]) => key));
+    old.forEach((b, key) => { if (!keep.has(key)) b.remove(); });
+    let picked = null;
+    items.forEach(([key, html], i) => {
+      let b = old.get(key);
+      if (!b) {
+        b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("role", "tab");
+        b.dataset[attr] = key;
+      }
+      if (box.children[i] !== b) box.insertBefore(b, box.children[i] || null);
+      if (b.tabHtml !== html) b.innerHTML = b.tabHtml = html;
+      const on = String(key === current);
+      if (b.getAttribute("aria-selected") !== on) b.setAttribute("aria-selected", on);
+      if (key === current) picked = b;
+    });
+    if (!picked || !box.clientWidth || box.dataset.shown === current) return;
+    box.dataset.shown = current;
+    if (picked.classList.contains("pin")) return;
+    const row = box.closest(".tabs-scroll") || box, pin = box.querySelector(".pin");
+    const r = row.getBoundingClientRect(), t = picked.getBoundingClientRect(), left = r.left + (pin ? pin.offsetWidth + 4 : 0);
+    if (t.left < left || t.width > r.right - left) row.scrollLeft += t.left - left;
+    else if (t.right > r.right) row.scrollLeft += t.right - r.right;
   }
 
   function drawIndexStrip(d) {
@@ -3318,7 +3314,7 @@
   // shell.js shows one page at a time: charts drawn while their page was hidden are redrawn when it shows.
   window.deskRedraw = renderCharts;
   // trade.js (search, order gateway) uses these.
-  window.deskApp = { ui, getJson, simlabCall, stockCall, askStocks, onStocks, loadStockLab, requestBody, setNotice, openGrowwWindow, loadGroww, priceChain, expiryLabel, setMode, refresh,
+  window.deskApp = { ui, getJson, simlabCall, stockCall, askStocks, onStocks, loadStockLab, requestBody, setNotice, openGrowwWindow, loadGroww, priceChain, expiryLabel, tabRow, setMode, refresh,
     loadBasket, clearBasket, renderBasket, expiryLabel, num, signed, quoteLegs, applyQuotes, orderLive, orderHold,
     setOrderHold, HOLD_CHOICES };
 
@@ -4885,20 +4881,13 @@
     const ids = Object.keys(curves);
     if (ui.simlabCurve && ui.simlabCurve !== "all" && !curves[ui.simlabCurve]) ui.simlabCurve = "all";
     const cur = ui.simlabCurve || "all";
-    const items = [["all", "All open positions"]].concat(ids.map((id) => {
-      const p = s.positions.find((x) => x.trade_id === id);
-      return [id, `${id}${p ? " · " + p.title : ""}`];
-    }));
-    box.replaceChildren(...items.map(([key, label]) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.setAttribute("role", "tab");
-      b.dataset.curve = key;
-      b.setAttribute("aria-selected", String(key === cur));
-      b.textContent = label;
-      return b;
-    }));
     box.parentElement.hidden = ids.length < 2 && cur === "all";
+    tabRow(box, "curve", [["all", "All open<span> positions</span>"]].concat(ids.map((id) => {
+      const p = s.positions.find((x) => x.trade_id === id);
+      return [id, escapeHtml(`${id}${p ? " · " + p.title : ""}`)];
+    })), cur);
+    const all = box.firstChild;
+    if (!all.classList.contains("pin")) { all.classList.add("pin"); all.setAttribute("aria-label", "All open positions"); }
   }
 
   byId("simlab-curve-pick").addEventListener("click", (e) => {
@@ -5124,7 +5113,7 @@
     };
     const kept = dragSpot(s);
     place(kept !== null ? Math.min(xs[xs.length - 1], Math.max(xs[0], kept)) : at);
-    let dragging = false, before = null;
+    let dragging = false, before = null, from = 0, moved = false;
     const moveTo = (sp) => { ui.simlabDragSpot = sp; ui.simlabDragOn = dragFor(s); place(sp); };
     const svgX = (ev) => {
       const r = svg.getBoundingClientRect();
@@ -5133,12 +5122,15 @@
     svg.addEventListener("pointerdown", (ev) => {
       dragging = simlabDragging = true;
       before = dragSpot(s);
+      from = ev.clientX;
+      moved = ev.pointerType === "mouse";     // a finger may be about to scroll the page: the marker moves once it goes sideways
       svg.setPointerCapture(ev.pointerId);
-      moveTo(spotAt(svgX(ev)));
-      ev.preventDefault();
+      if (moved) { moveTo(spotAt(svgX(ev))); ev.preventDefault(); }
     });
     svg.addEventListener("pointermove", (ev) => {
-      if (dragging) moveTo(spotAt(svgX(ev)));
+      if (!dragging || (!moved && Math.abs(ev.clientX - from) < 4)) return;
+      moved = true;
+      moveTo(spotAt(svgX(ev)));
     });
     // the ticks that came meanwhile are drawn now
     const letGo = () => { dragging = simlabDragging = false; };
@@ -5148,6 +5140,7 @@
       letGo();
       const raw = spotAt(svgX(ev));
       const sp = Math.round(raw);
+      moveTo(raw);     // a tap puts it there too
       if (live) { redrawNow(); return; }
       ui.simlabDragSpot = null;
       if (stk) {
