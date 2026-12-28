@@ -3338,11 +3338,13 @@ impl LiveSims {
         let copies = self.rows("sim = ?", &[json!(format!("{sim_id}{TWIN}"))])?;
         let twins: HashMap<i64, &Row> = copies.iter().filter_map(|r| Some((ri(r, "twin")?, r))).collect();
         let newest = newest_price(self.rows("status = 'open'", &[])?.iter());
-        let trades: Vec<Value> = self
-            .rows("sim = ?", &[json!(sim_id)])?
+        let mine = self.rows("sim = ?", &[json!(sim_id)])?;
+        let repeats = crate::repeats::mark(mine.iter().filter(|_| !python_rules()));
+        let trades: Vec<Value> = mine
             .iter()
             .map(|r| {
                 let mut t = report_trade(r)?;
+                crate::repeats::put(&mut t, ri(r, "id").and_then(|id| repeats.get(&id)));
                 if let Some(at) = stale_since(r, newest) {
                     t["stale"] = json!(ist(at).format("%Y-%m-%d %H:%M").to_string());
                 }
@@ -3406,6 +3408,7 @@ impl LiveSims {
         };
         let twins: HashMap<i64, &Row> = all_rows.iter().filter_map(|r| Some((ri(r, "twin")?, r))).collect();
         let newest = newest_price(all_rows.iter());
+        let repeats = crate::repeats::mark(all_rows.iter().filter(|_| !python_rules()));
         let mut out = vec![];
         for s in &self.sims {
             let mine: Vec<&Row> = all_rows.iter().filter(|r| rs(r, "sim") == s.id).collect();
@@ -3434,6 +3437,7 @@ impl LiveSims {
             let start = closed.len().saturating_sub(60);
             let mut card_of = |r: &&Row| -> PyResult<Value> {
                 let mut c = card(r)?;
+                crate::repeats::put(&mut c, ri(r, "id").and_then(|id| repeats.get(&id)));
                 if let Some(at) = stale_since(r, newest) {
                     c["stale"] = json!(at);
                 }
@@ -3455,6 +3459,9 @@ impl LiveSims {
             });
             if self.manager && manager_profile(s.profile) {
                 book["manager"] = compare(&closed, &twins);
+            }
+            if let Some(v) = crate::repeats::split(&mine, &repeats) {
+                book["repeats"] = v;
             }
             out.push(book);
         }
@@ -3685,6 +3692,15 @@ pub fn alert_trade(r: &Row) -> (String, String) {
 }
 
 impl LiveSims {
+    /// Which entry of the same trade this one is in its book (1: the first).
+    pub fn nth(&self, r: &Row) -> Option<i64> {
+        if python_rules() {
+            return None;
+        }
+        let book = self.rows("sim = ?", &[json!(rs(r, "sim"))]).ok()?;
+        crate::repeats::mark(book.iter()).get(&ri(r, "id")?).map(|m| m.nth)
+    }
+
     /// A profile's name from its id ("Profile 2"); the id itself when unknown.
     pub fn sim_name(&self, id: &str) -> String {
         self.sims.iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_else(|| id.to_string())

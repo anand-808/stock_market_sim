@@ -63,7 +63,7 @@ h2 small{font-size:13px;font-weight:500;color:var(--mut)}
 .tmain{min-width:0}
 .tmain b{font-weight:600}
 .tmain .s{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tnet{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tnet{flex:none;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tnet b{font-size:15px}.tnet .s{font-size:12px;color:var(--mut)}
 .tag{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--wash);color:var(--ink2);margin-left:4px;vertical-align:1px}
 .tag.op{background:var(--open);color:#111}
@@ -81,6 +81,9 @@ h2 small{font-size:13px;font-weight:500;color:var(--mut)}
 .run .mk.l{background:var(--bad)}
 .run .zero{position:absolute;top:-2px;width:2px;height:12px;margin-left:-1px;background:var(--mut)}
 .run .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.tgroup>.trow{margin-left:12px}
+#repeats td{white-space:nowrap}#repeats td:first-child{white-space:normal}#repeats td span{font-size:12px}#repeats td span b{white-space:nowrap}
+.tgroup>.trow:nth-child(2){border-top:1px solid var(--line)}
 /* tables and folds */
 table.m{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
 table.m td,table.m th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right}
@@ -118,6 +121,13 @@ button:focus-visible,summary:focus-visible,select:focus-visible{outline:3px soli
   <section class="card">
     <h2>Money over time <small id="eqnote">closed trades, after costs</small></h2>
     <div class="chartbox"><svg id="eqsvg" viewBox="0 0 1000 320" role="img" aria-label="Running total of closed trades"></svg><div class="tip" id="tip"></div></div>
+    <div class="key" id="eqkey" hidden><span><i style="background:var(--good)"></i>All trades</span><span><i style="background:var(--mut)"></i>First entries only</span></div>
+  </section>
+
+  <section class="card" id="repcard" hidden>
+    <h2>With and without repeats</h2>
+    <table class="m" id="repeats"></table>
+    <p class="sub" style="margin:0">A repeat is the same strategy on the same expiry, opened again while the first is still open. The algo takes them all.</p>
   </section>
 
   <section class="card">
@@ -130,7 +140,7 @@ button:focus-visible,summary:focus-visible,select:focus-visible{outline:3px soli
   <section class="card">
     <h2 id="tradeshead">Trades</h2>
     <div class="chips" id="filt" role="group" aria-label="Show trades">
-      <button data-f="all" aria-pressed="true">All</button><button data-f="open" aria-pressed="false">Open</button><button data-f="win" aria-pressed="false">Winners</button><button data-f="loss" aria-pressed="false">Losers</button><button data-f="intraday" aria-pressed="false">Intraday</button><button data-f="btst" aria-pressed="false">BTST</button><button data-f="multiday" aria-pressed="false">Multi-day</button><button data-f="buying" aria-pressed="false">Option buying</button>
+      <button data-f="all" aria-pressed="true">All</button><button data-f="open" aria-pressed="false">Open</button><button data-f="win" aria-pressed="false">Winners</button><button data-f="loss" aria-pressed="false">Losers</button><button data-f="intraday" aria-pressed="false">Intraday</button><button data-f="btst" aria-pressed="false">BTST</button><button data-f="multiday" aria-pressed="false">Multi-day</button><button data-f="buying" aria-pressed="false">Option buying</button><button data-f="first" aria-pressed="false">First entries</button><button data-f="again" aria-pressed="false">Repeats</button>
     </div>
     <div class="trows" id="trades"></div>
     <button type="button" class="linkbtn" id="more" hidden>Show more</button>
@@ -182,6 +192,7 @@ async function load() {
 }
 
 const closed = () => D.trades.filter((t) => t.status === "closed");
+const again = (t) => t.nth > 1;
 const tkey = (t) => `${t.entry}|${t.name}|${t.piece}`;
 
 function header() {
@@ -257,7 +268,7 @@ function runBar(lo, hi, exit, open) {
 function row(t) {
   const open = t.status === "open";
   const dir = t.side ? (t.side > 0 ? "▲" : "▼") : "";
-  const sub = [fd(t.entry), PN[t.piece], open ? `out by ${fd(t.out_by)}` : EXIT[t.reason] || t.reason].filter(Boolean).map(esc).join(" · ");
+  const sub = [t.nth > 1 ? `repeat, entry ${t.nth}` : t.grouped ? "first entry" : "", fd(t.entry), PN[t.piece], open ? `out by ${fd(t.out_by)}` : EXIT[t.reason] || t.reason].filter(Boolean).map(esc).join(" · ");
   const net = open ? t.mark : t.net;
   const legs = t.legs.map((l) => `<tr><td>${l.side > 0 ? "Buy" : "Sell"} ${l.qty} × ${num(l.strike, 0)} ${esc(l.kind)} ${fd(l.expiry)}</td><td>${num(l.in, 2)}</td><td>${open ? (l.now == null ? "—" : num(l.now, 2)) : (l.out == null ? "—" : num(l.out, 2))}</td></tr>`).join("");
   // its options have had no price since then: the P&L is as old as that
@@ -280,21 +291,56 @@ function row(t) {
     </div></details>`;
 }
 
+// the same trade taken again: one row for all its entries, a tap shows each one
+function groups(ts) {
+  const by = new Map();
+  for (const t of ts) { const k = t.same || tkey(t) + t.id; if (by.has(k)) by.get(k).push(t); else by.set(k, [t]); }
+  for (const g of by.values()) for (const t of g) t.grouped = g.length > 1;
+  return [...by.values()];
+}
+
+function groupRow(g) {
+  if (g.length === 1) return row(g[0]);
+  const t = g[0], net = g.reduce((a, x) => a + ((x.status === "open" ? x.mark : x.net) || 0), 0), k = "g|" + t.same;
+  const open = g.filter((x) => x.status === "open").length, C = g.filter((x) => x.status === "closed"), won = C.filter((x) => x.net > 0).length;
+  const sub = [`expiry ${fd(t.expiry)}`, `${fd(g[g.length - 1].entry)} to ${fd(t.entry)}`].map(esc).join(" · ");
+  return `<details class="trow tgroup" data-k="${esc(k)}"${openRows.has(k) ? " open" : ""}><summary>
+      <div class="tmain"><b>${t.side ? (t.side > 0 ? "▲" : "▼") : ""} ${esc(t.name)}</b><span class="tag">${g.length} entries</span>${open ? `<span class="tag op">${open} open</span>` : ""}<div class="s">${sub}</div></div>
+      <div class="tnet"><b class="${cls(net)}">${srs(net)}</b><div class="s">${C.length ? `${won} of ${C.length} won` : "open P&amp;L"}</div></div></summary>${g.map(row).join("")}</details>`;
+}
+
+function repeats() {
+  const some = D.trades.some(again);
+  $("repcard").hidden = $("eqkey").hidden = !some;
+  for (const b of document.querySelectorAll("#filt [data-f=first], #filt [data-f=again]")) b.hidden = !some;
+  if (!some) return;
+  const line = (name, ts) => {
+    const C = ts.filter((t) => t.status === "closed"), O = ts.filter((t) => t.status === "open");
+    const net = C.reduce((a, t) => a + t.net, 0), lots = C.reduce((a, t) => a + (t.lots || 0), 0), op = O.reduce((a, t) => a + (t.mark || 0), 0);
+    return `<tr><td><b>${name}</b><br><span class="mut">${ts.length} trade${ts.length === 1 ? "" : "s"}${O.length ? `, ${O.length} open at <b class="${cls(op)}">${srs(op)}</b>` : ""}</span></td><td class="${cls(net)}">${C.length ? srs(net) : "—"}</td><td class="${cls(net)}">${lots ? srs(net / lots) : "—"}</td>
+      <td>${C.length ? (C.filter((t) => t.net > 0).length / C.length * 100).toFixed(0) + "%" : "—"}</td></tr>`;
+  };
+  $("repeats").innerHTML = `<thead><tr><th>Trades</th><th>Closed</th><th>A lot</th><th>Won</th></tr></thead><tbody>${line("All", D.trades)}${line("First entries", D.trades.filter((t) => !again(t)))}${line("Repeats", D.trades.filter(again))}</tbody>`;
+}
+
 function trades() {
   let ts = D.trades.slice().sort((a, b) => a.entry < b.entry ? 1 : -1);
   if (pick) ts = ts.filter((t) => t.day === pick);
   if (["btst", "multiday", "intraday"].includes(filt)) ts = ts.filter((t) => t.piece === filt);
   if (filt === "open") ts = ts.filter((t) => t.status === "open");
+  if (filt === "first") ts = ts.filter((t) => !again(t));
+  if (filt === "again") ts = ts.filter(again);
   if (filt === "buying") ts = ts.filter((t) => t.buying);
   if (filt === "win") ts = ts.filter((t) => t.status === "closed" && t.net > 0);
   if (filt === "loss") ts = ts.filter((t) => t.status === "closed" && t.net <= 0);
   const net = ts.reduce((a, t) => a + (t.net || 0), 0);
   $("tradeshead").innerHTML = `<span>${pick ? "Trades on " + fd(pick) : "Trades"}</span><small><span class="${cls(net)}">${srs(net)}</span> · ${ts.length}${pick ? ` · <button type="button" class="linkbtn" id="clr">All days</button>` : ""}</small>`;
   if ($("clr")) $("clr").onclick = () => { pick = null; calendar(); trades(); decisions(); };
-  $("trades").innerHTML = ts.length ? ts.slice(0, shown).map(row).join("")
+  const gs = groups(ts);
+  $("trades").innerHTML = ts.length ? gs.slice(0, shown).map(groupRow).join("")
     : D.no_model ? `<p class="empty">${esc(D.no_model)}</p>` : `<p class="empty">No trades${pick ? " that day" : " here yet"}. No trade is a normal outcome: the decisions below say what the models brought.</p>`;
-  $("more").hidden = ts.length <= shown;
-  for (const d of document.querySelectorAll("#trades details")) d.ontoggle = () => { d.open ? openRows.add(d.dataset.k) : openRows.delete(d.dataset.k); };
+  $("more").hidden = gs.length <= shown;
+  for (const d of document.querySelectorAll("#trades details")) d.ontoggle = (e) => { if (e.target === d) d.open ? openRows.add(d.dataset.k) : openRows.delete(d.dataset.k); };
 }
 
 function decisions() {
@@ -315,12 +361,16 @@ function equity() {
   const t0 = P((D.sessions[0] || C[0].entry.slice(0, 10)) + " 09:15"), t1 = Math.max(P(D.today + " 15:30"), P(C[C.length - 1].exit) + 1);
   let c = 0; const pts = [{t: t0, v: 0}];
   for (const t of C) { c += t.net; pts.push({t: P(t.exit), v: c, tr: t}); }
-  const lo = Math.min(0, ...pts.map((p) => p.v)), hi = Math.max(0, ...pts.map((p) => p.v));
+  // the same money with the first entries only, when there are repeats
+  let f = 0; const one = [];
+  if (C.some(again)) for (const t of C) if (!again(t)) { f += t.net; one.push({t: P(t.exit), v: f}); }
+  const both = pts.concat(one).map((p) => p.v), lo = Math.min(0, ...both), hi = Math.max(0, ...both);
   const pad = (hi - lo) * 0.08 || 500;
   const X = (t) => 64 + (t - t0) / (t1 - t0 || 1) * (R - 64), Y = (v) => 296 - (v - (lo - pad)) / ((hi + pad) - (lo - pad)) * 276;
   let d = `M${X(pts[0].t).toFixed(1)},${Y(0).toFixed(1)}`;
   for (let i = 1; i < pts.length; i++) d += `H${X(pts[i].t).toFixed(1)}V${Y(pts[i].v).toFixed(1)}`;
   const last = pts[pts.length - 1];
+  const d1 = C.some(again) ? `<path d="M${X(t0).toFixed(1)},${Y(0).toFixed(1)}${one.map((p) => `H${X(p.t).toFixed(1)}V${Y(p.v).toFixed(1)}`).join("")}H${X(t1).toFixed(1)}" fill="none" stroke="var(--mut)" stroke-width="2.5"/>` : "";
   const area = d + `H${X(t1).toFixed(1)}V${Y(0).toFixed(1)}Z`;
   const raw = (hi - lo) / 4 || 1000, mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
@@ -330,7 +380,7 @@ function equity() {
   svg.innerHTML = `<defs><clipPath id="up"><rect x="0" y="0" width="${W}" height="${Y(0)}"/></clipPath><clipPath id="dn"><rect x="0" y="${Y(0)}" width="${W}" height="${320 - Y(0)}"/></clipPath></defs>
     ${ticks.join("")}<path d="${area}" fill="var(--goodbg)" clip-path="url(#up)"/><path d="${area}" fill="var(--badbg)" clip-path="url(#dn)"/>
     <line x1="64" x2="${R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mut)" stroke-dasharray="4 4"/>
-    <path d="${d}H${X(t1).toFixed(1)}" fill="none" stroke="${col}" stroke-width="2.5"/>
+    ${d1}<path d="${d}H${X(t1).toFixed(1)}" fill="none" stroke="${col}" stroke-width="2.5"/>
     <circle cx="${X(last.t)}" cy="${Y(last.v)}" r="4.5" fill="${col}"/><circle id="dot" r="5" fill="var(--ink)" style="display:none"/>`;
   const tip = $("tip"), dot = $("dot");
   const show = (clientX) => {
@@ -355,7 +405,7 @@ function monthsTable() {
     keys.map((k2) => { const a = m[k2]; return `<tr><td>${MON[+k2.slice(5) - 1]} ${k2.slice(0, 4)}</td><td>${a.n}</td><td>${(a.won / a.n * 100).toFixed(0)}%</td><td class="${cls(a.net)}"><b>${srs(a.net)}</b></td></tr>`; }).join("") + "</tbody>";
 }
 
-function draw() { header(); equity(); calendar(); trades(); decisions(); monthsTable(); setup(); }
+function draw() { header(); equity(); repeats(); calendar(); trades(); decisions(); monthsTable(); setup(); }
 window.reportDraw = (d) => { D = d; draw(); };   // for page checks with saved data
 
 $("books").onchange = () => { location.search = "?sim=" + encodeURIComponent($("books").value); };

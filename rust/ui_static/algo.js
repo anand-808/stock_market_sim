@@ -132,7 +132,7 @@
     box.className = "apos";
     const lv = levels(r);
     box.innerHTML = `<div class="apos-top"><div class="apos-name"><b>${esc(r.name)}</b> ${dir(r.side)}
-        <div class="note">${esc(PIECE[r.piece] || r.piece || "")} · ${num(r.lots)} lot${r.lots === 1 ? "" : "s"}</div></div>
+        <div class="note">${esc(PIECE[r.piece] || r.piece || "")} · ${num(r.lots)} lot${r.lots === 1 ? "" : "s"}${nthOf(r) ? ` · ${nthOf(r).toLowerCase()}` : ""}</div></div>
       <div class="apos-pnl ${cls(r.mark)}">${signed(r.mark)}</div></div>
       ${lv.bar}${lv.line ? `<div class="apos-dist">${lv.line}</div>` : ""}
       ${window.deskAreas ? window.deskAreas.advice(r) : ""}${plain(r)}
@@ -156,8 +156,70 @@
     return box;
   }
 
+  // ---- the same trade taken again while the first one was open: one row, and a tap shows every entry
+  const opened = new Set();      // the rows opened by hand stay open when new prices come in
+  const nthOf = (r) => (r.nth > 1 ? `Repeat, entry ${num(r.nth)}` : r.again ? "First entry" : "");
+  function groups(list) {
+    const by = new Map();
+    for (const r of list) {
+      const k = r.same || `one ${r.id}`;
+      if (by.has(k)) by.get(k).push(r); else by.set(k, [r]);
+    }
+    for (const g of by.values()) if (g.length > 1) for (const r of g) r.again = true;
+    return [...by.values()];
+  }
+  const sumOf = (g, k) => g.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const range = (g, k) => { const v = g.map((r) => Number(r[k]) || 0); return `Entries from <b>${signed(Math.min(...v))}</b> to <b>${signed(Math.max(...v))}</b>`; };
+  function remember(el, key) {
+    el.open = opened.has(key);
+    el.addEventListener("toggle", (ev) => { if (ev.target === el) opened[el.open ? "add" : "delete"](key); });
+  }
+  function openGroup(g, bookName) {
+    if (g.length === 1) return openCard(g[0], bookName);
+    const r = g[0], total = sumOf(g, "mark"), lots = sumOf(g, "lots"), ts = g.map((x) => Number(x.entry_ts));
+    const box = document.createElement("article");
+    box.className = "apos apos-group";
+    box.innerHTML = `<div class="apos-top"><div class="apos-name"><b>${esc(r.name)}</b> ${dir(r.side)} <span class="apos-n">${num(g.length)} entries</span>
+        <div class="note">${esc(PIECE[r.piece] || r.piece || "")} · expiry ${dayMon(r.expiry)} · ${num(lots)} lots in all</div></div>
+      <div class="apos-pnl ${cls(total)}">${signed(total)}</div></div>
+      <div class="apos-dist">${range(g, "mark")}</div>
+      <div class="apos-when">First ${esc(when(Math.min(...ts)))} · last ${esc(when(Math.max(...ts)))} · each one exits by itself</div>
+      <details class="apos-more"><summary>Show every entry</summary><div class="apos-grid"></div></details>`;
+    const more = box.querySelector("details");
+    more.lastElementChild.append(...g.map((x) => openCard(x, bookName)));
+    remember(more, `open ${bookName} ${r.same}`);
+    return box;
+  }
+  function closedGroups(el, list, where) {
+    el.replaceChildren(...groups(list).map((g) => {
+      const box = document.createElement(g.length > 1 ? "details" : "div");
+      if (g.length === 1) { box.innerHTML = closedRow(g[0]); return box.firstElementChild; }
+      const r = g[0], net = sumOf(g, "net"), won = g.filter((x) => x.net > 0).length;
+      box.className = "aclosed-group";
+      box.innerHTML = `<summary class="aclosed-row"><div class="aclosed-main"><b>${esc(r.name)}</b> ${dir(r.side)} <span class="apos-n">${num(g.length)} entries</span>
+          <div class="note">${esc(PIECE[r.piece] || r.piece || "")} · expiry ${dayMon(r.expiry)} · ${range(g, "net")}</div></div>
+        <div class="aclosed-net"><b class="${cls(net)}">${signed(net)}</b><div class="note">${num(won)} of ${num(g.length)} won</div></div></summary>${g.map(closedRow).join("")}`;
+      remember(box, `${where} ${r.same}`);
+      return box;
+    }));
+  }
+  // the book's result with and without the repeats. Reading only: the algo takes every one of them.
+  function drawRepeats(x) {
+    const el = byId("ab-repeats"), v = x.repeats;
+    el.hidden = !v;
+    if (!v) return;
+    const all = {}, a = v.first, b = v.again;
+    for (const k of ["trades", "closed", "won", "lots", "net", "open", "open_pnl"]) all[k] = a[k] + b[k];
+    const row = (name, t) => `<tr><td class="left"><b>${name}</b><div class="note">${num(t.trades)} trade${t.trades === 1 ? "" : "s"}${t.open ? `, ${num(t.open)} open at <b class="${cls(t.open_pnl)}">${signed(t.open_pnl)}</b>` : ""}</div></td>
+      <td class="${cls(t.net)}">${t.closed ? signed(t.net) : "—"}</td><td class="${cls(t.net)}">${t.lots ? signed(t.net / t.lots) : "—"}</td><td>${t.closed ? pct(100 * t.won / t.closed) : "—"}</td></tr>`;
+    el.innerHTML = `<div class="sec-title">With and without repeats</div>
+      <div class="table-wrap"><table class="num"><thead><tr><th class="left">Trades</th><th>Closed</th><th>A lot</th><th>Won</th></tr></thead>
+        <tbody>${row("All", all)}${row("First entries", a)}${row("Repeats", b)}</tbody></table></div>
+      <div class="note">A repeat is the same strategy on the same expiry, opened again while the first is still open. The algo takes them all.</div>`;
+  }
+
   function closedRow(r) {
-    const sub = [PIECE[r.piece] || r.piece, `${when(r.entry_ts)} → ${when(r.exit_ts)}`, EXIT[r.reason] || r.reason].filter(Boolean).map(esc).join(" · ");
+    const sub = [nthOf(r), PIECE[r.piece] || r.piece, `${when(r.entry_ts)} → ${when(r.exit_ts)}`, EXIT[r.reason] || r.reason].filter(Boolean).map(esc).join(" · ");
     return `<div class="aclosed-row"><div class="aclosed-main"><b>${esc(r.name)}</b> ${dir(r.side)}<div class="note">${sub}</div>${plain(r)}</div>
       <div class="aclosed-net"><b class="${cls(r.net)}">${signed(r.net)}</b><div class="note">${has(r.r) ? num(r.r, 2) + "R" : ""}</div></div></div>`;
   }
@@ -209,17 +271,21 @@
       ...(x.manager && x.manager.trades ? [stat("Managed trades", signed(x.manager.with), cls(x.manager.with)), stat("Same trades, no manager", signed(x.manager.without), cls(x.manager.without))] : []),
     ].join("");
 
+    drawRepeats(x);
     byId("ab-open-n").textContent = openNow.length ? `· ${openNow.length}` : "";
     const basket = byId("algo-basket");
     basket.replaceChildren();
     if (!openNow.length) basket.innerHTML = "<div class=\"empty-line\">Nothing open.</div>";
-    for (const r of openNow) basket.append(openCard(r, x.name));
+    for (const g of groups(openNow)) basket.append(openGroup(g, x.name));
 
-    byId("algo-live-closed").innerHTML = closedToday.length
-      ? closedToday.map(closedRow).join("") + `<div class="note">${num(closedToday.length)} closed, ${num(won)} won</div>`
-      : "<div class=\"empty-line\">No trade closed today.</div>";
+    const shut = byId("algo-live-closed"), old = byId("algo-live-older");
+    if (closedToday.length) {
+      closedGroups(shut, closedToday, `today ${x.id}`);
+      shut.insertAdjacentHTML("beforeend", `<div class="note">${num(closedToday.length)} closed, ${num(won)} won</div>`);
+    } else shut.innerHTML = "<div class=\"empty-line\">No trade closed today.</div>";
     byId("ab-older-fold").hidden = !older.length;
-    byId("algo-live-older").innerHTML = older.slice(0, 30).map(closedRow).join("");
+    closedGroups(old, older, `older ${x.id}`);
+    if (x.trades > (x.closed || []).length) old.insertAdjacentHTML("beforeend", `<div class="note">The last ${num(x.closed.length)} closed trades. The full report has them all.</div>`);
 
     byId("algo-live-decisions").innerHTML = (x.decisions || []).length
       ? x.decisions.map((d) => `<li><b>${when(d.ts)}</b> ${esc(PIECE[d.piece] || d.piece)}: ${esc(d.text)}</li>`).join("")
@@ -228,7 +294,7 @@
 
     byId("algo-live-summary").innerHTML = "<thead><tr><th class=\"left\">Book</th><th>Today</th><th>Total</th><th>Won</th><th>Worst fall</th></tr></thead><tbody>" +
       sims.map((y) => `<tr data-sim="${esc(y.id)}" class="${y.id === liveSel ? "sel" : ""}"><td class="left"><b>${esc(y.name)}</b>
-        <div class="note">${num(y.trades)} trades${y.open ? ` · ${num(y.open)} open` : ""}</div></td>
+        <div class="note">${num(y.trades)} trades${y.open ? ` · ${num(y.open)} open` : ""}${y.repeats ? ` · first entries ${signed(y.repeats.first.net)}` : ""}</div></td>
         <td class="${cls(dayOf(y))}">${signed(dayOf(y))}</td><td class="${cls(y.net)}">${signed(y.net)}</td><td>${pct(y.won)}</td>
         <td class="${cls(y.dd)}">${signed(y.dd)}</td></tr>`).join("") + "</tbody>";
   }
