@@ -36,6 +36,10 @@
     return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : esc(iso || "");
   };
   const PIECE = { intraday: "Intraday", btst: "BTST", btst_am: "BTST v2", multiday: "Multi-day", neutral: "Neutral" };
+  // the intraday model also holds trades past the day: those are named by their hold
+  const HOLD = { btst: "Next-day hold", swing: "Multi-day hold", neutral: "Condor / butterfly" };
+  const kindOf = (r) => (r.piece === "intraday" && HOLD[r.style]) || PIECE[r.piece] || r.piece || "";
+  const decided = (d, x) => (d.piece === "intraday" && x.id === "p5d" ? "Daily signal" : PIECE[d.piece] || d.piece);
   const EXIT = { stop: "Stop hit", target: "Target hit", trail: "Trailing stop", time: "Time exit", breakeven: "Stop at cost",
     expiry: "Expiry day", premium_stop: "Premium stop", one_rupee: "Out at ₹1", manager: "Closed by the trade manager", manager_night: "Closed by the trade manager before the night", morning: "Sold next morning" };
   // a managed trade (Profile 6) has a copy run by today's exits
@@ -132,7 +136,7 @@
     box.className = "apos";
     const lv = levels(r);
     box.innerHTML = `<div class="apos-top"><div class="apos-name"><b>${esc(r.name)}</b> ${dir(r.side)}
-        <div class="note">${esc(PIECE[r.piece] || r.piece || "")} · ${num(r.lots)} lot${r.lots === 1 ? "" : "s"}</div></div>
+        <div class="note">${esc(kindOf(r))} · ${num(r.lots)} lot${r.lots === 1 ? "" : "s"}</div></div>
       <div class="apos-pnl ${cls(r.mark)}">${signed(r.mark)}</div></div>
       ${lv.bar}${lv.line ? `<div class="apos-dist">${lv.line}</div>` : ""}
       ${window.deskAreas ? window.deskAreas.advice(r) : ""}${plain(r)}
@@ -157,7 +161,7 @@
   }
 
   function closedRow(r) {
-    const sub = [PIECE[r.piece] || r.piece, `${when(r.entry_ts)} → ${when(r.exit_ts)}`, EXIT[r.reason] || r.reason].filter(Boolean).map(esc).join(" · ");
+    const sub = [kindOf(r), `${when(r.entry_ts)} → ${when(r.exit_ts)}`, EXIT[r.reason] || r.reason].filter(Boolean).map(esc).join(" · ");
     return `<div class="aclosed-row"><div class="aclosed-main"><b>${esc(r.name)}</b> ${dir(r.side)}<div class="note">${sub}</div>${plain(r)}</div>
       <div class="aclosed-net"><b class="${cls(r.net)}">${signed(r.net)}</b><div class="note">${has(r.r) ? num(r.r, 2) + "R" : ""}</div></div></div>`;
   }
@@ -222,7 +226,7 @@
     byId("algo-live-older").innerHTML = older.slice(0, 30).map(closedRow).join("");
 
     byId("algo-live-decisions").innerHTML = (x.decisions || []).length
-      ? x.decisions.map((d) => `<li><b>${when(d.ts)}</b> ${esc(PIECE[d.piece] || d.piece)}: ${esc(d.text)}</li>`).join("")
+      ? x.decisions.map((d) => `<li><b>${when(d.ts)}</b> ${esc(decided(d, x))}: ${esc(d.text)}</li>`).join("")
       : `<li class="note">${x.gap && x.gap.stuck ? esc(x.gap.text) : `No decision yet. No trade is a normal outcome.${x.gap ? " " + esc(x.gap.text) : ""}`}</li>`;
     drawOrders(x, openNow);
 

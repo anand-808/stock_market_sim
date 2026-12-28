@@ -228,7 +228,7 @@ fn test_profiles_and_books() {
     let ids: Vec<String> = al::sims().into_iter().map(|s| s.id).collect();
     let plain: Vec<&str> = ids.iter().filter(|i| !i.contains('v')).map(|s| s.as_str()).collect();
     // Profile 6 (the chart model's filter) runs on Nifty, which has a chart model
-    assert_eq!(plain, ["p1", "p2", "p3", "p4", "p5i", "p5b", "p5m", "p5s", "p5n", "p6"]);
+    assert_eq!(plain, ["p1", "p2", "p3", "p4", "p5i", "p5b", "p5m", "p5d", "p5s", "p5n", "p6"]);
     let v2: BTreeSet<&str> = ids.iter().filter(|i| i.contains('v')).map(|s| s.as_str()).collect();
     assert_eq!(v2, ["p5v", "p2v2", "p3v2", "p4v2", "p6v2"].into_iter().collect()); // BTST v2 beside them
     for s in al::sims() {
@@ -262,7 +262,7 @@ fn test_steps_take_and_manage_trades() {
         let g = leg_list(r);
         assert!(g.len() == 1 && g[0]["q"].as_i64().unwrap() > 0);
     }
-    for (sid, piece) in [("p5b", "btst"), ("p5m", "multiday"), ("p5i", "intraday")] {
+    for (sid, piece) in [("p5b", "btst"), ("p5m", "multiday"), ("p5i", "intraday"), ("p5d", "intraday")] {
         for r in of(sid) {
             assert_eq!(r["piece"], piece);
         }
@@ -1245,4 +1245,152 @@ fn test_profiles_1_to_5_trade_the_same_with_the_manager_on_profile_6() {
         assert_eq!((&c["twin"], &c["legs"], &c["pnl_stop"], &c["pnl_target"]), (&m["id"], &m["legs"], &m["pnl_stop"], &m["pnl_target"]));
     }
     eprintln!("Profile 6 multi-day trades with a copy: {}", on.3.len());
+}
+
+/// Expects the same half R from every choice, so every signal is taken.
+struct Eager(Vec<String>);
+
+impl Scorer for Eager {
+    fn features(&self) -> &[String] {
+        &self.0
+    }
+    fn predict(&self, x: &[f64]) -> Vec<f64> {
+        vec![0.5; x.len()]
+    }
+}
+
+fn book_of(id: &str) -> Sim {
+    al::sims().into_iter().find(|s| s.id == id).unwrap()
+}
+
+/// Profile 5's intraday book as it was until 28 Dec 2026: everything its model takes.
+fn one_book() -> Sim {
+    let mut s = book_of("p5i");
+    s.pieces["intraday"]["styles"] = json!(al::STYLES);
+    s
+}
+
+#[test]
+fn test_held_trades_have_their_own_book() {
+    let (day_book, held) = (book_of("p5i"), book_of("p5d"));
+    assert_eq!(day_book.pieces["intraday"]["styles"], json!(["intraday"]));
+    assert_eq!(held.pieces["intraday"]["styles"], json!(["btst", "swing", "neutral"]));
+    assert_eq!(held.name, "Profile 5 · Multi-day (daily signals)");
+    assert!(al::is_independent(&day_book) && al::is_independent(&held) && al::is_independent(&one_book()));
+    assert!(al::rules_text(&day_book).contains("out the same day") && al::rules_text(&held).contains("held to the next day"));
+
+    // the same two weeks with the two books and with the one there was: the same trades, entries and exits
+    let mk = &*MARKET;
+    let run = |books: Vec<Sim>| {
+        let mut sims = new_sims();
+        let mut models = Models::new(Some(Arc::new(DeskRankKit)));
+        models.intraday = Some(Arc::new(Eager(vec!["risk_pct".into()])));
+        sims.models = Some(models);
+        sims.sims = books;
+        for d in sessions(12, day()) {
+            for (h, m) in [(9, 31), (9, 46), (10, 16), (11, 1), (12, 1), (13, 16), (14, 16), (14, 46), (15, 16), (15, 21), (15, 27)] {
+                step(mk, &mut sims, d.and_time(t(h, m)));
+            }
+        }
+        sims
+    };
+    let (two, one) = (run(vec![book_of("p5i"), book_of("p5d")]), run(vec![one_book()]));
+    let what = |sims: &LiveSims| {
+        let mut out: Vec<String> = sims
+            .rows("1=1", &[])
+            .unwrap()
+            .into_iter()
+            .map(|mut r| {
+                r.shift_remove("id");
+                r.shift_remove("sim");
+                Value::Object(r).to_string()
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(what(&two), what(&one));
+    let (mine, later) = (two.rows("sim = 'p5i'", &[]).unwrap(), two.rows("sim = 'p5d'", &[]).unwrap());
+    println!("same-day {}, held {}", mine.len(), later.len());
+    assert!(!mine.is_empty() && !later.is_empty());
+    let day_of = |r: &serde_json::Map<String, Value>, k: &str| r[k].as_i64().map(|x| (x + 19_800).div_euclid(86_400));
+    for r in &mine {
+        assert!(r["style"] == "intraday" && day_of(r, "last_ts") == day_of(r, "entry_ts"), "{r:?}");
+        assert!(r["status"] == "closed" && day_of(r, "exit_ts") == day_of(r, "entry_ts"), "{r:?}");
+    }
+    for r in &later {
+        assert!(r["style"] != "intraday" && day_of(r, "last_ts") > day_of(r, "entry_ts"), "{r:?}");
+    }
+    let rep = two.report("p5d", &Default::default(), day()).unwrap();
+    assert_eq!(rep["trades"].as_array().unwrap().len(), later.len());
+    assert!(!rep["decisions"].as_object().unwrap().is_empty());
+}
+
+#[test]
+fn test_older_held_trades_move_to_their_book() {
+    let conn = Arc::new(Mutex::new(Connection::open_in_memory().unwrap()));
+    let open = || LiveSims::new(conn.clone(), &Settings::default(), Holidays::default(), Some(Arc::new(DeskRankKit))).unwrap();
+    let sims = open();
+    // (book, model, style, status): 3 of Profile 5's intraday book were held; its naked book and Profile 1 keep theirs
+    let rows = [
+        ("p5i", "intraday", "intraday", "closed"),
+        ("p5i", "intraday", "btst", "closed"),
+        ("p5i", "intraday", "swing", "open"),
+        ("p5i", "intraday", "neutral", "open"),
+        ("p5s", "intraday", "swing", "open"),
+        ("p1", "intraday", "swing", "open"),
+        ("p5m", "multiday", "multiday", "open"),
+    ];
+    {
+        let c = conn.lock();
+        for (i, (sim, piece, style, status)) in rows.iter().enumerate() {
+            let id = i as i64 + 1;
+            c.execute(
+                "INSERT INTO live_trades (id, sim, piece, style, legs, entry_ts, last_ts, stop, target, mark, net, status) \
+                 VALUES (?, ?, ?, ?, '[]', 1000, 2000, 25100.5, 25900.25, 77.5, 12.25, ?)",
+                rusqlite::params![id, sim, piece, style, status],
+            )
+            .unwrap();
+            c.execute("INSERT INTO live_advice (ts, sim, piece, trade_id) VALUES (1000, ?, ?, ?)", rusqlite::params![sim, piece, id]).unwrap();
+            c.execute(
+                "INSERT INTO fills (ts, book, source, trade, phase, side, qty, filled) VALUES (1000, ?, 'paper', ?, 'entry', -1, 65, 100.5)",
+                rusqlite::params![sim, id.to_string()],
+            )
+            .unwrap();
+        }
+        for (sim, text) in [
+            ("p5i", "bb_squeeze_15m up: opened Sell option 2R, 1 lot, expects +0.10R"),
+            ("p5i", "bb_squeeze_d down (next-day hold): opened Sell option 2R, 1 lot, expects +0.10R"),
+            ("p5i", "ema_cross_d down (multi-day hold): best Buy option 2R expects -0.10R, under the 0R bar"),
+            ("p5i", "neutral: best Iron condor 2R expects -0.20R, under the 0R bar"),
+            ("p5s", "ema_cross_d down (multi-day hold): opened Sell option 2R, 1 lot, expects +0.10R"),
+        ] {
+            c.execute("INSERT INTO live_decisions VALUES (1000, ?, 'intraday', ?)", [sim, text]).unwrap();
+        }
+    }
+    let plain = |sims: &LiveSims| {
+        let mut r = sims.rows("1=1", &[]).unwrap();
+        r.iter_mut().for_each(|r| {
+            r.shift_remove("sim");
+        });
+        r
+    };
+    let before = plain(&sims);
+    drop(sims);
+    for _ in 0..2 {
+        // the second start finds nothing left to move
+        let sims = open();
+        assert_eq!(plain(&sims), before, "only the book's name may change");
+        let list = |sql: &str| -> Vec<String> {
+            let c = conn.lock();
+            let mut st = c.prepare(sql).unwrap();
+            let got = st.query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+            got
+        };
+        let moved = ["p5i", "p5d", "p5d", "p5d", "p5s", "p1", "p5m"];
+        assert_eq!(list("SELECT sim FROM live_trades ORDER BY id"), moved);
+        assert_eq!(list("SELECT sim FROM live_advice ORDER BY id"), moved);
+        assert_eq!(list("SELECT book FROM fills ORDER BY id"), moved);
+        assert_eq!(list("SELECT sim FROM live_decisions ORDER BY rowid"), ["p5i", "p5d", "p5d", "p5d", "p5s"]);
+    }
 }

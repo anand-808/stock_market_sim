@@ -239,6 +239,9 @@ impl DeskState {
                             })
                             .collect();
                         let piece = t.get("piece").and_then(Value::as_str).unwrap_or("");
+                        // what the intraday model holds past the day is no intraday trade
+                        let held = piece == "intraday" && t.get("style").and_then(Value::as_str).is_some_and(opening::algo_live::held_style);
+                        let piece = if held { "daily signal" } else { piece };
                         let signal = t.get("signal").and_then(Value::as_str).unwrap_or("");
                         let name = t.get("name").and_then(Value::as_str).unwrap_or("");
                         let net = t.get("net").and_then(Value::as_f64).unwrap_or(0.0);

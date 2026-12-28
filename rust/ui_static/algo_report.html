@@ -164,6 +164,10 @@ const kk = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + (Math.abs(v) >= 1000 ? (M
 const IX = () => window.IXL || "Nifty";
 const PN = {btst: "BTST", multiday: "Multi-day", intraday: "Intraday"};
 const STYLE = {intraday: "Intraday", btst: "Next-day hold", swing: "Multi-day hold", neutral: "Condor / butterfly", multiday: "Multi-day"};
+// the intraday model also holds trades past the day: those are named, and filtered, by their hold
+const held = (t) => t.piece === "intraday" && t.style && t.style !== "intraday";
+const kindOf = (t) => held(t) ? STYLE[t.style] || t.style : PN[t.piece];
+const groupOf = (t) => held(t) ? (t.style === "btst" ? "btst" : "multiday") : t.piece;
 const EXIT = {stop: "Stop hit", target: "Target hit", trail: "Trailing stop", time: "Time exit", breakeven: "Stop at cost",
   expiry: "Expiry day", premium_stop: "Premium stop", one_rupee: "Out at ₹1", manager: "Closed by the trade manager", manager_night: "Closed by the trade manager before the night"};
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -210,6 +214,13 @@ function setup() {
   const what = {intraday: "Six intraday rules' signals 09:30–14:30, and at 15:20 the daily rules and an iron condor / butterfly, scored by the trade model.",
     btst: "At 15:20 both directions in every instrument and exit, scored by the BTST network.",
     multiday: "At 09:20, 11:00, 13:00 and 15:28 the registered strategies on the weekly expiry, scored by the multi-day network."};
+  if (D.id === "p5i") {
+    what.intraday = "Six intraday rules' signals 09:30–14:30, scored by the trade model. What the same model holds past the day is in Multi-day (daily signals).";
+    exits.intraday = `Stop and target on ${IX()}'s 1-minute highs and lows, trailing stop where chosen, premium stop on single options, time exit at 15:15 the same day.`;
+  } else if (D.id === "p5d") {
+    what.intraday = "At 15:20 the daily rules and an iron condor / butterfly, scored by the intraday trade model.";
+    exits.intraday = `Directional trades: stop and target on ${IX()}'s 1-minute highs and lows, trailing stop where chosen, premium stop on single options; out at 15:15 of the next session (next-day hold) or of the 5th one, expiry day at the latest (multi-day hold). Condor / butterfly: P&L stop and target, held to expiry at most.`;
+  }
   $("setup").innerHTML = D.pieces.map((x) => `<div class="pcard"><h3>${PN[x]} model</h3><p>${esc(what[x])}</p><p class="mut">Exits: ${esc(exits[x])}</p></div>`).join("")
     + `<div class="pcard"><h3>Rules of this book</h3><p>${esc(D.rules)}</p><p class="mut">Fills at the live chain's mid with the backtests' slippage and charges. Paper only: no orders are sent.</p></div>`
     + (D.summary ? `<div class="pcard"><p class="mut">${esc(D.summary)}</p></div>` : "");
@@ -257,7 +268,7 @@ function runBar(lo, hi, exit, open) {
 function row(t) {
   const open = t.status === "open";
   const dir = t.side ? (t.side > 0 ? "▲" : "▼") : "";
-  const sub = [fd(t.entry), PN[t.piece], open ? `out by ${fd(t.out_by)}` : EXIT[t.reason] || t.reason].filter(Boolean).map(esc).join(" · ");
+  const sub = [fd(t.entry), kindOf(t), open ? `out by ${fd(t.out_by)}` : EXIT[t.reason] || t.reason].filter(Boolean).map(esc).join(" · ");
   const net = open ? t.mark : t.net;
   const legs = t.legs.map((l) => `<tr><td>${l.side > 0 ? "Buy" : "Sell"} ${l.qty} × ${num(l.strike, 0)} ${esc(l.kind)} ${fd(l.expiry)}</td><td>${num(l.in, 2)}</td><td>${open ? (l.now == null ? "—" : num(l.now, 2)) : (l.out == null ? "—" : num(l.out, 2))}</td></tr>`).join("");
   // its options have had no price since then: the P&L is as old as that
@@ -283,7 +294,7 @@ function row(t) {
 function trades() {
   let ts = D.trades.slice().sort((a, b) => a.entry < b.entry ? 1 : -1);
   if (pick) ts = ts.filter((t) => t.day === pick);
-  if (["btst", "multiday", "intraday"].includes(filt)) ts = ts.filter((t) => t.piece === filt);
+  if (["btst", "multiday", "intraday"].includes(filt)) ts = ts.filter((t) => groupOf(t) === filt);
   if (filt === "open") ts = ts.filter((t) => t.status === "open");
   if (filt === "buying") ts = ts.filter((t) => t.buying);
   if (filt === "win") ts = ts.filter((t) => t.status === "closed" && t.net > 0);
@@ -301,7 +312,7 @@ function decisions() {
   const day = pick || (D.decisions[D.today] ? D.today : Object.keys(D.decisions).sort().pop());
   const list = day ? (D.decisions[day] || []) : [];
   $("dechead").textContent = day ? `Decisions on ${fd(day)} (${list.length})` : "Decisions";
-  $("decisions").innerHTML = list.length ? list.slice().reverse().map((d) => `<li><b>${esc(d.time)}</b> <span class="pc">${esc(PN[d.piece] || d.piece)}</span>${esc(d.text)}</li>`).join("")
+  $("decisions").innerHTML = list.length ? list.slice().reverse().map((d) => `<li><b>${esc(d.time)}</b> <span class="pc">${esc(D.id === "p5d" && d.piece === "intraday" ? "Daily signal" : PN[d.piece] || d.piece)}</span>${esc(d.text)}</li>`).join("")
     : `<li class="mut">${D.no_model ? esc(D.no_model) : `No decision yet${day ? " that day" : ""}.`}</li>`;
 }
 

@@ -366,8 +366,46 @@ fn profile_runs_here(n: i64) -> bool {
     !chart_filter_profile(n) || (!python_rules() && crate::chart_live::cached().is_some())
 }
 
-/// Every live simulator: one per profile, Profile 5 split into one per model (each on its own capital), and
-/// BTST v2 beside each profile's own book.
+/// The intraday trade model's same-day book of Profile 5, and the book of what the same model holds past the day.
+pub const SAME_DAY_BOOK: &str = "p5i";
+pub const HELD_BOOK: &str = "p5d";
+
+/// Whether a trade of the intraday trade model is held past its day: the daily rules' next-day and multi-day holds
+/// and the condor / butterfly, all taken at 15:20.
+pub fn held_style(style: &str) -> bool {
+    STYLES.contains(&style) && style != "intraday"
+}
+
+/// Until 28 Dec 2026 Profile 5's intraday book also took the trades its model holds past the day. They have a book
+/// of their own since (the user's choice), and the older ones move there with their decisions, advice and fills. Only
+/// the book's name changes: stops, targets, exit times and results stay. Finds nothing to move from the second time on.
+fn move_held_trades(c: &mut Connection) -> PyResult<()> {
+    if python_rules() {
+        return Ok(());
+    }
+    let held = "piece = 'intraday' AND style IN ('btst', 'swing', 'neutral')";
+    // takes its turn with the exit guard, which writes to the same file
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let any: i64 = tx.query_row(&format!("SELECT COUNT(*) FROM live_trades WHERE sim = ? AND {held}"), [SAME_DAY_BOOK], |r| r.get(0))?;
+    if any > 0 {
+        let mine = format!("(SELECT id FROM live_trades WHERE sim = ?2 AND {held})");
+        let args = [HELD_BOOK, SAME_DAY_BOOK];
+        tx.execute(&format!("UPDATE live_advice SET sim = ?1 WHERE sim = ?2 AND trade_id IN {mine}"), args)?;
+        tx.execute(&format!("UPDATE fills SET book = ?1 WHERE book = ?2 AND CAST(trade AS INTEGER) IN {mine}"), args)?;
+        tx.execute(&format!("UPDATE live_trades SET sim = ?1 WHERE sim = ?2 AND {held}"), args)?;
+    }
+    // a decision names its hold; the condor / butterfly's one starts with its rule
+    tx.execute(
+        "UPDATE live_decisions SET sim = ?1 WHERE sim = ?2 AND piece = 'intraday' \
+         AND (text LIKE '%(next-day hold):%' OR text LIKE '%(multi-day hold):%' OR text LIKE 'neutral%')",
+        [HELD_BOOK, SAME_DAY_BOOK],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Every live simulator: one per profile, Profile 5 split into one per model (each on its own capital; the intraday
+/// model's same-day trades apart from the ones it holds), and BTST v2 beside each profile's own book.
 pub fn sims() -> Vec<Sim> {
     let mut out = vec![];
     let mut nums: Vec<&i64> = PROFILES.keys().collect();
@@ -384,19 +422,43 @@ pub fn sims() -> Vec<Sim> {
         };
         let int_of = |k: &str| live.get(k).and_then(|v| v.as_i64());
         if live.get("independent").map(truthy).unwrap_or(false) {
+            let mut held = None;
             for piece in PIECES {
                 if let Some(conf) = live.get(piece) {
                     let tag = &piece[..1];
+                    let mut conf = conf.clone();
+                    if piece == "intraday" && !python_rules() {
+                        let styles: Vec<String> =
+                            conf.get("styles").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                        let later: Vec<&String> = styles.iter().filter(|x| held_style(x)).collect();
+                        if !later.is_empty() {
+                            let mut c = conf.clone();
+                            c["styles"] = json!(later);
+                            held = Some(c);
+                            conf["styles"] = json!(["intraday"]);
+                        }
+                    }
                     out.push(Sim {
                         id: format!("p{n}{tag}"),
                         profile: *n,
                         name: format!("{name} · {}", piece_name(piece)),
-                        pieces: IndexMap::from([(piece.to_string(), conf.clone())]),
+                        pieces: IndexMap::from([(piece.to_string(), conf)]),
                         per_day: None,
                         md_open: None,
                         user_limits: false,
                     });
                 }
+            }
+            if let Some(conf) = held {
+                out.push(Sim {
+                    id: format!("p{n}d"),
+                    profile: *n,
+                    name: format!("{name} · Multi-day (daily signals)"),
+                    pieces: IndexMap::from([("intraday".to_string(), conf)]),
+                    per_day: None,
+                    md_open: None,
+                    user_limits: false,
+                });
             }
             if let Some(conf) = live.get("btst") {
                 out.push(Sim {
@@ -510,7 +572,9 @@ pub fn rules_text(s: &Sim) -> String {
         let extra = if piece != "intraday" {
             ""
         } else if c.get("styles") == Some(&json!(["intraday"])) {
-            " · intraday signals only"
+            if python_rules() { " · intraday signals only" } else { " · intraday signals only, out the same day" }
+        } else if c.get("styles").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty() && !a.contains(&json!("intraday"))) {
+            " · daily signals and condors / butterflies at 15:20 only, held to the next day, up to 5 sessions or to expiry"
         } else {
             " · every signal"
         };
@@ -1894,7 +1958,7 @@ pub struct LiveSims {
 impl LiveSims {
     pub fn new(conn: Arc<Mutex<Connection>>, cfg: &Settings, holidays: Holidays, kit: Option<Arc<dyn RankKit>>) -> PyResult<LiveSims> {
         {
-            let c = conn.lock();
+            let mut c = conn.lock();
             c.execute_batch(SCHEMA)?;
             dcore::fills::ensure_schema(&c)?;
             let have: BTreeSet<String> = {
@@ -1907,6 +1971,7 @@ impl LiveSims {
                     c.execute(&format!("ALTER TABLE live_trades ADD COLUMN {col} {kind}"), [])?;
                 }
             }
+            move_held_trades(&mut c)?;
         }
         Ok(LiveSims {
             conn,
