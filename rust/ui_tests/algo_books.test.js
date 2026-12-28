@@ -22,7 +22,9 @@ const report = async (id, w, h) => {
   await p.until(`document.querySelectorAll("#trades .trow").length`, "the trades");
   return p;
 };
-const rows = (p) => p.js(`return [...document.querySelectorAll("#trades .trow .tmain .s")].map((x)=>x.textContent)`);
+const rows = (p) => p.js(`return [...document.querySelectorAll("#trades .trow:not(.tgroup) .tmain .s")].map((x)=>x.textContent)`);
+// each trade, also those that share a row with a repeat (its words start with which entry it is)
+const holds = async (p) => (await rows(p)).map((x) => x.split(" · ").find((w) => /hold|Intraday|Condor/.test(w)));
 const quiet = (p) => { const e = p.errors.filter((x) => !/EventSource/.test(x)); assert.ok(!e.length, e.join()); p.close(); };
 
 run([
@@ -39,7 +41,7 @@ run([
       assert.ok(held.closed.length === 1 && /Next-day hold/.test(held.closed[0]), JSON.stringify(held.closed));
       assert.ok(held.said.length && held.said.every((x) => /Daily signal: /.test(x)), held.said.join());
       const naked = await pick(p, "p5s");
-      assert.ok(naked.open.every((x) => /Multi-day hold/.test(x)), naked.open.join());
+      assert.ok(naked.open.some((x) => /Multi-day hold/.test(x)) && !naked.open.some((x) => /Intraday/.test(x)), naked.open.join());
       assert.ok(held.wide <= 0, `${held.wide} px too wide`);
       await pick(p, "p5d");
       if (SHOTS) await p.shot(`${SHOTS}/algo-${w}.png`, w < 500 ? 1500 : 1300);
@@ -48,14 +50,14 @@ run([
   }],
   ["the report: each trade by its hold, and the filters go by it", async () => {
     const p = await report("p5d", 390, 844);
-    assert.deepEqual((await rows(p)).map((x) => x.split(" · ")[1]), ["Multi-day hold", "Multi-day hold", "Next-day hold"]);
-    const only = (f) => p.js(`document.querySelector('[data-f="${f}"]').click(); return document.querySelectorAll("#trades .trow").length`);
+    assert.deepEqual((await holds(p)).sort(), ["Multi-day hold", "Multi-day hold", "Next-day hold"]);
+    const only = (f) => p.js(`document.querySelector('[data-f="${f}"]').click(); return document.querySelectorAll("#trades .trow:not(.tgroup)").length`);
     assert.deepEqual([await only("intraday"), await only("btst"), await only("multiday"), await only("all")], [0, 1, 2, 3]);
     assert.match(await p.js(`return document.querySelector("#setup").textContent`), /At 15:20 the daily rules/);
     if (SHOTS) await p.shot(`${SHOTS}/report-390.png`, 1800);
     quiet(p);
     const d = await report("p5i", 1280, 900);
-    assert.ok((await rows(d)).every((x) => x.split(" · ")[1] === "Intraday"));
+    assert.ok((await holds(d)).every((x) => x === "Intraday"));
     assert.match(await d.js(`return document.querySelector("#setup").textContent`), /15:15 the same day/);
     quiet(d);
   }],

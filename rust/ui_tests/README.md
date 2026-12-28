@@ -20,3 +20,5 @@ They open the pages in `ui_static` as they are on disk in Electron and use them 
 naming a stand-in before a desk without the guard it also checks that nothing changes there.
 
 `algo_books.test.js` (Profile 5's same-day and held books) needs a desk whose database has trades of the intraday model in `p5i`, `p5d` and `p5s`.
+
+`repeats.test.js` (the same trade taken again, on the Algo page and in the report) brings its own trades and needs any desk.
