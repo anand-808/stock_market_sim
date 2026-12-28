@@ -1412,6 +1412,51 @@ table.gchain.bk-picking td.bk-sell .gc-val { background: var(--critical); border
 .archive-total.gd-pos { color: var(--good-text); }
 .archive-total.gd-neg { color: var(--critical); }
 .simlab-pos.pos-archived { opacity: 0.85; }
+/* payoff.js: the payoff on each open basket, one line under its options until it is opened */
+.simlab-positions { container-type: inline-size; }
+.sl-pay { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 4px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); }
+.sl-pay.open { padding-bottom: 14px; }
+.sl-pay > .bk-head { cursor: pointer; user-select: none; }
+.sl-pay.open > .fold-head .fold-btn::before { transform: rotate(-135deg) translate(-2px, -2px); }
+.sl-pay [hidden] { display: none; }
+.sl-pay .note { margin: 0; }
+.sl-pay-read { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.sl-pay-read b { color: var(--text-primary); font-weight: 600; }
+.sl-pay .bk-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.sl-pay .bk-facts[hidden] { display: none; }
+.sl-pay .bk-facts span { font-size: 11.5px; }
+.sl-pay .bk-facts i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: linear-gradient(90deg, var(--good) 50%, var(--critical) 50%); }
+.sl-pay .bk-facts i.today { background: var(--text-primary); }
+.sl-days { position: relative; margin: 2px -14px 0; border: solid var(--border); border-width: 1px 0; }
+.sl-days::before, .sl-days::after { content: ""; position: absolute; z-index: 1; left: 50%; width: 3px; height: 6px; margin-left: -1.5px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.sl-days::before { top: 0; }
+.sl-days::after { bottom: 0; }
+.sl-days-strip { position: relative; display: flex; padding: 0 50%; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.sl-days-strip::-webkit-scrollbar { display: none; }
+.sl-days-strip.drag { scroll-snap-type: none; cursor: grabbing; }
+.sl-days-strip:focus-visible { outline: 2px solid var(--series-1); outline-offset: -2px; }
+.sl-days-strip .day { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 12px 13px; scroll-snap-align: center; font-size: 13px; white-space: nowrap; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sl-days-strip .day.on { color: var(--text-primary); font-weight: 600; }
+.sl-days-strip .day i { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--wash); color: var(--text-primary); }
+.sl-pay svg { cursor: ew-resize; touch-action: pan-y; border-radius: 8px; }
+.sl-pay svg:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.sl-pay-rail { stroke: var(--axis); stroke-width: 4; stroke-linecap: round; }
+.sl-pay-mark { stroke: var(--accent); stroke-width: 1.5; }
+.sl-pay-dot { stroke: var(--surface-1); stroke-width: 2; }
+.sl-pay-dot.today { fill: var(--text-primary); }
+.sl-pay-knob { fill: var(--accent); stroke: var(--surface-1); stroke-width: 2.5; }
+@container (min-width: 600px) {
+  .sl-pay.open { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); column-gap: 36px; }
+  .sl-pay .bk-head, .sl-pay .note { grid-column: 1 / -1; }
+  .sl-pay-read, .sl-pay .bk-graph, .sl-pay .sl-days { grid-column: 1; }
+  .sl-pay .sl-days { margin: 0; border-width: 1px; border-radius: 10px; overflow: hidden; }
+  .sl-pay .bk-facts { grid-column: 2; grid-row: 2 / span 3; align-self: center; max-width: 420px; gap: 18px 14px; }
+  .sl-pay .bk-facts span { font-size: 12.5px; }
+  .sl-pay .bk-facts b { font-size: 17px; }
+}
+.sl-drag-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; }
+.sl-drag-foot button { flex: none; }
+.sl-drag-foot [hidden] { display: none; }
 .simlab-drag-chart svg { cursor: ew-resize; touch-action: none; }
 .drag-line { stroke: var(--text-secondary); stroke-dasharray: 3 3; }
 .drag-dot { stroke: var(--surface-1); stroke-width: 2; }

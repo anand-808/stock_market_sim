@@ -295,13 +295,13 @@
       <div class="card-head">
         <div>
           <div class="h2" role="heading" aria-level="2">Simulated payoff</div>
-          <div class="note" data-stk="Pick one trade to see it across that stock's price, or all of them across a move of every stock at once. Drag the marker to read the P&amp;L; in What-if, letting go moves the stocks there.">Pick a trade or the whole book. Drag the marker on the chart to read the P&amp;L at any Nifty level; let go to move the simulated spot there (not in live mode).</div>
+          <div class="note" data-stk="Pick one trade to see it across that stock's price, or all of them across a move of every stock at once. Drag the marker to read the P&amp;L; in What-if, letting go moves the stocks there. On live prices it changes nothing.">Pick a trade or the whole book. Drag the marker on the chart to read the P&amp;L at any Nifty level. In What-if, letting go moves the simulated spot there. On live prices it changes nothing.</div>
         </div>
         <div class="legend" id="simlab-legend"></div>
       </div>
       <div class="tabs-scroll"><div class="seg small wrap" id="simlab-curve-pick" role="tablist" aria-label="Payoff of"></div></div>
       <div class="chart simlab-drag-chart" id="simlab-chart"></div>
-      <div class="note" id="simlab-drag-read"></div>
+      <div class="sl-drag-foot"><div class="note" id="simlab-drag-read"></div><button type="button" id="simlab-drag-back" class="quiet row-btn" hidden>Back to now</button></div>
       <div class="note" id="simlab-no-spot" hidden></div>
     </section>
 
@@ -1656,6 +1656,7 @@
   <div id="tip" class="tip" hidden></div>
 <script src="/desk.js"></script>
 <script src="/basket.js"></script>
+<script src="/payoff.js"></script>
 <script src="/app.js"></script>
 <script src="/shell.js"></script>
 <script src="/footprint.js"></script>

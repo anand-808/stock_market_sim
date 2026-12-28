@@ -4263,7 +4263,8 @@
   }, { capture: true, passive: true });
   // A live tick never rebuilds a basket under a pressed button: the press finishes first, then the tick draws.
   posBoxEl.addEventListener("pointerdown", () => { simlabPointerDown = true; });
-  window.addEventListener("pointerup", () => {
+  // (a finger that scrolls the page from a card ends with pointercancel)
+  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, () => {
     if (!simlabPointerDown) return;
     simlabPointerDown = false;
     setTimeout(() => {
@@ -4450,7 +4451,7 @@
     if (sameShape || (editingLevel && shown.length)) {
       for (const p of shown) {
         const card = byId("simlab-pos-" + p.trade_id);
-        if (card) updateBasketCard(card, p);
+        if (card) updateBasketCard(card, p, s);
       }
       return;
     }
@@ -4467,7 +4468,7 @@
       return;
     }
     for (const p of shown) {
-      const card = basketCard(p, isLive);
+      const card = basketCard(p, isLive, s);
       posBox.append(card);
       const wrap = card.querySelector(".table-wrap[data-trade]");
       if (wrap && scrollKept[p.trade_id]) wrap.scrollLeft = scrollKept[p.trade_id];
@@ -4487,16 +4488,17 @@
   const rsPx = (v) => `₹${num(v, 2)}`;
 
   function basketInfo(p) {
+    const some = p.legs.some((l) => l.status === "exited") && simIsOpen(p) ? " as opened" : "";   // the payoff panel has what is left
     if (p.underlying !== undefined) {
       const l = p.legs.find((x) => x.status === "open");
       const levels = l && p.legs.length === 1 ? [isNum(l.sl_price) ? `Stop at ${rsPx(l.sl_price)}` : "", isNum(l.target_price) ? `Target at ${rsPx(l.target_price)}` : ""] : [];
       return [p.archived && p.archived_on ? `Closed ${p.archived_on}` : "", `Opened ${stamp(p.opened_at)}`, isNum(p.spot_at_entry) ? `Entry ${p.underlying} ${num(p.spot_at_entry, 2)}` : p.underlying,
-        l && isNum(p.spot) ? `now ${num(p.spot, 2)}` : "", `Margin ₹${num(p.margin_required)}`, `Max profit ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"}`,
-        `Max loss ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"}`, ...levels, l ? legFresh(l) : ""].filter(Boolean).join(" · ");
+        l && isNum(p.spot) ? `now ${num(p.spot, 2)}` : "", `Margin ₹${num(p.margin_required)}`, `Max profit${some} ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"}`,
+        `Max loss${some} ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"}`, ...levels, l ? legFresh(l) : ""].filter(Boolean).join(" · ");
     }
     return (p.archived && p.archived_on ? `Closed ${p.archived_on} · ` : "")
       + `Opened ${stamp(p.opened_at)} · Entry ${IXL} ${num(p.spot_at_entry, 2)} · Margin ₹${num(p.margin_required)} · `
-      + `Max profit ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"} · Max loss ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"}`;
+      + `Max profit${some} ${isNum(p.max_profit) ? "₹" + num(p.max_profit) : "unbounded"} · Max loss${some} ${isNum(p.max_loss) ? "₹" + num(p.max_loss) : "unbounded"}`;
   }
 
   function levelTag(p) {
@@ -4506,7 +4508,16 @@
     return ["simlab-level-tag", p.sl_note ? `SL: ${p.sl_note}` : ""];
   }
 
-  function basketCard(p, isLive) {
+  // What the basket's payoff panel (payoff.js) needs: its own curve, and the price it stands at now.
+  function payoffOf(p, s) {
+    const c = (s.position_curves || {})[p.trade_id], stk = p.underlying !== undefined;
+    if (!c) return { note: stk ? "The payoff shows once this stock's own price has come in." : "" };
+    const start = stk ? Date.parse(s.now) : Date.parse(s.base_ts);
+    return { start: start + (s.days_forward || 0) * 86400000, label: stk ? c.underlying : IXL, spot: stk ? c.at : s.sim_spot, xs: stk ? c.prices : (s.curve || {}).prices, now: c.now, exp: c.at_expiry,
+      legs: p.legs, pnl: p.total_pnl, max: p.max_profit, min: p.max_loss };
+  }
+
+  function basketCard(p, isLive, s) {
     const open = simIsOpen(p);
     const anyExited = p.legs.some((l) => l.status === "exited");
     const stk = p.underlying !== undefined;
@@ -4611,11 +4622,18 @@
     wrap.append(tbl);
     wrap.dataset.trade = p.trade_id;
     card.append(wrap);
+    if (open && window.deskPayoff) {
+      const pay = window.deskPayoff.make(`${stk ? p.underlying : IXL}|${p.trade_id}`);
+      card.append(pay);
+      window.deskPayoff.update(pay, payoffOf(p, s));
+    }
     return card;
   }
 
   // A tick on a card of the same shape: the numbers change, the buttons stay.
-  function updateBasketCard(card, p) {
+  function updateBasketCard(card, p, s) {
+    const pay = card.querySelector(".sl-pay");
+    if (pay) window.deskPayoff.update(pay, payoffOf(p, s));
     card.classList.toggle("pos-profit", p.total_pnl >= 0);
     card.classList.toggle("pos-loss", p.total_pnl < 0);
     const set = (f, text, cls) => {
@@ -5021,11 +5039,19 @@
     }
   });
 
+  // The price the marker was left at on live prices. It is kept while the prices tick, for the chart it was set on.
+  const dragFor = (s) => `${s.book || IXL}|${ui.simlabCurve || "all"}`;
+  const dragSpot = (s) => (s.live_mode && isNum(ui.simlabDragSpot) && ui.simlabDragOn === dragFor(s) ? ui.simlabDragSpot : null);
+  let simlabDragging = false;
+  byId("simlab-drag-back").addEventListener("click", () => { ui.simlabDragSpot = null; if (bookNow()) drawSimlabChart(bookNow()); });
+
   function drawSimlabChart(s) {
+    if (simlabDragging && byId("simlab-chart").firstChild) return;   // a tick never takes the chart away from under the pointer
     const stk = s.book === "stocks";
+    byId("simlab-drag-back").hidden = true;
     legend(byId("simlab-legend"), [
       { label: "At expiry", series: 1, mark: "line" },
-      { label: !stk ? `At simulated VIX / +${num(s.days_forward, 1)}d` : s.iv_points || s.days_forward ? `IV ${signed(s.iv_points, 0)} / +${num(s.days_forward, 1)}d` : "Now", series: 2, mark: "line" },
+      { label: !stk ? (s.live_mode ? "Now" : `At simulated VIX / +${num(s.days_forward, 1)}d`) : s.iv_points || s.days_forward ? `IV ${signed(s.iv_points, 0)} / +${num(s.days_forward, 1)}d` : "Now", series: 2, mark: "line" },
     ]);
     const box = byId("simlab-chart");
     const c = s.curve || {};
@@ -5067,18 +5093,18 @@
     }
     const sx = x(at);
     svgEl("line", { x1: sx, x2: sx, y1: pad.t - 6, y2: h - pad.b, class: "marker-line" }, svg);
-    svgText(svg, sx + 4, pad.t - 4, stk ? `${s.live_mode ? "Now" : "What-if"} ${level(at)}` : `Sim ${num(s.sim_spot, 0)}`, { "text-anchor": "start", class: "label-strong" });
+    svgText(svg, sx + 4, pad.t - 4, stk ? `${s.live_mode ? "Now" : "What-if"} ${level(at)}` : `${s.live_mode ? "Now" : "Sim"} ${num(s.sim_spot, 0)}`, { "text-anchor": "start", class: "label-strong" });
     svgEl("path", { d: linePath(xs, ts, x, y), class: "line l2" }, svg);
     svgEl("path", { d: linePath(xs, hs, x, y), class: "line l1" }, svg);
 
-    // A marker you can drag along the chart: it reads the payoff at any Nifty level, and on release moves the
-    // simulated Nifty there (not while the live market drives the simulator).
+    // A marker you can drag along the chart: it reads the payoff at any Nifty level. In What-if letting go moves the
+    // simulated Nifty there. On live prices it changes nothing: the marker stays where you left it and only reads.
     const live = !!s.live_mode;
     const g = svgEl("g", { class: "drag-marker" }, svg);
     const ml = svgEl("line", { y1: pad.t, y2: h - pad.b, class: "drag-line" }, g);
     const d1 = svgEl("circle", { r: 4.5, class: "drag-dot d1" }, g);
     const d2 = svgEl("circle", { r: 4.5, class: "drag-dot d2" }, g);
-    const handle = svgEl("rect", { y: h - pad.b - 2, width: 16, height: 14, rx: 4, class: "drag-handle" }, g);
+    const handle = svgEl("rect", { y: h - pad.b - 7, width: 16, height: 14, rx: 4, class: "drag-handle" }, g);
     const read = byId("simlab-drag-read");
     const spotAt = (px) => {
       const f = Math.min(1, Math.max(0, (px - pad.l) / ((w - pad.r) - pad.l)));
@@ -5093,47 +5119,44 @@
       d2.setAttribute("cx", px); d2.setAttribute("cy", y(n));
       handle.setAttribute("x", px - 8);
       read.textContent = (pct ? `${what} ${level(spot)}: ` : `${what} ${num(spot, places)} (${signed(((spot / at) - 1) * 100, 2)}% from now): `) +
-        `now ${signed(n)} · at expiry ${signed(a)}` + (stk ? (live ? " · pick What-if to move the stocks here" : " · drag and let go to move the stocks here") : live ? " · live market on, so the marker only reads" : ` · drag and let go to move the simulated ${IXL} here`);
+        `now ${signed(n)} · at expiry ${signed(a)}` + (live ? (dragSpot(s) === null ? " · drag the marker to try another level" : " · only a what-if, your trades don't change") : stk ? " · drag and let go to move the stocks here" : ` · drag and let go to move the simulated ${IXL} here`);
+      byId("simlab-drag-back").hidden = dragSpot(s) === null;
     };
-    place(ui.simlabDragSpot !== null && ui.simlabDragSpot !== undefined && ui.simlabDragKeep ? Math.min(xs[xs.length - 1], Math.max(xs[0], ui.simlabDragSpot)) : at);
-    ui.simlabDragKeep = false;
-    let dragging = false;
+    const kept = dragSpot(s);
+    place(kept !== null ? Math.min(xs[xs.length - 1], Math.max(xs[0], kept)) : at);
+    let dragging = false, before = null;
+    const moveTo = (sp) => { ui.simlabDragSpot = sp; ui.simlabDragOn = dragFor(s); place(sp); };
     const svgX = (ev) => {
       const r = svg.getBoundingClientRect();
       return (ev.clientX - r.left) * (w / (r.width || w));
     };
     svg.addEventListener("pointerdown", (ev) => {
-      dragging = true;
+      dragging = simlabDragging = true;
+      before = dragSpot(s);
       svg.setPointerCapture(ev.pointerId);
-      const sp = spotAt(svgX(ev));
-      ui.simlabDragSpot = sp;
-      place(sp);
+      moveTo(spotAt(svgX(ev)));
       ev.preventDefault();
     });
     svg.addEventListener("pointermove", (ev) => {
-      if (!dragging) return;
-      const sp = spotAt(svgX(ev));
-      ui.simlabDragSpot = sp;
-      place(sp);
+      if (dragging) moveTo(spotAt(svgX(ev)));
     });
+    // the ticks that came meanwhile are drawn now
+    const letGo = () => { dragging = simlabDragging = false; };
+    const redrawNow = () => { if (bookNow()) drawSimlabChart(bookNow()); };
     const finish = (ev) => {
       if (!dragging) return;
-      dragging = false;
+      letGo();
       const raw = spotAt(svgX(ev));
       const sp = Math.round(raw);
-      if (!live && stk) {
-        ui.simlabDragKeep = false;
+      if (live) { redrawNow(); return; }
+      ui.simlabDragSpot = null;
+      if (stk) {
         const by = pct ? raw : (raw / pick.spot - 1) * 100;
         stockCall({ action: "set_market", move_pct: Math.round(by * 10) / 10 }).catch(() => {});
-      } else if (!live) {
-        ui.simlabDragKeep = false;
-        simlabCall({ action: "set_market", spot: sp });
-      } else {
-        ui.simlabDragKeep = true;
-      }
+      } else simlabCall({ action: "set_market", spot: sp }).catch(() => {});
     };
     svg.addEventListener("pointerup", finish);
-    svg.addEventListener("pointercancel", () => { dragging = false; });
+    for (const type of ["pointercancel", "lostpointercapture"]) svg.addEventListener(type, () => { if (dragging) { letGo(); ui.simlabDragSpot = before; redrawNow(); } });
   }
 
   let simlabMarketTimer = null;
