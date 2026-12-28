@@ -2666,7 +2666,15 @@ impl IndstocksFeed {
                 ("expiry", json!(date_iso(*expiry))),
                 ("strike_count", json!(self.sh.strikes_each_side.max(self.sh.display_each_side))),
             ]);
-            let body = self.get_json("/market/option-chain", &params, 20.0)?;
+            let body = match self.get_json("/market/option-chain", &params, 20.0) {
+                Ok(b) => b,
+                // a later expiry someone looks at must not take the nearest ones' prices away from everything else
+                Err(e) if n >= self.sh.expiries && !e.is_token_expired() => {
+                    log::warn!("the {} chain was not fetched, the others go on: {e}", date_iso(*expiry));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             let mut got: Vec<ChainRow> = vec![];
             let mut extra = ChainExtra::default();
             let (s, f, v) = self.extract_chain_payload(&body, *expiry, &mut got, &mut watch_contracts, &mut extra, None)?;

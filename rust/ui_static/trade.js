@@ -646,6 +646,12 @@
 
   // ---- drawing
 
+  // The day all legs expire, or that they do not share one.
+  function legDays() {
+    const days = [...new Set(gw.legs.map((l) => l.expiry))].sort();
+    return days.length === 1 ? `expires ${expLabel(days[0])}` : `different expiries: ${days.map(expLabel).join(", ")}`;
+  }
+
   function renderBox() {
     const other = isOther();
     const l = gw.legs[0] || {};
@@ -656,7 +662,7 @@
     const word = { stock: "Stock", option: "Option", future: "Future", index: "Index" }[kind] || "Instrument";
     const lotLine = kind === "stock" ? "" : gw.lotKnown ? `1 lot is ${num(gw.lot)}` : "Lot size not known here, so check the quantity";
     byId("gw-sub").textContent = (other || stk ? [one ? (stk && kind === "option" ? "Stock option" : word) : `${gw.legs.length} legs`, gw.inst.exchange, gw.inst.expiry && gw.legs.every((x) => !x.inst || x.inst.expiry === gw.inst.expiry) ? `expires ${expLabel(String(gw.inst.expiry).slice(0, 10))}` : "", lotLine]
-      : [one ? "Index option" : `${gw.legs.length} legs`, gw.source === "basket" || gw.source === "algo" ? gw.title : "", lotLine]).filter(Boolean).join(" · ");
+      : [one ? "Index option" : `${gw.legs.length} legs`, gw.source === "basket" || gw.source === "algo" ? gw.title : "", one ? "" : legDays(), lotLine]).filter(Boolean).join(" · ");
     for (const id of ["gw-hold-wrap", "gw-trail-wrap", "gw-gtt-wrap", "gw-levels-more"]) byId(id).hidden = other;
     // a stock's option goes into a basket on its own chain
     byId("gw-basket").hidden = other || (stk && !gw.kept);
