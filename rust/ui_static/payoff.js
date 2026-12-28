@@ -1,7 +1,7 @@
 "use strict";
 
 // The payoff on each open basket of the simulator, index and stock alike, with a slider: move it to see that basket's
-// P and L at another price, now and at expiry. The look is the chain basket's (basket.js). It only reads: nothing here
+// P and L at another price, now and at expiry. The strip of dates under it shows the same for any day till the expiry. The look is the chain basket's (basket.js). It only reads: nothing here
 // moves the market, a trade, a stop or a target, and nothing asks the server; the curves come with the book.
 // app.js basketCard makes one with make() and hands it every tick with update().
 window.deskPayoff = (function () {
@@ -9,6 +9,7 @@ window.deskPayoff = (function () {
   const W = 340, H = 172, TOP = 8, BASE = 124, RAIL = 141, KNOB = 9;     // the drawing, the slider under it, the price now
   const isNum = (v) => typeof v === "number" && Number.isFinite(v);
   const at = new Map();                    // basket -> the price its slider was left at; gone with the page
+  const on = new Map();                    // basket -> the day its strip was left at ("2027-01-01"); none is today
   const opened = new Set();                // baskets whose payoff you opened; each starts closed, one line under its options
 
   function el(tag, cls, text) {
@@ -44,7 +45,7 @@ window.deskPayoff = (function () {
     const off = d.exp[0] - raw(d.xs[0]), size = legs.reduce((a, l) => a + Math.abs(l.qty), 0);
     const exact = legs.length && d.xs.every((x, i) => Math.abs(raw(x) + off - d.exp[i]) < 1 + size * 0.01);
     const strikes = legs.filter((l) => isNum(l.strike)).map((l) => l.strike);
-    const out = { strikes, exact, f: exact ? (x) => raw(x) + off : (x) => between(d.xs, d.exp, x), mixed: new Set(legs.map((l) => l.expiry).filter(Boolean)).size > 1 };
+    const out = { off, strikes, exact, f: exact ? (x) => raw(x) + off : (x) => between(d.xs, d.exp, x), mixed: new Set(legs.map((l) => l.expiry).filter(Boolean)).size > 1 };
     if (exact && !out.mixed) {
       const up = legs.reduce((a, l) => a + (isNum(l.strike) && l.option_type !== "CE" ? 0 : (l.side === "direct" ? 1 : -1) * Math.abs(l.qty)), 0);
       const ends = [0, ...strikes].map(out.f);
@@ -54,12 +55,56 @@ window.deskPayoff = (function () {
     return out;
   }
 
-  // The prices the picture and the slider cover: round the strikes and the price now, no wider than the server's curve.
+  // ---- a day between today and the expiry: each option's worth at that day's close, with the IV it has now. The same
+  // formula and rates as the desk's own curve for now (quant pricing.rs black_76_value; config.rs carry_rate, year_days).
+
+  const RATE = 0.065, YEAR = 365 * 86400000, DAY = 86400000;
+  // the normal distribution to 15 digits (Hart's fit, as West gives it)
+  function cdf(x) {
+    const a = Math.abs(x);
+    if (a > 37) return x > 0 ? 1 : 0;
+    const e = Math.exp((-a * a) / 2);
+    let p;
+    if (a < 7.07106781186547) {
+      const top = [0.0352624965998911, 0.700383064443688, 6.37396220353165, 33.912866078383, 112.079291497871, 221.213596169931, 220.206867912376];
+      const low = [0.0883883476483184, 1.75566716318264, 16.064177579207, 86.7807322029461, 296.564248779674, 637.333633378831, 793.826512519948, 440.413735824752];
+      p = (e * top.reduce((s, c) => s * a + c, 0)) / low.reduce((s, c) => s * a + c, 0);
+    } else p = e / (a + 1 / (a + 2 / (a + 3 / (a + 4 / (a + 0.65))))) / 2.506628274631;
+    return x > 0 ? 1 - p : p;
+  }
+  const closeOf = (day) => Date.parse(`${day}T15:30:00+05:30`);
+  function worth(l, x, ms) {
+    if (!isNum(l.strike)) return x;
+    const call = l.option_type === "CE", t = (closeOf(l.expiry) - ms) / YEAR;
+    if (t <= 0) return Math.max(0, call ? x - l.strike : l.strike - x);
+    const f = x * Math.exp(RATE * t), s = l.iv * Math.sqrt(t), d1 = Math.log(f / l.strike) / s + s / 2, d2 = d1 - s;
+    return Math.exp(-RATE * t) * (call ? f * cdf(d1) - l.strike * cdf(d2) : l.strike * cdf(-d2) - f * cdf(-d1));
+  }
+  // the basket's P and L at price x at that moment; `line` holds what is already booked
+  const valueOn = (d, line, x, ms) => line.off + d.legs.reduce((a, l) => (l.status === "open" ? a + (l.side === "direct" ? 1 : -1) * Math.abs(l.qty) * (worth(l, x, ms) - l.entry) : a), 0);
+
+  // The days the strip offers: today (which is now), then each day at its close, to the first expiry in the basket. None
+  // when the days can't be worked out: a leg without an IV, or one the server prices another way.
+  const isoDay = (ms) => new Date(ms + 330 * 60000).toISOString().slice(0, 10);
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dayText = (day) => `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
+  function daysOf(d, line) {
+    const options = d.legs.filter((l) => l.status === "open" && isNum(l.strike));
+    if (!line.exact || !options.length || !isNum(d.start) || options.some((l) => !(l.iv > 0) || !l.expiry)) return [];
+    const last = options.map((l) => l.expiry).sort()[0], today = isoDay(d.start), out = [{ day: today, text: `${dayText(today)} (Today)`, now: true }];
+    if (closeOf(last) <= d.start) return [];
+    for (let t = closeOf(today) + DAY; t < closeOf(last); t += DAY) out.push({ day: isoDay(t), text: dayText(isoDay(t)) });
+    out.push({ day: last === today ? `${last} close` : last, text: last === today ? "Close" : dayText(last), end: true });
+    return out;
+  }
+
+  // The prices the picture and the slider cover: round the strikes, the breakevens and the price now, no wider than the server's curve.
   // The ends are round numbers, so they stay still while the price ticks.
-  function range(d, strikes, held) {
+  function range(d, line, held) {
     const least = d.xs[0], most = d.xs[d.xs.length - 1];
-    const near = strikes.filter((k) => k > least && k < most).concat(d.spot, isNum(held) ? held : d.spot);
-    const lo = Math.min(...near), hi = Math.max(...near), pad = Math.max((hi - lo) * 0.45, d.spot * 0.015);
+    const es = d.xs.map(line.f), even = line.mixed ? [] : d.xs.filter((x, i) => i && es[i] < 0 !== es[i - 1] < 0);
+    const near = line.strikes.concat(even).filter((k) => k > least && k < most).concat(d.spot, isNum(held) ? held : d.spot);
+    const lo = Math.min(...near), hi = Math.max(...near), pad = Math.max((hi - lo) * (even.length ? 0.3 : 0.45), d.spot * 0.015);
     const raw = d.spot * 0.0025, mag = 10 ** Math.floor(Math.log10(raw)), step = (raw / mag < 2 ? 2 : raw / mag < 5 ? 5 : 10) * mag;
     return [Math.max(least, Math.floor((lo - pad) / step) * step), Math.min(most, Math.ceil((hi + pad) / step) * step)];
   }
@@ -74,7 +119,7 @@ window.deskPayoff = (function () {
     title.setAttribute("aria-level", "3");
     v.back = el("button", "quiet row-btn", "Back to now");
     v.back.type = "button";
-    v.back.addEventListener("click", () => { at.delete(key); draw(v); });
+    v.back.addEventListener("click", () => { at.delete(key); on.delete(key); draw(v); centre(v, true); });
     v.fold = el("button", "fold-btn");
     v.fold.type = "button";
     // the whole line opens and closes it, like the page's other folded cards
@@ -102,17 +147,26 @@ window.deskPayoff = (function () {
     v.knob = svg("circle", { r: KNOB, cy: RAIL, class: "sl-pay-knob" }, s);
     v.label = svg("text", { y: H - 3, "text-anchor": "middle" }, s);
 
+    v.days = el("div", "sl-days");
+    v.strip = el("div", "sl-days-strip");
+    v.strip.tabIndex = 0;
+    v.strip.setAttribute("role", "slider");
+    v.strip.setAttribute("aria-label", "Day to test");
+    v.days.append(v.strip);
+    strip(v);
+
     v.facts = el("div", "bk-facts");
     v.fact = {};
     for (const [k, t, cls] of [["now", "P and L now", "today"], ["exp", "P and L at expiry", "expiry"], ["max", "Most you can make"], ["min", "Most you can lose"]]) {
       const x = el("div"), name = el("span", "", t);
       if (cls) name.prepend(el("i", cls));
+      if (k === "now") v.nowName = name.lastChild;
       v.fact[k] = el("b", "");
       x.append(name, v.fact[k]);
       v.facts.append(x);
     }
     v.note = el("div", "note");
-    box.append(head, v.read, v.graph, v.facts, v.note);
+    box.append(head, v.read, v.graph, v.days, v.facts, v.note);
     slide(v);
     box.payoff = v;
     if (window.IntersectionObserver) {
@@ -154,7 +208,7 @@ window.deskPayoff = (function () {
     s.addEventListener("pointercancel", end);
     s.addEventListener("keydown", (e) => {
       if (!v.d) return;
-      if (e.key === "Escape") { at.delete(v.key); draw(v); return; }
+      if (e.key === "Escape") { at.delete(v.key); on.delete(v.key); draw(v); centre(v); return; }
       const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10 }[e.key];
       const p = e.key === "Home" ? v.x0 : e.key === "End" ? v.x1 : by && (at.has(v.key) ? at.get(v.key) : v.d.spot) + (by * v.d.spot) / 1000;
       if (p === undefined) return;
@@ -164,7 +218,79 @@ window.deskPayoff = (function () {
     });
   }
 
-  // d: { label, spot, xs, now, exp, legs, pnl, max, min } or { note } when there is no curve to show
+  // The strip of days: it slides under a fixed mark in the middle, by finger, mouse, a press on a day or the arrow keys.
+  function strip(v) {
+    const s = v.strip;
+    const middle = (b) => b.offsetLeft + b.offsetWidth / 2 - s.clientWidth / 2;
+    v.toDay = (smooth) => { const b = s.children[v.dayAt()]; if (b && s.clientWidth) s.scrollTo({ left: middle(b), behavior: smooth ? "smooth" : "instant" }); };
+    v.dayAt = () => Math.max(0, (v.list || []).findIndex((x) => x.day === on.get(v.key)));
+    const pick = (i) => {
+      const x = v.list && v.list[i];
+      if (!x || i === v.dayAt()) return;
+      if (x.now) on.delete(v.key); else on.set(v.key, x.day);
+      if (v.d) draw(v);
+    };
+    s.addEventListener("scroll", () => {
+      if (!s.clientWidth || !v.list) return;
+      let best = 0, off = Infinity;
+      [...s.children].forEach((b, i) => { const o = Math.abs(middle(b) - s.scrollLeft); if (o < off) { off = o; best = i; } });
+      pick(best);
+    }, { passive: true });
+    let from = null;
+    s.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || e.button) return;     // a finger scrolls it by itself
+      from = { x: e.clientX, left: s.scrollLeft, moved: false };
+      s.setPointerCapture(e.pointerId);
+    });
+    s.addEventListener("pointermove", (e) => {
+      if (!from) return;
+      if (Math.abs(e.clientX - from.x) > 4) { from.moved = true; s.classList.add("drag"); }
+      if (from.moved) s.scrollLeft = from.left - (e.clientX - from.x);
+    });
+    const end = (e) => {
+      if (!from) return;
+      const { moved } = from;
+      from = null;
+      s.classList.remove("drag");
+      if (moved) { v.toDay(true); return; }
+      const hit = [...s.children].findIndex((b) => { const r = b.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right; });
+      if (hit >= 0) { pick(hit); v.toDay(true); }
+    };
+    s.addEventListener("pointerup", end);
+    s.addEventListener("pointercancel", end);
+    s.addEventListener("click", (e) => {     // a finger's tap; a mouse press was dealt with above
+      const i = e.pointerType === "mouse" ? -1 : [...s.children].indexOf(e.target.closest("span.day"));
+      if (i >= 0) { pick(i); v.toDay(true); }
+    });
+    s.addEventListener("keydown", (e) => {
+      const n = v.list ? v.list.length : 0, i = { ArrowLeft: v.dayAt() - 1, ArrowDown: v.dayAt() - 1, ArrowRight: v.dayAt() + 1, ArrowUp: v.dayAt() + 1, Home: 0, End: n - 1 }[e.key];
+      if (i === undefined || !n) return;
+      e.preventDefault();
+      pick(clamp(i, 0, n - 1));
+      v.toDay(false);
+    });
+    // shown again or another width: the day goes back under the mark
+    if (window.ResizeObserver) new ResizeObserver(() => v.toDay(false)).observe(s);
+  }
+  const centre = (v, smooth) => v.toDay(smooth);
+
+  function drawDays(v) {
+    const list = v.list, key = list.map((x) => x.text).join();
+    v.days.hidden = !list.length;
+    if (v.strip.dataset.days !== key) {
+      v.strip.dataset.days = key;
+      v.strip.replaceChildren(...list.map((x) => { const b = el("span", "day", x.text); if (x.end) b.append(el("i", "", "E")); return b; }));
+      v.strip.setAttribute("aria-valuemin", 0);
+      v.strip.setAttribute("aria-valuemax", Math.max(0, list.length - 1));
+      centre(v);
+    }
+    const i = v.dayAt();
+    [...v.strip.children].forEach((b, k) => b.classList.toggle("on", k === i));
+    v.strip.setAttribute("aria-valuenow", i);
+    if (list[i]) v.strip.setAttribute("aria-valuetext", `${list[i].text}${list[i].end ? ", expiry" : ""}`);
+  }
+
+  // d: { label, spot, start, xs, now, exp, legs, pnl, max, min }, start being the moment `now` is for (ms), or { note } when there is no curve to show
   function update(box, d) {
     const v = box.payoff;
     v.d = d.xs && d.xs.length ? d : null;
@@ -180,30 +306,39 @@ window.deskPayoff = (function () {
     v.box.classList.toggle("open", open);
     v.fold.setAttribute("aria-label", `${open ? "Close" : "Open"} the payoff`);
     v.fold.setAttribute("aria-expanded", String(open));
-    v.read.hidden = v.graph.hidden = !show;
+    v.read.hidden = v.graph.hidden = v.days.hidden = !show;
     v.facts.hidden = !show;
     v.note.textContent = v.why;
     if (!d) { v.back.hidden = true; v.note.hidden = !v.why || !open; return; }
-    v.back.hidden = !at.has(v.key) || !open;
+    v.back.hidden = !(at.has(v.key) || on.has(v.key)) || !open;
     v.note.hidden = !open || !v.why;
     if (!open) { v.late = false; return; }   // closed: nothing is drawn
     v.late = !v.seen;                     // the rest waits until it is on the screen
     if (v.late) return;
     const line = v.line = expiryLine(d);
-    if (line.mixed) v.note.textContent = "These expire on different days, so there is no one result at expiry. The line is the P and L now.";
+    if (line.mixed) v.note.textContent = "These expire on different days, so there is no one result at expiry. The line is the P and L on the day you pick.";
     v.note.hidden = !v.note.textContent;
-    [v.x0, v.x1] = range(d, line.strikes, at.get(v.key));
+    v.list = daysOf(d, line);
+    if (on.has(v.key) && !v.list.some((x) => x.day === on.get(v.key))) on.delete(v.key);   // that day has passed
+    drawDays(v);
+    const pickd = v.list[v.dayAt()];
+    v.day = pickd && !pickd.now ? pickd : null;
+    v.moment = v.day && closeOf(v.day.day.slice(0, 10));
+    [v.x0, v.x1] = range(d, line, at.get(v.key));
     const pts = d.xs.filter((x) => x > v.x0 && x < v.x1);
     const xs = [...new Set([v.x0, v.x1, ...pts, ...line.strikes.filter((k) => k > v.x0 && k < v.x1)])].sort((a, b) => a - b);
     const es = line.mixed ? [] : xs.map(line.f), nx = [v.x0, ...pts, v.x1], ns = nx.map((x) => between(d.xs, d.now, x));
-    const top = Math.max(...es, ...ns, 1), low = Math.min(...es, ...ns, -1);
+    const dx = v.day ? xs : nx, ds = v.day ? xs.map((x) => valueOn(d, line, x, v.moment)) : ns;
+    const top = Math.max(...es, ...ns, ...ds, 1), low = Math.min(...es, ...ns, ...ds, -1);
     v.y = (p) => TOP + ((top - p) / (top - low)) * (BASE - TOP);
     const zero = v.y(0).toFixed(1), l = KNOB, r = W - KNOB;
     const trace = (a, b) => a.map((x, i) => `${i ? "L" : "M"}${X(v, x).toFixed(1)} ${v.y(b[i]).toFixed(1)}`).join("");
     const p = line.mixed ? "" : trace(xs, es);
     for (const a of v.areas) a.setAttribute("d", p && `${p}L${r} ${zero}L${l} ${zero}Z`);
     for (const a of v.lines) a.setAttribute("d", p);
-    v.today.setAttribute("d", trace(nx, ns));
+    const same = v.day && v.day.end && !line.mixed;      // on the expiry day it is the expiry line itself
+    v.today.setAttribute("d", same ? "" : trace(dx, ds));
+    v.dotN.style.display = same ? "none" : "";
     v.up.setAttribute("height", zero);
     v.dn.setAttribute("y", zero);
     v.zero.setAttribute("y1", zero); v.zero.setAttribute("y2", zero);
@@ -225,18 +360,20 @@ window.deskPayoff = (function () {
   // the slider's own place, and the two results there
   function place(v) {
     const { d } = v, moved = at.has(v.key), p = moved ? clamp(at.get(v.key), v.x0, v.x1) : d.spot, x = X(v, p).toFixed(1);
-    const e = v.line.f(p), n = moved || !isNum(v.pnl) ? between(d.xs, d.now, p) : v.pnl;
+    const e = v.line.f(p), n = v.day ? valueOn(d, v.line, p, v.moment) : moved || !isNum(v.pnl) ? between(d.xs, d.now, p) : v.pnl;
     for (const [m, a, b] of [[v.mark, "x1", "x2"], [v.knob, "cx"], [v.dotE, "cx"], [v.dotN, "cx"]]) { m.setAttribute(a, x); if (b) m.setAttribute(b, x); }
     v.dotE.setAttribute("cy", v.y(e).toFixed(1));
     v.dotE.style.fill = e >= 0 ? "var(--good)" : "var(--critical)";
-    v.dotN.setAttribute("cy", v.y(between(d.xs, d.now, p)).toFixed(1));
+    v.dotN.setAttribute("cy", v.y(v.day ? n : between(d.xs, d.now, p)).toFixed(1));
     const by = (p / d.spot - 1) * 100, move = `${by < 0 ? "−" : "+"}${Math.abs(by).toFixed(2)}%`;
-    v.read.replaceChildren(...(moved ? ["If ", el("b", "", `${d.label} is at ${price(p, d.spot)}`), ` (${move})`] : [`${d.label} is at ${price(p, d.spot)}. Drag to try a price.`]));
+    const when = v.day ? [" on ", el("b", "", dayText(v.day.day))] : [];
+    v.nowName.textContent = v.day ? `P and L on ${dayText(v.day.day)}` : "P and L now";
+    v.read.replaceChildren(...(moved ? ["If ", el("b", "", `${d.label} is at ${price(p, d.spot)}`), ` (${move})`, ...when] : v.day ? ["If ", el("b", "", `${d.label} is at ${price(p, d.spot)}`), ...when] : [`${d.label} is at ${price(p, d.spot)}. Drag to try a price.`]));
     v.svg.setAttribute("aria-valuenow", p);
-    v.svg.setAttribute("aria-valuetext", `${d.label} at ${price(p, d.spot)}: P and L ${money(n)} now${v.line.mixed ? "" : `, ${money(e)} at expiry`}`);
-    v.back.hidden = !moved;
+    v.svg.setAttribute("aria-valuetext", `${d.label} at ${price(p, d.spot)}: P and L ${money(n)} ${v.day ? `on ${dayText(v.day.day)}` : "now"}${v.line.mixed ? "" : `, ${money(e)} at expiry`}`);
+    v.back.hidden = !moved && !v.day;
     for (const [k, y] of v.line.mixed ? [["now", n]] : [["now", n], ["exp", e]]) { v.fact[k].textContent = money(y); v.fact[k].className = Math.round(y) < 0 ? "neg" : "pos"; }
   }
 
-  return { make, update };
+  return { make, update, valueOn, expiryLine };
 })();

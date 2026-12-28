@@ -4450,7 +4450,8 @@
   function payoffOf(p, s) {
     const c = (s.position_curves || {})[p.trade_id], stk = p.underlying !== undefined;
     if (!c) return { note: stk ? "The payoff shows once this stock's own price has come in." : "" };
-    return { label: stk ? c.underlying : IXL, spot: stk ? c.at : s.sim_spot, xs: stk ? c.prices : (s.curve || {}).prices, now: c.now, exp: c.at_expiry,
+    const start = stk ? Date.parse(s.now) : Date.parse(s.base_ts);
+    return { start: start + (s.days_forward || 0) * 86400000, label: stk ? c.underlying : IXL, spot: stk ? c.at : s.sim_spot, xs: stk ? c.prices : (s.curve || {}).prices, now: c.now, exp: c.at_expiry,
       legs: p.legs, pnl: p.total_pnl, max: p.max_profit, min: p.max_loss };
   }
 

@@ -118,6 +118,47 @@ run([
     p.w.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" }); await sleep(100); assert.ok(!(await p.pay(0)).back);
     quiet(p);
   }],
+  ["the strip of days: any day to the expiry, the same figures as the desk's own days forward, kept through the updates", async () => {
+    await steer({ reset: true });
+    await lab({ action: "reset_market" });
+    let p = await sim(PC);
+    // the desk moves its practice market 0.75 and 1.5 days on; the page works the same two moments out by itself
+    for (const days of [0, 0.75, 1.5]) {
+      const s = await lab({ action: "set_market", days_forward: days }), back = await lab({ action: "reset_market" });
+      const worst = await p.js(`const s=${JSON.stringify({ c: s.curve.prices, k: s.position_curves })}, b=${JSON.stringify({ p: back.positions, c: back.curve.prices, k: back.position_curves, t: back.base_ts })}; let w=0;
+        for (const q of b.p) { const d={ legs:q.legs, xs:b.c, now:b.k[q.trade_id].now, exp:b.k[q.trade_id].at_expiry }, line=deskPayoff.expiryLine(d);
+          s.c.forEach((x,i)=>{ w=Math.max(w, Math.abs(deskPayoff.valueOn(d,line,x,Date.parse(b.t)+${days}*86400000)-s.k[q.trade_id].now[i])); }); } return w;`);
+      assert.ok(worst < 0.5, `${days} days on: ${worst} rupees apart`);
+    }
+    p.close();
+    await steer({ sim_live: LIVE });
+    p = await sim(PC);
+    const strip = () => p.js(`const e=document.querySelector(".sl-pay"), s=e.querySelector(".sl-days-strip"), on=s.querySelector(".on"), r=on.getBoundingClientRect(), w=s.getBoundingClientRect(); return { days:[...s.children].map((b)=>b.textContent), on:on.textContent, w:w.width, off:Math.abs(r.left+r.width/2-w.left-w.width/2), line:!!e.querySelector("svg").innerHTML.includes('stroke-width="1.5" d="M') }`);
+    let t = await strip(); assert.ok(/\(Today\)$/.test(t.days[0]) && /E$/.test(t.days[t.days.length - 1]) && t.on === t.days[0] && t.off < 3 && t.w > 200, JSON.stringify(t));
+    const now = await p.pay(0);
+    await p.js(`document.querySelector(".sl-days-strip").scrollIntoView({block:"center"})`); await sleep(500);
+    const a = await p.at(".sl-days-strip", 0.5, 0.5);
+    assert.ok(await p.js(`return !!document.elementFromPoint(${a.x},${a.y}).closest(".sl-days-strip")`), "the strip is under the pointer");
+    p.mouse("mouseMove", a); p.mouse("mouseDown", a); await sleep(30);
+    for (let i = 1; i <= 8; i++) { p.mouse("mouseMove", { x: a.x - i * 12, y: a.y }); await sleep(25); } p.mouse("mouseUp", { x: a.x - 96, y: a.y }); await sleep(700);
+    t = await strip(); assert.ok(t.on === t.days[1] && t.off < 3, `slid by a day: ${JSON.stringify(t)}`);
+    const b = await p.pay(0), name = t.on.replace("E", "");
+    assert.ok(b.back && b.read.includes(` on ${name}`) && `P and L on ${name}` in b.facts, JSON.stringify(b));
+    await sleep(1200); assert.equal((await strip()).on, t.on, "kept through the price updates");
+    // the last day is the expiry line
+    await p.js(`document.querySelector(".sl-days-strip").focus()`); p.w.webContents.sendInputEvent({ type: "keyDown", keyCode: "End" }); await sleep(300);
+    const c = await p.pay(0), k = Object.keys(c.facts)[0]; t = await strip();
+    assert.ok(/E$/.test(t.on) && t.off < 3 && Math.abs(rs(c.facts[k]) - rs(c.facts["P and L at expiry"])) <= 1, JSON.stringify([t, c]));
+    await p.js(`document.querySelector(".sl-pay .bk-head button").click()`); await sleep(900);
+    t = await strip(); assert.ok(t.on === t.days[0] && t.off < 3 && !(await p.pay(0)).back && now.read, JSON.stringify(t));
+    // two expiries: the days go to the first one, and that day has a result
+    await p.js(`document.querySelectorAll(".sl-pay")[2].scrollIntoView({block:"center"})`); await sleep(400);
+    const m = await p.js(`const s=document.querySelectorAll(".sl-days-strip")[2]; s.focus(); return s.children.length`); assert.equal(m, t.days.length);
+    p.w.webContents.sendInputEvent({ type: "keyDown", keyCode: "End" }); await sleep(300);
+    const far = await p.pay(2); assert.ok(far.facts["P and L at expiry"] === "–" && /₹/.test(Object.values(far.facts)[0]) && far.back, JSON.stringify(far));
+    assert.ok(!(await steer({})).sent.some((x) => x.action !== "state" && x.action !== "set_market" && x.action !== "reset_market"), "nothing asked of the desk");
+    quiet(p);
+  }],
   ["What-if: the chart of all baskets still moves the simulated price, a basket's own slider never does", async () => {
     await steer({ reset: true });
     await lab({ action: "reset_market" });
@@ -139,6 +180,10 @@ run([
     const touch = (type, x, y) => d.sendCommand("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
     await touch("touchStart", at.x, at.y); for (let i = 1; i < 8; i++) { await touch("touchMove", at.x + i * 12, at.y); await sleep(20); } await touch("touchEnd"); await sleep(150);
     const v = await p.pay(0); assert.ok(v.back, `slid: ${JSON.stringify(v)}`);
+    // a finger slides the days too
+    const s = await p.at(".sl-days-strip", 0.6, 0.5); await touch("touchStart", s.x, s.y); for (let i = 1; i < 9; i++) { await touch("touchMove", s.x - i * 12, s.y); await sleep(20); } await touch("touchEnd"); await sleep(900);
+    assert.ok(/ on \d+ [A-Z]/.test((await p.pay(0)).read), "the day changed under the finger");
+    Object.assign(at, await p.at(".sl-pay svg", 0.5));
     const top = await p.js(`return scrollY`);
     await touch("touchStart", at.x, at.y); for (let i = 1; i < 10; i++) { await touch("touchMove", at.x, at.y - i * 20); await sleep(20); } await touch("touchEnd"); await sleep(300);
     assert.ok(await p.js(`return scrollY`) > top + 60, "the page scrolled");

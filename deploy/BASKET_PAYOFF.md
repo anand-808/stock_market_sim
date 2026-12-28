@@ -8,6 +8,8 @@ Branch `feature/simulator-basket-payoff`. Pages only: no trading code, model, se
 - Every open basket, on the F&O and the Stocks simulator, has its own payoff with a slider (`payoff.js`), in the look of the
   chain's basket panel. It never changes anything, in What-if either. It starts closed, one line under the
   options; pressing the line opens or closes that basket alone.
+- A strip of dates under each graph, from today to the first expiry: sliding it shows the P and L at that day's 15:30 close, with
+  each option's IV as it is now. Worked out in the page with the desk's own formula.
 - It uses the curves the desk already sends: no extra call to the desk or the broker.
 - On a phone, a scroll that began on a basket used to stop its numbers updating until the next tap. Fixed.
 
