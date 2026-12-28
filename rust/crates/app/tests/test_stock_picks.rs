@@ -25,6 +25,8 @@ const STOCKS: [(&str, &str, f64, f64, f64, f64); 4] = [
 
 struct PickFeed {
     frame: ChainFrame,
+    /// a live chain of BREAK: (the stock's price, each option's price, the volatility the broker gives with it)
+    chain: Option<(f64, f64, f64)>,
 }
 
 fn eq_inst(sym: &str, code: &str) -> feeds::feeds::Instrument {
@@ -65,7 +67,15 @@ impl DeskFeed for PickFeed {
             })
             .collect()))
     }
-    // no live stock chains: the picker falls back to simulated ones
+    // with no live stock chains the picker falls back to simulated ones
+    fn stock_chain(&self, symbol: &str, expiry: Option<NaiveDate>, _each_side: i64) -> Option<FeedResult<Value>> {
+        let (spot, price, iv) = self.chain.filter(|_| symbol == "BREAK")?;
+        let leg = |k: f64, opt: &str| json!({"ltp": price, "bid": price - 0.1, "ask": price + 0.1, "oi": 1e6, "iv": iv,
+            "instrument": {"symbol": format!("BREAK-{k}-{opt}"), "underlying": "BREAK", "exchange": "NFO", "instrument_type": "OPTION", "strike": k, "option_type": opt,
+                "expiry": expiry.map(|e| e.to_string()), "ws_code": format!("NFO:{k}{opt}"), "lot_size": 25}});
+        let rows: Vec<Value> = [spot - 10.0, spot, spot + 10.0].iter().map(|k| json!({"strike": k, "ce": leg(*k, "CE"), "pe": leg(*k, "PE")})).collect();
+        Some(Ok(json!({"spot": spot, "expiry": expiry.map(|e| e.to_string()), "lot_size": 25.0, "rows": rows})))
+    }
 }
 
 /// Daily candles: a seeded walk, then the last day's move of each stock.
@@ -146,7 +156,7 @@ fn picks_size_book_and_simulator_trades() {
     assert_eq!(v["settings"]["bucket"], 250000.0);
 
     let frame = SyntheticFeed::new(SyntheticOptions { spot: 24000.0, seed: 7, ..Default::default() }).frame(&d.now());
-    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame })));
+    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame, chain: None })));
     let candles = Arc::new(Candles { calls: AtomicUsize::new(0) });
     *d.history_feed_override.lock() = Some(candles.clone());
 
@@ -241,7 +251,7 @@ fn the_learned_ranking_runs_beside_the_rule() {
     let clock = TestClock::new(at(2026, 12, 21, 18, 0));
     let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
     let frame = SyntheticFeed::new(SyntheticOptions { spot: 24000.0, seed: 7, ..Default::default() }).frame(&d.now());
-    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame })));
+    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame, chain: None })));
     *d.history_feed_override.lock() = Some(Arc::new(Candles { calls: AtomicUsize::new(0) }));
 
     // before its first evening the rule works as ever, and the page is told why there is nothing beside it
@@ -279,7 +289,7 @@ fn the_learned_ranking_runs_beside_the_rule() {
     let old = TmpDir::new("learned-old");
     let d = desk_with(&old, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
     let frame = SyntheticFeed::new(SyntheticOptions { spot: 24000.0, seed: 7, ..Default::default() }).frame(&d.now());
-    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame })));
+    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame, chain: None })));
     *d.history_feed_override.lock() = Some(Arc::new(Candles { calls: AtomicUsize::new(0) }));
     log_evening(&d, "2026-12-11");
     assert!(get(&d, "/data/stock_picks")["learned"]["why"].as_str().unwrap().contains("last ran on 2026-12-11"));
@@ -291,7 +301,7 @@ fn every_pick_opens_by_itself_and_closes_after_its_sessions() {
     let clock = TestClock::new(at(2026, 12, 22, 9, 21));
     let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
     let frame = SyntheticFeed::new(SyntheticOptions { spot: 24000.0, seed: 7, ..Default::default() }).frame(&d.now());
-    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame })));
+    d.with_inner(|g| g.live_feed = Some(Arc::new(PickFeed { frame, chain: None })));
     *d.history_feed_override.lock() = Some(Arc::new(Candles { calls: AtomicUsize::new(0) }));
 
     // no lists yet: it says so and opens nothing
@@ -324,4 +334,53 @@ fn every_pick_opens_by_itself_and_closes_after_its_sessions() {
     let out = d.close_old_picks();
     assert!(out.len() == 2 && out.iter().all(|l| l.contains("closed after its 5 sessions")), "{out:?}");
     assert_eq!(d.with_inner(|g| g.simlab.outrights_view())["open_count"], 0);
+}
+
+/// Seen on 24 Dec 2026: an option bought while the broker's volatility made it worth more than that even at the
+/// stock's stop. The stop was refused as "above the entry" and the trade stayed open with none.
+#[test]
+fn a_pick_whose_price_does_not_fit_its_stop_gets_one_on_the_stock() {
+    let dir = TmpDir::new("pick-stops");
+    let clock = TestClock::new(at(2026, 12, 22, 9, 21));
+    let d = desk_with(&dir, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
+    let frame = SyntheticFeed::new(SyntheticOptions { spot: 24000.0, seed: 7, ..Default::default() }).frame(&d.now());
+    let feed = |price: f64, iv: f64| Arc::new(PickFeed { frame: frame.clone(), chain: Some((1000.0, price, iv)) });
+    // an old price of the stock, read days ago for another trade
+    d.with_inner(|g| {
+        g.live_feed = Some(feed(10.0, 0.36));
+        g.simlab.set_stock_spot("BREAK", 1100.0);
+    });
+    log_evening(&d, "2026-12-21"); // BREAK, up, a normal day is 12
+
+    let lines = d.open_every_pick().unwrap();
+    assert!(lines[1].contains("one lot each of BREAK opened") && lines[1].contains("stop and target of BREAK are on the stock's price"), "{lines:?}");
+    let look = |d: &app::state::DeskState| {
+        d.with_inner(|g| {
+            let p = g.simlab.outrights.iter().find(|p| p.title.starts_with("Learned picker · BREAK")).unwrap().clone();
+            (p, g.simlab.stocks.exit_gtts.clone())
+        })
+    };
+    let (p, exits) = look(&d);
+    assert_eq!((p.sl_price, p.target_price, p.spot_at_entry), (None, None, Some(1000.0)), "the stock's price now, not the old one");
+    let on: Vec<(&str, f64)> = exits.iter().filter(|g| g.trade_id == p.trade_id).map(|g| (g.trigger_type.as_str(), g.trigger_value)).collect();
+    assert_eq!(on, [("spot_below", 988.0), ("spot_above", 1024.0)]);
+
+    // above the stop nothing happens; at it the trade closes and the target goes
+    let read = |x: f64| d.with_inner(|g| { g.simlab.set_stock_spot("BREAK", x); g.simlab.check_stocks(); });
+    read(988.5);
+    assert_eq!(look(&d).0.status, "open");
+    read(987.9);
+    let (p, exits) = look(&d);
+    assert_eq!((p.status.as_str(), p.exit_reason.as_str()), ("closed", "gtt"));
+    assert!(exits.iter().all(|g| g.status != "pending"), "{exits:?}");
+
+    // a price that fits the volatility keeps its levels on the option, as before
+    let fair = TmpDir::new("pick-stops-fair");
+    let d = desk_with(&fair, 7, DeskOptions { skip_broker_restore: true, ..clock.options() });
+    d.with_inner(|g| g.live_feed = Some(feed(20.0, 0.14)));
+    log_evening(&d, "2026-12-21");
+    let lines = d.open_every_pick().unwrap();
+    assert!(!lines[1].contains("on the stock's price"), "{lines:?}");
+    let (p, exits) = look(&d);
+    assert!(p.sl_price.is_some_and(|x| x < p.entry) && p.target_price.is_some_and(|x| x > p.entry) && exits.is_empty(), "{p:?}");
 }

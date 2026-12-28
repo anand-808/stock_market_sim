@@ -4449,6 +4449,7 @@
         const card = byId("simlab-pos-" + p.trade_id);
         if (card) updateBasketCard(card, p, s);
       }
+      posBox.querySelectorAll("details[data-picks]").forEach((d) => pickFoldText(d, shown, s));
       return;
     }
     const scrollKept = {};   // each basket's leg table keeps its sideways scroll across the rebuild
@@ -4463,12 +4464,53 @@
       posBox.append(div("note sl-empty", empty));
       return;
     }
+    // The daily picks open many trades by themselves: each list folds into one row with its count and result, so that
+    // your own trades stay in sight.
+    const folds = {};
     for (const p of shown) {
-      const card = basketCard(p, isLive, s);
-      posBox.append(card);
+      const card = basketCard(p, isLive, s), k = pickListOf(p);
+      if (k && !folds[k]) folds[k] = pickFold(k);
+      if (k && ui.stockFresh === p.trade_id) folds[k].open = true;
+      (k ? folds[k].lastChild : posBox).append(card);
       const wrap = card.querySelector(".table-wrap[data-trade]");
       if (wrap && scrollKept[p.trade_id]) wrap.scrollLeft = scrollKept[p.trade_id];
     }
+    for (const [k] of PICK_LISTS) if (folds[k]) { posBox.append(folds[k]); pickFoldText(folds[k], shown, s); }
+  }
+
+  // The two lists of daily picks, by how their trades are titled.
+  const PICK_LISTS = [["rule", "Picker · ", "Today's rule"], ["learned", "Learned picker · ", "Learned ranking"]];
+  const pickFoldOpen = {};
+  function pickListOf(p) {
+    const l = p.underlying === undefined ? null : PICK_LISTS.find((x) => String(p.title || "").startsWith(x[1]));
+    return l ? l[0] : "";
+  }
+  function pickFold(k) {
+    const d = document.createElement("details");
+    d.className = "fold-line sl-picks";
+    d.dataset.picks = k;
+    d.open = !!pickFoldOpen[k];
+    d.addEventListener("toggle", () => { pickFoldOpen[k] = d.open; });
+    const sum = document.createElement("summary");
+    const text = div("sl-picks-text");
+    text.append(Object.assign(document.createElement("b"), { textContent: PICK_LISTS.find((x) => x[0] === k)[2] }), div("note"));
+    sum.append(text, div("pnl-pill"));
+    d.append(sum, div("sl-picks-list"));
+    return d;
+  }
+  // How many trades a list has here, how many lose, what they come to, and how many hold the same option as the other list's.
+  function pickFoldText(d, shown, s) {
+    const k = d.dataset.picks, mine = shown.filter((p) => pickListOf(p) === k);
+    const what = (p) => p.legs.map((l) => [p.underlying, l.expiry, l.name, l.action].join(" ")).join("/");
+    const other = new Set(shown.filter((p) => pickListOf(p) && pickListOf(p) !== k).map(what));
+    const same = mine.filter((p) => other.has(what(p))).length, lose = mine.filter((p) => p.total_pnl < 0).length;
+    const pnl = mine.reduce((t, p) => t + (p.total_pnl || 0), 0);
+    const waits = new Set((s.exit_gtts || []).filter((g) => g.status === "pending").map((g) => g.trade_id));
+    const bare = mine.filter((p) => simIsOpen(p) && !isNum(p.sl_gd) && !waits.has(p.trade_id)).length;
+    d.querySelector("summary .note").textContent = [`${mine.length} daily pick${mine.length === 1 ? "" : "s"}, one lot each`, `${lose} at a loss`, same ? `${same} also in the other list` : "", bare ? `${bare} with no stop` : ""].filter(Boolean).join(" · ");
+    const pill = d.querySelector("summary .pnl-pill");
+    pill.textContent = fmtInr(pnl);
+    pill.className = "pnl-pill " + (pnl >= 0 ? "pos" : "neg");
   }
 
   // How sure a stock leg's price is: read now, simulated, typed in, or too old to trust (its stop waits).

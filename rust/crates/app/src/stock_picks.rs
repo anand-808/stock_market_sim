@@ -268,6 +268,8 @@ impl DeskState {
         p.insert("expiry".into(), json!(date_iso(expiry)));
         let (chain, chain_from) = self.pick_chain(Some(feed), w.stock, expiry, w.close, w.atr, now);
         p.insert("chain".into(), json!(chain_from));
+        // the stock's price the option's stop and target are worked out from
+        p.insert("spot".into(), num(chain.as_ref().map_or(f64::NAN, |c| c.spot)));
         let choice = match &chain {
             Some(ch) => sp::choose_option(ch, w.direction, w.atr, w.confidence, self.cfg.carry_rate, s),
             None => sp::choose_option(&StockChain::default(), 0, w.atr, 0.0, self.cfg.carry_rate, s),
@@ -426,7 +428,7 @@ impl DeskState {
         for (list, prefix, name) in [("rule", TITLE_PREFIX, "today's rule"), ("learned", LEARNED_PREFIX, "the learned ranking")] {
             let open = open_picks(&self.inner.lock().simlab.outrights_view(), prefix);
             let picks = self.logged_picks(&v, list, confidence, &open, &by_symbol, &BTreeMap::new(), &feed, today, &now, &s);
-            let (mut opened, mut left) = (vec![], vec![]);
+            let (mut opened, mut left, mut on_stock, mut bare) = (vec![], vec![], vec![], vec![]);
             for p in &picks {
                 let sym = p["symbol"].as_str().unwrap_or("").to_string();
                 if p["can_trade"] != true {
@@ -434,12 +436,30 @@ impl DeskState {
                     left.push(format!("{sym} ({why})"));
                     continue;
                 }
+                // the stock's price read with the chain a moment ago: the trade keeps it as its price at entry
+                if let Some(x) = p["spot"].as_f64().filter(|_| p["chain"] == "live") {
+                    self.inner.lock().simlab.set_stock_spot(&sym, x);
+                }
                 match self.open_pick(p, &sym, prefix, &s) {
-                    Ok(_) => opened.push(sym),
+                    Ok(r) => {
+                        if r["levels_on"] == "stock" {
+                            on_stock.push(sym.clone());
+                        }
+                        if r["levels_on"] == "none" {
+                            bare.push(sym.clone());
+                        }
+                        opened.push(sym);
+                    }
                     Err(e) => left.push(format!("{sym} ({e})")),
                 }
             }
             let mut t = format!("Stock picks of {name}: {}", if opened.is_empty() { "nothing opened".into() } else { format!("one lot each of {} opened in the simulator", opened.join(", ")) });
+            if !on_stock.is_empty() {
+                t += &format!(". The stop and target of {} are on the stock's price", on_stock.join(", "));
+            }
+            if !bare.is_empty() {
+                t += &format!(". {} opened with no stop or target", bare.join(", "));
+            }
             if !left.is_empty() {
                 t += &format!(". Left out: {}", left.join(", "));
             }
@@ -602,6 +622,24 @@ impl DeskState {
         self.open_pick(&pick, &symbol, prefix, &s)
     }
 
+    /// A stop and a target on the stock's own price, one normal day against the pick and two for it (`stop_atr`,
+    /// `target_atr`), as a pair of GTT exits. False when the pick has no price or the exits were refused.
+    fn levels_on_stock(&self, pick: &Value, trade_id: &str, s: &PickerSettings) -> bool {
+        let (Some(spot), Some(atr)) = (pick["spot"].as_f64().filter(|x| *x > 0.0), pick["atr"].as_f64().filter(|x| *x > 0.0)) else { return false };
+        let up = pick["direction"] == "up";
+        let d = if up { 1.0 } else { -1.0 };
+        let paise = |x: f64| (x * 100.0).round() / 100.0;
+        let (stop, target) = (paise(spot - d * s.stop_atr * atr), paise(spot + d * s.target_atr * atr));
+        let (on_stop, on_target) = if up { ("spot_below", "spot_above") } else { ("spot_above", "spot_below") };
+        match self.inner.lock().simlab.place_stock_exit_gtt(trade_id, None, &[(on_stop.into(), stop), (on_target.into(), target)]) {
+            Ok(()) => true,
+            Err(e) => {
+                log::error!("stock picks: {trade_id} has no stop: {e}");
+                false
+            }
+        }
+    }
+
     /// Opens one pick's option trade in the simulator, in the book `prefix` names.
     fn open_pick(&self, pick: &Value, symbol: &str, prefix: &str, s: &PickerSettings) -> Result<Value, DeskError> {
         let choice = &pick["choice"];
@@ -624,6 +662,7 @@ impl DeskState {
         let single = legs.len() == 1;
         let mut opened: Vec<String> = vec![];
         let mut notes: Vec<String> = vec![];
+        let mut levels_on = if single { "option" } else { "none" };
         for leg in &legs {
             let before: Vec<String> = self.inner.lock().simlab.outrights.iter().map(|p| p.trade_id.clone()).collect();
             let mut req = json!({
@@ -641,15 +680,14 @@ impl DeskState {
             }
             let mut res = self.simlab_action_impl(&req);
             if res.is_err() && single {
-                // the live price moved past a level since the scan: open it without levels and say so
+                // The option costs less than its worth at the stop, or more than at the target: the broker's volatility
+                // does not fit the price it trades at. The trade opens without those, and gets them on the stock below.
                 if let Some(m) = req.as_object_mut() {
                     m.remove("sl_price");
                     m.remove("target_price");
                 }
                 res = self.simlab_action_impl(&req);
-                if res.is_ok() {
-                    notes.push("The price moved since the scan, so the trade opened without its stop and target; set them on the trade.".into());
-                }
+                levels_on = "none";
             }
             match res {
                 Ok(_) => {
@@ -664,12 +702,21 @@ impl DeskState {
                 }
             }
         }
+        if single && levels_on == "none" {
+            let first = opened.first().cloned().unwrap_or_default();
+            if self.levels_on_stock(pick, &first, s) {
+                levels_on = "stock";
+                notes.push("The option's price does not fit its stop and target, so they are on the stock's price, as GTT exits.".into());
+            } else {
+                notes.push("The trade opened without its stop and target; set them on the trade.".into());
+            }
+        }
         if !single {
             notes.push("A spread opens with no stop or target. Set them on the basket in the simulator.".into());
         }
         let now = self.now();
         self.inner.lock().note(&now, "info", &format!("Stock picker: {title}, {lots} lot(s) in the simulator"), vec![crate::state::on_stocks()]);
-        Ok(json!({"opened": opened, "title": title, "lots": lots, "qty": qty, "notes": notes,
+        Ok(json!({"opened": opened, "title": title, "lots": lots, "qty": qty, "notes": notes, "levels_on": levels_on,
                   "outrights": self.inner.lock().simlab.outrights_view()}))
     }
 }

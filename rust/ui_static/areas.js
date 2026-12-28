@@ -280,6 +280,16 @@
       <div class="note">${BOOKS[k].name}, ${n(p.qty)} shares, opened ${when(p.opened_at)}</div></article>`;
   }
 
+  // The open trades, one fold for each ranking: its count, how many lose and what they come to are in its row.
+  function openFolds(open, f) {
+    const sum = (x) => x.legs.reduce((s, p) => s + (p.pnl || 0), 0), had = (k) => { const d = byId("trd-page").querySelector(`details[data-open-book="${k}"]`); return !!(d && d.open); };
+    return Object.keys(BOOKS).map((k) => {
+      const mine = open.filter((x) => x.k === k), total = mine.reduce((s, x) => s + sum(x), 0), lose = mine.filter((x) => sum(x) < 0).length;
+      if (!mine.length) return "";
+      return `<details class="fold-line" data-open-book="${k}" ${had(k) ? "open" : ""}><summary><span>${BOOKS[k].name} <span class="muted">${n(mine.length)} open, ${n(lose)} at a loss</span></span><span class="fold-sum ${cls(total)}">${rs(total)}</span></summary><div class="apos-grid">${mine.map((x) => tradeCard(x, f)).join("")}</div></details>`;
+    }).join("");
+  }
+
   function pickRow(p, k, f, both) {
     const c = p.choice || {}, trade = c.trade && c.trade !== "none", z = p.size || {};
     const legs = trade ? (c.legs || []).map((l) => `${l.side === "buy" ? "Buy" : "Sell"} ${optName(l)} at ₹${n(l.price, 2)}`).join(", ") : "";
@@ -324,7 +334,7 @@
     const html = `<section class="card flat"><p class="lead">${lead}</p><p class="sub">Simulator only. Two ways of picking run side by side, each with its own book, so you can see which one earns its place.${every ? " Every trading day at 9:20 one lot of each pick opens by itself, with no limit on how many." : ""}</p></section>
       <div class="bk">${tiles}</div>
       <div class="note">The percentages follow every pick with the same simple trade on the stock: stop one normal day away, target two, out after 5 sessions. 1R is what it risks. Neither ranking has passed the strategy reviewer, so neither can place real orders.</div>
-      ${open.length ? `<section class="card"><div class="card-head"><div class="h2">Open now <span class="muted">${open.length}</span></div><button type="button" class="quiet" data-go="simulation">Manage</button></div><div class="apos-grid">${open.map((x) => tradeCard(x, f)).join("")}</div></section>` : ""}
+      ${open.length ? `<section class="card"><div class="card-head"><div class="h2">Open now <span class="muted">${open.length}</span></div><button type="button" class="quiet" data-go="simulation">Manage</button></div>${openFolds(open, f)}</section>` : ""}
       <div class="brk-head"><div><div class="h2">Latest picks</div><div class="note">${hint}</div></div>${live ? `<button type="button" class="quiet" data-scan="1">Scan now</button>` : ""}</div>
       ${none ? picks.reading ? "" : empty("No picks yet", "The rule needs INDstocks connected. The learned ranking runs after the market closes.") : sw + (phone() ? (tr.which === "rule" ? L : R) : `<div class="cols">${L}${R}</div>`)}
       ${isNum(s.bucket) ? `<section class="card">${fold("How many to take", `<div class="seg half" id="sp-every"><button type="button" data-every="1" aria-pressed="${every}">Every pick, one lot</button><button type="button" data-every="0" aria-pressed="${!every}">Within limits</button></div>
