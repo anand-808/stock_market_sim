@@ -72,6 +72,11 @@ Anand's plan: no limits for now on how many trades, so that every pick can be co
 * On trading days at 9:20 the Nifty desk opens one lot of each pick that both rankings logged the evening before, each in its own simulator
   book. The bucket, risk, open-trade and sector limits are off; one trade a stock and book still holds.
 * A stock in the F&O ban list, or with results due while the trade would be held, is left out. The desk log says which and why.
+* A pick's stop and target are the option's prices at one normal day against it and two for it. When the option's real price does not
+  fit them (it costs less than its worth at the stop, seen on 24 Dec 2026), they go on the stock's own price
+  instead, as a pair of GTT exits, and the desk log says so. Before 29 Dec 2026 such a trade opened with neither.
+* The Stocks simulator and the Option trades page fold each list's trades into one row: how many, how many lose, how many hold the same
+  option as the other list's, how many have no stop, and what they come to.
 * At 15:20, trades held for `hold_days` sessions, or whose expiry is `exit_before_expiry_days` away, close. Single options also
   have their stop and target. A spread has none in the simulator, so it runs to its last session.
 * `every_pick: 0` brings back the limits, and nothing opens by itself.

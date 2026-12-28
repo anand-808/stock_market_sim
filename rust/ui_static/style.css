@@ -1629,6 +1629,13 @@ img.nav-logo { width: 36px; height: 36px; border-radius: 9px; display: block; fl
 .fold-line[open] > summary::after { transform: rotate(-135deg); }
 .fold-line[open] { padding-bottom: 6px; }
 .fold-line[hidden] { display: none; }
+.fold-sum { margin-left: auto; padding-right: 14px; font-variant-numeric: tabular-nums; }
+/* the daily picks in the Stocks simulator: a row for each list, its trades inside */
+.sl-picks { border: 1px solid var(--border); border-radius: 12px; padding: 4px 12px; background: var(--page); }
+.sl-picks > summary { gap: 10px; }
+.sl-picks-text { flex: 1; min-width: 0; padding: 6px 0; }
+.sl-picks-text b { color: var(--text-primary); }
+.sl-picks-list { display: flex; flex-direction: column; gap: 12px; padding: 6px 0 8px; }
 /* a row of three or four numbers */
 .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
 .stat { background: var(--wash); border-radius: 12px; padding: 10px 12px; min-width: 0; }
