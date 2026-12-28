@@ -4485,7 +4485,6 @@
     const info = div("muted sl-info", basketInfo(p));
     info.dataset.f = "info";
     card.append(head, info);
-    const body = div("sl-body");
 
     if (open) {
       const levelsBar = div("simlab-levels");
@@ -4512,7 +4511,7 @@
       const tag = div(cls, text);
       tag.dataset.f = "tag";
       levelsBar.append(slLab, tgtLab, trailLab, act("Save SL / target", "save_levels"), tag);
-      body.append(levelsBar);
+      card.append(levelsBar);
     }
 
     const wrap = div("table-wrap");
@@ -4559,13 +4558,10 @@
     }
     wrap.append(tbl);
     wrap.dataset.trade = p.trade_id;
-    body.append(wrap);
-    card.append(body);
+    card.append(wrap);
     if (open && window.deskPayoff) {
       const pay = window.deskPayoff.make(`${stk ? p.underlying : IXL}|${p.trade_id}`);
-      const row = div("sl-row");
-      body.replaceWith(row);
-      row.append(body, pay);
+      card.append(pay);
       window.deskPayoff.update(pay, payoffOf(p, s));
     }
     return card;

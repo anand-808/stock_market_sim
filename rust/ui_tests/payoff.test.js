@@ -15,12 +15,14 @@ const STOCK_CURVE = `const real=window.fetch; window.fetch=async (u,o)=>{ const 
   t.spot=2955; v.position_curves=v.position_curves||{}; v.position_curves[t.trade_id]={ prices:xs, now:xs.map(n), at_expiry:xs.map(f), at:2955, spot:2955, underlying:"RELIANCE" }; }
   return new Response(JSON.stringify(v),{ status:r.status, headers:{ "content-type":"application/json" } }); }; await deskApp.loadStockLab();`;
 
-const sim = async (o, area) => {
+// opens every payoff, unless `shut`
+const sim = async (o, shut) => {
   const p = await open(URL_, o);
   await p.until("window.deskApp && deskApp.ui.data && window.deskPayoff", "the desk to load");
-  await p.js(`deskSetArea("${area || "fno"}"); deskShowPage("simulation")`);
+  await p.js(`deskSetArea("fno"); deskShowPage("simulation")`);
   await p.until(`document.querySelector(".sl-pay")`, "the baskets");
-  await p.js(`document.querySelector(".sl-pay").scrollIntoView()`);
+  if (!shut) await p.js(`document.querySelectorAll(".sl-pay .fold-btn").forEach((b)=>b.click()); document.querySelector(".sl-pay").scrollIntoView()`);
+  if (shut) return tools(p);
   await p.until(`document.querySelector(".sl-pay svg path[d]")`, "a payoff");
   return tools(p);
 };
@@ -29,7 +31,7 @@ const tools = (p) => {
   p.mouse = (type, at) => p.w.webContents.sendInputEvent({ type, x: at.x, y: at.y, button: "left", clickCount: 1 });
   // presses at f, goes to g while `wait` ms of price updates come in, and lets go there
   p.drag = async (sel, f, g, wait) => { const a = await p.at(sel, f), b = { x: (await p.at(sel, g)).x, y: a.y }; p.mouse("mouseMove", a); p.mouse("mouseDown", a); await sleep(40); p.mouse("mouseMove", { x: Math.round((a.x + b.x) / 2), y: a.y }); await sleep(wait || 60); p.mouse("mouseMove", b); await sleep(60); const mid = await p.pay(0); p.mouse("mouseUp", b); await sleep(120); return mid; };
-  p.pay = (i) => p.js(`const e=document.querySelectorAll(".sl-pay")[${i}]; return { read: e.querySelector(".sl-pay-read").textContent, back: !e.querySelector(".bk-head button").hidden, value: Number(e.querySelector("svg").getAttribute("aria-valuenow")), facts: Object.fromEntries([...e.querySelectorAll(".bk-facts > div")].map((x)=>[x.querySelector("span").textContent, x.querySelector("b").textContent])) }`);
+  p.pay = (i) => p.js(`const e=document.querySelectorAll(".sl-pay")[${i}]; return { read: e.querySelector(".sl-pay-read").textContent, back: e.querySelector(".bk-head button").getClientRects().length > 0, value: Number(e.querySelector("svg").getAttribute("aria-valuenow")), facts: Object.fromEntries([...e.querySelectorAll(".bk-facts > div")].map((x)=>[x.querySelector("span").textContent, x.querySelector("b").textContent])) }`);
   p.big = () => p.js(`return { read: document.getElementById("simlab-drag-read").textContent, back: !document.getElementById("simlab-drag-back").hidden, x: Number(document.querySelector("#simlab-chart .drag-line").getAttribute("x1")) }`);
   return p;
 };
@@ -70,7 +72,7 @@ run([
     await steer({ reset: true, sim_live: LIVE });
     const p = await sim(PC);
     assert.equal(await p.js(`return document.querySelectorAll(".sl-pay").length`), 3);
-    assert.ok(await p.js(`return [...document.querySelectorAll(".simlab-pos .table-wrap")].every((e)=>e.scrollWidth<=e.clientWidth)`), "beside the payoff every button of a leg is still in view");
+    assert.ok(await p.js(`return [...document.querySelectorAll(".simlab-pos .table-wrap")].every((e)=>e.scrollWidth<=e.clientWidth)`), "every button of a leg is in view");
     const before = await p.pay(1), mid = await p.drag(".sl-pay svg", 0.4, 0.8, 1000);
     assert.ok(mid.back && mid.value > 24300, `under the pointer: ${JSON.stringify(mid)}`);
     await sleep(900);
@@ -90,18 +92,30 @@ run([
     assert.ok(!(await p.pay(0)).back, "back to now");
     quiet(p);
   }],
-  ["the keyboard moves it, and the graph can be hidden and stays hidden", async () => {
+  ["each payoff starts as one line, and its button opens and closes that one alone", async () => {
+    await steer({ reset: true, sim_live: LIVE });
+    for (const o of [PC, PHONE]) {
+      const p = await sim(o, true);
+      const look = () => p.js(`return [...document.querySelectorAll(".sl-pay")].map((e)=>({ h: Math.round(e.getBoundingClientRect().height), open: e.querySelector(".fold-btn").getAttribute("aria-expanded"), graph: e.querySelector("svg").getClientRects().length, facts: e.querySelector(".bk-facts").getClientRects().length }))`);
+      let v = await look(); assert.ok(v.length === 3 && v.every((x) => x.h <= 48 && x.open === "false" && !x.graph && !x.facts), JSON.stringify(v));
+      const at = await p.at(".sl-pay .fold-btn", 0.5, 0.5); p.mouse("mouseMove", at); p.mouse("mouseDown", at); await sleep(300); p.mouse("mouseUp", at); await sleep(900);
+      v = await look(); assert.ok(v[0].graph && v[0].facts && v[0].open === "true" && v[0].h > 150 && v[1].h <= 48 && v[2].h <= 48, `the first alone, through the updates: ${JSON.stringify(v)}`);
+      await p.drag(".sl-pay svg", 0.4, 0.8); const was = await p.pay(0); assert.ok(was.back);
+      await p.js(`document.querySelector(".sl-pay .bk-head .h2").click()`); await sleep(400);
+      v = await look(); assert.ok(v[0].h <= 48 && v[0].open === "false", `closed again: ${JSON.stringify(v)}`);
+      await p.js(`document.querySelector(".sl-pay .bk-head .h2").click()`); await sleep(200);
+      assert.equal((await p.pay(0)).value, was.value, "opened again, the slider is where it was");
+      assert.ok(await p.js(`return document.documentElement.scrollWidth <= innerWidth`));
+      quiet(p);
+    }
+  }],
+  ["the keyboard moves it", async () => {
     await steer({ reset: true, sim_live: LIVE });
     const p = await sim(PC);
     await p.js(`document.querySelector(".sl-pay svg").focus()`);
     for (let i = 0; i < 5; i++) p.w.webContents.sendInputEvent({ type: "keyDown", keyCode: "Right" });
     await sleep(100); let v = await p.pay(0); assert.ok(v.back && v.value > 24080 && v.value < 24160, JSON.stringify(v));
     p.w.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" }); await sleep(100); assert.ok(!(await p.pay(0)).back);
-    await p.js(`document.querySelectorAll(".sl-pay .bk-head button")[1].click()`);
-    const shown = () => p.js(`return [...document.querySelectorAll(".sl-pay")].map((e)=>[e.querySelector("svg").getClientRects().length, e.querySelector(".bk-facts").getClientRects().length].join())`);
-    assert.deepEqual(await shown(), ["0,1", "0,1", "0,1"], "hidden on every basket, the four figures stay");
-    await p.js(`document.querySelectorAll(".sl-pay .bk-head button")[1].click()`);
-    assert.deepEqual(await shown(), ["1,1", "1,1", "1,1"]);
     quiet(p);
   }],
   ["What-if: the chart of all baskets still moves the simulated price, a basket's own slider never does", async () => {
@@ -138,7 +152,7 @@ run([
     await steer({ reset: true, sim_live: LIVE });
     const p = await sim(PC);
     const ms = await p.js(`const s=JSON.parse(JSON.stringify(deskApp.ui.simlab)), one=s.positions[0], c=s.position_curves[one.trade_id]; const b=document.getElementById("simlab-positions");
-      const box=[...Array(40)].map((_,i)=>{ const e=deskPayoff.make("t"+i); b.append(e); return e; }); await new Promise((r)=>setTimeout(r,400)); box.forEach((e)=>{ e.payoff.seen=true; }); const t=performance.now();
+      const box=[...Array(40)].map((_,i)=>{ const e=deskPayoff.make("t"+i); b.append(e); return e; }); await new Promise((r)=>setTimeout(r,400)); box.forEach((e)=>{ e.querySelector(".fold-btn").click(); e.payoff.seen=true; }); const t=performance.now();
       for (let k=0;k<10;k++) for (const e of box) deskPayoff.update(e, { label:"Nifty", spot:s.sim_spot+k, xs:s.curve.prices, now:c.now, exp:c.at_expiry, legs:one.legs, pnl:one.total_pnl }); const out=(performance.now()-t)/10; box.forEach((e)=>e.remove()); return out;`);
     assert.ok(ms < 30, `${ms} ms`); console.log(`      ${ms.toFixed(1)} ms for 40`);
     quiet(p);
@@ -149,7 +163,8 @@ run([
     const made = await lab({ book: "stocks", action: "outright_execute", title: "RELIANCE 27 JAN 2960 CALL", instrument: inst, side: "buy", qty: 500, price: 62.5, price_source: "manual" }, "?book=stocks");
     const p = tools(await open(URL_, PC)); await p.until("window.deskPayoff && deskApp.ui.data", "x");
     await p.js(`deskSetArea("stocks"); deskShowPage("simulation")`);
-    await p.until(`document.querySelector(".sl-pay")`, "the trade");
+    await p.until(`document.querySelector(".simlab-pos .sl-pay") && /RELIANCE/.test(document.querySelector(".simlab-pos").innerText)`, "the trade");
+    await p.js(`document.querySelector(".sl-pay .fold-btn").click()`);
     let t = await p.js(`return document.querySelector(".sl-pay").innerText`);
     assert.ok(/own price/.test(t) && !/Most you/.test(t), `without the stock's price it says so: ${t}`);
     // with no broker the desk has no price of the stock, so its curve is put into the desk's answer here

@@ -6,7 +6,8 @@ Branch `feature/simulator-basket-payoff`. Pages only: no trading code, model, se
   reads. **Back to now** returns it. Before, each price update redrew the chart and put the marker back. In What-if letting go
   still moves the simulated price.
 - Every open basket, on the F&O and the Stocks simulator, has its own payoff with a slider (`payoff.js`), in the look of the
-  chain's basket panel. It never changes anything, in What-if either. **Hide graph** hides all of them and is remembered.
+  chain's basket panel. It never changes anything, in What-if either. It starts closed, one line under the
+  options; pressing the line opens or closes that basket alone.
 - It uses the curves the desk already sends: no extra call to the desk or the broker.
 - On a phone, a scroll that began on a basket used to stop its numbers updating until the next tap. Fixed.
 

@@ -9,9 +9,7 @@ window.deskPayoff = (function () {
   const W = 340, H = 172, TOP = 8, BASE = 124, RAIL = 141, KNOB = 9;     // the drawing, the slider under it, the price now
   const isNum = (v) => typeof v === "number" && Number.isFinite(v);
   const at = new Map();                    // basket -> the price its slider was left at; gone with the page
-  let folded = false;
-  try { folded = localStorage.getItem("desk.sim.payoff") === "0"; } catch (e) { /* private mode */ }
-  const all = new Set();                   // what is on the page, for the fold
+  const opened = new Set();                // baskets whose payoff you opened; each starts closed, one line under its options
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -77,13 +75,11 @@ window.deskPayoff = (function () {
     v.back = el("button", "quiet row-btn", "Back to now");
     v.back.type = "button";
     v.back.addEventListener("click", () => { at.delete(key); draw(v); });
-    v.fold = el("button", "quiet row-btn");
+    v.fold = el("button", "fold-btn");
     v.fold.type = "button";
-    v.fold.addEventListener("click", () => {
-      folded = !folded;
-      try { localStorage.setItem("desk.sim.payoff", folded ? "0" : "1"); } catch (e) { /* private mode */ }
-      for (const x of all) if (x.box.isConnected) draw(x); else all.delete(x);
-    });
+    // the whole line opens and closes it, like the page's other folded cards
+    head.classList.add("fold-head");
+    head.addEventListener("click", (e) => { if (v.back.contains(e.target)) return; if (!opened.delete(key)) opened.add(key); draw(v); });
     head.append(title, v.back, v.fold);
 
     v.read = el("div", "sl-pay-read");
@@ -119,7 +115,6 @@ window.deskPayoff = (function () {
     box.append(head, v.read, v.graph, v.facts, v.note);
     slide(v);
     box.payoff = v;
-    all.add(v);
     if (window.IntersectionObserver) {
       new IntersectionObserver((e) => { v.seen = e[e.length - 1].isIntersecting; if (v.seen && v.late) draw(v); }, { rootMargin: "300px" }).observe(box);
     } else v.seen = true;
@@ -181,21 +176,22 @@ window.deskPayoff = (function () {
   const X = (v, p) => KNOB + ((p - v.x0) / (v.x1 - v.x0)) * (W - 2 * KNOB);
 
   function draw(v) {
-    const { d } = v, show = !!d && !folded;
-    v.box.classList.toggle("folded", folded);
-    v.fold.textContent = folded ? "Show graph" : "Hide graph";
-    v.fold.setAttribute("aria-expanded", String(!folded));
-    v.fold.hidden = !d;
+    const { d } = v, open = opened.has(v.key), show = !!d && open;
+    v.box.classList.toggle("open", open);
+    v.fold.setAttribute("aria-label", `${open ? "Close" : "Open"} the payoff`);
+    v.fold.setAttribute("aria-expanded", String(open));
     v.read.hidden = v.graph.hidden = !show;
-    v.facts.hidden = !d;
+    v.facts.hidden = !show;
     v.note.textContent = v.why;
-    if (!d) { v.back.hidden = true; v.note.hidden = !v.why; return; }
-    v.back.hidden = !at.has(v.key) || folded;
+    if (!d) { v.back.hidden = true; v.note.hidden = !v.why || !open; return; }
+    v.back.hidden = !at.has(v.key) || !open;
+    v.note.hidden = !open || !v.why;
+    if (!open) { v.late = false; return; }   // closed: nothing is drawn
     v.late = !v.seen;                     // the rest waits until it is on the screen
     if (v.late) return;
     const line = v.line = expiryLine(d);
     if (line.mixed) v.note.textContent = "These expire on different days, so there is no one result at expiry. The line is the P and L now.";
-    v.note.hidden = !v.note.textContent || folded;
+    v.note.hidden = !v.note.textContent;
     [v.x0, v.x1] = range(d, line.strikes, at.get(v.key));
     const pts = d.xs.filter((x) => x > v.x0 && x < v.x1);
     const xs = [...new Set([v.x0, v.x1, ...pts, ...line.strikes.filter((k) => k > v.x0 && k < v.x1)])].sort((a, b) => a - b);
@@ -238,7 +234,7 @@ window.deskPayoff = (function () {
     v.read.replaceChildren(...(moved ? ["If ", el("b", "", `${d.label} is at ${price(p, d.spot)}`), ` (${move})`] : [`${d.label} is at ${price(p, d.spot)}. Drag to try a price.`]));
     v.svg.setAttribute("aria-valuenow", p);
     v.svg.setAttribute("aria-valuetext", `${d.label} at ${price(p, d.spot)}: P and L ${money(n)} now${v.line.mixed ? "" : `, ${money(e)} at expiry`}`);
-    v.back.hidden = !moved || folded;
+    v.back.hidden = !moved;
     for (const [k, y] of v.line.mixed ? [["now", n]] : [["now", n], ["exp", e]]) { v.fact[k].textContent = money(y); v.fact[k].className = Math.round(y) < 0 ? "neg" : "pos"; }
   }
 
