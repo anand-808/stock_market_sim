@@ -12,7 +12,7 @@ unseen. Found on 28 Dec 2026 on three Bank Nifty 65,900 calls sold on 16 Dec.
 - A sold option's target asks for at most its premium less Rs 1. The stop stays half the target. Only trades that would have needed the last
   rupee are left out; no other trade, stop or target changes.
 
-## The trades that were stuck (Anand chooses before the deploy)
+## The trades that were stuck (28 Dec 2026: the replay was chosen)
 
 The first step with live prices sees them again. What happens then:
 
@@ -22,7 +22,8 @@ The first step with live prices sees them again. What happens then:
   and price it would have ended. Once for a database. The list is written beside it as `replay_unseen_<index>.json`. If the broker's
   history does not come, the books wait up to 10 minutes and then go on without it.
 
-Create the file on both servers before the new program starts. Keep a copy of the databases first.
+Create the file on both servers before the new program starts, not after: without it the first step with prices closes them at the
+price of that moment. Keep a copy of the databases first. The release of 28 Dec goes out with STRATEGY_EXPIRY.md in one deploy.
 
 ## Deploy
 
