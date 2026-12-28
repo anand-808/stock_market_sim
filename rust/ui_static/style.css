@@ -1559,6 +1559,16 @@ body:not(.paper-old-open) .paper-old { display: none !important; }
 .aclosed { display: flex; flex-direction: column; }
 .aclosed-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
 .aclosed-row:first-child { border-top: 0; }
+/* the same trade taken again: one row, and a tap shows every entry */
+.apos-n { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; vertical-align: 2px; background: var(--wash); color: var(--text-secondary); }
+.apos-group .apos { background: transparent; }
+.aclosed-group { border-top: 1px solid var(--border); }
+.aclosed-group:first-child, .aclosed-group > summary { border-top: 0; }
+.aclosed-group > summary { cursor: pointer; list-style: none; }
+.aclosed-group > summary::-webkit-details-marker { display: none; }
+.aclosed-group > div.aclosed-row { margin-left: 12px; }
+.aclosed-group .note b, #ab-repeats .note b { font-weight: 600; white-space: nowrap; }
+#ab-repeats td.left { white-space: normal; }
 .aclosed-main { min-width: 0; overflow-wrap: anywhere; }
 .aclosed-net { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .aclosed-net .pos { color: var(--good-text); }

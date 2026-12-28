@@ -1429,7 +1429,10 @@ pub fn profile_entries_text(live: &crate::algo_live::LiveSims, rows: &[Row]) -> 
         tg::Card::new("📥", &tg::b(&format!("{who} entered")))
     };
     for (r, n) in rows.iter().zip(&names) {
-        let risk = rf(r, "risk").filter(|x| x.is_finite() && *x > 0.0).map(|x| format!(" · risk {}", tg::rs(x))).unwrap_or_default();
+        let mut risk = rf(r, "risk").filter(|x| x.is_finite() && *x > 0.0).map(|x| format!(" · risk {}", tg::rs(x))).unwrap_or_default();
+        if let Some(n) = live.nth(r).filter(|n| *n > 1) {
+            risk.push_str(&format!(" · entry {n} of the same trade"));
+        }
         if same {
             if rows.len() > 1 {
                 c = c.line(format!("{}{}", tg::esc(n), tg::esc(&risk)));
@@ -1514,6 +1517,13 @@ pub fn digest_counts(view: &Value, lo: i64, hi: i64) -> (i64, i64, f64, i64, f64
     (opened, closed, net, open_now, open_pnl)
 }
 
+/// How many of the trades opened in the window were the same trade again, taken while the first was still open.
+fn digest_repeats(view: &Value, lo: i64, hi: i64) -> i64 {
+    let sims = view["live"]["sims"].as_array().into_iter().flatten();
+    let trades = sims.flat_map(|s| ["positions", "closed"].into_iter().filter_map(|k| s[k].as_array())).flatten();
+    trades.filter(|r| r["entry_ts"].as_i64().is_some_and(|t| t >= lo && t < hi) && r["nth"].as_i64().unwrap_or(1) > 1).count() as i64
+}
+
 /// The half-hourly paper digest (HTML): what the algo book and the profiles opened and closed in the window on
 /// every index, the result first; None when nothing opened or closed. In place of one message per trade.
 pub fn digest_text(parts: &[(String, Value)], lo: i64, hi: i64, window: &str) -> Option<String> {
@@ -1526,29 +1536,31 @@ pub fn digest_text(parts: &[(String, Value)], lo: i64, hi: i64, window: &str) ->
     let net: f64 = rows.iter().map(|r| r.1 .2).sum();
     let open_now: i64 = rows.iter().map(|r| r.1 .3).sum();
     let open_pnl: f64 = rows.iter().map(|r| r.1 .4).sum();
-    let what = |o: i64, c: i64| {
+    let again: Vec<i64> = parts.iter().map(|(_, v)| digest_repeats(v, lo, hi)).collect();
+    let what = |o: i64, c: i64, again: i64| {
         let mut w = vec![];
         if c > 0 {
             w.push(format!("{c} closed"));
         }
         if o > 0 {
-            w.push(format!("{o} opened"));
+            let same = if again > 0 { format!(" ({again} repeat{})", if again == 1 { "" } else { "s" }) } else { String::new() };
+            w.push(format!("{o} opened{same}"));
         }
         w.join(", ")
     };
     let mut c = if closed > 0 {
-        tg::Card::new(tg::dot(net), &format!("{} · {}", tg::b(&format!("Paper {window}: {}", tg::rs_signed(net))), what(opened, closed)))
+        tg::Card::new(tg::dot(net), &format!("{} · {}", tg::b(&format!("Paper {window}: {}", tg::rs_signed(net))), what(opened, closed, again.iter().sum())))
     } else {
-        tg::Card::new("📥", &tg::b(&format!("Paper {window}: {}", what(opened, closed))))
+        tg::Card::new("📥", &tg::b(&format!("Paper {window}: {}", what(opened, closed, again.iter().sum()))))
     };
-    for (label, (o, cl, nt, _, _)) in &rows {
+    for ((label, (o, cl, nt, _, _)), again) in rows.iter().zip(&again) {
         if *o == 0 && *cl == 0 {
             continue;
         }
         if *cl > 0 {
-            c = c.line(format!("{} {} {} · {}", tg::dot(*nt), tg::esc(label), tg::b(&tg::rs_signed(*nt)), what(*o, *cl)));
+            c = c.line(format!("{} {} {} · {}", tg::dot(*nt), tg::esc(label), tg::b(&tg::rs_signed(*nt)), what(*o, *cl, *again)));
         } else {
-            c = c.line(format!("📥 {} · {}", tg::esc(label), what(*o, *cl)));
+            c = c.line(format!("📥 {} · {}", tg::esc(label), what(*o, *cl, *again)));
         }
     }
     if open_now > 0 {
