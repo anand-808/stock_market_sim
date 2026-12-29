@@ -195,16 +195,19 @@
   async function loadHealth() {
     const box = byId("health");
     try {
-      const h = await api("/data/health");
+      // the brokers' own words: "connected" is a token that works today. Groww's come from the Nifty desk on every index
+      const [h, ind, gr] = await Promise.all([api("/data/health"), ...["/data/broker", "/data/groww"].map((u) => api(u).then((v) => v.status || {}).catch(() => null))]);
+      const linked = (s) => (!s ? "no answer" : { active: "connected", expired: "token expired", missing: "not connected" }[s.token_status] || "not connected");
+      const okay = (s) => (s && s.token_status === "active" ? "ok" : "");
+      const mine = !window.DESK || window.DESK.isNifty(), live = h.live_orders || !!(gr && gr.live_orders);
       const lg = h.logger;
-      byId("live-orders-state").innerHTML = h.live_orders
-        ? '<b class="bad">Real orders are ON.</b> Every order still asks you to confirm it.'
+      byId("live-orders-state").innerHTML = live
+        ? `<b class="bad">Real orders are ON${mine ? "" : " on the Nifty page"}.</b> ${mine ? "Every order still asks you to confirm it." : "No index order can go from this page."}`
         : "Real orders are <b>off</b>: the desk only previews them. Start the desk with <code>--allow-live-orders</code> to place them.";
       box.innerHTML = [
-        healthRow("Data broker", h.broker ? `${h.broker}${h.broker_connected ? " · connected" : " · not connected"}` : "none",
-          h.broker_connected ? "ok" : ""),
-        healthRow("Groww", h.groww_connected ? "connected" : "not connected", h.groww_connected ? "ok" : ""),
-        healthRow("Real orders", h.live_orders ? "ON" : "off (preview only)", h.live_orders ? "bad" : "ok"),
+        healthRow("Data broker", h.broker ? `${h.broker} · ${linked(ind)}` : "none", okay(ind)),
+        healthRow("Groww", linked(gr), okay(gr)),
+        healthRow("Real orders", live ? (mine ? "ON" : "ON, from the Nifty page only") : "off (preview only)", live ? "bad" : "ok"),
         healthRow("Telegram", h.telegram ? "on" : "off", h.telegram ? "ok" : ""),
         healthRow("Runs in the background", h.background ? "yes (server)" : "no", ""),
         healthRow("Open paper positions", String(h.open_positions), ""),

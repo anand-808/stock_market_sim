@@ -82,14 +82,14 @@
   DESK.isNifty = () => DESK.key === "nifty";
 
   // "Nifty 50" -> "Nifty Bank", "NIFTY 25000" -> "BANKNIFTY 55000", "Nifty" -> "Bank Nifty", "NIFTY" -> "BANKNIFTY"
-  // (and the same for Sensex, Fin Nifty and Midcap Select).
+  // (and the same for Sensex, Fin Nifty and Midcap Select). "The Nifty page" is Nifty's own on every index: real orders go from it.
   function relabelText(s) {
     if (DESK.key === "nifty" || !s || !/nifty/i.test(s)) return s;
     return s
       .replace(/\bNifty 50\b/g, DESK.index_name)
       .replace(/\bNIFTY 25000\b/g, `${DESK.symbol} ${DESK.example}`)
       .replace(/\bNIFTY\b(?! ?BANK)/g, DESK.symbol)
-      .replace(/(^|[^A-Za-z])Nifty\b(?! Bank)/g, (m, pre) => pre + DESK.label);
+      .replace(/(^|[^A-Za-z])Nifty\b(?! Bank| page)/g, (m, pre) => pre + DESK.label);
   }
   DESK.text = relabelText;
 

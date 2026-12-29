@@ -3313,8 +3313,12 @@
   }).observe(byId("main"));
   // shell.js shows one page at a time: charts drawn while their page was hidden are redrawn when it shows.
   window.deskRedraw = renderCharts;
+  // Only the Nifty desk holds the Groww connection. It answers every index's page with it, and takes orders and tokens from
+  // Nifty's own page and the Stocks side alone: elsewhere the page shows Groww and offers nothing that would send to it.
+  const growwHere = () => onStocks() || !window.DESK || window.DESK.isNifty();
+  const GROWW_ELSEWHERE = "Real index orders go from the Nifty page only: open it from the index list.";
   // trade.js (search, order gateway) uses these.
-  window.deskApp = { ui, getJson, simlabCall, stockCall, askStocks, onStocks, loadStockLab, requestBody, setNotice, openGrowwWindow, loadGroww, priceChain, expiryLabel, tabRow, setMode, refresh,
+  window.deskApp = { ui, getJson, simlabCall, stockCall, askStocks, onStocks, loadStockLab, requestBody, setNotice, openGrowwWindow, growwHere, GROWW_ELSEWHERE, loadGroww, priceChain, expiryLabel, tabRow, setMode, refresh,
     loadBasket, clearBasket, renderBasket, expiryLabel, num, signed, quoteLegs, applyQuotes, orderLive, orderHold,
     setOrderHold, HOLD_CHOICES };
 
@@ -3441,6 +3445,7 @@
       syncBrokerUI(info);
     } catch (err) {
       byId("broker-status-text").textContent = "Could not load broker status: " + err.message;
+      if (byId("live-badge").textContent === "Checking") byId("live-badge").textContent = "No answer yet";   // the stream says it when it opens
     }
   }
 
@@ -5289,7 +5294,6 @@
     return !!(ui.groww && ui.groww.status && ui.groww.status.live_orders);
   }
 
-  // The Stocks side always asks this desk: another index's engine has no Groww connection to show.
   const growwUrl = (stocks, query = "") => "/data/groww" + [stocks || onStocks() ? "book=stocks" : "", query].filter(Boolean).map((q, i) => (i ? "&" : "?") + q).join("");
   // Groww keeps index and stock options in one list. Each side of the desk shows its own.
   const INDEX_SYMBOL = /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|NIFTYNXT50|SENSEX|SENSEX50|BANKEX)\d/;
@@ -5300,16 +5304,32 @@
     const btn = byId("exec-real");
     if (!btn) return;
     const connected = !!(ui.groww && ui.groww.status && ui.groww.status.connected);
-    btn.disabled = !ui.basket.length;
+    btn.disabled = !ui.basket.length || !growwHere();
+    if (!growwHere()) {
+      btn.textContent = "Real orders: Nifty page only";
+      btn.title = GROWW_ELSEWHERE;
+      return;
+    }
     btn.textContent = connected ? "Execute Real (Groww)" : "Execute Real (Connect Groww)";
     btn.title = connected
       ? "Preview margin & execute real F&O orders via Groww"
       : "Connect Groww in Settings to place real orders";
   }
 
+  // The desk didn't say how Groww stands: say that, and keep no earlier "ready".
+  function growwUnknown(why) {
+    ui.groww = null;
+    byId("groww-badge").textContent = "Groww: no answer";
+    byId("groww-badge").className = "status-pill bad";
+    byId("groww-conn-note").textContent = `The desk did not say how Groww is connected (${why}). It is asked again every minute.`;
+    refreshRealExecButton();
+  }
+
   function renderGroww(snap) {
     if (!snap) return;
     ui.groww = snap;
+    const here = growwHere();
+    for (const id of ["groww-token", "groww-api-key", "groww-api-secret", "groww-connect-btn", "groww-disconnect-btn"]) byId(id).disabled = !here;
     const st = snap.status || {};
     const badge = byId("groww-badge");
     const tabBadge = byId("groww-tab-badge");
@@ -5342,6 +5362,7 @@
     if (!st.live_orders) {
       noteEl.textContent += " Real orders are off: the desk only reads the account (start it with --allow-live-orders to place orders).";
     }
+    if (!here) noteEl.textContent += ` It is one connection for every index, changed from the Nifty page. ${GROWW_ELSEWHERE}`;
     refreshRealExecButton();
 
     const m = snap.margin || {};
@@ -5388,7 +5409,8 @@
         addTd(tr, statusTxt, "text");
         addTd(tr, `${o.groww_order_id || ""}${o.remark ? " · " + o.remark : ""}`, "text");
         const tdAct = tr.insertCell();
-        if (canEdit && o.groww_order_id) {
+        if (canEdit && o.groww_order_id && !here) tdAct.append("Change it on the Nifty page");
+        else if (canEdit && o.groww_order_id) {
           tdAct.append(button("Modify", async () => {
             const pStr = window.prompt(`New Limit Price for ${o.trading_symbol} (blank to keep):`, o.price ? String(o.price) : "");
             if (pStr === null) return;
@@ -5439,7 +5461,8 @@
         const rpnl = Number(p.realised_pnl || 0);
         addTd(tr, signed(rpnl), rpnl >= 0 ? "gd-pos" : "gd-neg");
         const tdAct = tr.insertCell();
-        if (netQty !== 0) {
+        if (netQty !== 0 && !here) tdAct.append("Close it on the Nifty page");
+        else if (netQty !== 0) {
           tdAct.append(button("Square off", () => {
             if (!window.confirm(`Place MARKET square-off order for ${Math.abs(netQty)} qty of ${p.trading_symbol} on Groww?`)) return;
             growwCall({
@@ -5495,9 +5518,10 @@
 
   // sync: also ask Groww for its orders. Not while it isn't connected: the desk would answer that with a 400.
   async function loadGroww(sync = false, pressed = false) {
+    let kept = null;
     try {
       const seg = encodeURIComponent(growwSegment());
-      const kept = await getJson(growwUrl(false, `sync=0&segment=${seg}`));
+      kept = await getJson(growwUrl(false, `sync=0&segment=${seg}`));
       renderGroww(kept);
       if (!sync) return;
       if ((kept.status || {}).token_status !== "active") {
@@ -5506,9 +5530,25 @@
       }
       renderGroww(await getJson(growwUrl(false, `sync=1&segment=${seg}`)));
     } catch (err) {
+      if (!kept) growwUnknown(err.message);
       if (sync) setNotice("Groww sync: " + err.message);
     }
   }
+
+  // How Groww stands, kept true on a page left open: a token ends at 6:00 and a new one comes after 7:00. This asks our desk
+  // alone, not Groww, and draws only when the answer changed.
+  async function freshGroww() {
+    if (document.hidden || growwModalPlacing) return;
+    try {
+      const now = await getJson(growwUrl(false, "sync=0"));
+      if (!ui.groww && ui.mode === "groww") { loadGroww(true); return; }
+      if (JSON.stringify(now.status) !== JSON.stringify((ui.groww || {}).status)) renderGroww(Object.assign({}, ui.groww, now));
+    } catch (err) {
+      growwUnknown(err.message);
+    }
+  }
+  setInterval(freshGroww, 60000);
+  document.addEventListener("visibilitychange", freshGroww);
 
   let growwModalPlacing = false;
   let growwChecks = 0;
@@ -5528,6 +5568,10 @@
   }
 
   function openGrowwWindow(job) {
+    if (!job && !growwHere()) {
+      setNotice(GROWW_ELSEWHERE);
+      return null;
+    }
     growwJob = job || null;
     const products = growwJob && growwJob.shares ? [["CNC", "Delivery (CNC)"], ["MIS", "Intraday (MIS)"]] : [["NRML", "NRML"], ["MIS", "MIS"]];
     byId("groww-product").replaceChildren(...products.map(([v, t]) => new Option(t, v)));

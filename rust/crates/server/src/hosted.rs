@@ -73,6 +73,19 @@ pub fn stays_here(target: &str) -> bool {
     path.starts_with("/data/upkeep/") || matches!(path, "/data/fno_stocks" | "/data/stock_chain" | "/data/stock_chart" | "/data/stock_picks" | "/data/index_map") || query.split('&').any(|kv| kv == "book=stocks")
 }
 
+/// Groww's connection, orders and positions, which only this desk has: its token opens real orders, so it is kept on one
+/// server and no engine gets it.
+pub const GROWW_PATH: &str = "/data/groww";
+
+/// What this desk says when an order, or a change of the connection, is asked for from another index's page.
+pub const GROWW_ELSEWHERE: &str = "Groww is worked from the Nifty page: open it from the index list, then send this again. Nothing was sent to Groww.";
+
+/// A question about Groww's state asked from another index's page: this desk answers it. A question only: what places,
+/// changes or cancels an order is a POST, and none of those passes here.
+pub fn asks_groww(method: &str, target: &str) -> bool {
+    method == "GET" && target.split('?').next() == Some(GROWW_PATH)
+}
+
 /// Compares two secrets without stopping at the first difference.
 pub fn same_secret(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -201,6 +214,19 @@ mod tests {
         }
         for t in ["/data/simlab", "/data/simlab?source_mode=live", "/data/view", "/data/algo", "/data/simlab?book=fno"] {
             assert!(!stays_here(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn groww_is_read_here_from_every_index_and_worked_from_nifty_alone() {
+        for t in ["/data/groww", "/data/groww?sync=0&segment=FNO", "/data/groww?sync=1&segment=FNO"] {
+            assert!(asks_groww("GET", t), "{t}");
+            assert!(!asks_groww("POST", t), "{t}: an order is never a question");
+            // so a POST without book=stocks is still another index's, and is turned down (webui::do_post)
+            assert!(!stays_here(t), "{t}");
+        }
+        for t in ["/data/growwx", "/data/groww/x", "/data/broker", "/data/view?x=/data/groww"] {
+            assert!(!asks_groww("GET", t), "{t}");
         }
     }
 

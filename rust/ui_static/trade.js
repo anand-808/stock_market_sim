@@ -675,9 +675,10 @@
     const g = byId("gw-groww");
     // on a stock order the button says why when it can't go: a phone shows no title
     g.classList.toggle("plain", stk);
-    g.textContent = stk ? "Send to Groww, real money" : "Send to Groww";
-    g.disabled = !stk && !(groww && groww.connected);
-    g.title = stk ? "Checks it with Groww first. Nothing is placed until you confirm there." : groww && groww.connected ? "Checks margin on Groww and shows the orders. Nothing is placed until you confirm there." : "Groww is not connected. Connect it on the Groww orders page.";
+    const away = !stk && a && !a.growwHere();   // another index's order: it can't go from this page
+    g.textContent = stk ? "Send to Groww, real money" : away ? "Real orders: Nifty page only" : "Send to Groww";
+    g.disabled = !stk && (away || !(groww && groww.connected));
+    g.title = away ? a.GROWW_ELSEWHERE : stk ? "Checks it with Groww first. Nothing is placed until you confirm there." : groww && groww.connected ? "Checks margin on Groww and shows the orders. Nothing is placed until you confirm there." : "Groww is not connected. Connect it on the Groww orders page.";
     drawQuote();
     renderLegs();
     drawRisk();
@@ -1274,6 +1275,7 @@
   function executeGroww() {
     if (isStock()) { stockToGroww(); return; }
     const a = app();
+    if (!a.growwHere()) { gwAlert(`${a.GROWW_ELSEWHERE} Nothing was sent.`, "err"); return; }
     const st = a.ui.groww && a.ui.groww.status;
     if (!st || !st.connected) {
       gwAlert("Groww is not connected. Connect it on the Groww orders page; nothing was sent.", "err");
