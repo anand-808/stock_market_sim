@@ -153,7 +153,8 @@ function patch(req, res, body, change) {
 
 // The index simulator on live prices, with no broker: state.sim_live = { ms, by } moves the desk's practice price by up to
 // `by` points every `ms` and sends the book on the stream the way the live desk does. Every figure is the desk's own.
-const asLive = (v) => Object.assign(v, { live_mode: true, last_live_ts: ist(Date.now()) });
+// state.day_from: what the desk says the real moment is, for the days of the payoffs (the practice market has its own day).
+const asLive = (v) => Object.assign(v, { live_mode: true, last_live_ts: ist(Date.now()) }, state.day_from ? { day_from: state.day_from, base_ts: "2026-12-21T10:01:00+05:30" } : {});
 const lab = (payload) => new Promise((ok, no) => {
   const b = Buffer.from(JSON.stringify(payload));
   const r = http.request({ host: desk.hostname, port: desk.port, method: "POST", path: "/data/simlab", headers: { host: desk.host, origin: desk.origin, referer: desk.origin + "/", "content-type": "application/json", "content-length": b.length } },

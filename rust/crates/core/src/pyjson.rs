@@ -261,6 +261,7 @@ pub const RUST_EXTENSION_KEYS: &[&str] = &[
     "exit_gtts",
     "exit_gtt_seq",
     "advice",
+    "day_from",
     "leg_spec",
     "saved_in_file",
     "setup_steps",

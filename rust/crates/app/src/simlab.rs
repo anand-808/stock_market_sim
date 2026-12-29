@@ -11,7 +11,7 @@ use quant::pricing::price_chain_arc;
 use rank::desk::settings_with;
 use serde_json::{json, Map, Value};
 use server::DeskError;
-use sim::simlab::{leg_contract, LabError};
+use sim::simlab::{leg_contract, LabError, SimulationSession};
 use strat::strategies::Leg;
 
 use crate::helpers::{bad, float_of, opt_float, opt_int, str_get, str_or};
@@ -238,7 +238,17 @@ impl DeskState {
             "seed" => lab.seed(frame, mode, Some(&cfg), true).map_err(lab_err)?,
             "preview_basket" => {
                 lab.ensure_seeded(frame.clone(), mode, Some(&cfg)).map_err(lab_err)?;
-                let mut out = lab
+                // an order on the live market is worked out at the index and the time now, whatever the simulator itself is on
+                let now_lab = (mode == "live" && !lab.live_mode).then(|| {
+                    let mut l = SimulationSession::new(&cfg);
+                    l.unit_multiple = lab.unit_multiple;
+                    l.seed(frame.clone(), mode, Some(&cfg), true).map(|_| l)
+                });
+                let out = match &now_lab {
+                    Some(l) => l.as_ref().map_err(|e| lab_err(e.clone()))?,
+                    None => &*lab,
+                };
+                let mut out = out
                     .preview_basket(&legs_of(body), opt_int(body.get("unit_multiple"))?, opt_float(body.get("sl_multiple"))?, opt_float(body.get("target_fraction"))?)
                     .map_err(lab_err)?;
                 if let Some(holding) = body.get("holding").and_then(Value::as_str) {

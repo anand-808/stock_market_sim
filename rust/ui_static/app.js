@@ -4302,7 +4302,7 @@
     if (ui.mode === "simlab") {
       byId("stamp").textContent = stk ? `Stocks simulator · ${isLive ? "live prices" : "what-if"}` : isLive
         ? `Simulator · live market · ${IXL} ${num(s.sim_spot, 2)}`
-        : `Simulator · what-if · entry ${IXL} ${num(s.base_spot, 2)}`;
+        : `Simulator · what-if from ${IXL} ${num(s.base_spot, 2)}`;
     }
     byId("simlab-source-badge").textContent = stk
       ? (!isLive ? "What-if on the last prices" : s.last_live_ts ? `Live · ${s.last_live_ts.slice(11, 19)}` : "No live price yet")
@@ -4315,7 +4315,7 @@
         + (ui.stockFailed ? ` Prices could not be read again: ${ui.stockFailed}.` : "")
       : isLive
       ? `Live market: prices follow real-time ticks and SLs trail by themselves.`
-      : `What-if: move ${IXL}, VIX or days forward below to see the P and L. Entry ${IXL} ${num(s.base_spot, 2)}, VIX ${num(s.base_vix, 2)}, lot size ${s.unit_multiple}.`)
+      : `What-if: move ${IXL}, VIX or days forward below to see the P and L. It starts at ${IXL} ${num(s.base_spot, 2)}, VIX ${num(s.base_vix, 2)}, lot size ${s.unit_multiple}.`)
       + " No day rules: no loss limit, no profit stop, no limit on trades.";
 
     // the what-if controls only show in what-if mode
@@ -4415,7 +4415,7 @@
         tile("Theta a day", signed(g.theta), `Vega ${signed(g.vega)}`),
       );
     } else byId("simlab-tiles").replaceChildren(
-      tile(isLive ? `Live ${IXL}` : `Simulated ${IXL}`, num(s.sim_spot, 2), `${signed(s.spot_change, 2)} pts (${signed(s.spot_change_pct, 2)}%) from entry`),
+      tile(isLive ? `Live ${IXL}` : `Simulated ${IXL}`, num(s.sim_spot, 2), isLive ? `VIX ${num(s.sim_vix, 2)}` : `${signed(s.spot_change, 2)} pts (${signed(s.spot_change_pct, 2)}%) from ${num(s.base_spot, 2)}`),
       tile("Net delta", signed(g.delta, 1), `Gamma ${num(g.gamma, 4)}`),
       tile("Theta a day", signed(g.theta), `Vega ${signed(g.vega)}`),
     );
@@ -4555,8 +4555,8 @@
   function payoffOf(p, s) {
     const c = (s.position_curves || {})[p.trade_id], stk = p.underlying !== undefined;
     if (!c) return { note: stk ? "The payoff shows once this stock's own price has come in." : "" };
-    const start = stk ? Date.parse(s.now) : Date.parse(s.base_ts);
-    return { start: start + (s.days_forward || 0) * 86400000, label: stk ? c.underlying : IXL, spot: stk ? c.at : s.sim_spot, xs: stk ? c.prices : (s.curve || {}).prices, now: c.now, exp: c.at_expiry,
+    const now = Date.parse(stk ? s.now : s.day_from || s.base_ts), ahead = (s.days_forward || 0) * 86400000;
+    return { start: now + ahead, now_ms: now, label: stk ? c.underlying : IXL, spot: stk ? c.at : s.sim_spot, xs: stk ? c.prices : (s.curve || {}).prices, now: c.now, exp: c.at_expiry,
       legs: p.legs, pnl: p.total_pnl, max: p.max_profit, min: p.max_loss };
   }
 

@@ -83,20 +83,25 @@ window.deskPayoff = (function () {
   // the basket's P and L at price x at that moment; `line` holds what is already booked
   const valueOn = (d, line, x, ms) => line.off + d.legs.reduce((a, l) => (l.status === "open" ? a + (l.side === "direct" ? 1 : -1) * Math.abs(l.qty) * (worth(l, x, ms) - l.entry) : a), 0);
 
-  // The days the strip offers: today (which is now), then each day at its close, to the first expiry in the basket. None
-  // when the days can't be worked out: a leg without an IV, or one the server prices another way.
+  // The days the strip offers: today (which is now), then each day at its close, to the first expiry in the basket that has
+  // not passed. On that expiry day only today is left. None when every option has expired, or when the days can't be worked
+  // out: a leg without an IV, or one the server prices another way.
   const isoDay = (ms) => new Date(ms + 330 * 60000).toISOString().slice(0, 10);
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const dayText = (day) => `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
   function daysOf(d, line) {
     const options = d.legs.filter((l) => l.status === "open" && isNum(l.strike));
-    if (!line.exact || !options.length || !isNum(d.start) || options.some((l) => !(l.iv > 0) || !l.expiry)) return [];
-    const last = options.map((l) => l.expiry).sort()[0], today = isoDay(d.start), out = [{ day: today, text: `${dayText(today)} (Today)`, now: true }];
-    if (closeOf(last) <= d.start) return [];
+    if (!line.exact || !options.length || !isNum(d.start) || options.some((l) => !l.expiry)) return [];
+    const today = isoDay(d.start), last = nextExpiry(options, today);
+    if (!last) return [];
+    // a What-if some days ahead starts at that day, which is not today
+    const real = !isNum(d.now_ms) || isoDay(d.now_ms) === today, out = [{ day: today, text: `${dayText(today)}${real ? " (Today)" : ""}`, now: true, end: last === today }];
+    if (last === today || options.some((l) => !(l.iv > 0))) return last === today ? out : [];
     for (let t = closeOf(today) + DAY; t < closeOf(last); t += DAY) out.push({ day: isoDay(t), text: dayText(isoDay(t)) });
-    out.push({ day: last === today ? `${last} close` : last, text: last === today ? "Close" : dayText(last), end: true });
+    out.push({ day: last, text: dayText(last), end: true });
     return out;
   }
+  const nextExpiry = (options, today) => options.map((l) => l.expiry).filter((x) => x >= today).sort()[0];
 
   // The prices the picture and the slider cover: round the strikes, the breakevens and the price now, no wider than the server's curve.
   // The ends are round numbers, so they stay still while the price ticks.
@@ -290,7 +295,7 @@ window.deskPayoff = (function () {
     if (list[i]) v.strip.setAttribute("aria-valuetext", `${list[i].text}${list[i].end ? ", expiry" : ""}`);
   }
 
-  // d: { label, spot, start, xs, now, exp, legs, pnl, max, min }, start being the moment `now` is for (ms), or { note } when there is no curve to show
+  // d: { label, spot, start, xs, now, exp, legs, pnl, max, min }, start being the moment `now` is for (ms) and now_ms the real one, or { note } when there is no curve to show
   function update(box, d) {
     const v = box.payoff;
     v.d = d.xs && d.xs.length ? d : null;
@@ -317,13 +322,15 @@ window.deskPayoff = (function () {
     if (v.late) return;
     const line = v.line = expiryLine(d);
     if (line.mixed) v.note.textContent = "These expire on different days, so there is no one result at expiry. The line is the P and L on the day you pick.";
-    v.note.hidden = !v.note.textContent;
     v.list = daysOf(d, line);
+    const gone = d.legs.filter((l) => l.status === "open" && l.expiry).map((l) => l.expiry).sort();
+    if (gone.length && isNum(d.start) && !nextExpiry(d.legs.filter((l) => l.status === "open" && l.expiry), isoDay(d.start))) v.note.textContent = `These options expired on ${dayText(gone[gone.length - 1])}. They show their last prices until you exit the basket.`;
+    v.note.hidden = !v.note.textContent;
     if (on.has(v.key) && !v.list.some((x) => x.day === on.get(v.key))) on.delete(v.key);   // that day has passed
     drawDays(v);
     const pickd = v.list[v.dayAt()];
     v.day = pickd && !pickd.now ? pickd : null;
-    v.moment = v.day && closeOf(v.day.day.slice(0, 10));
+    v.moment = v.day && closeOf(v.day.day);
     [v.x0, v.x1] = range(d, line, at.get(v.key));
     const pts = d.xs.filter((x) => x > v.x0 && x < v.x1);
     const xs = [...new Set([v.x0, v.x1, ...pts, ...line.strikes.filter((k) => k > v.x0 && k < v.x1)])].sort((a, b) => a - b);
