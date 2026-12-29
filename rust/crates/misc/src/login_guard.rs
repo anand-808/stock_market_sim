@@ -10,10 +10,14 @@
 //!   all but known devices until the hour has passed.
 //! * **Authenticator codes**: off until switched on in Settings. A device that gave a code is not asked again for
 //!   [`TRUST_DAYS`] days.
+//! * **The guest**: one second login that may only look (the server refuses it everything else, `server::guest`). The owner
+//!   makes it in Settings with a name and a password, and switches it on and off there. A guest gives no location and no
+//!   code. Nothing is saved or told about a guest's login or wrong try; an address is kept in memory to slow wrong tries
+//!   down, and those never count against the owner's login.
 //! * **The way back in**: `optionselling-rs login-pass --db DB` on the server lets one login through within minutes with the
 //!   password alone: no location, no code, no block.
 
-use crate::desk_login::{new_token, say, DeskLogin};
+use crate::desk_login::{hash_password, new_token, say, DeskLogin, DEFAULT_ITERATIONS, MIN_PASSWORD_LENGTH};
 use crate::{totp, util};
 use dcore::tgfmt::{b, Card};
 use parking_lot::Mutex;
@@ -38,6 +42,13 @@ pub const TRUST_DAYS: i64 = 30;
 pub const REFUSED_ALERTS: usize = 10;
 pub const ALERT_WINDOW: f64 = 600.0;
 pub const BACKUP_CODES: usize = 8;
+/// Usernames of the server's other desks, with commas between them: the address of a login picks the desk by the name, so a
+/// guest of that name would end up there.
+pub const OTHER_LOGINS_ENV: &str = "OPTIONSELLING_OTHER_LOGINS";
+/// The web server's file, which names them too. It is read when it can be.
+const WEB_SERVER_FILE: &str = "/etc/caddy/Caddyfile";
+/// Guests logged in at once, all on the one guest login; the one unused for longest is logged out for the next.
+const GUESTS_AT_ONCE: usize = 10;
 /// A password shorter than this gets a note in Settings.
 pub const GOOD_PASSWORD: usize = 12;
 const KEEP_IN: usize = 5000;
@@ -131,6 +142,17 @@ struct Codes {
     used: i64,
 }
 
+/// The guest login's file.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Guest {
+    username: String,
+    password_hash: String,
+    active: bool,
+    /// when it was made, seconds since 1970
+    since: i64,
+}
+
 #[derive(Clone, Debug)]
 struct Session {
     id: String,
@@ -142,12 +164,16 @@ struct Session {
     started: i64,
     last: i64,
     expires: f64,
+    /// the guest's: it has no device and no address
+    guest: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Who {
     Device(String),
     Net(Option<IpAddr>),
+    /// tries at the guest login, counted apart: a good one never clears the wrong tries at the owner's
+    Guest(Option<IpAddr>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -191,6 +217,10 @@ pub struct Attempt<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
     In { token: String, device_token: String },
+    /// the guest is in
+    Guest { token: String },
+    /// the guest's password is right, and the login is switched off
+    GuestOff,
     /// nothing was checked yet: the page asks the browser for the location and sends the login again
     NeedLocation,
     /// the password is right, and there is no location
@@ -209,6 +239,8 @@ struct State {
     sessions: HashMap<String, Session>,
     tries: HashMap<Who, Tries>,
     strangers: VecDeque<f64>,
+    /// wrong tries at the guest login from anywhere
+    guest_wrong: VecDeque<f64>,
     alerts: VecDeque<f64>,
     /// the flood note was sent
     flooded: bool,
@@ -223,6 +255,7 @@ pub struct LoginGuard {
     devices_file: Option<PathBuf>,
     pass_file: Option<PathBuf>,
     codes_file: Option<PathBuf>,
+    guest_file: Option<PathBuf>,
     clock: ClockFn,
     alert: Mutex<Option<AlertFn>>,
     /// one password is checked at a time: many tries at once neither slip past the count nor fill the processor
@@ -377,6 +410,7 @@ impl LoginGuard {
             history,
             devices_file,
             pass_file: pass_file(db),
+            guest_file: codes.as_ref().map(|c| c.with_extension("guest.json")),
             codes_file: codes,
             clock,
             alert: Mutex::new(None),
@@ -439,12 +473,15 @@ impl LoginGuard {
 
     /// Seconds this one still has to wait.
     fn wait(st: &mut State, who: &Who, now: f64) -> f64 {
-        while st.strangers.front().is_some_and(|t| now - t >= STRANGER_WINDOW) {
-            st.strangers.pop_front();
+        for q in [&mut st.strangers, &mut st.guest_wrong] {
+            while q.front().is_some_and(|t| now - t >= STRANGER_WINDOW) {
+                q.pop_front();
+            }
         }
         let own = st.tries.get(who).map_or(0.0, |t| t.until - now);
         let all = match who {
             Who::Net(_) if st.strangers.len() >= STRANGER_TRIES => st.strangers[st.strangers.len() - STRANGER_TRIES] + STRANGER_WINDOW - now,
+            Who::Guest(_) if st.guest_wrong.len() >= STRANGER_TRIES => st.guest_wrong[st.guest_wrong.len() - STRANGER_TRIES] + STRANGER_WINDOW - now,
             _ => 0.0,
         };
         own.max(all).max(0.0)
@@ -452,8 +489,10 @@ impl LoginGuard {
 
     /// Counts a wrong try: the tries left, or the seconds of the block it starts.
     fn wrong(st: &mut State, who: &Who, from: String, now: f64) -> Result<u32, f64> {
-        if matches!(who, Who::Net(_)) {
-            st.strangers.push_back(now);
+        match who {
+            Who::Net(_) => st.strangers.push_back(now),
+            Who::Guest(_) => st.guest_wrong.push_back(now),
+            Who::Device(_) => {}
         }
         if st.tries.len() >= KEEP_BLOCKS && !st.tries.contains_key(who) {
             st.tries.retain(|_, t| t.until > now);
@@ -484,8 +523,75 @@ impl LoginGuard {
         (now < v["until"].as_i64()? as f64).then(|| v["codes_off"].as_bool().unwrap_or(false))
     }
 
+    // ---- the guest -------------------------------------------------------------------------------------------------
+
+    /// The guest there is, switched on or not. One named like the owner (who may have changed names since) is none.
+    fn guest(&self, owner: &DeskLogin) -> Option<Guest> {
+        read_json::<Guest>(&self.guest_file).filter(|g| !g.username.is_empty() && !g.password_hash.is_empty() && !g.username.eq_ignore_ascii_case(owner.username.trim()))
+    }
+
+    fn save_guest(&self, g: &Guest) -> Result<(), String> {
+        let f = self.guest_file.as_ref().ok_or("This desk keeps nothing on disk, so it can have no guest.")?;
+        save(f, &serde_json::to_string(g).unwrap_or_default()).map_err(|err| {
+            log::error!("guest login {}: {err}", f.display());
+            "The desk could not save it. Check the server's disk.".to_string()
+        })
+    }
+
+    /// A try at the guest login: the name and the password only, nothing written down and nobody told.
+    fn guest_login(&self, g: &Guest, hours: f64, a: &Attempt, now: f64) -> Answer {
+        let who = Who::Guest(net_of(a.ip));
+        let wait = || Self::wait(&mut self.state.lock(), &who, now);
+        let first = wait();
+        if first > 0.0 {
+            return Answer::Blocked { wait: first };
+        }
+        let _one = self.checking.lock();
+        let again = wait();
+        if again > 0.0 {
+            return Answer::Blocked { wait: again };
+        }
+        if !crate::desk_login::verify_password(a.password, &g.password_hash) {
+            return match Self::wrong(&mut self.state.lock(), &who, "The guest login".into(), now) {
+                Ok(left) => Answer::Wrong { left },
+                Err(wait) => Answer::Blocked { wait },
+            };
+        }
+        let token = new_token(&g.username);
+        let mut st = self.state.lock();
+        st.tries.remove(&who);
+        // looked up again with the sessions held: it may have been switched off, changed or removed while the password was
+        // checked, and whoever did that logs out only those who are in by then
+        if !read_json::<Guest>(&self.guest_file).is_some_and(|now| now.active && now.password_hash == g.password_hash) {
+            return Answer::GuestOff;
+        }
+        st.sessions.retain(|_, s| s.expires > now);
+        let guests: Vec<(i64, String)> = st.sessions.iter().filter(|(_, s)| s.guest).map(|(t, s)| (s.last, t.clone())).collect();
+        if guests.len() >= GUESTS_AT_ONCE {
+            if let Some((_, oldest)) = guests.into_iter().min() {
+                st.sessions.remove(&oldest);
+            }
+        }
+        st.sessions.insert(token.clone(), Session {
+            id: util::hex(&util::random_bytes(6)),
+            device_id: String::new(),
+            device: String::new(),
+            browser: String::new(),
+            ip: None,
+            last_ip: None,
+            started: now as i64,
+            last: now as i64,
+            expires: now + hours * 3600.0,
+            guest: true,
+        });
+        Answer::Guest { token }
+    }
+
     /// One try. `hours` is how long the login lasts.
     pub fn login(&self, login: &DeskLogin, hours: f64, a: &Attempt) -> Answer {
+        if let Some(g) = self.guest(login).filter(|g| a.username.trim().eq_ignore_ascii_case(&g.username)) {
+            return self.guest_login(&g, hours, a, (self.clock)());
+        }
         let now = (self.clock)();
         let made = self.pass_open(now);
         let pass = made.is_some();
@@ -679,6 +785,7 @@ impl LoginGuard {
                 started: now as i64,
                 last: now as i64,
                 expires: now + hours * 3600.0,
+                guest: false,
             });
         }
         e.result = "in".into();
@@ -758,22 +865,27 @@ impl LoginGuard {
 
     /// True while this session lasts; notes when and from where it was last used.
     pub fn valid(&self, token: Option<&str>, ip: Option<IpAddr>) -> bool {
-        let Some(token) = token.filter(|t| !t.is_empty()) else { return false };
+        self.who_is(token, ip).is_some()
+    }
+
+    /// Whose session this is while it lasts: Some(true) for the guest's, of which no address is noted.
+    pub fn who_is(&self, token: Option<&str>, ip: Option<IpAddr>) -> Option<bool> {
+        let token = token.filter(|t| !t.is_empty())?;
         let now = (self.clock)();
         let mut st = self.state.lock();
-        let Some(s) = st.sessions.get_mut(token) else { return false };
+        let s = st.sessions.get_mut(token)?;
         if now >= s.expires {
             st.sessions.remove(token);
-            return false;
+            return None;
         }
         s.last = now as i64;
-        if let Some(ip) = ip {
+        if let Some(ip) = ip.filter(|_| !s.guest) {
             let ip = ip.to_canonical().to_string();
             if s.last_ip.as_deref() != Some(&ip) {
                 s.last_ip = Some(ip);
             }
         }
-        true
+        Some(s.guest)
     }
 
     pub fn logout(&self, token: Option<&str>) {
@@ -793,12 +905,14 @@ impl LoginGuard {
     }
 
     /// The Settings card: who is in, who is blocked, the codes, and a page of the history (newest first).
-    pub fn view(&self, token: Option<&str>, before: Option<u64>, only: Option<&str>, limit: usize) -> Value {
+    pub fn view(&self, login: &DeskLogin, token: Option<&str>, before: Option<u64>, only: Option<&str>, limit: usize) -> Value {
         let now = (self.clock)();
+        let guest = self.guest(login);
         let codes = read_json::<Codes>(&self.codes_file);
         let mut st = self.state.lock();
         st.sessions.retain(|_, s| s.expires > now);
-        let mut open: Vec<(&String, &Session)> = st.sessions.iter().collect();
+        let mut open: Vec<(&String, &Session)> = st.sessions.iter().filter(|x| !x.1.guest).collect();
+        let guests: Vec<i64> = st.sessions.values().filter(|s| s.guest).map(|s| s.last).collect();
         open.sort_by_key(|(t, s)| (Some(t.as_str()) != token, -s.last));
         let sessions: Vec<Value> = open.iter().map(|(t, s)| json!({"id": s.id, "this": Some(t.as_str()) == token, "device": s.device, "browser": s.browser,
             "ip": s.ip, "last_ip": s.last_ip, "started": s.started, "last": s.last, "expires": s.expires as i64})).collect();
@@ -827,6 +941,7 @@ impl LoginGuard {
             "since": st.events.first().map(|e| e.at),
             "short_password": st.short_password,
             "codes": codes_view(codes.as_ref()),
+            "guest": guest.map(|g| json!({"username": g.username, "active": g.active, "since": g.since, "open": guests.len(), "last": guests.iter().max()})),
         })
     }
 
@@ -837,6 +952,10 @@ impl LoginGuard {
 
     /// What the Settings card asks for. `login` checks the password where one is needed.
     pub fn action(&self, login: &DeskLogin, token: Option<&str>, body: &Value) -> Result<Value, String> {
+        // the server lets no guest near this; it would get no further here
+        if token.is_some_and(|t| self.state.lock().sessions.get(t).is_some_and(|s| s.guest)) {
+            return Err("A guest can only look.".into());
+        }
         let text = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
         match text("action").as_str() {
             "logout" => {
@@ -860,6 +979,47 @@ impl LoginGuard {
                 let id = text("id");
                 let mut st = self.state.lock();
                 st.tries.retain(|w, _| block_id(w) != id);
+                Ok(json!({"ok": true}))
+            }
+            "guest_create" => {
+                if self.guest(login).is_some() {
+                    return Err("There is a guest already. Change its password, or remove it to make another.".into());
+                }
+                let username = text("username").to_lowercase();
+                guest_name(&username, &login.username, &other_logins())?;
+                let password_hash = self.guest_hash(login, body)?;
+                let now = (self.clock)();
+                // someone still logged in as an older guest is out
+                self.drop_sessions(|_, s| s.guest);
+                self.save_guest(&Guest { username: username.clone(), password_hash, active: body.get("active").and_then(Value::as_bool).unwrap_or(true), since: now as i64 })?;
+                self.tell(&Card::new("👀", &b("A guest account was made"))
+                    .text(&format!("{}. It can look at the desk and change nothing. You can switch it off in Settings.", dcore::tgfmt::esc(&username)))
+                    .text("If this wasn't you, log out all devices and change your password.")
+                    .foot(&ist(now as i64)).html());
+                Ok(json!({"ok": true}))
+            }
+            what @ ("guest_password" | "guest_active") => {
+                let mut g = self.guest(login).ok_or("There is no guest account.")?;
+                if what == "guest_password" {
+                    g.password_hash = self.guest_hash(login, body)?;
+                } else {
+                    g.active = body.get("on").and_then(Value::as_bool).ok_or("Say whether it is on.")?;
+                }
+                self.save_guest(&g)?;
+                // the old password's guests are out, and so is everyone once it is off
+                if what == "guest_password" || !g.active {
+                    self.drop_sessions(|_, s| s.guest);
+                }
+                Ok(json!({"ok": true}))
+            }
+            "guest_remove" => {
+                if let Some(f) = &self.guest_file {
+                    if let Err(err) = std::fs::remove_file(f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }) {
+                        log::error!("guest login {}: {err}", f.display());
+                        return Err("The desk could not remove it. Check the server's disk.".into());
+                    }
+                }
+                self.drop_sessions(|_, s| s.guest);
                 Ok(json!({"ok": true}))
             }
             "codes_setup" => {
@@ -910,6 +1070,19 @@ impl LoginGuard {
         }
     }
 
+    /// The hash of the password typed for the guest.
+    fn guest_hash(&self, login: &DeskLogin, body: &Value) -> Result<String, String> {
+        let password = body.get("password").and_then(Value::as_str).unwrap_or("");
+        if password.chars().count() < MIN_PASSWORD_LENGTH {
+            return Err(format!("The password needs at least {MIN_PASSWORD_LENGTH} characters."));
+        }
+        let _one = self.checking.lock();
+        if login.check(&login.username, password) {
+            return Err("That is your own password. Pick another one for the guest.".into());
+        }
+        hash_password(password, DEFAULT_ITERATIONS, None)
+    }
+
     /// A password or code typed in Settings, with the same count of wrong tries as a login.
     fn check_here(&self, token: Option<&str>, mut good: impl FnMut(f64) -> bool, wrong: &str) -> Result<(), String> {
         let _one = self.checking.lock();
@@ -942,6 +1115,41 @@ impl LoginGuard {
         st.devices.iter_mut().filter(|d| ids.contains(&d.id)).for_each(|d| d.trusted_until = 0);
         self.save_devices(&st.devices);
     }
+}
+
+/// The usernames of the server's other desks, as far as this one can tell.
+fn other_logins() -> Vec<String> {
+    let mut v: Vec<String> = std::env::var(OTHER_LOGINS_ENV).unwrap_or_default().split(',').map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
+    if let Ok(t) = std::fs::read_to_string(WEB_SERVER_FILE) {
+        v.extend(names_in(&t));
+    }
+    v
+}
+
+/// The names a web server's file sends to a desk of their own: `user=NAME` of a login, `desk_session=NAME.` of a cookie.
+pub fn names_in(file: &str) -> Vec<String> {
+    let file = file.to_lowercase();
+    let mut out: Vec<String> = vec![];
+    for mark in ["user=", "session="] {
+        for (i, _) in file.match_indices(mark) {
+            let name: String = file[i + mark.len()..].chars().skip_while(|c| "\"'(^*".contains(*c)).take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+            if name.len() >= 2 && !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    out
+}
+
+/// Whether the guest may have this name.
+pub fn guest_name(name: &str, owner: &str, others: &[String]) -> Result<(), String> {
+    if !(3..=32).contains(&name.len()) || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') {
+        return Err("The username needs 3 to 32 letters or numbers, with no spaces.".into());
+    }
+    if name.eq_ignore_ascii_case(owner.trim()) || others.iter().any(|o| o.eq_ignore_ascii_case(name)) {
+        return Err("That username is taken. Pick another one.".into());
+    }
+    Ok(())
 }
 
 impl Codes {

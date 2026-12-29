@@ -143,3 +143,57 @@ fn many_at_once_get_different_turns() {
     assert_eq!((at.len(), n.load(Ordering::Relaxed)), (200, 200));
     assert!(busiest(&at) <= 5, "{}", busiest(&at));
 }
+
+/// What guests look up never moves a turn of the desk, is few, and stays under the broker's limit together with both shares.
+#[test]
+fn guests_have_a_small_allowance_of_their_own() {
+    use feeds::pace::{GUEST_APART, GUEST_AT_ONCE, GUEST_EVERY, GUEST_PATIENCE};
+    let dir = TempDir::new("pace-guest");
+    let (p, other) = (share(&dir, "2"), Pace::new(dir.path()));
+    let quiet = Pace::new(TempDir::new("pace-quiet").path());
+    // guests ask ten times a second for ten minutes, from two processes; the desk asks now and then
+    let (mut guest, mut t) = (vec![], 50_000.0);
+    for i in 0..6000 {
+        t += 0.1;
+        if let Some(s) = (if i % 2 == 0 { &p } else { &other }).take_guest("login", Kind::Quotes, t) {
+            assert!(s <= GUEST_PATIENCE);
+            guest.push(t + s);
+        }
+        if i % 7 == 0 {
+            assert_eq!(p.take("login", Kind::Quotes, t), quiet.take("login", Kind::Quotes, t), "the desk's turn at {t} is what it is without guests");
+        }
+    }
+    assert!((guest.len() as f64) <= GUEST_AT_ONCE + 600.0 / GUEST_EVERY + 2.0, "{}", guest.len());
+    assert!(guest.windows(2).all(|w| w[1] - w[0] > GUEST_APART - 1e-6) && busiest(&guest) == 1);
+    // 2 on each server and at most one of a guest's: the broker's 5
+    let (a, b) = (TempDir::new("pace-g1"), TempDir::new("pace-g2"));
+    share(&a, "2");
+    share(&b, "2");
+    let (s1, s2) = (Pace::new(a.path()), Pace::of_engine(b.path()));
+    let (mut at, mut guests) = (vec![], vec![]);
+    for i in 0..3000 {
+        let t = 7_000.0 + f64::from(i) * 0.02;
+        if i % 25 == 0 {
+            at.extend([t + s1.take("login", Kind::Quotes, t), t + s2.take("login", Kind::Quotes, t)]);
+        }
+        guests.extend(s1.take_guest("login", Kind::Quotes, t).map(|s| t + s));
+        guests.extend(s2.take_guest("login", Kind::Quotes, t).map(|s| t + s));
+    }
+    assert!(guests.len() > 20 && busiest(&guests) == 1, "{} on both servers, {} in one second", guests.len(), busiest(&guests));
+    at.extend(guests);
+    assert!(busiest(&at) <= BROKER_LIMIT as usize, "{}", busiest(&at));
+}
+
+#[test]
+fn a_refusal_to_a_guest_holds_only_guests_and_the_desks_holds_both() {
+    let dir = TempDir::new("pace-guest-refused");
+    let p = Pace::new(dir.path());
+    let t = 9_000.0;
+    assert_eq!(p.take_guest("login", Kind::Data, t), Some(0.0));
+    p.refused_guest("login", Kind::Data, t);
+    assert_eq!(p.take_guest("login", Kind::Data, t + 5.0), None);
+    assert_eq!(p.take("login", Kind::Data, t + 5.0), 0.0);
+    assert!(p.take_guest("login", Kind::Data, t + 31.0).is_some());
+    p.refused("login", Kind::Data, t + 40.0, Some(4.0));
+    assert!(p.take_guest("login", Kind::Data, t + 40.5).unwrap() > 3.0);
+}

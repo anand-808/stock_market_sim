@@ -206,7 +206,7 @@
       acts.append(btn("Chain", () => { closeSearch(); if (window.deskShowPage) window.deskShowPage("market"); const c = byId("chain-wrap"); if (c) c.closest(".card").scrollIntoView({ block: "start" }); }, "quiet small-btn"));
     }
     if (stk) { left.classList.add("tap"); left.addEventListener("click", () => see(kind === "stock" ? "graph" : "chain")); }
-    if (kind === "option" || kind === "stock") {
+    if ((kind === "option" || kind === "stock") && !window.DESK_GUEST) {
       const trade = async (side) => {
         closeSearch();
         await deskReady;
@@ -219,7 +219,7 @@
       };
       acts.append(btn("Buy", () => trade("direct"), "small-btn act-buy-btn"), btn("Sell", () => trade("inverse"), "small-btn act-sell-btn"));
     }
-    if (!r.local) {
+    if (!r.local && !window.DESK_GUEST) {
       acts.append(btn("Watch", async () => {
         try {
           await app().getJson("/data/watch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ instrument: r }) });
@@ -390,6 +390,7 @@
   }
 
   function openGateway(order) {
+    if (window.DESK_GUEST) return;
     gw.kind = "index";
     gw.inst = null;
     gw.lot = lotSize();
@@ -424,6 +425,7 @@
 
   // An order on a stock: shares, an option, or a pick's spread. legs: [{ instrument, side, units }].
   async function openStock(order) {
+    if (window.DESK_GUEST) return;
     const inst = order.legs[0].instrument;
     const kind = instrumentKind(inst);
     gw.kind = "stock";
@@ -464,6 +466,7 @@
 
   // A stock, a stock option or another index's option from search, the stock option chain or a chart.
   async function openOutright(r, side) {
+    if (window.DESK_GUEST) return;
     if (stockSide(r)) return openStock({ legs: [{ instrument: r, side }] });
     gw.kind = "other";
     gw.inst = r;

@@ -77,7 +77,7 @@ impl Fetch for Http {
             }
         }
         let token = headers.iter().find(|(k, _)| *k == "Authorization").map_or("", |(_, v)| *v);
-        feeds::pace::before(url, token);
+        feeds::pace::before(url, token).map_err(|e| short(&e))?;
         let mut req = self.agent.get(&target).timeout(Duration::from_secs_f64(timeout));
         for (k, v) in headers {
             req = req.set(k, v);

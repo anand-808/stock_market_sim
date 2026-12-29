@@ -132,7 +132,7 @@
     if (e.why) row.append(el("div", "journal-why", (e.source === "algo" ? "Model's reason: " : "Your reason: ") + e.why));
     const adv = adviceLine(e.advice);
     if (adv) row.append(el("div", "note", adv));
-    if (e.editable) {
+    if (e.editable && !window.DESK_GUEST) {
       const noteRow = el("div", "journal-note-row");
       const inp = el("input");
       inp.type = "text";

@@ -35,6 +35,8 @@ const ASKED_MOST: usize = 2;
 /// exchange lists and the next three months' ends. The quarterly and yearly ones behind them hardly trade.
 const STRATEGY_DAYS: i64 = 100;
 const STRATEGY_LEAST: usize = 4;
+/// The index prices a guest's page takes as they are; the desk's own pages ask again after [`INDEX_TTL_SECONDS`].
+const GUEST_INDEX_SECONDS: f64 = 15.0;
 
 /// The expiries the Strategies page offers, out of all that run (in order).
 pub fn strategy_expiries(running: &[NaiveDate], today: NaiveDate) -> &[NaiveDate] {
@@ -569,7 +571,9 @@ impl DeskState {
     // ---- broker status and configuration ------------------------------------------------------
 
     pub fn broker_status_view(&self) -> Value {
-        self.sync_shared_broker_files();
+        if !dcore::guest::on() {
+            self.sync_shared_broker_files();
+        }
         let (name, feed) = {
             let g = self.inner.lock();
             (g.broker_name.clone(), g.live_feed.clone())
@@ -829,7 +833,13 @@ impl DeskState {
             None => (Value::Null, Value::Null, Value::Null, 0),
         };
         let mut simlab_snap = Value::Null;
-        if let (Some(feed), Some(snap)) = (&feed, &snap) {
+        if dcore::guest::on() {
+            // as it stands: only the desk's own beat and pages move the simulator on
+            let g = self.inner.lock();
+            if g.simlab.live_mode {
+                simlab_snap = g.simlab.state();
+            }
+        } else if let (Some(feed), Some(snap)) = (&feed, &snap) {
             let now = self.now();
             self.take_hours();
             let mut g = self.inner.lock();
@@ -946,6 +956,10 @@ impl DeskState {
     /// last [`ASKED_SECONDS`]. Each is one more broker call at every fetch, so nothing else is kept. True when one asked
     /// for now is new and not in the chain there: worth a fetch at once.
     pub(crate) fn want_expiries(&self, feed: &dyn DeskFeed, now: &Dt, asked: &BTreeSet<NaiveDate>) -> bool {
+        // a guest sees the expiries the desk has: another one would be a broker call more at every fetch
+        if dcore::guest::on() {
+            return false;
+        }
         let Some(have) = feed.extra_expiries() else { return false };
         let mut wanted: BTreeSet<NaiveDate> = {
             let g = self.inner.lock();
@@ -988,6 +1002,9 @@ impl DeskState {
             let g = self.inner.lock();
             g.live_frame.is_none() || ((self.mono)() - g.live_last_fetch_wall) >= LIVE_CHAIN_TTL_SECONDS
         };
+        if dcore::guest::on() {
+            return self.chain_for_guest(feed, now);
+        }
         if !force && !stale() {
             return Ok(());
         }
@@ -1018,6 +1035,23 @@ impl DeskState {
         g.live_frame = Some(got);
         g.live_last_fetch_wall = (self.mono)();
         Ok(())
+    }
+
+    /// A guest takes the chain the desk fetched last (its own beats do that every half minute while the market is open, and
+    /// the stream's ticks are laid over it). Only a desk that has none yet fetches one, and tries again after a minute at the
+    /// earliest.
+    fn chain_for_guest(&self, feed: &dyn DeskFeed, now: &Dt) -> Result<(), BrokerError> {
+        if self.inner.lock().live_frame.is_some() {
+            return Ok(());
+        }
+        {
+            let mut tried = self.guest_tried.lock();
+            if tried.is_some_and(|t: std::time::Instant| t.elapsed().as_secs() < 60) {
+                return Err(BrokerError::Broker("The desk has no prices yet. This page looks again by itself.".into()));
+            }
+            *tried = Some(std::time::Instant::now());
+        }
+        dcore::guest::as_desk(|| self.refresh_live_chain(feed, now, false))
     }
 
     /// Prices of options on strikes beyond the chain the models read, for the algo's open trades: from the wider chain the
@@ -1109,7 +1143,7 @@ impl DeskState {
             let lf = g.live_frame.clone().expect("fetched above");
             let frame = overlay_live_ticks(&lf, &snap, now2);
             let prev = g.live_prev.clone();
-            if finite(frame.spot) {
+            if finite(frame.spot) && !dcore::guest::on() {
                 g.live_day_spots.entry(frame.ts.date_naive()).or_default().push(frame.spot);
             }
             Ok((frame, prev))
@@ -1138,7 +1172,9 @@ impl DeskState {
         }
         let (bars, bars_source, events, news_items) = {
             let store = self.fresh_store().map_err(db_err)?;
-            self.record_live(&frame, &store);
+            if !dcore::guest::on() {
+                self.record_live(&frame, &store);
+            }
             let (bars, src) = self.live_bars_for(&frame, &store)?;
             let day = frame.ts.date_naive();
             let events = store.events_between(day, day + Duration::days(10), None).map_err(db_err)?;
@@ -1179,6 +1215,13 @@ impl DeskState {
             _ => vec![],
         };
         let m = view.as_object_mut().expect("the view is an object");
+        // the expiry pickers of a guest hold the expiries the desk has prices of
+        let later: Vec<NaiveDate> = if dcore::guest::on() {
+            let have = frame.expiries();
+            later.into_iter().filter(|e| have.contains(e)).collect()
+        } else {
+            later
+        };
         if !later.is_empty() {
             m.insert("chain_expiries".into(), json!(later.iter().map(|d| date_iso(*d)).collect::<Vec<_>>()));
             m.insert("strategy_expiries".into(), json!(strategy_expiries(&later, now.date_naive()).iter().map(|d| date_iso(*d)).collect::<Vec<_>>()));
@@ -1209,8 +1252,8 @@ impl DeskState {
             if let Some(_probe) = Some(()) {
                 let mut strip: Option<Value> = None;
                 let mut has = true;
-                match cached {
-                    Some((t, s)) if (self.mono)() - t < INDEX_TTL_SECONDS => strip = Some(s),
+                match cached.clone() {
+                    Some((t, s)) if (self.mono)() - t < if dcore::guest::on() { GUEST_INDEX_SECONDS } else { INDEX_TTL_SECONDS } => strip = Some(s),
                     _ => match feed.fetch_indices() {
                         None => has = false,
                         Some(Ok(items)) => {
@@ -1218,7 +1261,10 @@ impl DeskState {
                             self.inner.lock().index_cache = Some(((self.mono)(), s.clone()));
                             strip = Some(s);
                         }
-                        Some(Err(e)) => log::debug!("index quotes failed: {}", e.message()),
+                        Some(Err(e)) => {
+                            log::debug!("index quotes failed: {}", e.message());
+                            strip = cached.filter(|_| dcore::guest::on()).map(|c| c.1);
+                        }
                     },
                 }
                 if has {

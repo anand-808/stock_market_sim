@@ -671,6 +671,7 @@ pub struct Shared<D: Desk> {
     permits: Permits,
     conns: AtomicUsize,
     widget: crate::widget::Widget,
+    guests: crate::guest::Shelf,
 }
 
 impl<D: Desk> Shared<D> {
@@ -684,6 +685,7 @@ impl<D: Desk> Shared<D> {
             stop: AtomicBool::new(false),
             conns: AtomicUsize::new(0),
             widget: Default::default(),
+            guests: Default::default(),
         }
     }
 }
@@ -723,6 +725,8 @@ struct Exchange<'a, D: Desk> {
     body_done: bool,
     /// the connection is closed after this answer
     close: bool,
+    /// this request is a guest's (set by `gate`)
+    guest: bool,
 }
 
 const DRAIN_MAX: u64 = MAX_BODY_BYTES as u64;
@@ -840,13 +844,20 @@ impl<D: Desk> Exchange<'_, D> {
     }
 
     fn logged_in(&self) -> bool {
-        match &self.sh.sl {
-            None => true,
+        self.who().is_some()
+    }
+
+    /// Who is logged in here: Some(true) for a guest, by its login or by the mark the desk in front of an engine puts on its
+    /// requests. A mark anyone else sends is believed too, since it only takes away.
+    fn who(&self) -> Option<bool> {
+        let who = match &self.sh.sl {
+            None => Some(false),
             Some(sl) => match &sl.guard {
-                Some(g) => g.valid(self.token().as_deref(), self.client_ip()),
-                None => sl.valid(self.token().as_deref()),
+                Some(g) => g.who_is(self.token().as_deref(), self.client_ip()),
+                None => sl.valid(self.token().as_deref()).then_some(false),
             },
-        }
+        };
+        who.map(|guest| guest || self.req.header(crate::guest::HEADER).is_some())
     }
 
     fn client_ip(&self) -> Option<std::net::IpAddr> {
@@ -868,14 +879,17 @@ impl<D: Desk> Exchange<'_, D> {
 
     /// True when the request may go on; otherwise the answer (login page or 401) is sent.
     fn gate(&mut self, path: &str) -> io::Result<bool> {
+        // looked up once: a guest whose login ends while this request is worked on stays a guest to the end of it
+        let who = self.who();
+        self.guest = who == Some(true);
         if path == "/login" || path == "/login.html" {
-            if self.logged_in() {
+            if who.is_some() {
                 self.redirect("/")?;
                 return Ok(false);
             }
             return Ok(true);
         }
-        if OPEN_PATHS.contains(&path) || self.logged_in() {
+        if OPEN_PATHS.contains(&path) || who.is_some() {
             return Ok(true);
         }
         if path == "/" || path == "/index.html" {
@@ -903,6 +917,10 @@ impl<D: Desk> Exchange<'_, D> {
                 Value::Object(m)
             }
         };
+        let mut body = body;
+        if self.guest {
+            body["guest"] = json!(true);
+        }
         Ok(self.json(&body, 200, &[])?)
     }
 
@@ -970,11 +988,16 @@ impl<D: Desk> Exchange<'_, D> {
                 let device = login_guard::device_cookie(&device_token, https);
                 return Ok(self.json(&json!({"ok": true}), 200, &[("Set-Cookie", &session), ("Set-Cookie", &device)])?);
             }
+            Answer::Guest { token } => {
+                let session = session_cookie_on(&token, sl.session_seconds(), https);
+                return Ok(self.json(&json!({"ok": true}), 200, &[("Set-Cookie", &session)])?);
+            }
             Answer::Blocked { wait } => {
                 let retry = ((wait + 0.999) as i64).to_string();
                 let body = json!({"error": format!("blocked; try again in {}", misc::desk_login::say(wait)), "locked": true, "retry_after": dcore::num::py_round(wait, 1)});
                 return Ok(self.json(&body, 429, &[("Retry-After", &retry)])?);
             }
+            Answer::GuestOff => (403, json!({"error": "This guest login is switched off."})),
             Answer::NeedLocation => (428, json!({"error": "this desk needs your location", "need_location": true})),
             Answer::NoLocation => (403, json!({"error": "this desk opens only with your location", "no_location": true})),
             Answer::NeedCode => (401, json!({"error": "enter the code from your authenticator app", "need_code": true})),
@@ -993,7 +1016,7 @@ impl<D: Desk> Exchange<'_, D> {
         let token = self.token();
         if let Some(q) = query {
             let limit = q.first("limit").and_then(|v| v.parse().ok()).unwrap_or(20usize).clamp(1, 200);
-            let mut v = g.view(token.as_deref(), q.first("before").and_then(|v| v.parse().ok()), q.first("only"), limit);
+            let mut v = g.view(&sl.login, token.as_deref(), q.first("before").and_then(|v| v.parse().ok()), q.first("only"), limit);
             v["telegram"] = match sh.desk.notify_status() {
                 Ok(s) => json!({"on": s["configured"], "last_error": s["last_error"]}),
                 Err(_) => json!({"on": false}),
@@ -1062,6 +1085,24 @@ impl<D: Desk> Exchange<'_, D> {
     fn static_file(&mut self, path: &str) -> Result<bool, HErr> {
         let Some(name) = static_name(path) else { return Ok(false) };
         let asset = self.sh.assets.get(name).map_err(HErr::Other)?;
+        if self.guest && name == "index.html" {
+            // the page says from its first line that a guest is looking (ui_static/guest.js). Kept by no browser: the owner
+            // may log in on it next
+            let page = String::from_utf8_lossy(&asset.bytes).replacen("<html ", "<html data-guest ", 1).into_bytes();
+            let mut zipped = Vec::new();
+            let gzip = self.accept_gzip();
+            if gzip {
+                crate::gz::gzip_into(&page, 5, crate::gz::now_mtime(), &mut zipped);
+            }
+            let body = if gzip { &zipped } else { &page };
+            let len = body.len().to_string();
+            let mut headers = vec![("Content-Type", asset.content_type), ("Content-Length", len.as_str()), ("Cache-Control", "no-store"), ("Vary", "Accept-Encoding")];
+            if gzip {
+                headers.push(("Content-Encoding", "gzip"));
+            }
+            self.send(200, &headers, body)?;
+            return Ok(true);
+        }
         if !self.sh.opts.static_caching {
             let len = asset.bytes.len().to_string();
             self.send(200, &[("Content-Type", asset.content_type), ("Content-Length", &len), ("Cache-Control", "no-store")], &asset.bytes)?;
@@ -1148,7 +1189,12 @@ impl<D: Desk> Exchange<'_, D> {
     fn proxy_stream(&mut self, h: &crate::hosted::HostedIndex) -> Result<(), HErr> {
         let key = self.sh.opts.hosted.as_ref().map(|d| d.internal_key.clone()).unwrap_or_default();
         // the engine sends at least a heartbeat every 5 s
-        let up = match crate::hosted::open(&h.host, h.port, "GET", &self.req.path, &self.req.headers, b"", &key, Duration::from_secs(30)) {
+        let guest = self.guest;
+        let mut asked = self.req.headers.clone();
+        if guest {
+            asked.push((crate::guest::HEADER.into(), "1".into()));
+        }
+        let up = match crate::hosted::open(&h.host, h.port, "GET", if guest { "/data/stream" } else { &self.req.path }, &asked, b"", &key, Duration::from_secs(30)) {
             Ok(s) => s,
             Err(e) => return self.engine_down(h, &e),
         };
@@ -1157,6 +1203,9 @@ impl<D: Desk> Exchange<'_, D> {
             Ok(x) => x,
             Err(e) => return self.engine_down(h, &e),
         };
+        if guest && !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(crate::guest::HEADER)) {
+            return self.engine_down(h, &io::Error::new(io::ErrorKind::InvalidData, "the engine is an older program"));
+        }
         self.close = true;
         let mut hs: Vec<(&str, &str)> = headers
             .iter()
@@ -1165,14 +1214,197 @@ impl<D: Desk> Exchange<'_, D> {
             .collect();
         hs.push(("Connection", "keep-alive"));
         self.send(status, &hs, b"")?;
+        // a guest's login is looked at every half second, not only when something comes: switched off, the stream ends
+        if guest {
+            let _ = r.get_ref().set_read_timeout(Some(Duration::from_millis(500)));
+        }
         let mut buf = [0u8; 8192];
+        let mut heard = Instant::now();
         while !self.sh.stop.load(Ordering::Relaxed) && self.stream_goes_on() {
             let n = match std::io::Read::read(&mut r, &mut buf) {
+                Err(e) if guest && matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) && heard.elapsed() < Duration::from_secs(30) => continue,
                 Ok(0) | Err(_) => break,
                 Ok(n) => n,
             };
+            heard = Instant::now();
             if self.out.stream.write_all(&buf[..n]).and_then(|_| self.out.stream.flush()).is_err() {
                 break;
+            }
+        }
+        Ok(())
+    }
+
+    // -- the guest (crate::guest)
+
+    fn guest_get(&mut self, path: &str, query: &str) -> Result<(), HErr> {
+        if path == "/data/stream" {
+            return self.guest_stream();
+        }
+        match crate::guest::read(path, query) {
+            Some(target) => self.guest_answer("GET", &target, b""),
+            None => Ok(self.json(&crate::guest::refusal(), 403, &[])?),
+        }
+    }
+
+    fn guest_post(&mut self, path: &str, query: &str) -> Result<(), HErr> {
+        let length = self.content_length()?;
+        if length > crate::guest::MAX_BODY as i64 {
+            self.close = true;
+            return Ok(self.json(&crate::guest::refusal(), 403, &[])?);
+        }
+        let body = self.read_body(length, crate::guest::MAX_BODY)?;
+        let body = pyjson_io::loads(if body.is_empty() { b"{}" } else { &body }).unwrap_or(Value::Null);
+        match crate::guest::post(path, query, &body) {
+            Some(b) => self.guest_answer("POST", path, b.to_string().as_bytes()),
+            None => Ok(self.json(&crate::guest::refusal(), 403, &[])?),
+        }
+    }
+
+    /// Where a guest's request goes: the engine of the index picked, or nowhere else.
+    fn guest_target(&self, target: &str) -> Option<crate::hosted::HostedIndex> {
+        let hosted = self.sh.opts.hosted.as_ref()?;
+        if crate::hosted::stays_here(target) || crate::hosted::asks_groww("GET", target) {
+            return None;
+        }
+        let key = crate::hosted::desk_index(self.req.header("Cookie")).filter(|k| *k != dcore::underlyings::active().key)?;
+        hosted.get(&key).cloned()
+    }
+
+    fn guest_send(&mut self, a: &crate::guest::Answer) -> Result<(), HErr> {
+        let len = a.body.len().to_string();
+        let mut headers = vec![("Content-Type", "application/json; charset=utf-8"), ("Content-Length", &len), ("Cache-Control", "no-store"), (crate::guest::HEADER, "1")];
+        if a.gzip {
+            headers.extend([("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding")]);
+        }
+        Ok(self.send(a.status, &headers, &a.body)?)
+    }
+
+    /// A guest's answer: the one another guest just got, or a new one, or the last good one when a new one can't be had.
+    /// `target` and `body` are what `crate::guest` made of the request.
+    fn guest_answer(&mut self, method: &str, target: &str, body: &[u8]) -> Result<(), HErr> {
+        let engine = self.guest_target(target);
+        let sh = self.sh;
+        let gzip = self.accept_gzip();
+        let key = format!("{} {gzip} {method} {target} {}", engine.as_ref().map_or("", |h| h.key.as_str()), String::from_utf8_lossy(body));
+        // an engine has the desk in front of it, which keeps the answers
+        let age = if sh.opts.internal_key.is_some() { Duration::ZERO } else { crate::guest::fresh(target) };
+        if let Some(a) = sh.guests.get(&key, age) {
+            return self.guest_send(&a);
+        }
+        let turn = sh.guests.turn[usize::from(engine.is_some())].try_lock_for(crate::guest::TURN);
+        if let Some(a) = sh.guests.get(&key, age).or_else(|| if turn.is_none() { sh.guests.last(&key) } else { None }) {
+            return self.guest_send(&a);
+        }
+        if turn.is_none() {
+            return Ok(self.json(&json!({"error": "Many guests are looking right now. This page asks again by itself.", "starting": true}), 503, &[("Retry-After", "5")])?);
+        }
+        let made = match &engine {
+            Some(h) => {
+                let secret = sh.opts.hosted.as_ref().map(|d| d.internal_key.clone()).unwrap_or_default();
+                let mut headers = self.req.headers.clone();
+                headers.push((crate::guest::HEADER.into(), "1".into()));
+                match crate::hosted::fetch(&h.host, h.port, method, target, &headers, body, &secret) {
+                    // an engine that doesn't know guests yet would say too much
+                    Ok(up) if up.headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(crate::guest::HEADER)) || up.status == 403 => crate::guest::Answer {
+                        status: up.status,
+                        gzip: up.headers.iter().any(|(n, v)| n.eq_ignore_ascii_case("content-encoding") && v.contains("gzip")),
+                        body: Arc::new(up.body),
+                    },
+                    got => {
+                        drop(turn);
+                        if let Some(a) = sh.guests.last(&key) {
+                            return self.guest_send(&a);
+                        }
+                        let e = got.err().unwrap_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "the engine is an older program"));
+                        return self.engine_down(h, &e);
+                    }
+                }
+            }
+            None => {
+                let (status, payload) = {
+                    let _guest = dcore::guest::serve();
+                    let _permit = sh.permits.acquire();
+                    handle_request(&*sh.desk, method, target, body, false)
+                };
+                let mut v = match payload {
+                    Payload::Json(v) => v,
+                    Payload::NonFinite(x) => return Err(HErr::Value(nonfinite_text(x))),
+                };
+                crate::guest::scrub(&mut v);
+                let mut text = take_buf();
+                pyjson_io::dumps_into(&v, &mut text);
+                let zip = gzip && text.len() > GZIP_MIN_BYTES;
+                let mut out = Vec::new();
+                if zip {
+                    crate::gz::gzip_into(&text, 5, crate::gz::now_mtime(), &mut out);
+                } else {
+                    out.extend_from_slice(&text);
+                }
+                give_buf(text);
+                out.shrink_to_fit();
+                crate::guest::Answer { status, gzip: zip, body: Arc::new(out) }
+            }
+        };
+        drop(turn);
+        if made.status == 200 {
+            if sh.opts.internal_key.is_none() {
+                sh.guests.put(key, made.clone());
+            }
+        } else if let Some(a) = sh.guests.last(&key) {
+            return self.guest_send(&a);
+        }
+        self.guest_send(&made)
+    }
+
+    /// The live prices for a guest: every few seconds, one message for all of them.
+    fn guest_stream(&mut self) -> Result<(), HErr> {
+        let sh = self.sh;
+        struct Seat<'a>(&'a AtomicUsize);
+        impl Drop for Seat<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        let before = sh.guests.streams.fetch_add(1, Ordering::SeqCst);
+        let _seat = Seat(&sh.guests.streams);
+        if before >= crate::guest::STREAMS {
+            return Ok(self.json(&json!({"error": "Many guests are looking right now."}), 503, &[("Retry-After", "30")])?);
+        }
+        if let Some(h) = self.guest_target("/data/stream") {
+            return self.proxy_stream(&h);
+        }
+        self.close = true;
+        self.send(200, &[("Content-Type", "text/event-stream; charset=utf-8"), ("Cache-Control", "no-cache"), ("Connection", "keep-alive"), (crate::guest::HEADER, "1")], b"")?;
+        let every = Duration::from_secs(crate::guest::STREAM_EVERY);
+        while !sh.desk.is_closed() && !sh.stop.load(Ordering::Relaxed) && self.stream_goes_on() {
+            let msg = {
+                let mut kept = sh.guests.message.lock();
+                match &*kept {
+                    Some((at, m)) if at.elapsed() < every - Duration::from_millis(200) => m.clone(),
+                    _ => {
+                        let mut snap = {
+                            let _guest = dcore::guest::serve();
+                            sh.desk.stream_snapshot().map_err(desk_herr)?
+                        };
+                        crate::guest::scrub(&mut snap);
+                        let mut m = b"event: ticks\ndata: ".to_vec();
+                        pyjson_io::dumps_into(&snap, &mut m);
+                        m.extend_from_slice(b"\n\n");
+                        let m = Arc::new(m);
+                        *kept = Some((Instant::now(), m.clone()));
+                        m
+                    }
+                }
+            };
+            if self.out.stream.write_all(&msg).and_then(|_| self.out.stream.flush()).is_err() {
+                return Ok(());
+            }
+            // the login may be switched off meanwhile: looked at every half second
+            for _ in 0..every.as_millis() / 500 {
+                std::thread::sleep(Duration::from_millis(500));
+                if sh.stop.load(Ordering::Relaxed) || !self.stream_goes_on() {
+                    return Ok(());
+                }
             }
         }
         Ok(())
@@ -1232,6 +1464,9 @@ impl<D: Desk> Exchange<'_, D> {
             if path == "/auth/status" {
                 return self.auth_status();
             }
+            if self.guest {
+                return if self.static_file(path)? { Ok(()) } else { self.guest_get(path, &url.query) };
+            }
             if path == "/auth/logins" {
                 return self.auth_logins(Some(&Query::parse(&url.query)));
             }
@@ -1278,6 +1513,9 @@ impl<D: Desk> Exchange<'_, D> {
             }
             if path == "/auth/logout" {
                 return self.auth_logout();
+            }
+            if self.guest {
+                return self.guest_post(path, &url.query);
             }
             if path == "/auth/logins" {
                 return self.auth_logins(None);
@@ -1376,6 +1614,7 @@ pub fn serve_connection<D: Desk>(sh: &Shared<D>, stream: TcpStream) {
                     client: client.clone(),
                     body_done: false,
                     close: !req.keep_alive,
+                    guest: false,
                 };
                 match req.command.as_str() {
                     _ if ex.is_widget() => {

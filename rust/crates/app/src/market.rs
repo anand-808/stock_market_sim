@@ -749,7 +749,8 @@ impl DeskState {
             plans = st.overnight_plans(use_cfg)?;
             news_panel = news_view(&news_items, &events, &clock, use_cfg, Some(&st.news), 20);
             sim_state = st.sim.state(Some(clock), 40);
-            message = std::mem::take(&mut st.sim_message);
+            // the message shows once, on the owner's page
+            message = if dcore::guest::on() { String::new() } else { std::mem::take(&mut st.sim_message) };
             decide_at = st.overnight.rules.decide_at.format("%H:%M").to_string();
         }
         let carry = CarryContext { bars: &bars, today: Some(&today), sessions: carry_sessions, holidays: None };

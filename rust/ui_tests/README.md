@@ -24,3 +24,7 @@ naming a stand-in before a desk without the guard it also checks that nothing ch
 `algo_books.test.js` (Profile 5's same-day and held books) needs a desk whose database has trades of the intraday model in `p5i`, `p5d` and `p5s`.
 
 `repeats.test.js` (the same trade taken again, on the Algo page and in the report) brings its own trades and needs any desk.
+
+`guest.test.js` (the guest login: every page, index and search, on a computer and a phone) opens a desk with a login,
+`OPTIONSELLING_LOGIN_GUARD=1` and the same `--indices` directly (`PAGE_URL`), with no stand-in before it. `LIVE=1` says that the desk
+has a broker, or one played on this computer.

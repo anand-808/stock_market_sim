@@ -2489,3 +2489,31 @@ table.sp-table .sp-blocked { display: block; font-size: 11px; color: var(--criti
 #ix-card > .ix-foot { margin: 0; }
 .card-head.ix-head { flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between; }
 .ix-head > .h2 { min-width: 0; flex: 1; }
+
+/* ---- a guest's page (guest.js): what would change something is not there. The server refuses it as well. */
+html[data-guest] :is(.act-buy-btn, .act-sell-btn, .chain-bs.buy, .chain-bs.sell, .exec-sim, .exec-real, .exec-real-live, .bk-switch, .bk-panel, .apos-btn, .token-banner-form,
+  #groww-badge, .nav-item[data-go="orders"], [data-mode="groww"], #groww-panel, .practice-bar, #live-refresh, #open-broker-settings, #simlab-reseed, #groww-refresh-top, #day-refetch, #day-keep, #day-delete, #fill,
+  .sl-switches, .sl-whatif, #simlab-toolbar, .simlab-pos-actions, .simlab-pos [data-act], .simlab-levels label:has([data-act="trail"]), #simlab-panel table .row-btn, .gtt-builder, #xgtt-note, #gtt-load-strategy, #ox-refresh, .ox-acts,
+  #add-to-basket, #basket-card, #carry-place, #legs .row-btn, .search-bar, #search-results, .watch-head button, #sim-controls, #rm-controls, #gen-box .sim-controls, #gen-box .check, #sim-positions .row-btn, #gen-list .row-btn,
+  #overnight-apply, #news-input, #algo-toggle, #dayrules-form, #dayrules-save, [data-fold="algo-limits"], .op-acts, [data-scan], #stk-foot, #gw-backdrop, #groww-modal-backdrop, #notify-modal-backdrop,
+  [data-fold="today-desk"] [data-go="settings"], [data-fold="today-away"], #away, .settings-stack > .card:not(:first-child):not(#account-card), .search-card:has(#watchlist[hidden]), #trd-page .card:has(#sp-every),
+  #simlab-exit-gtt-card:has(#simlab-xgtt-table:empty), #simlab-gtt-card:has(#simlab-gtt-table:empty)) { display: none !important; }
+html[data-guest] .simlab-levels input { border-color: transparent; background: transparent; opacity: 1; color: var(--text-primary); -webkit-text-fill-color: var(--text-primary); padding-inline: 0; }
+html[data-guest] #simlab-book-note { display: none; }
+.guest-mark { white-space: nowrap; }
+.guest-mark.under { display: none; font-size: 11px; color: var(--text-secondary); }
+@media (max-width: 959px) {
+  .guest-mark.wide, html[data-guest] #stamp { display: none; }
+  .guest-mark.under { display: block; }
+}
+
+/* Settings > Guest account */
+.guest-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 14px; align-items: end; max-width: 860px; }
+.guest-form > button { justify-self: start; min-height: 40px; }
+#guest-box .inp input { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); padding: 6px 8px; width: 100%; min-width: 0; min-height: 40px; }
+.guest-pass-row { display: flex; gap: 6px; }
+.guest-pass-row button { flex: none; }
+.guest-on { justify-self: start; width: max-content; }
+.guest-on button { min-height: 34px; padding: 4px 12px; font-size: 13px; }
+#guest-msg:empty { display: none; }
+.guest-about { font-size: 13px; color: var(--text-secondary); max-width: 70ch; }

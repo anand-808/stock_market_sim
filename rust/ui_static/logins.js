@@ -64,6 +64,7 @@
     byId("guard-out-others").hidden = v.sessions.length < 2;
     byId("guard-blocked").innerHTML = v.blocked.length ? `<div class="group-title">Blocked now</div>${v.blocked.map((b) => `<div class="up-row"><div><b>${esc(b.from)}</b><span>Until ${when(b.until)}${b.refused ? `, ${plural(b.refused, "try").replace("trys", "tries")} refused since` : ""}</span></div><div class="up-r"><button type="button" class="quiet" data-unblock="${esc(b.id)}">Unblock</button></div></div>`).join("")}` : "";
     drawCodes(v.codes);
+    drawGuest(v);
   }
 
   // The newest page again; pages already opened below it stay.
@@ -190,6 +191,62 @@
     return `<svg viewBox="-4 -4 ${N + 8} ${N + 8}" role="img" aria-label="QR code for your authenticator app" shape-rendering="crispEdges"><path d="${path}" fill="#000"/></svg>`;
   }
 
+  // ---- the guest account --------------------------------------------------------------------------------------------------
+
+  // what is being typed: "" (nothing), "new" (another password), "remove" (asked once more)
+  let guestStep = "", guestOn = true, guestDrawn = "";
+  const NEW_PASS = 'type="password" autocomplete="new-password" maxlength="200" data-lpignore="true" data-1p-ignore data-bwignore';
+  const sayGuest = (text, bad) => say("guest-msg", text, bad);
+  const passField = (label) => `<label class="inp guest-pass"><span>${label}</span><span class="guest-pass-row"><input id="ga-pass" ${NEW_PASS}><button type="button" class="quiet" data-g="show" aria-pressed="false">Show</button></span></label>`;
+  const onOff = (on) => `<div class="seg small guest-on" role="group" aria-label="Guest account"><button type="button" data-g="on" aria-pressed="${on}">Active</button><button type="button" data-g="off" aria-pressed="${!on}">Inactive</button></div>`;
+  function drawGuest(v) {
+    const g = v.guest, seen = g && g.open ? `${plural(g.open, "guest")} logged in now, last used ${ago(v.now - g.last)}` : "Nobody is logged in with it";
+    const now = JSON.stringify([g && [g.username, g.active, seen], guestStep, guestOn]);
+    if (now === guestDrawn || (guestDrawn && byId("guest-box").contains(document.activeElement) && document.activeElement.tagName === "INPUT")) return;   // a box you are typing in is left alone
+    guestDrawn = now;
+    let html;
+    if (!g) {
+      html = `<div class="guest-form">
+        <label class="inp"><span>Username</span><input id="ga-name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="letters and numbers"></label>
+        ${passField("Password, 8 characters or more")}
+        <div class="inp"><span>The account is</span>${onOff(guestOn)}</div>
+        <button type="button" class="primary" data-g="create">Create guest</button></div>`;
+    } else {
+      html = `<div class="up-row"><div><b>${esc(g.username)}</b><span>${g.active ? seen : "Switched off. Nobody can log in with it."}<br>Made ${when(g.since)}</span></div><div class="up-r">${onOff(g.active)}</div></div>`;
+      if (guestStep === "new") html += `<div class="guard-step">${passField("New password, 8 characters or more")}<button type="button" class="primary" data-g="save">Save</button><button type="button" class="quiet" data-g="stop">Cancel</button></div><div class="note">Everyone logged in as the guest is logged out.</div>`;
+      else if (guestStep === "remove") html += `<div class="guard-step"><span>Remove ${esc(g.username)}? You can create a guest again later.</span><button type="button" class="danger" data-g="removed">Remove</button><button type="button" class="quiet" data-g="stop">Cancel</button></div>`;
+      else html += `<div class="broker-actions"><button type="button" class="quiet" data-g="new">Change password</button><button type="button" class="quiet" data-g="remove">Remove</button></div><div class="note">A guest logs in at this same address with the username and the password.</div>`;
+    }
+    byId("guest-box").innerHTML = html;
+  }
+  const guestGo = (s) => { guestStep = s; guestDrawn = ""; sayGuest(""); drawGuest(seen); const i = byId("ga-pass"); if (i) i.focus(); };
+  async function guestDo(body, done) { await ask("", body); guestStep = ""; guestDrawn = ""; if (document.activeElement) document.activeElement.blur(); await load(); sayGuest(done); }
+  const GUEST = {
+    show: (b) => { const i = byId("ga-pass"), on = i.type === "password"; i.type = on ? "text" : "password"; b.textContent = on ? "Hide" : "Show"; b.setAttribute("aria-pressed", String(on)); },
+    on: () => (seen.guest ? guestDo({ action: "guest_active", on: true }, "The guest account is active.") : turn(true)),
+    off: () => (seen.guest ? guestDo({ action: "guest_active", on: false }, "The guest account is inactive, and every guest is logged out.") : turn(false)),
+    create: () => guestDo({ action: "guest_create", username: typed("ga-name"), password: typed("ga-pass"), active: guestOn }, "The guest account is made."),
+    new: () => guestGo("new"),
+    stop: () => guestGo(""),
+    save: () => guestDo({ action: "guest_password", password: typed("ga-pass") }, "The password is changed."),
+    remove: () => guestGo("remove"),
+    removed: () => guestDo({ action: "guest_remove" }, "The guest account is removed."),
+  };
+  // before it is made, the switch only says how it will be: what is typed stays
+  function turn(on) { guestOn = on; byId("guest-box").querySelectorAll(".guest-on button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.g === "on") === on))); }
+  byId("guest-box").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-g]");
+    if (!b || !seen) return;
+    b.disabled = true;
+    try { await GUEST[b.dataset.g](b); } catch (x) { sayGuest(x.message, true); } finally { b.disabled = false; }
+  });
+  byId("guest-box").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+    e.preventDefault();
+    const go = byId("guest-box").querySelector('[data-g="create"], [data-g="save"]');
+    if (go) go.click();
+  });
+
   // ---- when to ask -------------------------------------------------------------------------------------------------------
 
   let last = 0, busy = false;
@@ -200,8 +257,8 @@
     load().catch(() => {}).finally(() => { busy = false; last = Date.now(); });
   }
   fetch("/auth/status", { cache: "no-store" }).then((r) => r.json()).then((s) => {
-    if (!s.guard) return;
-    card.hidden = false;
+    if (!s.guard || s.guest) return;
+    card.hidden = byId("guest-card").hidden = false;
     setInterval(look, 700);
     look();
   }).catch(() => {});

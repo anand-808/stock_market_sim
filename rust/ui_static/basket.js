@@ -14,7 +14,7 @@ window.deskBasket = (function () {
   const TAP = 10;                             // px a finger may move and still tap
   const views = {};                           // by place: "index" or "stock"
   const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* private mode */ } return null; };
-  const st = { on: keep("desk.chain.basket") === "1", size: 1 };
+  const st = { on: keep("desk.chain.basket") === "1" && !window.DESK_GUEST, size: 1 };
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -135,12 +135,12 @@ window.deskBasket = (function () {
   // Beside the chain when there is room for both. Returns the width the chain has.
   function layout(o) {
     const grid = o.wrap.parentElement, room = grid.clientWidth;
-    if (room) grid.classList.toggle("beside", !!o.basket && o.basket.open() && room >= CHAIN + GAP + PANEL);
+    if (room) grid.classList.toggle("beside", !!o.basket && !window.DESK_GUEST && o.basket.open() && room >= CHAIN + GAP + PANEL);
     return grid.classList.contains("beside") ? room - GAP - Math.min(PANEL_MOST, room - GAP - CHAIN) : room;
   }
 
   function drawn(o, d) {
-    if (!o.basket) return;
+    if (!o.basket || window.DESK_GUEST) return;
     let v = views[o.basket.id];
     if (!v) {
       v = views[o.basket.id] = { o, b: o.basket, panel: o.wrap.parentElement.querySelector(".bk-panel"), button: document.getElementById(o.basket.button) };

@@ -208,6 +208,12 @@ impl DeskState {
             "open_gd": sum_py(open.iter().filter_map(|p| p.last_mark.as_ref().map(|m| m.gd))),
         });
         if let Some(since) = since {
+            // the notes are to the owner, the desk's own faults among them
+            if dcore::guest::on() {
+                out["events"] = json!([]);
+                out["events_total"] = json!(0);
+                return out;
+            }
             let events: Vec<&Value> = g.away_log.iter().filter(|e| e["seq"].as_i64().unwrap_or(0) > since).collect();
             let first_kept = g.away_log.first().and_then(|e| e["seq"].as_i64()).unwrap_or(g.away_seq + 1);
             let tail = &events[events.len().saturating_sub(100)..];

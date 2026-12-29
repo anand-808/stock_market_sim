@@ -249,9 +249,12 @@ impl DeskState {
                         return Ok(out);
                     }
                 };
-                let mut g = self.graphs.lock();
-                g.retain(|_, (at, _)| at.elapsed().as_secs() < 600);
-                g.insert(key, (std::time::Instant::now(), json!(v)));
+                // a guest's may be cut short by the guests' allowance at the broker
+                if !dcore::guest::on() {
+                    let mut g = self.graphs.lock();
+                    g.retain(|_, (at, _)| at.elapsed().as_secs() < 600);
+                    g.insert(key, (std::time::Instant::now(), json!(v)));
+                }
                 json!(v)
             }
         };

@@ -159,6 +159,19 @@ impl DeskState {
     }
 
     pub fn simlab_state_impl(&self, prefer_mode: Option<&str>) -> Result<Value, DeskError> {
+        // a guest sees the simulator as it stands. Moving it on (which may close a trade at its stop) and giving it its first
+        // chain are the desk's own
+        if dcore::guest::on() {
+            let g = self.inner.lock();
+            if g.simlab.base_frame.is_some() {
+                return Ok(g.simlab.state());
+            }
+            let frame = g.live_frame.clone().unwrap_or_else(|| g.frame.clone());
+            drop(g);
+            let mut empty = SimulationSession::new(&self.cfg);
+            empty.seed(frame, "synthetic", Some(&self.cfg), true).map_err(lab_err)?;
+            return Ok(empty.state());
+        }
         self.take_hours();
         if self.inner.lock().simlab.live_mode {
             if let Ok(live) = self.ensure_live_frame_for_simlab() {

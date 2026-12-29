@@ -304,7 +304,13 @@ impl ChartBars {
             } else {
                 self.full_day
             };
-            if (have.len() as i64) < wanted_bars && (stale || retry) {
+            if dcore::guest::on() {
+                // a guest's page may bring today's newest bars; it never says a day was looked for in vain
+                if stale && (have.len() as i64) < wanted_bars && self.fetch(day)? > 0 {
+                    *self.today_fetched.lock() = clock;
+                    have = self.stored(day)?;
+                }
+            } else if (have.len() as i64) < wanted_bars && (stale || retry) {
                 if is_today {
                     *self.today_fetched.lock() = clock;
                 }

@@ -531,6 +531,8 @@
     s.hidden = !text;
   }
 
+  const GUEST = !!window.DESK_GUEST;   // only looking (guest.js)
+
   function toLogin() {
     window.location.replace("/login");
   }
@@ -1467,8 +1469,8 @@
         if (back) wrap.scrollTop = back.offsetTop - anchor.off;
         if (sel.strike !== null) sel.top = wrap.scrollTop;
       }
-      o.note.textContent = gapNote(d, rows, o.lot(d)) + (narrow ? "Tap a strike to buy, sell or see its chart; tap it again or scroll to close. The bars show OI, calls left and puts right."
-        : "Hover a strike for B (buy), S (sell) and ↗ (chart). The bars show OI, calls left and puts right; bold OI marks the call and put walls.")
+      o.note.textContent = gapNote(d, rows, o.lot(d)) + (narrow ? `Tap a strike to ${GUEST ? "" : "buy, sell or "}see its chart; tap it again or scroll to close. The bars show OI, calls left and puts right.`
+        : `Hover a strike for ${GUEST ? "its chart (↗)" : "B (buy), S (sell) and ↗ (chart)"}. The bars show OI, calls left and puts right; bold OI marks the call and put walls.`)
         + " Scroll the list for further strikes.";
       if (window.deskBasket) window.deskBasket.drawn(o, d);
     }
@@ -1549,7 +1551,7 @@
         }
       });
     }
-    byId("chain-note").textContent = narrow
+    byId("chain-note").textContent = GUEST ? "Bold OI marks the call wall (CE) and put wall (PE)." : narrow
       ? "Narrow screen: key columns only. Tap any LTP to add to Basket."
       : "Bold OI marks the call wall (CE) and put wall (PE). Click any LTP to add that contract to the Order Basket.";
   }
@@ -3325,6 +3327,7 @@
   // ------------------------------------------------------------------ broker settings, live updates & search
 
   function showTokenBanner(text) {
+    if (GUEST) { setNotice("Live prices are not connected right now. This page shows them again by itself."); return; }
     byId("token-banner-text").textContent = text;
     byId("token-banner").hidden = false;
   }
@@ -3833,6 +3836,7 @@
   }
 
   function addSingleChainLegToBasket(d, strike, kind, cell) {
+    if (GUEST) return;
     const side = ui.family === "selling" ? "inverse" : "direct";
     const entry = isNum(cell.value) ? cell.value : (isNum(cell.ltp) ? cell.ltp : 0);
     addLegsToBasket([{
@@ -4599,9 +4603,11 @@
       const slIn = numberInput({ step: 100, placeholder: none, aria: `${p.trade_id} SL` }, draft.sl !== undefined ? draft.sl : isNum(p.sl_gd) || !stk ? p.sl_gd : "",
         (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).sl = v; });
       slIn.dataset.f = "sl";
+      slIn.disabled = GUEST;
       const tgtIn = numberInput({ step: 100, min: 1, placeholder: none, aria: `${p.trade_id} target` }, draft.tgt !== undefined ? draft.tgt : isNum(p.target_gd) || !stk ? p.target_gd : "",
         (v) => { (simLevelDraft[p.trade_id] = simLevelDraft[p.trade_id] || {}).tgt = v; });
       tgtIn.dataset.f = "tgt";
+      tgtIn.disabled = GUEST;
       const trailChk = document.createElement("input");
       trailChk.type = "checkbox";
       trailChk.checked = !!p.trailing_sl;
@@ -4637,7 +4643,7 @@
       addTd(tr, num(l.entry, 2));
       const mark = addTd(tr, num(l.status === "open" ? l.mark : l.exit_price, 2));
       mark.dataset.f = "mark";
-      if (stk && isLive && l.status === "open" && l.price_source === "manual") {
+      if (stk && isLive && l.status === "open" && l.price_source === "manual" && !GUEST) {
         // no live price for it: type the one you see elsewhere
         const inp = document.createElement("input");
         Object.assign(inp, { type: "number", step: "0.05", min: "0.05", className: "typed-px", value: String(l.mark) });
@@ -5188,7 +5194,7 @@
       const raw = spotAt(svgX(ev));
       const sp = Math.round(raw);
       moveTo(raw);     // a tap puts it there too
-      if (live) { redrawNow(); return; }
+      if (live || GUEST) { redrawNow(); return; }
       ui.simlabDragSpot = null;
       if (stk) {
         const by = pct ? raw : (raw / pick.spot - 1) * 100;

@@ -210,7 +210,7 @@ const LOCAL_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 fn share_requests(db: &str) {
     if db != ":memory:" {
         let shared = misc::day_rules::shared_dir(db);
-        feeds::pace::share_in(&shared);
+        feeds::pace::share_in(&shared, DeskState::is_engine());
         dcore::calendar::install(&shared);
     }
 }

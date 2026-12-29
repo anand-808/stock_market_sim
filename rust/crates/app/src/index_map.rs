@@ -34,6 +34,7 @@ const INDICES: [(&str, &str, &str); 5] = [
 /// Seconds between two readings while prices move, and once they have stopped.
 pub const EVERY: u64 = 5;
 const EVERY_CLOSED: u64 = 600;
+const GUEST_EVERY: u64 = 15;
 /// After a failed reading the broker is left alone this long.
 const AFTER_FAILURE: u64 = 10;
 /// A list's price this many times off today's is a changed share (a split, a bonus), not a move: the weight stays the list's.
@@ -162,6 +163,9 @@ impl DeskState {
     fn index_reading(&self) -> Result<Reading, String> {
         let now = self.now();
         let open = self.prices_open_at(&now);
+        if dcore::guest::on() {
+            return self.index_reading_for_guest(&now, open);
+        }
         let every = Duration::from_secs(if open { EVERY } else { EVERY_CLOSED });
         let kept = |fresh_only: bool| -> Option<Result<Reading, String>> {
             let k = self.index_map.kept.lock();
@@ -203,6 +207,24 @@ impl DeskState {
                 k.failed = Some((Instant::now(), e.clone()));
                 k.have.as_ref().map(|(_, r)| r.clone()).ok_or(e)
             }
+        }
+    }
+
+    /// A guest's map: the reading there is, a new one every [`GUEST_EVERY`] seconds when nobody else makes one. One that fails
+    /// is not held against the desk's own pages.
+    fn index_reading_for_guest(&self, now: &dcore::clock::Dt, open: bool) -> Result<Reading, String> {
+        let have = self.index_map.kept.lock().have.clone();
+        let every = if open { GUEST_EVERY } else { EVERY_CLOSED };
+        if let Some((_, r)) = have.as_ref().filter(|(at, r)| r.open == open && at.elapsed().as_secs() < every) {
+            return Ok(r.clone());
+        }
+        match self.read_index_stocks() {
+            Ok(px) => {
+                let r = Reading { at: dt_iso_seconds(now), open, px };
+                self.index_map.kept.lock().have = Some((Instant::now(), r.clone()));
+                Ok(r)
+            }
+            Err(e) => have.map(|(_, r)| r).ok_or(e),
         }
     }
 

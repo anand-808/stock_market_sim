@@ -97,7 +97,8 @@ pub fn same_secret(a: &str, b: &str) -> bool {
 
 /// Request headers passed on to the engine (the rest, such as the client's cookies and any copy of the
 /// internal header, are dropped; the engine needs neither).
-const FORWARD_HEADERS: [&str; 5] = ["Accept", "Accept-Encoding", "Content-Type", "Last-Event-ID", "User-Agent"];
+/// The guest's mark goes on: whoever sends it can only get less.
+const FORWARD_HEADERS: [&str; 6] = ["Accept", "Accept-Encoding", "Content-Type", "Last-Event-ID", "User-Agent", crate::guest::HEADER];
 
 /// Response headers not copied back (they describe the engine's connection, not the answer).
 const HOP_HEADERS: [&str; 5] = ["connection", "keep-alive", "transfer-encoding", "date", "server"];

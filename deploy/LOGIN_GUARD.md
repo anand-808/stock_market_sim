@@ -57,6 +57,9 @@ authenticator codes off (a lost phone). No restart is needed.
 Beside the database, readable by the desk alone: `desk.logins.jsonl` (the history: up to 5,000 logins and 2,000 refused tries),
 `desk.login_devices.json`. The authenticator's secret is in `.config/optionselling/login_codes/`. None of them is sent to server 2.
 
+The one guest login (Settings > Guest account, since Dec 30 2026) is `login_codes/<database>.guest.json`: its name, the hash of its
+password and whether it is on. Nothing is written down about a guest's logins. `RELEASE_DEC30.md` says how to switch it off.
+
 ## Undo
 
 The two "to roll back later" lines of the deploy. To switch only this off:

@@ -10,6 +10,7 @@ pub mod config;
 pub mod costs;
 pub mod fills;
 pub mod gaps;
+pub mod guest;
 pub mod model;
 pub mod num;
 pub mod private_files;

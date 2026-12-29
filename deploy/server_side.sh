@@ -122,6 +122,11 @@ HAD_GUARD=0
 [ -f "$GUARD_CONF" ] && HAD_GUARD=1
 if [ "${LOGIN_GUARD:-1}" = 1 ]; then
   printf '[Service]\nEnvironment=OPTIONSELLING_LOGIN_GUARD=1\n' >"$GUARD_CONF"
+  # the names Caddy sends to another person's desk: Anand's guest account can't be called one of them
+  if [ -r "$CADDYFILE" ]; then
+    OTHERS="$(grep -v '^[[:space:]]*#' "$CADDYFILE" | grep -oE '(user|session)=[^A-Za-z0-9]{0,3}[A-Za-z0-9_-]+' | sed -E 's/^.*[^A-Za-z0-9_-]//' | sort -u | paste -sd, -)" || OTHERS=""
+    if [ -n "$OTHERS" ]; then printf 'Environment=OPTIONSELLING_OTHER_LOGINS=%s\n' "$OTHERS" >>"$GUARD_CONF"; fi
+  fi
 else
   rm -f "$GUARD_CONF"
 fi

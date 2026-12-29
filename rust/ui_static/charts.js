@@ -314,7 +314,7 @@
     const tradable = isNiftyOptionSpec(inst) || (stock && !!inst.inst);
     byId("chart-buy").hidden = !tradable;
     byId("chart-sell").hidden = !tradable;
-    byId("chart-inst-note").textContent = tradable
+    byId("chart-inst-note").textContent = window.DESK_GUEST ? "" : tradable
       ? stock ? "Buy or Sell opens the order gateway, for the simulator or Groww."
       : "Buy or Sell opens the order gateway: the desk's verdict, a suggested stop and target, then the simulator or Groww."
       : `The simulator and the order gateway trade ${(window.deskTrade && window.deskTrade.desk && window.deskTrade.desk.label) || "Nifty"} options on this desk; for this one the chart and the Groww link are here.`;

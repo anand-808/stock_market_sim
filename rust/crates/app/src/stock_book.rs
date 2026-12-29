@@ -116,6 +116,8 @@ impl DeskState {
         let now = self.now();
         let mut opened = Value::Null;
         match action {
+            // a guest looks at it as it stands, and that is nothing to save
+            "state" if dcore::guest::on() => {}
             "state" | "seed" => self.inner.lock().simlab.stocks_ready(),
             "refresh" => {
                 self.refresh_outrights(usize::MAX);
@@ -246,7 +248,9 @@ impl DeskState {
                 }
             }
         }
-        self.mark_dirty();
+        if !dcore::guest::on() {
+            self.mark_dirty();
+        }
         let mut v = self.inner.lock().simlab.stock_state();
         v["market_open"] = json!(self.market_open_at(&now));
         v["prices_open"] = json!(self.prices_open_at(&now));

@@ -127,7 +127,7 @@ impl DeskState {
         let dir = self.shared_dir();
         let mine = self.risk_snapshot();
         let mut snaps: Vec<DeskSnapshot> = pr::read_snapshots(&dir).into_iter().filter(|s| s.desk != mine.desk).collect();
-        if !self.memory_db() && !golden_run() {
+        if !self.memory_db() && !golden_run() && !dcore::guest::on() {
             if let Err(e) = pr::write_snapshot(&dir, &mine) {
                 log::error!("risk view: writing this desk's snapshot failed: {e}");
             }

@@ -147,7 +147,7 @@
         <div class="apos-facts">${fact("Opened", when(r.entry_ts))}${fact("Risk", rs(r.risk))}${fact("Margin", rs(r.margin))}${fact("Expected", has(r.pred) ? num(r.pred, 2) + "R" : "—")}${has(r.spot_in) ? fact(`${r.symbol || ix()} at entry`, num(r.spot_in, r.symbol ? 2 : 0)) : ""}</div>
         ${r.signal ? `<div class="note">Signal: ${esc(r.signal)}</div>` : ""}
       </details>`;
-    if (r.symbol) return box;       // the order gateway takes the desk's index options only
+    if (r.symbol || window.DESK_GUEST) return box;       // the order gateway takes the desk's index options only
     const legs = gatewayLegs(r);
     const btn = document.createElement("button");
     btn.type = "button";

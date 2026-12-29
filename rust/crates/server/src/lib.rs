@@ -3,6 +3,7 @@
 //! [`webui::Desk`] trait.
 
 pub mod assets;
+pub mod guest;
 pub mod gz;
 pub mod hosted;
 pub mod http1;

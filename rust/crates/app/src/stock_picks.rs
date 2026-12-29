@@ -493,6 +493,22 @@ impl DeskState {
 
     /// GET /data/stock_picks?refresh=1: the scan, an option trade per pick, its size and room in the book.
     pub fn stock_picks_impl(&self, refresh: bool) -> Result<Value, DeskError> {
+        // a guest starts no scan and moves no pick the owner may be about to trade: the last answer the desk gave stands
+        if dcore::guest::on() {
+            return Ok(self.stock_picks_last.lock().clone().unwrap_or_else(|| {
+                let settings = serde_json::to_value(self.stock_picker_settings()).unwrap_or(Value::Null);
+                json!({"live": false, "picks": [], "settings": settings, "not_checked": [],
+                       "hint": "The desk has not scanned the stocks since it last started. The picks show here after its next scan."})
+            }));
+        }
+        let v = self.stock_picks_scan(refresh)?;
+        if v["live"] == true {
+            *self.stock_picks_last.lock() = Some(v.clone());
+        }
+        Ok(v)
+    }
+
+    fn stock_picks_scan(&self, refresh: bool) -> Result<Value, DeskError> {
         let s = self.stock_picker_settings();
         let settings = serde_json::to_value(&s).unwrap_or(Value::Null);
         let not_checked: Vec<&str> = if self.read_picker_dates() { vec![] } else { vec!["the F&O ban list", "results dates"] };

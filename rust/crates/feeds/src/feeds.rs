@@ -1228,7 +1228,7 @@ pub struct UreqIndstocksHttp;
 impl IndstocksHttp for UreqIndstocksHttp {
     fn get(&self, url: &str, headers: &[(String, String)], params: &[(String, Value)], timeout: f64) -> Result<HttpResponse, String> {
         let token = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).map_or("", |(_, v)| v.as_str());
-        crate::pace::before(url, token);
+        crate::pace::before(url, token)?;
         let r = http::http_call("GET", &http::build_url(url, params), headers, None, timeout).map_err(|e| e.0)?;
         crate::pace::after(url, token, r.status, r.header("Retry-After").and_then(|h| h.trim().parse().ok()));
         Ok(r)
@@ -1698,7 +1698,8 @@ impl IndstocksFeed {
         for wait in waits {
             resp = self.sh.http.get(&url, &headers, params, timeout).map_err(BrokerError::Network)?;
             let Some(wait) = wait else { break };
-            if resp.status != 429 {
+            // (a guest's call is not tried again: it is not worth a second one)
+            if resp.status != 429 || dcore::guest::on() {
                 break;
             }
             // Rate limited: wait (as the broker asks, when it says) and try again.
@@ -2184,9 +2185,12 @@ impl IndstocksFeed {
     pub fn quote(&self, instrument: &InstrumentRef) -> FeedResult<Value> {
         self.require_token(None)?;
         let inst = self.quoted_instrument(instrument);
-        self.watch_refs(&[InstrumentRef::Inst(inst.clone())]);
-        if self.auto_stream() {
-            self.start_stream();
+        // a guest's look adds nothing to what the stream carries
+        if !dcore::guest::on() {
+            self.watch_refs(&[InstrumentRef::Inst(inst.clone())]);
+            if self.auto_stream() {
+                self.start_stream();
+            }
         }
         let rest_code = inst.rest_code().into_owned();
         let mut rest_data = Map::new();
@@ -2199,6 +2203,9 @@ impl IndstocksFeed {
                     }
                 }
                 Err(e) if e.is_token_expired() => return Err(e),
+                // no price for a guest now: the server still has the last one with its time
+                Err(e) if dcore::guest::on() && !self.sh.st.lock().ticks.contains_key(&*inst.id()) => return Err(e),
+                Err(_) if dcore::guest::on() => break,
                 Err(e) => {
                     log::debug!("Indstocks quote {endpoint} failed for {rest_code}: {e}");
                     if e.is_rate_limited() {
@@ -2361,7 +2368,8 @@ impl IndstocksFeed {
                 }
             }
             Ok(_) => {}
-            Err(e) if e.is_token_expired() => return Err(e),
+            // half an answer would stand on the desk's own page for a moment: a guest gets the last whole one
+            Err(e) if e.is_token_expired() || dcore::guest::on() => return Err(e),
             Err(e) => log::debug!("Indstocks index quotes failed: {e}"),
         }
         let mut out: Vec<Map<String, Value>> = vec![];

@@ -285,6 +285,10 @@ pub struct DeskState {
     pub history_feed_override: Mutex<Option<Arc<dyn store::history_days::BrokerGet + Send + Sync>>>,
     /// The stock picker's daily candles and last picks (`stock_picks`).
     pub(crate) stock_picks_cache: Mutex<Option<crate::stock_picks::PicksCache>>,
+    /// the last scan's answer, which is what a guest sees
+    pub(crate) stock_picks_last: Mutex<Option<serde_json::Value>>,
+    /// when a guest last had a desk without prices fetch some
+    pub(crate) guest_tried: Mutex<Option<std::time::Instant>>,
     /// The broker files as this desk last read or wrote them, to pick up a token entered on the other desk.
     pub(crate) broker_stamps: Mutex<crate::live::BrokerStamps>,
     pub(crate) me: Weak<DeskState>,
@@ -442,6 +446,8 @@ impl DeskState {
             chart_bars: Mutex::new(None),
             history_feed_override: Mutex::new(None),
             stock_picks_cache: Mutex::new(None),
+            stock_picks_last: Mutex::new(None),
+            guest_tried: Mutex::new(None),
             broker_stamps: Mutex::new(crate::live::BrokerStamps::default()),
             me: me.clone(),
         });
@@ -592,6 +598,10 @@ impl DeskState {
     }
 
     pub fn notify_text(&self, category: &str, text: &str, key: Option<&str>, cooldown: Option<f64>) {
+        // nothing a guest looks at is news for the desk's owner
+        if dcore::guest::on() {
+            return;
+        }
         // one broker token for every index: the Nifty desk tells about it, not each engine
         if category == "feed" && key.is_some_and(|k| k.starts_with("token-")) && Self::is_engine() {
             return;
@@ -617,6 +627,9 @@ pub fn on_stocks() -> (&'static str, Value) {
 impl Inner {
     /// Remember something that happened in the background, for the "while you were away" card.
     pub fn note(&mut self, wall_now: &Dt, kind: &str, text: &str, extra: Vec<(&str, Value)>) {
+        if dcore::guest::on() {
+            return;
+        }
         self.away_seq += 1;
         let mut m = Map::new();
         m.insert("seq".into(), json!(self.away_seq));

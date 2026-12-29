@@ -61,7 +61,7 @@ impl Rig {
         *self.now.lock().unwrap() += s;
     }
     fn events(&self) -> Vec<Value> {
-        self.g.view(None, None, None, 200)["events"].as_array().unwrap().clone()
+        self.g.view(&self.login, None, None, None, 200)["events"].as_array().unwrap().clone()
     }
     fn told(&self) -> Vec<String> {
         std::mem::take(&mut *self.told.lock().unwrap())
@@ -172,7 +172,7 @@ fn wrong_passwords_block_their_address_and_nobody_else() {
     // blocked: even the right password, before anything is checked
     assert_eq!(r.go(&from("5.5.5.5", LAPTOP)), Answer::Blocked { wait: 60.0 });
     assert_eq!(r.g.status(None, None, Some("5.5.5.5".parse().unwrap()))["locked"], json!(true));
-    let v = r.g.view(None, None, None, 5);
+    let v = r.g.view(&r.login, None, None, None, 5);
     assert_eq!((v["blocked"][0]["from"].clone(), v["blocked"][0]["refused"].clone()), (json!("5.5.5.5, Windows computer"), json!(1)));
     // anyone else goes in, and so does his own phone from the blocked address
     r.enter(&from("6.6.6.6", LAPTOP));
@@ -185,7 +185,7 @@ fn wrong_passwords_block_their_address_and_nobody_else() {
     }
     assert_eq!(wrong("5.5.5.5"), Answer::Blocked { wait: 120.0 });
     // from Settings
-    let id = r.g.view(None, None, None, 5)["blocked"][0]["id"].clone();
+    let id = r.g.view(&r.login, None, None, None, 5)["blocked"][0]["id"].clone();
     r.g.action(&r.login, None, &json!({"action": "unblock", "id": id})).unwrap();
     r.enter(&from("5.5.5.5", LAPTOP));
 }
@@ -210,7 +210,7 @@ fn many_addresses_at_once_close_the_login_to_strangers_only() {
         r.go(&Attempt { password: "nope", ..from(&format!("7.7.{i}.1"), LAPTOP) });
     }
     assert!(matches!(r.go(&from("8.8.4.4", LAPTOP)), Answer::Blocked { wait } if (3500.0..3600.0).contains(&wait)));
-    assert!(r.g.view(None, None, None, 5)["strangers_until"].is_i64());
+    assert!(r.g.view(&r.login, None, None, None, 5)["strangers_until"].is_i64());
     r.enter(&Attempt { device_token: Some(&device), ..from("49.37.10.21", IPHONE) });
     // ten alerts, one note that there are more, and the login's own
     let told = r.told();
@@ -236,7 +236,7 @@ fn see_who_is_in_and_log_them_out() {
     let (laptop, _) = r.enter(&Attempt { touch: false, ..from("103.5.5.5", LAPTOP) });
     r.wait(60.0);
     assert!(r.g.valid(Some(&phone), Some("49.37.99.99".parse().unwrap())));
-    let s = r.g.view(Some(&laptop), None, None, 5)["sessions"].clone();
+    let s = r.g.view(&r.login, Some(&laptop), None, None, 5)["sessions"].clone();
     assert_eq!((s[0]["this"].clone(), s[0]["device"].clone(), s[1]["device"].clone(), s[1]["last_ip"].clone()), (json!(true), json!("Windows computer"), json!("iPhone"), json!("49.37.99.99")));
     assert!(!s.to_string().contains(&phone) && !s.to_string().contains(&laptop)); // a session is named by an id, never by its cookie
     r.ask(&laptop, json!({"action": "logout", "id": s[1]["id"]})).unwrap();
@@ -256,7 +256,7 @@ fn see_who_is_in_and_log_them_out() {
 fn codes_are_off_until_switched_on_and_a_device_is_remembered() {
     let r = rig();
     let (token, device) = r.enter(&from("49.37.10.20", IPHONE));
-    assert_eq!(r.g.view(None, None, None, 1)["codes"]["state"], json!("none"));
+    assert_eq!(r.g.view(&r.login, None, None, None, 1)["codes"]["state"], json!("none"));
     assert_eq!(r.ask(&token, json!({"action": "codes_on", "code": "123456"})).unwrap_err(), "Set up the authenticator app first.");
     // setting it up needs the password, so a login left open can't lock its owner out
     assert!(r.ask(&token, json!({"action": "codes_setup", "password": "nope"})).unwrap_err().starts_with("That password is wrong."));
@@ -266,7 +266,7 @@ fn codes_are_off_until_switched_on_and_a_device_is_remembered() {
     assert!(!r.codes.exists()); // nothing is kept before a code from the app is right
     assert!(r.ask(&token, json!({"action": "codes_confirm", "code": "000000"})).is_err());
     let backup = r.ask(&token, json!({"action": "codes_confirm", "code": r.code(&secret)})).unwrap()["backup"].as_array().unwrap().len();
-    assert_eq!((backup, r.g.view(None, None, None, 1)["codes"].clone()), (8, json!({"state": "off", "backup_left": 8, "days": 30})));
+    assert_eq!((backup, r.g.view(&r.login, None, None, None, 1)["codes"].clone()), (8, json!({"state": "off", "backup_left": 8, "days": 30})));
     // set up and still off: no code is asked
     let other = from("103.5.5.5", LAPTOP);
     r.enter(&other);
@@ -317,7 +317,7 @@ fn a_lost_phone() {
     let lower = backup[0].to_lowercase();
     r.enter(&Attempt { code: &lower, remember: false, ..from("5.5.5.5", LAPTOP) });
     assert!(matches!(r.go(&Attempt { code: &lower, ..from("5.5.5.5", LAPTOP) }), Answer::WrongCode { .. }));
-    assert_eq!(r.g.view(None, None, None, 1)["codes"]["backup_left"], json!(7));
+    assert_eq!(r.g.view(&r.login, None, None, None, 1)["codes"]["backup_left"], json!(7));
     assert!(!std::fs::read_to_string(&r.codes).unwrap().contains(&backup[1].replace('-', "")));
     // log out all devices: nobody is remembered
     let (t, d) = r.enter(&Attempt { code: &r.code(&secret), ..from("5.5.5.5", LAPTOP) });
@@ -326,7 +326,7 @@ fn a_lost_phone() {
     // no phone and no backup code: the pass from the server, which also switches the codes off
     write_pass(&r.db, 15, true, *r.now.lock().unwrap()).unwrap();
     r.enter(&from("5.5.5.5", LAPTOP));
-    assert_eq!(r.g.view(None, None, None, 1)["codes"]["state"], json!("off"));
+    assert_eq!(r.g.view(&r.login, None, None, None, 1)["codes"]["state"], json!("off"));
     let (t, _) = r.enter(&from("7.7.7.7", LAPTOP));
     // switching off from Settings needs a code too
     let (secret, _) = r.codes_on(&t);
@@ -344,12 +344,12 @@ fn the_history_in_pages_and_its_limits() {
         r.wait(7200.0);
         r.go(&Attempt { password: "nope", ..from(&std::net::Ipv4Addr::from(0x05000000 + i * 256).to_string(), LAPTOP) });
     }
-    let v = r.g.view(None, None, Some("in"), 20);
+    let v = r.g.view(&r.login, None, None, Some("in"), 20);
     assert_eq!((v["events"].as_array().unwrap().len(), v["logins"].clone()), (1, json!(1))); // the flood did not push it out
     assert!((2000..=2500).contains(&v["refused"].as_u64().unwrap()));
-    let p1 = r.g.view(None, None, Some("refused"), 20);
+    let p1 = r.g.view(&r.login, None, None, Some("refused"), 20);
     let last = p1["events"][19]["id"].as_u64().unwrap();
-    let p2 = r.g.view(None, Some(last), Some("refused"), 20);
+    let p2 = r.g.view(&r.login, None, Some(last), Some("refused"), 20);
     assert_eq!((p1["more"].clone(), p2["events"][0]["id"].clone()), (json!(true), json!(last - 1)));
     let lines = std::fs::read_to_string(r.db.replace(".db", ".logins.jsonl")).unwrap().lines().count();
     assert_eq!(lines as u64, v["refused"].as_u64().unwrap() + 1);
@@ -383,4 +383,186 @@ fn text_from_a_stranger_cannot_change_the_message() {
     let m = &r.told()[0];
     assert!(m.contains("&lt;b&gt;boss&lt;/b&gt;") && m.contains("The username was wrong too.") && !m.contains("<b>x"), "{m}");
     assert!(!std::fs::read_to_string(r.db.replace(".db", ".logins.jsonl")).unwrap().contains("<b>x"));
+}
+
+// ---- the guest ------------------------------------------------------------------------------------------------------
+
+const GUEST_PASS: &str = "t-look-only-22"; // made up for the tests
+
+impl Rig {
+    fn guest_try(&self, ip: &str, password: &str) -> Answer {
+        self.go(&Attempt { username: "Visitor", password, place: Place::NotSent, ..from(ip, LAPTOP) })
+    }
+    fn guest_in(&self, ip: &str) -> String {
+        match self.guest_try(ip, GUEST_PASS) {
+            Answer::Guest { token } => token,
+            other => panic!("not let in: {other:?}"),
+        }
+    }
+    fn guest_view(&self) -> Value {
+        self.g.view(&self.login, None, None, None, 20)["guest"].clone()
+    }
+    /// Every file the desk keeps beside its database and codes.
+    fn files(&self) -> String {
+        std::fs::read_dir(std::path::Path::new(&self.db).parent().unwrap()).unwrap().map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap()).collect()
+    }
+}
+
+fn with_guest() -> (Rig, String) {
+    let r = rig();
+    let (mine, _) = r.enter(&from("49.37.10.20", IPHONE));
+    r.ask(&mine, json!({"action": "guest_create", "username": " Visitor ", "password": GUEST_PASS})).unwrap();
+    r.told();
+    (r, mine)
+}
+
+#[test]
+fn one_guest_made_in_settings_gets_in_with_the_password_alone() {
+    let r = rig();
+    // none until he makes one: the name is any stranger's
+    assert_eq!((r.guest_view(), r.guest_try("5.5.5.5", GUEST_PASS)), (Value::Null, Answer::NeedLocation));
+    let (mine, _) = r.enter(&from("49.37.10.20", IPHONE));
+    r.told();
+    r.ask(&mine, json!({"action": "guest_create", "username": " Visitor ", "password": GUEST_PASS})).unwrap();
+    let told = r.told();
+    assert!(told.len() == 1 && told[0].contains("A guest account was made") && told[0].contains("visitor") && !told[0].contains(GUEST_PASS), "{told:?}");
+    assert_eq!(r.guest_view(), json!({"username": "visitor", "active": true, "since": T0 as i64, "open": 0, "last": null}));
+    let before = r.events().len();
+    let t = r.guest_in("5.5.5.5");
+    assert!(t.starts_with("visitor."));
+    assert_eq!((r.g.who_is(Some(&t), Some("5.5.5.5".parse().unwrap())), r.g.who_is(Some(&mine), None)), (Some(true), Some(false)));
+    assert_eq!((r.guest_view()["open"].clone(), r.guest_view()["last"].clone()), (json!(1), json!(T0 as i64)));
+    // no line in the history, no message, no device, no address, and not among his own sessions
+    assert_eq!((r.events().len(), r.told().len()), (before, 0));
+    let v = r.g.view(&r.login, Some(&mine), None, None, 20);
+    assert_eq!(v["sessions"].as_array().unwrap().len(), 1);
+    assert!(!v.to_string().contains("5.5.5.5") && !r.files().contains("5.5.5.5") && !r.files().contains(GUEST_PASS) && !v.to_string().contains("pbkdf2"));
+    // one only
+    assert!(r.ask(&mine, json!({"action": "guest_create", "username": "second", "password": GUEST_PASS})).unwrap_err().contains("a guest already"));
+    // it outlasts a restart; those who are in do not
+    let r2 = open(r.db.clone(), r.codes.clone(), r.now.clone());
+    assert!(!r2.g.valid(Some(&t), None));
+    r2.guest_in("5.5.5.5");
+}
+
+#[test]
+fn the_guests_name_and_password_are_its_own() {
+    let r = rig();
+    let (mine, _) = r.enter(&from("49.37.10.20", IPHONE));
+    let make = |name: &str, password: &str| r.ask(&mine, json!({"action": "guest_create", "username": name, "password": password}));
+    for name in ["anand", "ANAND", " Anand", "", "ab", "a b c", "a.b.c", "x=y;z", "дом", &"a".repeat(33)] {
+        assert!(make(name, GUEST_PASS).is_err(), "{name:?}");
+    }
+    assert!(make("visitor", "short").unwrap_err().contains("at least 8"));
+    assert!(make("visitor", PASS).unwrap_err().contains("your own password"));
+    assert_eq!(r.guest_view(), Value::Null);
+    // the other desks' names, as the web server's file or the settings have them
+    let caddy = "@bharat {\n  path /auth/login\n  query user=Bharat\n}\n@b2 header_regexp Cookie (^|; )desk_session=bharat\\.\n@c expression {query.user} == \"kiran_2\"\n query user=kiran_2";
+    assert_eq!(names_in(caddy), ["bharat", "kiran_2"]);
+    let others = names_in(caddy);
+    assert!(guest_name("bharat", "anand", &others).is_err() && guest_name("kiran_2", "anand", &others).is_err() && guest_name("visitor", "anand", &others).is_ok());
+}
+
+#[test]
+fn switched_off_the_guest_is_out_at_once() {
+    let (r, mine) = with_guest();
+    let (a, b) = (r.guest_in("5.5.5.5"), r.guest_in("6.6.6.6"));
+    r.ask(&mine, json!({"action": "guest_active", "on": false})).unwrap();
+    assert!(!r.g.valid(Some(&a), None) && !r.g.valid(Some(&b), None) && r.g.valid(Some(&mine), None));
+    // the right password says so, a wrong one says no more than usual; neither asks for a location or leaves a trace
+    let before = r.events().len();
+    assert_eq!(r.guest_try("5.5.5.5", GUEST_PASS), Answer::GuestOff);
+    assert!(matches!(r.guest_try("5.5.5.5", "nope"), Answer::Wrong { .. }));
+    assert_eq!((r.events().len(), r.told().len()), (before, 0));
+    r.ask(&mine, json!({"action": "guest_active", "on": true})).unwrap();
+    let t = r.guest_in("5.5.5.5");
+    // a new password: the old one and everyone in on it are out
+    r.ask(&mine, json!({"action": "guest_password", "password": "t-another-look-3"})).unwrap();
+    assert!(!r.g.valid(Some(&t), None) && matches!(r.guest_try("5.5.5.5", GUEST_PASS), Answer::Wrong { .. }));
+    r.ask(&mine, json!({"action": "guest_password", "password": GUEST_PASS})).unwrap();
+    let t = r.guest_in("5.5.5.5");
+    // removed: the name is a stranger's again
+    r.ask(&mine, json!({"action": "guest_remove"})).unwrap();
+    assert!(!r.g.valid(Some(&t), None) && r.guest_view() == Value::Null);
+    assert_eq!(r.guest_try("5.5.5.5", GUEST_PASS), Answer::NeedLocation);
+    assert!(!r.files().contains("visitor"));
+}
+
+#[test]
+fn a_guest_changes_nothing_in_settings() {
+    let (r, mine) = with_guest();
+    let t = r.guest_in("5.5.5.5");
+    for what in ["logout", "logout_others", "logout_all", "unblock", "guest_create", "guest_password", "guest_active", "guest_remove", "codes_setup", "codes_confirm", "codes_on", "codes_off"] {
+        let body = json!({"action": what, "username": "x-visitor", "password": PASS, "on": true, "code": "1"});
+        assert_eq!(r.ask(&t, body), Err("A guest can only look.".into()), "{what}");
+    }
+    assert!(r.g.valid(Some(&mine), None));
+}
+
+#[test]
+fn wrong_tries_at_the_guest_are_slowed_and_never_block_the_owner() {
+    let (r, _) = with_guest();
+    let before = r.events().len();
+    for left in [4, 3, 2, 1] {
+        assert_eq!(r.guest_try("5.5.5.5", "nope"), Answer::Wrong { left });
+    }
+    assert!(matches!(r.guest_try("5.5.5.5", "nope"), Answer::Blocked { .. }));
+    assert!(matches!(r.guest_try("5.5.5.5", GUEST_PASS), Answer::Blocked { .. }), "the right one waits too");
+    // nobody told, nothing written, and the same address may still log in as the owner
+    assert_eq!((r.events().len(), r.told().len()), (before, 0));
+    assert!(!r.files().contains("5.5.5.5"));
+    r.enter(&from("5.5.5.5", LAPTOP));
+    // a good guest login does not clear wrong tries at the owner's
+    for _ in 0..4 {
+        r.go(&Attempt { password: "nope", ..from("7.7.7.7", LAPTOP) });
+    }
+    r.guest_in("7.7.7.7");
+    assert!(matches!(r.go(&Attempt { password: "nope", ..from("7.7.7.7", LAPTOP) }), Answer::Blocked { .. }));
+    // many addresses together
+    let mut n = 0;
+    while !matches!(r.guest_try(&format!("60.{}.{}.1", n / 200, n % 200), "nope"), Answer::Blocked { .. }) {
+        n += 1;
+        assert!(n < 200, "never blocked");
+    }
+    assert!(matches!(r.guest_try("99.1.1.1", GUEST_PASS), Answer::Blocked { .. }));
+}
+
+#[test]
+fn the_servers_pass_and_the_codes_are_not_the_guests() {
+    let (r, mine) = with_guest();
+    r.codes_on(&mine);
+    // codes are for his own login
+    r.guest_in("5.5.5.5");
+    // the way back in, made on the server, is still there after a guest came in, and lets no guest past its block
+    let pass = write_pass(&r.db, 10, false, *r.now.lock().unwrap()).unwrap();
+    r.guest_in("5.5.5.5");
+    for _ in 0..5 {
+        r.guest_try("8.8.4.4", "nope");
+    }
+    assert!(pass.exists() && matches!(r.guest_try("8.8.4.4", GUEST_PASS), Answer::Blocked { .. }));
+    // no more than ten at once
+    let first = r.guest_in("5.5.5.5");
+    for _ in 0..10 {
+        r.wait(1.0);
+        r.guest_in("5.5.5.5");
+    }
+    assert!(!r.g.valid(Some(&first), None));
+    assert_eq!(r.guest_view()["open"], json!(10));
+}
+
+/// Someone who logs in at the very moment it is switched off does not stay in.
+#[test]
+fn a_login_in_flight_ends_with_the_switch() {
+    let (r, mine) = with_guest();
+    for _ in 0..4 {
+        r.ask(&mine, json!({"action": "guest_active", "on": true})).unwrap();
+        let tokens: Vec<String> = std::thread::scope(|s| {
+            let tries: Vec<_> = (0..3).map(|i| { let r = &r; s.spawn(move || match r.guest_try(&format!("5.5.{i}.5"), GUEST_PASS) { Answer::Guest { token } => Some(token), _ => None }) }).collect();
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            r.ask(&mine, json!({"action": "guest_active", "on": false})).unwrap();
+            tries.into_iter().filter_map(|t| t.join().unwrap()).collect()
+        });
+        assert!(tokens.iter().all(|t| !r.g.valid(Some(t), None)));
+        assert_eq!(r.guest_view()["open"], json!(0));
+    }
 }

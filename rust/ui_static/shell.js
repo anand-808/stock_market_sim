@@ -92,7 +92,7 @@
   }));
 
   function showPage(name, opts) {
-    if (!PAGES[name]) name = "today";
+    if (!PAGES[name] || (window.DESK_GUEST && name === "orders")) name = "today";
     if (typeof placeModelCard === "function") placeModelCard(name);
     const o = opts || {};
     // a stock's page is opened from another one, which stays the menu's own and the one to come back to
