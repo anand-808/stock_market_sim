@@ -3316,7 +3316,7 @@
   // Only the Nifty desk holds the Groww connection. It answers every index's page with it, and takes orders and tokens from
   // Nifty's own page and the Stocks side alone: elsewhere the page shows Groww and offers nothing that would send to it.
   const growwHere = () => onStocks() || !window.DESK || window.DESK.isNifty();
-  const GROWW_ELSEWHERE = "Real index orders go from the Nifty page only. Pick Nifty in the index list for them.";
+  const GROWW_ELSEWHERE = "Real index orders go from the Nifty page only: open it from the index list.";
   // trade.js (search, order gateway) uses these.
   window.deskApp = { ui, getJson, simlabCall, stockCall, askStocks, onStocks, loadStockLab, requestBody, setNotice, openGrowwWindow, growwHere, GROWW_ELSEWHERE, loadGroww, priceChain, expiryLabel, tabRow, setMode, refresh,
     loadBasket, clearBasket, renderBasket, expiryLabel, num, signed, quoteLegs, applyQuotes, orderLive, orderHold,
@@ -5409,7 +5409,7 @@
         addTd(tr, statusTxt, "text");
         addTd(tr, `${o.groww_order_id || ""}${o.remark ? " · " + o.remark : ""}`, "text");
         const tdAct = tr.insertCell();
-        if (canEdit && o.groww_order_id && !here) tdAct.append("Change it on Nifty");
+        if (canEdit && o.groww_order_id && !here) tdAct.append("Change it on the Nifty page");
         else if (canEdit && o.groww_order_id) {
           tdAct.append(button("Modify", async () => {
             const pStr = window.prompt(`New Limit Price for ${o.trading_symbol} (blank to keep):`, o.price ? String(o.price) : "");
@@ -5461,7 +5461,7 @@
         const rpnl = Number(p.realised_pnl || 0);
         addTd(tr, signed(rpnl), rpnl >= 0 ? "gd-pos" : "gd-neg");
         const tdAct = tr.insertCell();
-        if (netQty !== 0 && !here) tdAct.append("Close it on Nifty");
+        if (netQty !== 0 && !here) tdAct.append("Close it on the Nifty page");
         else if (netQty !== 0) {
           tdAct.append(button("Square off", () => {
             if (!window.confirm(`Place MARKET square-off order for ${Math.abs(netQty)} qty of ${p.trading_symbol} on Groww?`)) return;

@@ -406,7 +406,8 @@ fn another_index_reads_groww_here_and_orders_nothing() {
     let d = Running::start(FakeDesk::new(), None, ServerOptions { hosted: Some(Arc::new(hosted)), ..ServerOptions::default() });
     let on = |index: &str, method: &str, path: &str, body: Option<&Value>| {
         let cookie = format!("desk_index={index}");
-        call(d.port, method, path, body, &[("Cookie", cookie.as_str())])
+        let body = body.map(|b| b.to_string());
+        call(d.port, method, path, body.as_ref().map(|b| b.as_bytes()), &[("Cookie", cookie.as_str())])
     };
     for index in ["nifty", "banknifty"] {
         assert_eq!(on(index, "GET", "/data/groww", None).json(), json!({"m": "groww_status", "args": []}), "{index}");

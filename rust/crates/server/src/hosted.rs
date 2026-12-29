@@ -78,7 +78,7 @@ pub fn stays_here(target: &str) -> bool {
 pub const GROWW_PATH: &str = "/data/groww";
 
 /// What this desk says when an order, or a change of the connection, is asked for from another index's page.
-pub const GROWW_ELSEWHERE: &str = "Groww is worked from the Nifty page: pick Nifty in the index list, then send this again. Nothing was sent to Groww.";
+pub const GROWW_ELSEWHERE: &str = "Groww is worked from the Nifty page: open it from the index list, then send this again. Nothing was sent to Groww.";
 
 /// A question about Groww's state asked from another index's page: this desk answers it. A question only: what places,
 /// changes or cancels an order is a POST, and none of those passes here.

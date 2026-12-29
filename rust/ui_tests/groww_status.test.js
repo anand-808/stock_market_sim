@@ -30,9 +30,11 @@ run([
     await p.until(`/Groww\\s*connected/.test(document.getElementById("health").innerText)`, "Settings");
     assert.ok(/ON, from the Nifty page only/.test(await text(p, "health")) !== here, await text(p, "health"));
     assert.equal(await p.js(`return document.getElementById("groww-connect-btn").disabled`), !here);
+    // written before desk.js puts the index's own name into the page's texts, which must leave "the Nifty page" alone
+    if (!here) assert.deepEqual([await p.js(`return document.getElementById("exec-real").textContent`), /from the Nifty page only/.test(await text(p, "groww-conn-note"))], ["Real orders: Nifty page only", true]);
     await p.js(`deskShowPage("orders")`);
     await p.until(`document.querySelector("#groww-orders-table tbody tr")`, "the orders");
-    assert.ok((here ? /Modify/ : /Change it on Nifty/).test(await text(p, "groww-orders-table")), await text(p, "groww-orders-table"));
+    assert.ok((here ? /Modify/ : /Change it on the Nifty page/).test(await text(p, "groww-orders-table")), await text(p, "groww-orders-table"));
     await p.js(`deskApp.loadBasket([${LEG}], "Test", null, null)`);
     assert.equal(await p.js(`return document.getElementById("exec-real").disabled`), !here);
     await p.js(`deskTrade.openGateway({ title: "Test", legs: [${LEG}], source: "basket", levels: null })`);
