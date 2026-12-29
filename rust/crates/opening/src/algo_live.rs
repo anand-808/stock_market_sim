@@ -957,6 +957,8 @@ pub struct Variant {
     pub trail: Option<bool>,
     pub tshare: Option<f64>,
     pub risk: f64,
+    /// the risk the multi-day model was trained with ([`trained_levels`]); `risk` for every other variant
+    pub model_risk: f64,
     pub rr: f64,
     pub margin: f64,
     pub max_profit: f64,
@@ -1080,6 +1082,7 @@ pub fn directional_variants(ctx: &Ctx, side: i64, dist: f64, expiry: NaiveDate, 
                     trail: Some(trail),
                     tshare: Some(0.0),
                     risk,
+                    model_risk: risk,
                     rr,
                     margin,
                     max_profit,
@@ -1127,6 +1130,7 @@ pub fn neutral_variants(ctx: &Ctx, expiry: NaiveDate, tau: f64) -> Vec<Variant> 
                 trail: Some(false),
                 tshare: Some(share),
                 risk: tgt / r,
+                model_risk: tgt / r,
                 rr: r,
                 margin,
                 max_profit,
@@ -1724,6 +1728,7 @@ impl Models {
                 Ok(b) => b,
                 Err(_) => continue,
             };
+            let Some((trained, _)) = trained_levels(&b, 2.0).map_err(PyErr::value)? else { continue };
             let Some((loss, tgt)) = rr_exit(&b, 2.0).map_err(PyErr::value)? else { continue };
             let (cap, strat_feats) = kit
                 .strategy_inputs(&b, &priced, sessions, rv20, &tpl.family, ctx.spot, tau0, ctx.cfg)
@@ -1737,8 +1742,8 @@ impl Models {
                 row.insert(n, *v);
             }
             row.insert("key_code", k as f64);
-            row.insert("risk_share", loss / py_max(cap, 1.0));
-            row.insert("prem_risk", b.net_premium() / loss);
+            row.insert("risk_share", trained / py_max(cap, 1.0));
+            row.insert("prem_risk", b.net_premium() / trained);
             rows.extend(features.iter().map(|f| row.get(f.as_str()).copied().unwrap_or(f64::NAN)));
             let legs: Vec<Leg> = b
                 .legs
@@ -1761,6 +1766,7 @@ impl Models {
                 trail: None,
                 tshare: None,
                 risk: loss,
+                model_risk: trained,
                 rr: tgt / loss,
                 margin: cap,
                 max_profit: f64::NAN,
@@ -1806,13 +1812,34 @@ fn most_reachable(b: &StrategyBuild, mp: f64) -> f64 {
     mp - MIN_EXIT_PRICE * (sold * b.multiple) as f64
 }
 
-/// multiday_lab.rr_exit: (risk, target) in rupees, or None. Err: Python's ValueError (from `extremes`).
+/// Whether the position holds more bought puts than sold ones: it earns more the further the index falls.
+fn gains_all_the_way_down(b: &StrategyBuild) -> bool {
+    b.legs.iter().filter(|g| g.kind == Kind::Lower).map(|g| g.side * g.units).sum::<i64>() > 0
+}
+
+/// The levels a multi-day trade is opened with: (risk, target) in rupees, or None. As [`trained_levels`], except that a
+/// position which takes in premium and earns more the further the index falls (a bull put ladder, a put backspread, a
+/// synthetic short, a risk reversal) is open-ended: its target is half the credit, as for one that earns more the further
+/// the index rises. Its "most" at the expiry is with the index at zero, and half of that is out of reach.
 pub fn rr_exit(b: &StrategyBuild, reward_risk: f64) -> Result<Option<(f64, f64)>, String> {
-    let prem = b.net_premium();
     let (mp, _) = extremes(b)?;
+    let open_ended = !python_rules() && b.net_premium() > 0.0 && gains_all_the_way_down(b);
+    Ok(levels(b, if open_ended { f64::INFINITY } else { mp }, reward_risk))
+}
+
+/// multiday_lab.rr_exit: (risk, target) in rupees as the multi-day models were trained with, or None. Which strategies a
+/// look offers and the models' own inputs come from these; a trade's stop, target and lots from [`rr_exit`].
+/// Err: Python's ValueError (from `extremes`).
+pub fn trained_levels(b: &StrategyBuild, reward_risk: f64) -> Result<Option<(f64, f64)>, String> {
+    Ok(levels(b, extremes(b)?.0, reward_risk))
+}
+
+/// (risk, target) in rupees for a position that makes at most `mp`.
+fn levels(b: &StrategyBuild, mp: f64, reward_risk: f64) -> Option<(f64, f64)> {
+    let prem = b.net_premium();
     let mult = b.multiple as f64;
     if prem.abs() < 1.0 * mult {
-        return Ok(None);
+        return None;
     }
     let (mut loss, mut tgt);
     if prem < 0.0 {
@@ -1828,9 +1855,9 @@ pub fn rr_exit(b: &StrategyBuild, reward_risk: f64) -> Result<Option<(f64, f64)>
         tgt = reward_risk * floor;
     }
     if most_reachable(b, mp) < tgt {
-        return Ok(None);
+        return None;
     }
-    Ok(Some((loss, tgt)))
+    Some((loss, tgt))
 }
 
 // ---- rows ----------------------------------------------------------------------------------------------------
@@ -2412,8 +2439,8 @@ impl LiveSims {
                     vs.retain(|v| mode == "all" || (v.hedged && (mode == "hedged" || v.family == "buying")));
                 }
                 // the model is asked for the best strategy it can trade: one whose lot stays within 2% of the capital
-                if multiday_v2() && vs.iter().any(|v| v.pred.is_finite() && v.risk <= 0.02 * capital()) {
-                    vs.retain(|v| v.risk <= 0.02 * capital());
+                if multiday_v2() && vs.iter().any(|v| v.pred.is_finite() && v.model_risk <= 0.02 * capital()) {
+                    vs.retain(|v| v.model_risk <= 0.02 * capital());
                 }
             } else if let Some(allowed) = allowed {
                 vs.retain(|v| allowed.contains(&v.inst.as_str()));
