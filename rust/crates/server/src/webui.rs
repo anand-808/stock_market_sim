@@ -1111,7 +1111,7 @@ impl<D: Desk> Exchange<'_, D> {
     /// The engine a /data request goes to, when the page's index is one this desk serves behind it.
     fn hosted_target(&self, path: &str) -> Option<crate::hosted::HostedIndex> {
         let hosted = self.sh.opts.hosted.as_ref()?;
-        if !path.starts_with("/data/") || crate::hosted::stays_here(&self.req.path) {
+        if !path.starts_with("/data/") || crate::hosted::stays_here(&self.req.path) || crate::hosted::asks_groww(&self.req.command, &self.req.path) {
             return None;
         }
         let key = crate::hosted::desk_index(self.req.header("Cookie"))?;
@@ -1289,6 +1289,10 @@ impl<D: Desk> Exchange<'_, D> {
             }
             let body = self.read_body(length, limit)?;
             if let Some(h) = self.hosted_target(path) {
+                // the page shows this desk's Groww connection on every index, but no order and no token goes from there
+                if path == crate::hosted::GROWW_PATH {
+                    return Ok(self.error(400, crate::hosted::GROWW_ELSEWHERE)?);
+                }
                 return self.proxy(&h, "POST", &body);
             }
             let sh = self.sh;

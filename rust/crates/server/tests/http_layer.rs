@@ -396,6 +396,38 @@ fn an_engine_with_the_secret_may_listen_on_a_private_address() {
     assert!(server::serve(Arc::new(FakeDesk::new()), opts).unwrap_err().starts_with("Refusing to listen on 0.0.0.0"));
 }
 
+/// Another index's page shows this desk's Groww connection, even with that index's engine down, and no order or token goes
+/// from there. The engine here is a closed port: whatever is passed on to it answers 503.
+#[test]
+fn another_index_reads_groww_here_and_orders_nothing() {
+    let closed = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let bank = server::hosted::HostedIndex { key: "banknifty".into(), label: "Bank Nifty".into(), host: "127.0.0.1".into(), port: closed };
+    let hosted = server::hosted::HostedDesks { entries: vec![bank], internal_key: "k".repeat(32) };
+    let d = Running::start(FakeDesk::new(), None, ServerOptions { hosted: Some(Arc::new(hosted)), ..ServerOptions::default() });
+    let on = |index: &str, method: &str, path: &str, body: Option<&Value>| {
+        let cookie = format!("desk_index={index}");
+        call(d.port, method, path, body, &[("Cookie", cookie.as_str())])
+    };
+    for index in ["nifty", "banknifty"] {
+        assert_eq!(on(index, "GET", "/data/groww", None).json(), json!({"m": "groww_status", "args": []}), "{index}");
+        // reading the account asks Groww for a sync and nothing else, whatever the address says
+        let a = on(index, "GET", "/data/groww?sync=1&segment=FNO&action=place_basket&confirm=true", None);
+        assert_eq!(a.json(), json!({"m": "groww_action", "args": [{"action": "sync", "segment": "FNO"}]}), "{index}");
+    }
+    // everything else of that index still goes to its engine
+    assert_eq!(on("banknifty", "GET", "/data/broker", None).code, 503);
+    for action in ["preview_basket", "place_basket", "place_order", "modify_order", "cancel_order", "square_off", "connect", "disconnect", "sync", "status"] {
+        let body = json!({"action": action, "confirm": true, "access_token": "t"});
+        for path in ["/data/groww", "/data/groww?book=fno"] {
+            let a = on("banknifty", "POST", path, Some(&body));
+            assert_eq!((a.code, a.json()), (400, json!({"error": server::hosted::GROWW_ELSEWHERE})), "{action} {path}");
+        }
+        // Nifty's own page and the Stocks side reach the desk as before, where every lock is
+        assert_eq!(on("nifty", "POST", "/data/groww", Some(&body)).json()["args"][0], body, "{action}");
+        assert_eq!(on("banknifty", "POST", "/data/groww?book=stocks", Some(&body)).json()["args"][0], body, "{action}");
+    }
+}
+
 #[test]
 fn offline_build_answers_broker_paths_with_an_explanation() {
     let desk = FakeDesk::new();

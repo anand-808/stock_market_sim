@@ -14,6 +14,8 @@ They open the pages in `ui_static` as they are on disk in Electron and use them 
 
 `settings.test.js` needs the desk started with `--indices sensex,finnifty,midcpnifty`, as the servers run it.
 
+`groww_status.test.js` (Groww shown on every index, and no real order from another index's page) needs the same `--indices`, with `banknifty` first.
+
 `login.test.js` needs the desk started with a login (no `--no-login`) and the same `--indices`; its first lines say how.
 
 `guard.test.js` (the guarded login) needs a desk with a login, a new database and `OPTIONSELLING_LOGIN_GUARD=1`. With `PLAIN_URL`

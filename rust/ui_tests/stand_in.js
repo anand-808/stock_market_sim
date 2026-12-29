@@ -188,6 +188,10 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/data/search") return send(res, 200, { results: state.results.filter((r) => url.searchParams.get("q").toUpperCase().split(/\s+/).every((t) => (r.name + " " + r.symbol).toUpperCase().includes(t))) });
   if (url.pathname === "/data/fno_stocks") return send(res, 200, { live: true, count: 1, stocks: [{ symbol: "RELIANCE", name: "RELIANCE INDUSTRIES LTD", lot_size: 500 }] });
   if (/^\/data\/stock_ch/.test(url.pathname)) state.asked.push(req.url);
+  // state.groww.down: the main desk gives no answer. An order or a token sent from another index's page goes on to the real desk, which must turn it down
+  if (url.pathname === "/data/groww" && state.groww && state.groww.down) return send(res, 502, { error: "the desk is not there" });
+  const elsewhere = /desk_index=(?!nifty\b)\w/.test(req.headers.cookie || "") && url.searchParams.get("book") !== "stocks";
+  if (url.pathname === "/data/groww" && state.groww && req.method === "POST" && elsewhere) { state.sent.push(Object.assign({ to: "elsewhere" }, JSON.parse(body.toString()))); return forward(req, res, body); }
   if (url.pathname === "/data/groww" && state.groww) return send(res, 200, groww(body.length ? JSON.parse(body.toString()) : null));
   if (url.pathname === "/data/stock_chart" && !state.routes[url.pathname]) return send(res, 200, graph(url.searchParams));
   if (url.pathname === "/data/quote") {
