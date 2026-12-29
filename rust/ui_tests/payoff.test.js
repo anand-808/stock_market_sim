@@ -160,6 +160,47 @@ run([
     assert.ok(!(await steer({})).sent.some((x) => x.action !== "state" && x.action !== "set_market" && x.action !== "reset_market"), "nothing asked of the desk");
     quiet(p);
   }],
+  ["the days start at the real day: past days go, weekends stay, expiry day is one day, and an expired basket says so", async () => {
+    const day = (iso, n) => new Date(Date.parse(iso + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+    const name = (iso) => `${Number(iso.slice(8))} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(iso.slice(5, 7)) - 1]}`;
+    const [e, f] = (await lab({ action: "state" })).positions[2].legs.map((l) => l.expiry).sort();
+    assert.ok(f > e, `${e} ${f}`);
+    const on = (d, t) => steer({ reset: true, sim_live: LIVE, day_from: `${d}T${t}:00+05:30` });
+    await on(day(e, -4), "09:49");
+    const p = await sim(PC);
+    const days = (i) => p.js(`const s=document.querySelectorAll(".sl-pay")[${i}]; const d=s.querySelector(".sl-days"); return d.hidden ? null : [...d.querySelectorAll(".day")].map((b)=>b.textContent)`);
+    const want = (from, to) => { const out = []; for (let d = from; d <= to; d = day(d, 1)) out.push(name(d) + (d === from ? " (Today)" : "") + (d === to ? "E" : "")); return out; };
+    // the simulator was loaded on 21 Dec and today is four days before the expiry: every calendar day from today, as before
+    assert.deepEqual(await days(0), want(day(e, -4), e));
+    // pick a day, then let two days pass with the page left open: they go, and a day that has passed gives way to now
+    await p.js(`document.querySelector(".sl-days-strip").focus()`); p.w.webContents.sendInputEvent({ type: "keyDown", keyCode: "Right" }); await sleep(400);
+    assert.ok((await p.pay(0)).read.includes(` on ${name(day(e, -3))}`), (await p.pay(0)).read);
+    await steer({ day_from: `${day(e, -2)}T09:20:00+05:30` }); await sleep(900);
+    assert.deepEqual(await days(0), want(day(e, -2), e));
+    let v = await p.pay(0); assert.ok(!v.back && "P and L now" in v.facts, JSON.stringify(v));
+    // expiry day: one entry, in the morning and after the close, and the figures are now and at expiry
+    for (const t of ["09:20", "15:29", "15:31", "23:50"]) {
+      await steer({ day_from: `${e}T${t}:00+05:30` }); await sleep(700);
+      assert.deepEqual(await days(0), [`${name(e)} (Today)E`], t);
+      v = await p.pay(0); assert.ok(!v.back && "P and L now" in v.facts && /₹/.test(v.facts["P and L at expiry"]), JSON.stringify(v));
+    }
+    for (const k of ["Right", "Left"]) p.w.webContents.sendInputEvent({ type: "keyDown", keyCode: k });
+    assert.ok(await p.js(`const s=document.querySelector(".sl-days-strip"), b=s.querySelector(".on").getBoundingClientRect(), r=s.getBoundingClientRect(); return Math.abs(b.left+b.width/2-r.left-r.width/2)<3`), "in the middle");
+    // the day after: no days for what has expired, and the basket of two expiries goes on to its next one
+    await steer({ day_from: `${day(e, 1)}T09:20:00+05:30` }); await sleep(700);
+    assert.equal(await days(0), null);
+    assert.ok(new RegExp(`expired on ${name(e)}`).test(await p.js(`return document.querySelector(".sl-pay .note").textContent`)));
+    await p.js(`document.querySelectorAll(".sl-pay")[2].scrollIntoView({block:"center"})`); await sleep(500);
+    assert.deepEqual(await days(2), want(day(e, 1), f));
+    quiet(p);
+    // What-if some days ahead starts at that day and does not call it today
+    await steer({ reset: true });
+    const s = await lab({ action: "set_market", days_forward: 1 }), q = await sim(PC);
+    const first = await q.js(`return document.querySelector(".sl-days .day").textContent`);
+    assert.ok(first.startsWith(name(day(s.day_from.slice(0, 10), 1))) && !/Today/.test(first), first);
+    await lab({ action: "reset_market" });
+    quiet(q);
+  }],
   ["What-if: the chart of all baskets still moves the simulated price, a basket's own slider never does", async () => {
     await steer({ reset: true });
     await lab({ action: "reset_market" });

@@ -59,6 +59,20 @@ fn same(mine: &Value, python: &Value, what: &str) {
     eprintln!("{what}: largest relative difference {:.3e} {}", worst.0, worst.1);
 }
 
+/// What the Rust lab works out from the newest live chain and Python from the chain it was seeded with (deploy/PAYOFF_TODAY.md).
+/// Everything else on live prices still has to match: every price, P and L, stop, target, note, exit and margin.
+const FROM_THE_LIVE_CHAIN: [&str; 14] = ["source_mode", "base_ts", "base_spot", "base_vix", "spot_change", "spot_change_pct", "max_days_forward",
+    "iv", "net_greeks", "curve", "position_curves", "sim_px", "greeks", "day_from"];
+
+fn without_live_chain(v: &Value) -> Value {
+    match v {
+        // what a closed leg would be worth now is worked out, not a price of the market
+        Value::Object(m) => Value::Object(m.iter().filter(|(k, _)| !FROM_THE_LIVE_CHAIN.contains(&k.as_str()) && !(*k == "mark" && m["status"] == "exited")).map(|(k, x)| (k.clone(), without_live_chain(x))).collect()),
+        Value::Array(a) => Value::Array(a.iter().map(without_live_chain).collect()),
+        x => x.clone(),
+    }
+}
+
 fn largest(a: &Value, b: &Value, path: &str, worst: &mut (f64, String)) {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
@@ -378,14 +392,26 @@ fn golden_simlab_scenarios() {
         lab.sync_live_frame(Arc::new(fd.fetch_frame(&now).unwrap()), None).unwrap();
         live.push(json!({"state": lab.state(), "book": lab.guard_book()}));
     }
-    same(&Value::Array(live), &g["simlab_live"], "simlab_live");
+    same(&without_live_chain(&Value::Array(live)), &without_live_chain(&g["simlab_live"]), "simlab_live");
     let r = lab.remove_position(&ids[2]);
     snap(&mut out, &lab, "remove", lab_ok(r, |p| json!(p.trade_id)));
     lab.set_live_mode(false);
     snap(&mut out, &lab, "live_off", Value::Null);
     lab.clear();
     snap(&mut out, &lab, "clear", Value::Null);
-    same(&Value::Array(out), &g["simlab"], "simlab");
+    // from the first live chain on, What-if starts from it
+    let python = g["simlab"].as_array().unwrap();
+    let live_from = python.iter().position(|x| x["label"] == "remove").unwrap();
+    same(&json!(out[..live_from]), &json!(python[..live_from]), "simlab");
+    let off = out.iter().position(|x| x["label"] == "live_off").unwrap();
+    for k in (live_from..out.len()).filter(|k| *k != off) {
+        same(&without_live_chain(&out[k]), &without_live_chain(&python[k]), "simlab after live prices");
+    }
+    // turning live prices off keeps each trade at the price it had (Python went back to its first chain)
+    for p in out[off]["state"]["positions"].as_array().unwrap() {
+        let live = out[off - 1]["state"]["positions"].as_array().unwrap().iter().find(|x| x["trade_id"] == p["trade_id"]).unwrap();
+        assert_eq!(p["total_pnl"], live["total_pnl"], "{}", p["trade_id"]);
+    }
 
     let mut grid = vec![];
     for pnl in [-6000.0, -2500.0, -999.5, 0.0, 400.0, 1800.0, 5200.0] {

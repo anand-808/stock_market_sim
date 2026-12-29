@@ -61,6 +61,7 @@ run the benchmark on the server to replace that guess.)
 
 Known differences from the Python desk:
 
+- The simulator counts from the newest live chain, not from the one it was first loaded with ([PAYOFF_TODAY.md](../deploy/PAYOFF_TODAY.md)).
 - The session file (`desk.session.pickle`, same name and place) is JSON, not a Python pickle. A Python
   session file is set aside on the first Rust start, so open practice positions from the Python desk do not
   carry over once. Same for desk exports with Python-pickled positions: their trade rows import, their

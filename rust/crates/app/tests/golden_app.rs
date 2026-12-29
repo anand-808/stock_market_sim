@@ -440,6 +440,14 @@ fn replay(restarts: &[usize]) -> (usize, Vec<String>, [f64; 2]) {
                 drop_path(&mut got, &parts);
             }
         }
+        counts_from_the_live_chain(&mut want, &mut got);
+        match note {
+            // the overnight range of a simulator trade is worked out from its legs' IVs, which come from their prices now
+            "models page, live simlab" => near(&mut want, &got, 0.5),
+            // What-if starts at the last live prices, Python's at the first chain worked forward
+            "simlab live mode off" => near(&mut want, &got, 2.5),
+            _ => {}
+        }
         let mut out = vec![];
         trader_sl_differences(i, trader_sl_step, rec, &mut want, &mut got, &mut out);
         let want_status = rec["status"].as_u64().unwrap() as u16;
@@ -459,6 +467,56 @@ fn replay(restarts: &[usize]) -> (usize, Vec<String>, [f64; 2]) {
     d.close();
     let _ = std::fs::remove_dir_all(&dir);
     (records.len(), failures, worst)
+}
+
+/// Takes over the numbers that are within `tol` of each other, for the two answers named above.
+fn near(want: &mut Value, got: &Value, tol: f64) {
+    match (want, got) {
+        (Value::Object(w), Value::Object(g)) => w.iter_mut().for_each(|(k, x)| g.get(k).into_iter().for_each(|y| near(x, y, tol))),
+        (Value::Array(w), Value::Array(g)) => w.iter_mut().zip(g).for_each(|(x, y)| near(x, y, tol)),
+        (w, g) => {
+            if let (Some(x), Some(y)) = (w.as_f64(), g.as_f64()) {
+                if (x - y).abs() <= tol {
+                    *w = g.clone();
+                }
+            }
+        }
+    }
+}
+
+/// Once the simulator has live prices, the Rust desk works out the time to expiry, the Greeks, the IVs and the P and L at
+/// other prices from the newest live chain, Python from the chain it was first loaded with (deploy/PAYOFF_TODAY.md). Every
+/// price, P and L, stop, target, note, exit and margin still has to match.
+fn counts_from_the_live_chain(want: &mut Value, got: &mut Value) {
+    const MOVED: [&str; 11] = ["source_mode", "base_ts", "base_spot", "base_vix", "spot_change", "spot_change_pct", "max_days_forward", "iv", "net_greeks", "curve", "position_curves"];
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                m.retain(|k, _| !MOVED.contains(&k.as_str()));
+                m.values_mut().for_each(strip);
+            }
+            Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    for at in ["", "/simlab"] {
+        if let (Some(w), Some(g)) = (want.pointer_mut(at), got.pointer_mut(at)) {
+            if g["source_mode"] == "live" && !g["day_from"].is_null() {
+                // a live trade opens at the time it is opened, not at that of the chain fetched a moment before
+                let n = w["positions"].as_array().map_or(0, Vec::len);
+                for i in 0..n {
+                    let time = |v: &Value| v["positions"][i]["opened_at"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
+                    if let (Some(a), Some(b)) = (time(w), time(g)) {
+                        if (0..=30_000).contains(&(b - a).num_milliseconds()) {
+                            w["positions"][i]["opened_at"] = g["positions"][i]["opened_at"].clone();
+                        }
+                    }
+                }
+                strip(w);
+                strip(g);
+            }
+        }
+    }
 }
 
 #[test]

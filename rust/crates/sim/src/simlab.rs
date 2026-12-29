@@ -12,10 +12,10 @@ use dcore::config::Settings;
 use dcore::model::{finite, ChainFrame, Kind};
 use dcore::num::{np_linspace, py_max, py_min, py_round, py_sum};
 use dcore::pyjson::{fnum, onum};
-use quant::pricing::{black_76_greeks, black_76_value, intrinsic, price_chain_arc, Greeks, PricedChain};
+use quant::pricing::{black_76_greeks, black_76_value, intrinsic, price_chain_arc, solve_iv_bounded, Greeks, PricedChain};
 use quant::util::fmt_f;
 use serde_json::{json, Map, Value};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use strat::strategies::{extremes, is_plain_buy, margin_estimate, ExitRules, Leg, StrategyBuild, DIRECT, INVERSE};
 
 /// A ValueError or KeyError of the lab (the web layer shows the message).
@@ -452,12 +452,15 @@ pub struct SimulationSession {
     trade_seq: i64,
     leg_seq: i64,
     gtt_seq: i64,
+    /// The chain the scenario counts from: its time, index and VIX. The practice chain the lab was seeded with, or the
+    /// newest live chain (`count_from`), so a simulator left open for days never counts from the day it was seeded.
     #[serde(with = "strat::persist::opt_arc_frame")]
     pub base_frame: Option<Arc<ChainFrame>>,
     #[serde(with = "strat::persist::opt_arc_frame")]
     pub last_live_frame: Option<Arc<ChainFrame>>,
+    /// The base chain priced, worked out when it is first needed (`priced`): on live prices the base changes with every tick.
     #[serde(skip)]
-    pub priced_base: Option<PricedChain>,
+    priced_base: OnceLock<Option<PricedChain>>,
     pub source_mode: String,
     pub base_spot: f64,
     pub sim_spot: f64,
@@ -517,14 +520,62 @@ pub struct SimulationSession {
 }
 
 impl SimulationSession {
-    /// Rebuild the priced base chain from the base frame (after the session was read back from a save; `seed`
-    /// prices it the same way).
+    /// After the session was read back from a save: price the base chain, and on the live market count from the last live
+    /// chain it had. A session saved by a desk that kept the chain it was seeded with comes right here, before the first price.
     pub fn reprice_base(&mut self) -> LabResult<()> {
-        self.priced_base = match &self.base_frame {
-            Some(frame) => Some(price_chain_arc(frame.clone(), &self.cfg, Some(frame.ts), "black-76")?),
-            None => None,
-        };
+        if self.live_mode {
+            if let Some(live) = self.last_live_frame.clone() {
+                self.count_from(live);
+            }
+        }
+        self.priced_base = OnceLock::new();
+        if let Some(frame) = &self.base_frame {
+            let _ = self.priced_base.set(Some(price_chain_arc(frame.clone(), &self.cfg, Some(frame.ts), "black-76")?));
+        }
         Ok(())
+    }
+
+    fn priced(&self) -> Option<&PricedChain> {
+        self.priced_base.get_or_init(|| self.base_frame.as_ref().and_then(|f| price_chain_arc(f.clone(), &self.cfg, Some(f.ts), "black-76").ok())).as_ref()
+    }
+
+    /// Makes a live chain the one the scenario counts from, at the index and VIX the lab has now, so that the time to
+    /// expiry, the Greeks, the P and L at other prices and a later What-if all start at the prices on the page. Each open
+    /// leg takes the IV its price has at that moment, so its value at the price now is the price itself. A leg the chain has
+    /// no price of keeps its IV, moved by the VIX as before. No entry, stop, target or price of an open leg changes.
+    fn count_from(&mut self, frame: Arc<ChainFrame>) {
+        let moved = (self.sim_vix - self.base_vix) / 100.0;
+        self.base_spot = self.sim_spot;
+        self.base_vix = self.sim_vix;
+        self.source_mode = "live".into();
+        let (spot, rate) = (self.sim_spot, self.cfg.carry_rate);
+        for leg in self.positions.iter_mut().flat_map(|p| p.legs.iter_mut()) {
+            if leg.status != LegStatus::Open {
+                // worked out from its IV if it is opened again, until the next chain brings its price
+                leg.entry_iv += moved;
+                leg.base_mark = 0.0;
+                continue;
+            }
+            let row = frame.lookup(leg.expiry, leg.strike, leg.kind);
+            let mid = row.map(|r| r.mid()).filter(|m| finite(*m) && *m > 0.0);
+            match (mid, leg.live_mark) {
+                (Some(mid), _) => {
+                    leg.base_mark = mid;
+                    let tau = tau_years(&frame.ts, leg.expiry, &self.cfg);
+                    let own = solve_iv_bounded(mid, spot * (rate * tau).exp(), leg.strike, tau, rate, leg.kind, self.cfg.iv_floor, self.cfg.iv_ceiling);
+                    let given = row.map(|r| r.iv).filter(|v| finite(*v) && *v > 0.0);
+                    leg.entry_iv = if finite(own) && own > 0.0 { own } else { given.unwrap_or(leg.entry_iv) };
+                }
+                // no price in this chain, but one from before (an expired option keeps its last)
+                (None, Some(last)) => leg.base_mark = last,
+                (None, None) => {
+                    leg.entry_iv += moved;
+                    leg.base_mark = 0.0;
+                }
+            }
+        }
+        self.base_frame = Some(frame);
+        self.priced_base = OnceLock::new();
     }
 
     pub fn new(cfg: &Settings) -> SimulationSession {
@@ -535,7 +586,7 @@ impl SimulationSession {
             gtt_seq: 0,
             base_frame: None,
             last_live_frame: None,
-            priced_base: None,
+            priced_base: OnceLock::new(),
             source_mode: "synthetic".into(),
             base_spot: 24000.0,
             sim_spot: 24000.0,
@@ -714,6 +765,16 @@ impl SimulationSession {
         }
     }
 
+    /// The moment the days of a payoff start at: now, once the lab has live prices. The practice market has its own day.
+    fn day_from(&self) -> Dt {
+        let base = self.base_ts();
+        if self.source_mode == "live" && self.now() > base {
+            self.now()
+        } else {
+            base
+        }
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo_stack.is_empty()
     }
@@ -723,7 +784,7 @@ impl SimulationSession {
             self.cfg = c.clone();
         }
         let priced = price_chain_arc(frame.clone(), &self.cfg, Some(frame.ts), "black-76")?;
-        self.priced_base = Some(priced);
+        self.priced_base = OnceLock::from(Some(priced));
         self.source_mode = source_mode.to_string();
         self.base_spot = frame.spot;
         self.base_vix = if finite(frame.vix) && frame.vix > 0.0 { frame.vix } else { 15.0 };
@@ -745,7 +806,7 @@ impl SimulationSession {
     }
 
     fn resolve_iv_and_mark(&self, expiry: NaiveDate, strike: f64, kind: Kind) -> (f64, f64) {
-        if let Some(pb) = &self.priced_base {
+        if let Some(pb) = self.priced() {
             let mut iv = pb.current_iv(expiry, strike, kind);
             let row = pb.row(expiry, strike, kind);
             if !finite(iv) {
@@ -937,11 +998,14 @@ impl SimulationSession {
             if self.base_frame.is_none() {
                 let c = self.cfg.clone();
                 self.seed(f, source_mode, Some(&c), true)?;
+            } else if source_mode == "live" {
+                self.take_live(f);
             }
         }
         let mult = self.pick_multiple(unit_multiple);
         self.unit_multiple = mult;
-        let now = self.base_ts();
+        // a trade on the live market opens now; one on the practice market at that market's time
+        let now = if source_mode == "live" { self.now() } else { self.base_ts() };
         let mut legs = self.build_sim_legs(raw_legs, use_current_mark)?;
         let (mut mp, mut ml, _, mut def_sl, mut def_tgt, mut margin_req) = self.structure_risk_and_levels(&legs, mult, sl_multiple, target_fraction);
         let (mut sl_gd, mut target_gd) = (sl_gd, target_gd);
@@ -1083,18 +1147,18 @@ impl SimulationSession {
         let kind = kind_of(raw_leg)?;
         let strike = py_float_v(raw_leg.get("strike").ok_or_else(|| LabError::Key("strike".into()))?)?;
         let expiry = as_day_v(raw_leg.get("expiry").ok_or_else(|| LabError::Key("expiry".into()))?)?;
-        let (iv, base_mark) = self.resolve_iv_and_mark(expiry, strike, kind);
-        let mut tmp = SimLeg::new("G", kind, DIRECT, strike, expiry, 1, base_mark, iv, base_mark);
         if self.live_mode {
             if let Some(src) = self.last_live_frame.as_ref().or(self.base_frame.as_ref()) {
                 if let Some(row) = src.lookup(expiry, strike, kind) {
                     let mid = row.mid();
                     if finite(mid) && mid > 0.0 {
-                        tmp.live_mark = Some(mid);
+                        return Ok(mid);
                     }
                 }
             }
         }
+        let (iv, base_mark) = self.resolve_iv_and_mark(expiry, strike, kind);
+        let tmp = SimLeg::new("G", kind, DIRECT, strike, expiry, 1, base_mark, iv, base_mark);
         Ok(self.leg_price_and_greeks(&tmp, None, None, None).0)
     }
 
@@ -1367,6 +1431,14 @@ impl SimulationSession {
             let c = self.cfg.clone();
             self.seed(frame.clone(), "live", Some(&c), true)?;
         }
+        self.take_live(frame);
+        self.evaluate_gtts()?;
+        self.evaluate_levels();
+        Ok(())
+    }
+
+    /// The prices of a live chain, on every open leg it has, and the chain as the one the lab counts from.
+    fn take_live(&mut self, frame: Arc<ChainFrame>) {
         if finite(frame.spot) && frame.spot > 0.0 {
             self.sim_spot = frame.spot;
         }
@@ -1375,26 +1447,13 @@ impl SimulationSession {
         }
         self.days_forward = 0.0;
         self.last_live_ts = Some(frame.ts);
-        for pos in self.positions.iter_mut() {
-            for leg in pos.legs.iter_mut() {
-                if leg.status != LegStatus::Open {
-                    continue;
-                }
-                if let Some(row) = frame.lookup(leg.expiry, leg.strike, leg.kind) {
-                    let mid = row.mid();
-                    if finite(mid) && mid > 0.0 {
-                        leg.live_mark = Some(mid);
-                    }
-                    if finite(row.iv) && row.iv > 0.0 {
-                        leg.entry_iv = row.iv;
-                    }
-                }
+        for leg in self.positions.iter_mut().flat_map(|p| p.legs.iter_mut()).filter(|l| l.status == LegStatus::Open) {
+            if let Some(mid) = frame.lookup(leg.expiry, leg.strike, leg.kind).map(|r| r.mid()).filter(|m| finite(*m) && *m > 0.0) {
+                leg.live_mark = Some(mid);
             }
         }
-        self.last_live_frame = Some(frame);
-        self.evaluate_gtts()?;
-        self.evaluate_levels();
-        Ok(())
+        self.last_live_frame = Some(frame.clone());
+        self.count_from(frame);
     }
 
     /// P and L of one position at the current scenario (open legs marked, exited legs at their exit price).
@@ -1536,7 +1595,9 @@ impl SimulationSession {
         let iv = py_max(leg.entry_iv + iv_shift, self.cfg.iv_floor);
 
         if tau <= 0.0 {
-            return (intrinsic(leg.kind, spot, leg.strike), Greeks::default(), iv);
+            // an option past its expiry keeps its last live price: the index of a later day has no say in it
+            let px = if use_live { leg.live_mark.unwrap() } else { intrinsic(leg.kind, spot, leg.strike) };
+            return (px, Greeks::default(), iv);
         }
         let unchanged = (spot - self.base_spot).abs() < 1e-9 && (vix - self.base_vix).abs() < 1e-9 && days_forward.abs() < 1e-9;
         let fwd = spot * (self.cfg.carry_rate * tau).exp();
@@ -2176,6 +2237,7 @@ impl SimulationSession {
         m.insert("last_live_ts".into(), self.last_live_ts.map(|t| json!(dt_iso(&t))).unwrap_or(Value::Null));
         m.insert("source_mode".into(), json!(self.source_mode));
         m.insert("base_ts".into(), self.base_frame.as_ref().map(|f| json!(dt_iso(&f.ts))).unwrap_or(Value::Null));
+        m.insert("day_from".into(), json!(dt_iso(&self.day_from())));
         m.insert("base_spot".into(), fnum(self.base_spot));
         m.insert("sim_spot".into(), fnum(self.sim_spot));
         m.insert("spot_change".into(), fnum(self.sim_spot - self.base_spot));
