@@ -16,7 +16,7 @@ index). The strategies that earn more the further the index rises have had this 
 | Changes | target, stop and lots of new trades in those four strategies, when they take in premium |
 | Stays | every other strategy's levels; the model's inputs and scores; which strategy is picked; every trade already open |
 | Lots | sized by the real stop, so often 3 where it was 1 |
-| Books | Profiles 1 to 4 and 6 refused these trades, as one lot "would risk" lakhs. They can take them now |
+| Books | Profile 5 took them. Profiles 2, 3, 4 and 6 refused them, as one lot "would risk" lakhs. They can take them now |
 
 In the code: `rr_exit` in `opening/src/algo_live.rs` gives a trade its levels; `trained_levels` is the old rule, kept for what the model
 reads. The stock algo has its own rule, which was right.
@@ -35,7 +35,8 @@ After 15:45 on a trading day, not between 20:45 and 21:30 (the backup), nor 7:00
 3. `ENGINES_HOST=$S2 bash deploy/deploy_oracle.sh $S1`: server 2 first, then server 1, then Bharat's desk. The recorders keep their program.
 4. Keep `indstocks_share` at 2 and `replay_unseen` on server 2, and `70-master-watch.conf` on server 1.
 
-PROGRAMS
+The programs, before packing (first 16 of the sha256): x86_64 `13227a27436ecc79`, aarch64 `4506ebbe2aa3b20c`. The gz files' sha256 are
+beside them in `deploy/bin`. The Windows program was not rebuilt.
 
 ## Check, right after and again 10 minutes later
 
@@ -47,7 +48,9 @@ If a check fails or a trade's row differs, put the previous program back (`a8504
 
 After the next session's looks (9:20, 11:00, 13:00, the close), on both servers: no new multi-day trade has `pnl_target` above Rs 1 lakh.
 
-TESTS
+Tests: 984 Rust and 170 Python tests pass, the recorded Python sessions among them. New: `app/tests/test_reachable_levels.rs`, every
+strategy on all five indices. On 480 made-up looks with the real models, main and this branch pick the same strategies with the same scores.
+Not tried: live prices; the past test with the new levels. No page changed, so the page tests were not run.
 
 ## Undo
 
