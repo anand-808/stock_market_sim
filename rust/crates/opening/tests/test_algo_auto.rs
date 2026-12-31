@@ -193,6 +193,77 @@ fn first_report_after_a_restart_finishes() {
     auto.view(desk.as_ref()).unwrap();
 }
 
+/// Runs `jobs` side by side; panics when they are not all done in a minute (a deadlock).
+fn side_by_side(what: &str, jobs: Vec<Box<dyn FnOnce() + Send>>) {
+    let n = jobs.len();
+    let (tx, rx) = std::sync::mpsc::channel();
+    for job in jobs {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            job();
+            let _ = tx.send(());
+        });
+    }
+    drop(tx);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    for _ in 0..n {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        rx.recv_timeout(left).unwrap_or_else(|e| panic!("{what}: {e}"));
+    }
+}
+
+#[test]
+fn the_page_and_the_half_minute_check_do_not_wait_for_each_other() {
+    // 31 Dec 2026, 13:49:30: the timer held the loop's state and asked for the books, the Algo page held the books and
+    // asked for the loop's state. The Fin Nifty engine answered nothing after that.
+    let dir = TempDir::new("page-half");
+    let desk: Arc<dyn AlgoDesk> = Arc::new(FakeDesk::new(&dir));
+    let now = Arc::new(Mutex::new(localize_naive(naive("2026-12-14T09:20:35"), &cfg())));
+    let clock = now.clone();
+    let auto = Arc::new(AlgoAuto::new(cfg(), Some(Box::new(move || *clock.lock()))));
+    auto.live_view(desk.as_ref()).unwrap(); // the books are there
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut jobs: Vec<Box<dyn FnOnce() + Send>> = vec![];
+    for _ in 0..2 {
+        let (auto, desk, done) = (auto.clone(), desk.clone(), done.clone());
+        jobs.push(Box::new(move || {
+            while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                auto.live_view(desk.as_ref()).unwrap();
+            }
+        }));
+    }
+    jobs.push(Box::new(move || {
+        for m in 0..120 {
+            *now.lock() = localize_naive(naive("2026-12-14T09:20:35"), &cfg()) + Duration::minutes(m);
+            for _ in 0..3 {
+                auto.tick(&desk).unwrap(); // the minute's step, then its half-minute check
+                while auto.busy() {
+                    std::thread::sleep(std::time::Duration::from_micros(200));
+                }
+            }
+        }
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+    }));
+    side_by_side("the page and the timer", jobs);
+}
+
+#[test]
+fn the_page_and_a_changed_setting_do_not_wait_for_each_other() {
+    // the page holds the engine and reads the database; a changed setting must not hold the database and ask for the engine
+    let dir = TempDir::new("page-settings");
+    let fake = Arc::new(FakeDesk::new(&dir));
+    let auto = Arc::new(AlgoAuto::new(cfg(), None));
+    auto.view(fake.as_ref()).unwrap();
+    let (a, f1) = (auto.clone(), fake.clone());
+    side_by_side(
+        "the page and the settings",
+        vec![
+            Box::new(move || (0..300).for_each(|_| drop(a.view(f1.as_ref()).unwrap()))),
+            Box::new(move || (0..300).for_each(|i| drop(auto.save_settings(&fake.store.shared_conn(), Some(i % 2 == 0), None, None).unwrap()))),
+        ],
+    );
+}
+
 #[test]
 fn stale_bars_alert_once_a_day() {
     let dir = TempDir::new("stale");
@@ -246,7 +317,7 @@ fn switched_off_loop_still_reads_the_bars_for_the_live_books() {
     assert_eq!(view["sims"].as_array().unwrap().len(), opening::algo_live::sims().len());
     assert_eq!(view["status"], auto.live_status());
     assert_eq!(view["models"], Value::Null);
-    auto.save_settings(&fake.store.conn(), Some(false), None, None).unwrap();
+    auto.save_settings(&fake.store.shared_conn(), Some(false), None, None).unwrap();
     let now = localize_naive(naive("2026-12-14T10:05:04"), &cfg());
     auto.run(&desk, &now);
     let st = auto.status();

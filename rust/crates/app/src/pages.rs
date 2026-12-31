@@ -908,7 +908,7 @@ impl DeskState {
         let on = body.get("on").map(dcore::pyjson::truthy).unwrap_or(true);
         {
             let _l = self.lock.lock();
-            let conn = self.store.conn();
+            let conn = self.store.shared_conn();
             match action.as_str() {
                 "enable" => self.algo_auto.save_settings(&conn, Some(on), None, None),
                 "limits" => {

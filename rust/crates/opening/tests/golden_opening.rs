@@ -711,9 +711,9 @@ fn row(v: &Value) -> Row {
 #[test]
 fn golden_algo_helpers() {
     let h = g(&["algo_auto", "helpers"]);
-    let conn = Connection::open_in_memory().unwrap();
+    let conn = parking_lot::Mutex::new(Connection::open_in_memory().unwrap());
     let auto = AlgoAuto::new(cfg(), None);
-    check("settings_default", &auto.settings(&conn).unwrap(), &h["settings_default"]);
+    check("settings_default", &auto.settings(&conn.lock()).unwrap(), &h["settings_default"]);
     for (i, step) in h["save_settings"].as_array().unwrap().iter().enumerate() {
         let kw = &step["kw"];
         let limits = kw.get("limits").and_then(|v| v.as_object());
@@ -726,7 +726,7 @@ fn golden_algo_helpers() {
             Err(e) => check(&format!("save_settings[{i}]"), &json!(e.described()), &step["error"]),
         }
     }
-    let text: String = conn.query_row("SELECT value FROM algo_settings", [], |r| r.get(0)).unwrap();
+    let text: String = conn.lock().query_row("SELECT value FROM algo_settings", [], |r| r.get(0)).unwrap();
     assert_eq!(text, s(&h["settings_saved_text"]));
     let sample: Vec<Row> = inputs()["sample_rows"].as_array().unwrap().iter().map(row).collect();
     check("row_view", &json!(sample.iter().map(aa::row_view).collect::<Vec<_>>()), &h["row_view"]);

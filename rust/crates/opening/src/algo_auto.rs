@@ -1957,8 +1957,9 @@ impl AlgoAuto {
         settings(conn)
     }
 
-    pub fn save_settings(&self, conn: &Connection, enabled: Option<bool>, limits: Option<&Map<String, Value>>, approve: Option<bool>) -> PyResult<Value> {
-        let cur = save_settings(conn, enabled, limits, approve)?;
+    /// The database is let go of before the engine is asked for: the Algo page holds the engine while it reads the database.
+    pub fn save_settings(&self, conn: &Mutex<Connection>, enabled: Option<bool>, limits: Option<&Map<String, Value>>, approve: Option<bool>) -> PyResult<Value> {
+        let cur = save_settings(&conn.lock(), enabled, limits, approve)?;
         if let Some(eng) = self.engine.lock().as_mut() {
             eng.limits = limits_from_dict(&cur["limits"])?;
         }
@@ -2071,9 +2072,11 @@ impl AlgoAuto {
                 return spawn("algo-value", |a, st, now| a.revalue(st, now));
             }
             if s.last_minute == minute {
-                if wall.second() >= HALF_MINUTE_AT && s.last_half != minute && self.live_made() {
-                    s.last_half = minute;
-                    drop(s);
+                let due = wall.second() >= HALF_MINUTE_AT && s.last_half != minute;
+                // `live_made` waits for the books, and whoever has them may want `st`: never ask while holding it
+                drop(s);
+                if due && self.live_made() {
+                    self.st.lock().last_half = minute;
                     return spawn("algo-half", |a, st, now| a.half_check(st, now));
                 }
                 return Ok(());
@@ -2773,6 +2776,7 @@ impl AlgoAuto {
         let live = self.live(state)?;
         let mut view = live.view(today)?;
         crate::algo_live::mark_gaps(&mut view, &live.sims, dcore::underlyings::active(), &crate::algo_live::has_model);
+        drop(live); // the status has a lock of its own: never both at once
         view["status"] = self.live_status();
         Ok(view)
     }
