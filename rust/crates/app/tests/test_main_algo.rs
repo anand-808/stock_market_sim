@@ -413,7 +413,7 @@ fn the_desk_runs_saves_tells_and_shows_it() {
     // Sensex is silent: a little wait first
     assert_eq!(round(&d), 1.0);
     clock.set(at(2027, 1, 1, 11, 1) + chrono::Duration::seconds(17));
-    assert_eq!(round(&d), 3.0);
+    assert_eq!(round(&d), 1.0); // signals come in the first half of a minute
     let v = get(&d, "/data/main_algo");
     assert_eq!((v["n_open"].as_i64(), v["used"].as_f64(), v["free"].as_f64()), (Some(1), Some(140_000.0), Some(CAPITAL - 140_000.0)));
     assert_eq!((v["open"][0]["words"].as_str(), v["open"][0]["day"].as_i64(), v["looks"][0]["why"].as_str()), (Some("Short strangle"), Some(1), Some("Taken, 1 lot")));
@@ -427,6 +427,9 @@ fn the_desk_runs_saves_tells_and_shows_it() {
     let w = d.widget_status().unwrap().fno.unwrap();
     assert_eq!((w.open_positions, w.closed_today), (1, 0));
     assert_eq!(w.total_pnl, v["open_pnl"].as_f64().unwrap().round() as i64);
+
+    clock.set(at(2027, 1, 1, 11, 1) + chrono::Duration::seconds(40));
+    assert_eq!(round(&d), 3.0);
 
     // the same book after a restart, and no second trade on the same signal
     assert_eq!(post(&d, "/data/main_algo", &json!({"action": "pause"}))["paused"], true);
