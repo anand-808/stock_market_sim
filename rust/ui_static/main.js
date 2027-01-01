@@ -29,28 +29,33 @@
   const titled = (t) => `${esc(t.index)} · ${esc(t.words)}${t.legs.length > 1 ? ` ${[...t.legs].sort((a, b) => a.x - b.x).map((l) => `${esc(l.x)} ${esc(l.k)}`).join(" + ")}` : ""}`;
   const sized = (t) => `${esc(t.model_words)} · ${t.lots} lot${t.lots === 1 ? "" : "s"} · ${dated(t.expiry)} expiry`;
 
+  // the orders that wait for one option of several: its own stop and target
+  const legGuard = (t, i) => { const g = t.legs.length > 1 && (t.guards || []).find((x) => x.leg === i); return g ? `<div class="note">SL ${px(g.sl)} · Target ${px(g.target)}</div>` : ""; };
   // the legs of a trade: what was paid or got, the price now (or at the end), and what each leg made
   function legTable(t) {
-    const rows = t.legs.map((l) => {
+    const rows = t.legs.map((l, i) => {
       const to = t.open ? l.now : l.out, pl = to === null || l.in === null ? null : l.q * (to - l.in);
-      return `<tr><td><span class="apos-side ${l.q > 0 ? "buy" : "sell"}">${l.q > 0 ? "BUY" : "SELL"}</span> <span class="ma-opt">${num(Math.abs(l.q))} × <b>${num(l.x)} ${esc(l.k)}</b> ${dated(l.e)}</span></td><td>${px(l.in)}</td><td><b>${px(to)}</b></td><td class="${cls(pl)}">${pl === null ? "—" : signed(pl)}</td></tr>`;
+      return `<tr><td><span class="apos-side ${l.q > 0 ? "buy" : "sell"}">${l.q > 0 ? "BUY" : "SELL"}</span> <span class="ma-opt">${num(Math.abs(l.q))} × <b>${num(l.x)} ${esc(l.k)}</b> ${dated(l.e)}</span>${legGuard(t, i)}</td><td>${px(l.in)}</td><td><b>${px(to)}</b></td><td class="${cls(pl)}">${pl === null ? "—" : signed(pl)}</td></tr>`;
     }).join("");
     return `<table class="ma-legs"><thead><tr><th>Option</th><th>Entry</th><th>${t.open ? "Live" : "Exit"}</th><th>P&amp;L</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
   const facts = (l) => `<div class="apos-facts ma-facts">${l.filter(Boolean).map(([k, v, c]) => `<div><span class="k">${k}</span><span class="v ${c || ""}">${v}</span></div>`).join("")}</div>`;
-  // The stop, the target and the trail of a trade: [name, short words for the list, full words]. A multi-day trade has them on
-  // its own P and L; a BTST and an intraday trade have their model's, on the index and on the option's own price.
+  // The stop, the target and the trail of a trade: [name, short words for the list, full words]. One option has them at its own
+  // price, as they would wait at the broker; several together on the P and L of them all. A trade from before the orders were
+  // kept has its model's: on the index and on the option's price.
   function guards(t) {
     const v = t.levels || {}, name = esc(t.index), r0 = (x) => Math.round(x).toLocaleString("en-IN");
+    const g = t.legs.length === 1 && (t.guards || [])[0];
     if (t.model === "multiday") {
       const from = signed(t.trail_from), behind = `${rs(t.trail_behind)} behind the best`, sl = signed(t.trailing ? t.floor : -t.risk);
       return [
-        ["SL", sl, t.trailing ? `${sl} (was ${signed(-t.risk)})` : sl],
-        ["Target", signed(t.target), signed(t.target)],
+        ["SL", g ? px(g.sl) : sl, `${g ? `${px(g.sl)} · ` : ""}${t.trailing ? `${sl} (was ${signed(-t.risk)})` : sl}`],
+        ["Target", g ? px(g.target) : signed(t.target), `${g ? `${px(g.target)} · ` : ""}${signed(t.target)}`],
         ["Trail", t.trailing ? "on" : t.open ? "not yet" : "did not start", t.trailing ? `${t.open ? "On" : "Was on"}, ${behind}` : t.open ? `Not yet, starts at ${from}` : `Did not start, needed ${from}`]];
     }
     const sl = v.stop ? `${name} ${r0(v.stop)}` : "", opt = v.prem_stop ? `option ${px(v.prem_stop)}` : "", tg = v.target ? `${name} ${r0(v.target)}` : "—";
     const trail = v.moved ? "on, stop moved" : v.trail ? "not yet" : "none";
+    if (g) return [["SL", px(g.sl), px(g.sl) + (sl ? ` · ${sl}` : "")], ["Target", px(g.target), px(g.target) + (tg === "—" ? "" : ` · ${tg}`)], ["Trail", trail, trail[0].toUpperCase() + trail.slice(1)]];
     return [["SL", sl || opt || "—", [sl, opt].filter(Boolean).join(" or ") || "—"], ["Target", tg, tg], ["Trail", trail, trail[0].toUpperCase() + trail.slice(1)]];
   }
   const guardLine = (t) => `<div class="note ma-guard">${guards(t).map(([k, s]) => `<span>${k} <b>${s}</b></span>`).join("")}</div>`;
@@ -137,7 +142,7 @@
       ])}
       <div data-pay="${t.id}"></div>
       ${old ? `<div class="note warn">No new price since ${hm(t.priced_ts)}</div>` : ""}
-      <details data-ticket="${t.id}"><summary>Order a broker would get</summary><div class="note">${t.ticket.map((o) => `${o.side} ${num(o.qty)} × ${esc(o.contract.split("|").slice(1).join(" "))}, limit ${px(o.limit)}`).join("<br>")}<br>Written down only. Nothing is sent to Groww.</div></details></article>`;
+      <details data-ticket="${t.id}"><summary>Orders for Groww, on paper</summary><div class="note">${t.ticket.map((o) => `${o.side} ${num(o.qty)} × ${esc(o.contract.split("|").slice(1).join(" "))}, limit ${px(o.limit)}`).concat((t.guards || []).map((g) => { const l = t.legs[g.leg]; return `Then ${l.q > 0 ? "SELL" : "BUY"} ${num(Math.abs(l.q))} × ${num(l.x)} ${esc(l.k)}: SL ${px(g.sl)}, limit ${px(g.limit)} · target ${px(g.target)}${g.moves ? ` · changed ${g.moves}×, last ${when(g.at, d.now)}` : ""}`; })).join("<br>")}<br>Nothing is sent to Groww.</div></details></article>`;
   }
   // a closed trade: one line, and everything about it after a tap. `from`: the list it stands in
   function doneRow(t, d, from) {
@@ -158,7 +163,7 @@
         ["Planned risk", rs(t.risk)],
         ["Result against risk", t.risk ? `${t.net < 0 ? "−" : "+"}${Math.abs(t.net / t.risk).toFixed(2)}×` : "—", cls(t.net)],
         ["Model score", t.score === null ? "—" : t.score.toFixed(2)],
-      ])}${t.recorded ? '<div class="note">At recorded prices, not live ones.</div>' : ""}</div></details>`;
+      ])}${t.jumped ? '<div class="note">The price jumped past the SL.</div>' : ""}${t.recorded ? '<div class="note">At recorded prices, not live ones.</div>' : ""}</div></details>`;
   }
   const lookRow = (l) => `<div class="ma-row"><div><b>${esc(l.index)} · ${esc(l.name)}</b><div class="note">${hm(l.ts)} · ${esc(l.model_words)} · score ${l.score === null ? "—" : l.score.toFixed(2)}</div></div><span class="ma-tag ${l.taken ? "ok" : /^(Margin|Risk|Hard|Missed|Its)/.test(l.why) ? "warn" : ""}">${esc(l.why)}</span></div>`;
 

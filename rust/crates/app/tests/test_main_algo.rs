@@ -588,3 +588,103 @@ fn a_trade_keeps_the_index_its_stops_and_its_lowest() {
     assert_eq!(b.trades[0].levels.spot_in, 25_301.9);
     assert!(b.trades[0].low.is_nan() && b.followed("nifty").is_empty());
 }
+
+#[test]
+fn no_trade_is_without_a_stop_and_a_target_at_the_option_s_own_price() {
+    let now = t(1, 11, 1, 6);
+    // one sold call, risk Rs 1,300 on 65: the stop 20 above, the target 40 below
+    let call = || row(1, "p5m", "multiday", now - 2, 0.3, 1, 1300.0, 130_000.0, SOON, &[(-65, "CE", 25_550.0, 100.0, 100.0)]);
+    let at = |p: f64, now: i64| Market4::new(now).signal("nifty", call()).price("nifty", "2027-01-05|25550|CE", quote(p - 0.05, p + 0.05, now));
+    let mut b = Book::default();
+    let told = b.beat(&at(100.05, now).0, now, true, &sessions);
+    assert!(told[0].1.contains("SL ₹120.00 · target ₹60.00"), "{}", told[0].1);
+    let g = b.trades[0].guards[0];
+    assert_eq!((b.trades[0].guards.len(), g.sl, g.limit, g.target, g.moves), (1, 120.0, 132.0, 60.0, 0));
+    // nothing moves while the trade's own stop stands still
+    beat(&mut b, &at(80.0, now + 600), now + 600);
+    assert_eq!((b.trades[0].guards[0].sl, b.trades[0].guards[0].moves), (120.0, 0));
+    // 1.5R up: the stop's order follows at once, 0.75R (15 rupees) behind the best, and the message says where it is
+    let told = b.beat(&at(69.0, now + 610).0, now + 610, true, &sessions);
+    assert!(told[0].0 == "main-trail-1" && told[0].1.contains("SL ₹84.00 · target ₹60.00"), "{told:?}");
+    beat(&mut b, &at(65.0, now + 620), now + 620);
+    beat(&mut b, &at(68.0, now + 630), now + 630);
+    assert_eq!((b.trades[0].guards[0].sl, b.trades[0].guards[0].moves), (80.0, 2));
+    // it survives the desk's restart, and its order closes it
+    let again = app::main_book::Trade::from(&b.trades[0].json()).unwrap();
+    assert_eq!(again.guards, b.trades[0].guards);
+    b.trades = vec![again];
+    beat(&mut b, &at(81.0, now + 640), now + 640);
+    let tr = &b.trades[0];
+    assert_eq!((tr.open, tr.reason.as_str(), tr.by_order, tr.jumped), (false, "trail", Some(0), false));
+    // opened far above the stop: closed at the price there is, and it says that the order's limit was passed
+    let mut b = Book::default();
+    beat(&mut b, &at(100.05, now), now);
+    let next = t(4, 9, 16, 30);
+    let told = b.beat(&at(150.0, next).0, next, true, &sessions);
+    assert!(b.trades[0].jumped && approx(b.trades[0].legs[0].out, 150.05) && told[0].1.contains("jumped past"), "{told:?}");
+    // a stop less than two steps away is no stop: no trade
+    let (mut b, mut r) = (Book::default(), call());
+    r["risk"] = json!(3.0);
+    beat(&mut b, &Market4::new(now).signal("nifty", r).price("nifty", "2027-01-05|25550|CE", quote(100.0, 100.1, now)), now);
+    assert!(b.trades.is_empty());
+    assert_eq!(why(&b, 1), "No SL and target could be set");
+}
+
+#[test]
+fn a_btst_s_orders_are_its_index_levels_in_the_option_s_price() {
+    let now = t(1, 15, 21, 6);
+    let with = |stop: f64, moved: i64, prem: f64| {
+        let mut r = btst(2, now - 2, 0.3, 25_350.0);
+        for (k, v) in [("spot_in", 25_300.0), ("stop", stop), ("target", 25_600.0), ("prem_stop", prem)] {
+            r[k] = json!(v);
+        }
+        r["trail"] = json!(1);
+        r["moved"] = json!(moved);
+        r
+    };
+    let sig = |stop: f64, moved: i64| with(stop, moved, 240.0);
+    let at = |spot: f64, p: f64, stop: f64, moved: i64, now: i64| {
+        let mut m = Market4::new(now).signal("nifty", sig(stop, moved)).price("nifty", "2027-01-05|25350|PE", quote(p - 0.1, p + 0.1, now));
+        m.0.get_mut("nifty").unwrap().spot = spot;
+        m
+    };
+    let mut b = Book::default();
+    beat(&mut b, &at(25_300.0, 120.0, 25_200.0, 0, now), now);
+    let g = b.trades[0].guards[0];
+    // 100 points down a put at the money gains more than half of them, 300 up it loses most of its price
+    assert!(g.sl > 170.0 && g.sl < 195.0 && g.target > 10.0 && g.target < 60.0, "{g:?}");
+    // further away than the planned risk (Rs 5,000 on 65, sold at 119.90): that one counts, or the option's own price stop
+    let mut far = Book::default();
+    beat(&mut far, &at(25_300.0, 120.0, 24_900.0, 0, now), now);
+    assert_eq!(far.trades[0].guards[0].sl, 196.8);
+    let (mut own, mut m) = (Book::default(), at(25_300.0, 120.0, 24_900.0, 0, now));
+    m.0.get_mut("nifty").unwrap().signals = vec![Signal::from("nifty", &with(24_900.0, 0, 150.0)).unwrap()];
+    beat(&mut own, &m, now);
+    assert_eq!(own.trades[0].guards[0].sl, 150.0);
+    // the model moves its stop up: the order goes with it, at once, and it is told once
+    let told = beat(&mut b, &at(25_450.0, 70.0, 25_350.0, 1, now + 60), now + 60);
+    let h = b.trades[0].guards[0];
+    assert!(told == ["main-trail-1"] && h.sl < 125.0 && h.sl > 70.0 && h.moves == 1, "{told:?} {h:?}");
+    assert!(beat(&mut b, &at(25_450.0, 70.0, 25_350.0, 1, now + 65), now + 65).is_empty());
+    // without the index's price it stays where it is, and still closes the trade
+    beat(&mut b, &at(0.0, 75.0, 25_350.0, 1, now + 400), now + 400);
+    assert_eq!(b.trades[0].guards[0], h);
+    beat(&mut b, &at(0.0, 130.0, 25_350.0, 1, now + 410), now + 410);
+    assert_eq!((b.trades[0].open, b.trades[0].reason.as_str()), (false, "trail"));
+}
+
+#[test]
+fn a_strangle_s_sides_each_have_their_own_orders_further_out_than_the_desk_closes_it() {
+    let mut b = with_strangle();
+    let (tr, units) = (b.trades[0].clone(), 65.0);
+    assert_eq!(tr.guards.len(), 2);
+    for (g, l) in tr.guards.iter().zip(&tr.legs) {
+        // 1.5R against it, and 2.5R for it (never below one price step)
+        assert!((g.sl - (l.inn + 1.5 * 1625.0 / units)).abs() < 0.03 && g.target == 0.05, "{g:?}");
+    }
+    // one side alone runs over its order between two looks of the desk: all of it is closed
+    let now = t(1, 11, 2, 0);
+    beat(&mut b, &Market4::new(now).signal("nifty", strangle(1, t(1, 11, 1, 4), 0.16)).strangle(70.0, 20.0, now), now);
+    let tr = &b.trades[0];
+    assert!(!tr.open && tr.reason == "stop" && tr.by_order == Some(0) && tr.legs.iter().all(|l| l.out.is_finite()), "{tr:?}");
+}

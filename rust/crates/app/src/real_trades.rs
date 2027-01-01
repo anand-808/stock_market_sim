@@ -74,13 +74,13 @@ fn on_tick(x: f64, tick: f64) -> f64 {
 }
 
 /// An option's price on a volatility.
-fn value(o: (bool, f64, f64), spot: f64, iv: f64) -> f64 {
+pub(crate) fn value(o: (bool, f64, f64), spot: f64, iv: f64) -> f64 {
     let (call, strike, years) = o;
     black_76_value(spot * (RATE * years).exp(), strike, years, iv, RATE, if call { Kind::Upper } else { Kind::Lower })
 }
 
 /// The volatility its price holds now.
-fn implied(o: (bool, f64, f64), spot: f64, px: f64) -> Option<f64> {
+pub(crate) fn implied(o: (bool, f64, f64), spot: f64, px: f64) -> Option<f64> {
     let (mut lo, mut hi) = (0.02, 4.0);
     if !(px > value(o, spot, lo) && px < value(o, spot, hi)) {
         return None;

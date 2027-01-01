@@ -12,7 +12,9 @@
 //!   in it today ([`liquid`]). Midcap Select's BTSTs go to the nearest strike ending in 00, where that market trades;
 //! * buys fill at the ask and sells at the bid, with every charge;
 //! * a multi-day trade leaves at -1R, at its target (+2R), at 15:20 of its third session, at 15:28 of its expiry, or 0.75R under its best once it
-//!   has been 1.5R up. The other trades leave when the model's own book leaves.
+//!   has been 1.5R up. The other trades leave when the model's own book leaves;
+//! * no trade without a stop and a target at the option's own price, as a broker holds them ([`Guard`]): they are there from
+//!   the entry, move with the trail, and close the trade when one is reached.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -42,6 +44,14 @@ pub const WAIT_ALL: i64 = 12;
 pub const WAIT_PRICE: i64 = 45;
 /// a signal seen later than this is not entered any more
 pub const LATE: i64 = 300;
+/// how far beyond its trigger a stop's order may fill (an exchange takes no stop without a limit on options)
+pub const SL_ROOM: f64 = 0.10;
+/// Two options or more are closed together by the desk, on the P and L of them all. The orders that wait for each of them
+/// stand this much (of the risk) further away: they are for the day the desk does not answer.
+pub const PAIR_ROOM: f64 = 0.5;
+/// how often the waiting orders are worked out again while the trade's own stop stands still
+pub const GUARD_EVERY: i64 = 300;
+const TICK: f64 = 0.05;
 const IST: i64 = 19_800;
 
 pub fn ist(epoch: i64) -> NaiveDateTime {
@@ -344,6 +354,73 @@ pub fn liquid(q: Option<&Quote>, units: i64, now: i64) -> Option<String> {
     None
 }
 
+/// The stop and the target that wait for one option of a trade, at the option's own price: what a broker holds as one order
+/// of which each half cancels the other. On paper the desk plays the broker.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Guard {
+    /// which of the trade's legs
+    pub leg: usize,
+    /// the stop's trigger, and the worst price it may fill at
+    pub sl: f64,
+    pub limit: f64,
+    pub target: f64,
+    /// when it was last changed, and how often
+    pub at: i64,
+    pub moves: i64,
+}
+
+impl Guard {
+    fn json(&self) -> Value {
+        json!({"leg": self.leg, "sl": self.sl, "limit": self.limit, "target": self.target, "at": self.at, "moves": self.moves})
+    }
+    fn from(v: &Value) -> Option<Guard> {
+        let n = |k: &str| v.get(k).and_then(Value::as_f64);
+        Some(Guard { leg: v["leg"].as_u64()? as usize, sl: n("sl")?, limit: n("limit")?, target: n("target")?, at: v["at"].as_i64()?, moves: v["moves"].as_i64()? })
+    }
+}
+
+fn on_tick(x: f64) -> f64 {
+    ((x / TICK).round() * TICK * 100.0).round() / 100.0
+}
+
+/// What the option would cost with the index at its stop and at its target, by the volatility its price holds now. The stop is
+/// never beyond the option's own price stop, nor beyond the planned risk.
+fn at_levels(l: &Leg, v: &Levels, risk: f64, spot: f64, now: i64) -> Option<(f64, f64)> {
+    if !(spot > 0.0 && v.stop > 0.0 && v.target > 0.0) {
+        return None;
+    }
+    let end = NaiveDate::parse_from_str(&l.e, "%Y-%m-%d").ok()?.and_time(hm(15, 30)).and_utc().timestamp() - IST;
+    let o = (l.k == "CE", l.x, ((end - now) as f64 / 86_400.0).max(0.02) / 365.0);
+    let iv = crate::real_trades::implied(o, spot, l.now)?;
+    let (stop, target) = (crate::real_trades::value(o, v.stop, iv), crate::real_trades::value(o, v.target, iv));
+    let own = if v.prem > 0.0 { v.prem } else { l.inn * if l.q < 0 { 2.0 } else { 0.5 } };
+    let planned = l.inn - risk / l.q as f64;
+    Some((if l.q < 0 { stop.min(own).min(planned) } else { stop.max(own).max(planned) }, target))
+}
+
+/// The orders that are to wait for a trade with these legs: for each sold option, or for each one when all are bought.
+/// `floor` and `target`: the P and L at which the trade is closed.
+#[allow(clippy::too_many_arguments)]
+fn guards(legs: &[Leg], model: &str, floor: f64, target: f64, risk: f64, levels: &Levels, spot: f64, now: i64) -> Option<Vec<Guard>> {
+    if legs.is_empty() || legs.iter().any(|l| !(l.now > 0.0 && l.inn > 0.0)) {
+        return None;
+    }
+    let pnl: f64 = legs.iter().map(|l| l.q as f64 * (l.now - l.inn)).sum();
+    let sold = legs.iter().any(|l| l.q < 0);
+    let room = if legs.len() > 1 { PAIR_ROOM * risk } else { 0.0 };
+    let goal = if target.is_finite() { target } else { 2.0 * risk };
+    let one = |(leg, l): (usize, &Leg)| {
+        let levels = if legs.len() == 1 && model != "multiday" { at_levels(l, levels, risk, spot, now) } else { None };
+        // the price at which this option alone brings the trade to its stop, and to its target
+        let (sl, target) = levels.unwrap_or_else(|| (l.now + (floor - room - pnl) / l.q as f64, l.now + (goal + room - pnl) / l.q as f64));
+        let (sl, target) = (on_tick(sl).max(TICK), on_tick(target).max(TICK));
+        let limit = on_tick(sl * if l.q < 0 { 1.0 + SL_ROOM } else { 1.0 - SL_ROOM }).max(TICK);
+        Guard { leg, sl, limit, target, at: now, moves: 0 }
+    };
+    let out: Vec<Guard> = legs.iter().enumerate().filter(|(_, l)| l.q < 0 || !sold).map(one).collect();
+    out.iter().all(|g| g.sl.is_finite() && g.target.is_finite()).then_some(out)
+}
+
 /// One trade of the Main algo. Legs are for all its lots.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trade {
@@ -377,6 +454,13 @@ pub struct Trade {
     pub levels: Levels,
     /// the lowest its P and L has been; NaN for a trade from before this was written down
     pub low: f64,
+    /// the orders that wait for it; the trade's own stop they were made from, and when that was last looked at
+    pub guards: Vec<Guard>,
+    guard_level: f64,
+    guard_ts: i64,
+    /// the leg whose waiting order closed it, and whether the price had jumped over that order's limit
+    pub by_order: Option<usize>,
+    pub jumped: bool,
 }
 
 impl Trade {
@@ -398,7 +482,8 @@ impl Trade {
                "signal_ts": self.signal_ts, "entry_ts": self.entry_ts, "peak": fin(self.peak), "pnl": fin(self.pnl),
                "priced_ts": self.priced_ts, "open": self.open, "exit_ts": self.exit_ts, "reason": self.reason,
                "gross": fin(self.gross), "costs": fin(self.costs), "net": fin(self.net), "recorded": self.recorded,
-               "levels": self.levels.json(), "low": fin(self.low)})
+               "levels": self.levels.json(), "low": fin(self.low), "guards": self.guards.iter().map(Guard::json).collect::<Vec<_>>(),
+               "by_order": self.by_order, "jumped": self.jumped})
     }
     pub fn from(v: &Value) -> Option<Trade> {
         let n = |k: &str| num(v.get(k));
@@ -431,7 +516,60 @@ impl Trade {
             recorded: v["recorded"].as_bool().unwrap_or(false),
             levels: Levels::from(&v["levels"]),
             low: n("low"),
+            guards: v["guards"].as_array().into_iter().flatten().filter_map(Guard::from).collect(),
+            guard_level: f64::NAN,
+            guard_ts: 0,
+            by_order: v["by_order"].as_u64().map(|x| x as usize),
+            jumped: v["jumped"].as_bool().unwrap_or(false),
         })
+    }
+
+    /// Puts the waiting orders where they belong now: at once when the trade's own stop has moved, else every five minutes.
+    /// An order whose price hardly changes is left alone.
+    fn guard(&mut self, spot: f64, now: i64) {
+        let level = if self.model == "multiday" { self.floor() } else { self.levels.stop };
+        let moved = (level - self.guard_level).abs() > 1e-6;
+        if !self.guards.is_empty() && !moved && now - self.guard_ts < GUARD_EVERY {
+            return;
+        }
+        // without the index's price the orders of a trade on its levels stay as they are
+        if !self.guards.is_empty() && self.model != "multiday" && !(spot > 0.0) {
+            return;
+        }
+        let Some(new) = guards(&self.legs, &self.model, self.floor(), self.target, self.risk, &self.levels, spot, now) else { return };
+        (self.guard_level, self.guard_ts) = (level, now);
+        if self.guards.is_empty() {
+            self.guards = new;
+            return;
+        }
+        let far = |a: f64, b: f64| (a - b).abs() > (0.02 * b).max(2.0 * TICK) - 1e-9;
+        for (old, new) in self.guards.iter_mut().zip(new) {
+            if far(new.sl, old.sl) || far(new.target, old.target) {
+                *old = Guard { moves: old.moves + 1, ..new };
+            }
+        }
+    }
+
+    /// The waiting order that the prices of now have reached: (its leg, its stop or its target, the price is beyond its limit).
+    fn reached(&self) -> Option<(usize, bool, bool)> {
+        self.guards.iter().find_map(|g| {
+            let l = self.legs.get(g.leg)?;
+            // seen from the side that loses
+            let way = if l.q < 0 { 1.0 } else { -1.0 };
+            if way * (l.now - g.sl) >= 0.0 {
+                return Some((g.leg, true, way * (l.now - g.limit) > 0.0));
+            }
+            (way * (l.now - g.target) <= 0.0).then_some((g.leg, false, false))
+        })
+    }
+
+    /// "SL ₹203.60 · target ₹62.30", "SL 25550 CE ₹54.10, 25050 PE ₹66.00 · target 25550 CE ₹5.00, 25050 PE ₹9.00"
+    pub fn guard_words(&self) -> String {
+        let list = |f: &dyn Fn(&Guard) -> f64| {
+            let one = |g: &Guard| if self.legs.len() == 1 { tg::price(f(g)) } else { self.legs.get(g.leg).map(|l| format!("{} {} {}", l.x, l.k, tg::price(f(g)))).unwrap_or_default() };
+            self.guards.iter().map(one).collect::<Vec<_>>().join(", ")
+        };
+        format!("SL {} · target {}", list(&|g| g.sl), list(&|g| g.target))
     }
 
     /// The charges of the whole trade, were it closed at the prices of now.
@@ -654,10 +792,10 @@ impl Book {
                 let fresh = feed.quotes.get(&l.key()).filter(|q| !trading || now - q.at <= QUOTE_AGE).and_then(Quote::mark);
                 fresh.or_else(|| src.filter(|s| s.open && (!trading || now - s.checked <= 2 * QUOTE_AGE))?.legs.iter().find(|m| m.key() == l.key()).map(|m| m.now).filter(|p| p.is_finite()))
             };
+            let was_moving = t.trailing() || t.levels.moved;
             if let Some(s) = src {
                 t.learn(s);
             }
-            let was_trailing = t.trailing();
             let pnl = t.value(price);
             if let Some(v) = pnl {
                 t.pnl = v;
@@ -687,10 +825,19 @@ impl Book {
                 }
             }
             if !trading {
+                // a trade from before the orders were kept gets its own
+                if pnl.is_some() && t.guards.is_empty() && !self.replay {
+                    t.guard(feed.spot, now);
+                }
                 continue;
             }
             let mut reason = None;
-            if t.model == "multiday" {
+            // what waits at the broker is reached before anybody asks the desk
+            let order = pnl.filter(|_| clock >= hm(9, 16)).and_then(|_| t.reached());
+            if let Some((leg, stop, jumped)) = order {
+                (t.by_order, t.jumped) = (Some(leg), jumped);
+                reason = Some(if !stop { "target" } else if t.trailing() || t.levels.moved { "trail" } else { "stop" });
+            } else if t.model == "multiday" {
                 if let Some(v) = pnl.filter(|_| clock >= hm(9, 16)) {
                     if v <= t.floor() {
                         reason = Some(if t.trailing() { "trail" } else { "stop" });
@@ -711,7 +858,10 @@ impl Book {
                 reason = Some("time");
             }
             let Some(why) = reason.map(str::to_string) else {
-                if t.trailing() && !was_trailing {
+                if pnl.is_some() && !self.replay {
+                    t.guard(feed.spot, now);
+                }
+                if (t.trailing() || t.levels.moved) && !was_moving {
                     told.push(trail_note(t));
                 }
                 continue;
@@ -830,6 +980,19 @@ impl Book {
             }
             fills.push(q.and_then(|q| q.fill(l.q > 0)).expect("a two-sided price"));
         }
+        // no trade without a stop and a target that can wait at the broker
+        if !self.replay {
+            let held: Vec<Leg> = legs.iter().zip(&fills).map(|(l, f)| Leg { q: l.q * lots, inn: *f, now: *f, ..l.clone() }).collect();
+            let n = lots as f64;
+            let set = guards(&held, &s.model, -s.risk1 * n, s.target1 * n, s.risk1 * n, &s.levels, feed.spot, now);
+            let fits = |g: &Guard| {
+                let (way, inn) = (if held[g.leg].q < 0 { 1.0 } else { -1.0 }, held[g.leg].inn);
+                way * (g.sl - inn) >= 2.0 * TICK - 1e-9 && way * (inn - g.target) >= TICK - 1e-9
+            };
+            if !set.is_some_and(|v| v.iter().all(fits)) {
+                return Say::No("No SL and target could be set".into());
+            }
+        }
         Say::Take { lots, fills, swap }
     }
 
@@ -893,8 +1056,13 @@ impl Book {
                     }
                     let (at, recorded) = if self.replay { (s.ts, true) } else { (now, false) };
                     let id = self.enter(&s, lots, s.own_legs(), &fills, at, recorded);
-                    let t = self.trades.iter().find(|t| t.id == id).expect("just entered");
-                    told.push(entry_note(t, CAPITAL - self.used()));
+                    let (replay, free) = (self.replay, CAPITAL - self.used());
+                    let t = self.trades.iter_mut().find(|t| t.id == id).expect("just entered");
+                    if !replay {
+                        t.guard(feed.spot, at);
+                    }
+                    let t = &*t;
+                    told.push(entry_note(t, free));
                     self.note(&s, true, format!("Taken, {lots} lot{}", plural(lots)));
                 }
             }
@@ -934,6 +1102,11 @@ impl Book {
             recorded,
             levels: s.levels,
             low: 0.0,
+            guards: vec![],
+            guard_level: f64::NAN,
+            guard_ts: 0,
+            by_order: None,
+            jumped: false,
         });
         self.trades.last_mut().expect("just pushed").learn(s);
         self.changed.push(id);
@@ -1029,6 +1202,9 @@ fn entry_note(t: &Trade, free: f64) -> Told {
     } else {
         c.text(&format!("Risk {}", tg::rs(t.risk)))
     };
+    if !t.guards.is_empty() {
+        c = c.text(&t.guard_words());
+    }
     c = c.text(&format!("Margin {} · {} free", tg::rs(t.margin), tg::rs(free.max(0.0))));
     if t.recorded {
         c = c.text(&format!("Entered at the price recorded at {}", ist(t.entry_ts).format("%H:%M")));
@@ -1037,15 +1213,19 @@ fn entry_note(t: &Trade, free: f64) -> Told {
 }
 
 fn exit_note(t: &Trade) -> Told {
-    let c = tg::Card::new(tg::dot(t.net), &format!("{} · {} closed", tg::b(&tg::rs_signed(t.net)), tg::esc(&format!("{} {}", label(&t.ix), trade_words(&t.name, &t.legs)))))
+    let mut c = tg::Card::new(tg::dot(t.net), &format!("{} · {} closed", tg::b(&tg::rs_signed(t.net)), tg::esc(&format!("{} {}", label(&t.ix), trade_words(&t.name, &t.legs)))))
         .text(reason_words(&t.reason))
         .text(&leg_lines(t, true));
+    if t.jumped {
+        c = c.text("The price jumped past the SL's limit, so it was closed at the price there was.");
+    }
     (format!("main-close-{}", t.id), c.foot(&format!("Main algo · paper · {}", ist(t.exit_ts).format("%H:%M:%S"))).html())
 }
 
 fn trail_note(t: &Trade) -> Told {
-    let c = tg::Card::new("🔒", &format!("{} · profit locked", tg::b(&format!("{} {}", label(&t.ix), trade_words(&t.name, &t.legs)))))
-        .text(&format!("Now {}. The stop follows it, at {} now.", tg::rs_signed(t.pnl), tg::rs_signed(t.floor())));
+    let c = tg::Card::new("🔒", &format!("{} · stop moved", tg::b(&format!("{} {}", label(&t.ix), trade_words(&t.name, &t.legs)))))
+        .text(&if t.model == "multiday" { format!("Now {}. The stop follows it, at {} now.", tg::rs_signed(t.pnl), tg::rs_signed(t.floor())) } else { format!("Now {}. The stop has moved with it.", tg::rs_signed(t.pnl)) })
+        .text(&t.guard_words());
     (format!("main-trail-{}", t.id), c.foot("Main algo · paper").html())
 }
 
