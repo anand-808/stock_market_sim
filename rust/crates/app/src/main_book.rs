@@ -144,6 +144,28 @@ impl Leg {
     }
 }
 
+/// Where the index stood, and what closes a trade that its model's own book closes. NaN where there is none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Levels {
+    pub spot_in: f64,
+    pub spot_out: f64,
+    /// the index at its stop and at its target
+    pub stop: f64,
+    pub target: f64,
+    /// the option's own price at which it is closed
+    pub prem: f64,
+}
+
+impl Levels {
+    fn from(v: &Value) -> Levels {
+        let n = |k: &str| num(v.get(k));
+        Levels { spot_in: n("spot_in"), spot_out: n("spot_out"), stop: n("stop"), target: n("target"), prem: n("prem_stop") }
+    }
+    fn json(&self) -> Value {
+        json!({"spot_in": fin(self.spot_in), "spot_out": fin(self.spot_out), "stop": fin(self.stop), "target": fin(self.target), "prem_stop": fin(self.prem)})
+    }
+}
+
 /// A trade of a model's own book on one index, for one lot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Signal {
@@ -165,6 +187,7 @@ pub struct Signal {
     pub reason: String,
     /// when its book last looked at its prices
     pub checked: i64,
+    pub levels: Levels,
 }
 
 impl Signal {
@@ -204,6 +227,7 @@ impl Signal {
             reason: text(v, "reason"),
             // when its leg prices were read (older rows only have the time the model last looked at the trade)
             checked: v["priced_ts"].as_i64().or(v["checked_ts"].as_i64()).unwrap_or(0),
+            levels: Levels::from(v),
         })
     }
 
@@ -337,6 +361,9 @@ pub struct Trade {
     pub net: f64,
     /// entered (or left) from the day's record instead of at a live price
     pub recorded: bool,
+    pub levels: Levels,
+    /// the lowest its P and L has been; NaN for a trade from before this was written down
+    pub low: f64,
 }
 
 impl Trade {
@@ -357,7 +384,8 @@ impl Trade {
                "margin": fin(self.margin), "target": fin(self.target), "expiry": self.expiry, "last_ts": self.last_ts,
                "signal_ts": self.signal_ts, "entry_ts": self.entry_ts, "peak": fin(self.peak), "pnl": fin(self.pnl),
                "priced_ts": self.priced_ts, "open": self.open, "exit_ts": self.exit_ts, "reason": self.reason,
-               "gross": fin(self.gross), "costs": fin(self.costs), "net": fin(self.net), "recorded": self.recorded})
+               "gross": fin(self.gross), "costs": fin(self.costs), "net": fin(self.net), "recorded": self.recorded,
+               "levels": self.levels.json(), "low": fin(self.low)})
     }
     pub fn from(v: &Value) -> Option<Trade> {
         let n = |k: &str| num(v.get(k));
@@ -388,7 +416,20 @@ impl Trade {
             costs: n("costs"),
             net: n("net"),
             recorded: v["recorded"].as_bool().unwrap_or(false),
+            levels: Levels::from(&v["levels"]),
+            low: n("low"),
         })
+    }
+
+    /// The charges of the whole trade, were it closed at the prices of now.
+    pub fn costs_now(&self) -> f64 {
+        self.legs.iter().map(|l| DEFAULT_CHARGES.round_trip(l.inn, l.now, l.q.abs() as f64, l.q > 0)).sum()
+    }
+
+    /// What its model's book says of the index and of its stops. The option's own price stop only holds for the same option.
+    fn learn(&mut self, s: &Signal) {
+        let (was, same) = (self.levels, s.legs.len() == 1 && self.legs.len() == 1 && s.legs[0].key() == self.legs[0].key());
+        self.levels = Levels { spot_out: was.spot_out, prem: if same { s.levels.prem } else { f64::NAN }, ..s.levels };
     }
 
     /// What the legs are worth now at `price`; None without a price for each.
@@ -559,7 +600,8 @@ impl Book {
 
     /// The model books' trades this book still follows, by index.
     pub fn followed(&self, ix: &str) -> Vec<i64> {
-        self.trades.iter().filter(|t| t.open && t.ix == ix).map(|t| t.src).collect()
+        // a trade from before the index's level was written down is asked for once more, for that
+        self.trades.iter().filter(|t| t.ix == ix && (t.open || t.levels.spot_in.is_nan() && t.id > self.trades.len() as i64 - 20)).map(|t| t.src).collect()
     }
 
     /// Signals not decided yet: the next beat should come at once, with their prices.
@@ -582,6 +624,13 @@ impl Book {
         let (today, clock) = (ist(now).date(), ist(now).time());
         for k in 0..self.trades.len() {
             if !self.trades[k].open {
+                let t = &mut self.trades[k];
+                if t.levels.spot_in.is_nan() {
+                    if let Some(s) = feeds.get(&t.ix).and_then(|f| f.signals.iter().find(|s| s.id == t.src)).filter(|s| s.levels.spot_in.is_finite()) {
+                        t.learn(s);
+                        self.changed.push(t.id);
+                    }
+                }
                 continue;
             }
             let Some(feed) = feeds.get(&self.trades[k].ix) else { continue };
@@ -592,6 +641,9 @@ impl Book {
                 let fresh = feed.quotes.get(&l.key()).filter(|q| !trading || now - q.at <= QUOTE_AGE).and_then(Quote::mark);
                 fresh.or_else(|| src.filter(|s| s.open && (!trading || now - s.checked <= 2 * QUOTE_AGE))?.legs.iter().find(|m| m.key() == l.key()).map(|m| m.now).filter(|p| p.is_finite()))
             };
+            if let Some(s) = src {
+                t.learn(s);
+            }
             let was_trailing = t.trailing();
             let pnl = t.value(price);
             if let Some(v) = pnl {
@@ -599,6 +651,9 @@ impl Book {
                 t.priced_ts = now;
                 if trading {
                     t.peak = t.peak.max(v);
+                    if t.low.is_finite() {
+                        t.low = t.low.min(v);
+                    }
                 }
             }
             if !self.changed.contains(&t.id) {
@@ -611,6 +666,7 @@ impl Book {
                 if follows {
                     if let Some(outs) = outs {
                         t.recorded = true;
+                        t.levels.spot_out = s.levels.spot_out;
                         t.leave(&outs, &s.reason.clone(), s.exit_ts);
                         told.push(exit_note(t));
                         continue;
@@ -657,6 +713,7 @@ impl Book {
                 .collect();
             // no price for a leg: tried again at the next beat
             let Some(outs) = outs else { continue };
+            t.levels.spot_out = feed.spot;
             t.leave(&outs, &why, now);
             told.push(exit_note(t));
         }
@@ -815,6 +872,7 @@ impl Book {
                             left.push(s);
                             continue;
                         };
+                        t.levels.spot_out = feeds.get(&t.ix).map_or(f64::NAN, |f| f.spot);
                         t.leave(&outs, "swap", now);
                         told.push(exit_note(t));
                         let id = t.id;
@@ -861,7 +919,10 @@ impl Book {
             costs: f64::NAN,
             net: f64::NAN,
             recorded,
+            levels: s.levels,
+            low: 0.0,
         });
+        self.trades.last_mut().expect("just pushed").learn(s);
         self.changed.push(id);
         id
     }

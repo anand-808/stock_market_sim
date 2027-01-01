@@ -381,6 +381,7 @@ fn the_desk_runs_saves_tells_and_shows_it() {
             .unwrap();
     };
     put(1, "p5m", t(1, 11, 1, 4));
+    d.store.conn().execute("UPDATE live_trades SET spot_in = 25290.5, stop = 25100.0, target = 25600.0 WHERE id = 1", []).unwrap();
     put(2, "p4", t(1, 11, 1, 4));
     put(3, "p5m", t(1, 11, 1, 4) - 86_400);
     let mut frame = ChainFrame::new(clock.now(), 25_300.0);
@@ -415,6 +416,8 @@ fn the_desk_runs_saves_tells_and_shows_it() {
     clock.set(at(2027, 1, 1, 11, 1) + chrono::Duration::seconds(17));
     assert_eq!(round(&d), 1.0); // signals come in the first half of a minute
     let v = get(&d, "/data/main_algo");
+    assert_eq!((v["open"][0]["levels"]["spot_in"].as_f64(), v["open"][0]["levels"]["stop"].as_f64()), (Some(25_290.5), Some(25_100.0)));
+    assert!(v["open"][0]["costs_now"].as_f64().unwrap() > 0.0);
     assert_eq!((v["n_open"].as_i64(), v["used"].as_f64(), v["free"].as_f64()), (Some(1), Some(140_000.0), Some(CAPITAL - 140_000.0)));
     assert_eq!((v["open"][0]["words"].as_str(), v["open"][0]["day"].as_i64(), v["looks"][0]["why"].as_str()), (Some("Short strangle"), Some(1), Some("Taken, 1 lot")));
     assert_eq!(v["open"][0]["ticket"][0], json!({"side": "SELL", "contract": "2027-01-05|25550|CE", "qty": 65, "limit": 30.0}));
@@ -454,4 +457,44 @@ fn the_desk_runs_saves_tells_and_shows_it() {
     let all = sent.0.lock().unwrap().clone();
     assert!(all.len() == 2 && all[1].contains("Main algo today") && all[1].contains("1 opened"), "{all:?}");
     assert_eq!(ist(clock.now().timestamp()).date().to_string(), "2027-01-01");
+}
+
+/// What the page tells of a trade: where its index stood, what closes it, its charges and the worst it was at.
+#[test]
+fn a_trade_keeps_the_index_its_stops_and_its_lowest() {
+    let in_ = t(4, 15, 25, 0);
+    let told = |spot: f64, status: &str| {
+        let mut r = btst(7, in_, 0.5, 25_300.0);
+        for (k, v) in [("spot_in", json!(25_301.9)), ("stop", json!(25_150.4)), ("target", json!(25_604.8)), ("prem_stop", json!(240.0)), ("status", json!(status)), ("reason", json!("time"))] {
+            r[k] = v;
+        }
+        (r, spot)
+    };
+    let mut b = Book::default();
+    let mut round = |b: &mut Book, now: i64, mid: f64, (r, spot): (Value, f64)| {
+        let mut m = Market4::new(now).signal("nifty", r).price("nifty", "2027-01-05|25300|PE", quote(mid - 0.05, mid + 0.05, now));
+        m.0.get_mut("nifty").unwrap().spot = spot;
+        b.beat(&m.0, now, true, &sessions);
+    };
+    round(&mut b, in_ + 5, 120.0, told(25_300.0, "open"));
+    assert_eq!(b.trades.len(), 1, "{:?}", b.looks);
+    round(&mut b, in_ + 20, 130.0, told(25_280.0, "open"));
+    round(&mut b, in_ + 40, 110.0, told(25_320.0, "open"));
+    let t0 = b.trades[0].clone();
+    assert_eq!((t0.levels.spot_in, t0.levels.stop, t0.levels.target, t0.levels.prem), (25_301.9, 25_150.4, 25_604.8, 240.0));
+    assert!(t0.low < -600.0 && t0.pnl > 600.0 && t0.peak >= t0.pnl, "{} {} {}", t0.low, t0.pnl, t0.peak);
+    assert!(t0.costs_now() > 0.0);
+    round(&mut b, in_ + 60, 111.0, told(25_333.0, "closed"));
+    let done = &b.trades[0];
+    assert!(!done.open && done.levels.spot_out == 25_333.0 && done.levels.stop == 25_150.4, "{done:?}");
+    // saved and read again it says the same, and one saved before these were written down is asked for once more
+    let again = app::main_book::Trade::from(&done.json()).unwrap();
+    assert_eq!((again.levels, again.low), (done.levels, done.low));
+    let mut older = done.json();
+    older.as_object_mut().unwrap().retain(|k, _| k != "levels" && k != "low");
+    let mut b = Book::load(vec![app::main_book::Trade::from(&older).unwrap()], vec![], false);
+    assert_eq!(b.followed("nifty"), vec![7]);
+    round(&mut b, in_ + 80, 111.0, told(25_333.0, "closed"));
+    assert_eq!(b.trades[0].levels.spot_in, 25_301.9);
+    assert!(b.trades[0].low.is_nan() && b.followed("nifty").is_empty());
 }

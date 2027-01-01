@@ -55,3 +55,18 @@ button.ma-day { cursor: pointer; }
 .ma-day.now { border-color: var(--text-muted); }
 .ma-day.on { outline: 2px solid var(--series-1); }
 .ma-of { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.ma-legs { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ma-legs th { font-size: 11px; font-weight: 500; color: var(--text-secondary); text-align: right; padding: 0 0 4px 8px; }
+.ma-legs td { text-align: right; padding: 6px 0 6px 8px; border-top: 1px solid var(--border); vertical-align: top; white-space: nowrap; }
+.ma-legs th:first-child, .ma-legs td:first-child { text-align: left; padding-left: 0; white-space: normal; }
+.ma-legs .note { font-size: 11px; margin-top: 2px; }
+.ma-facts { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ma-facts .ma-old { color: var(--warn); }
+@media (max-width: 700px) { .ma-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ma-done { border-top: 1px solid var(--border); }
+.ma-done:first-child { border-top: 0; }
+.ma .ma-done > summary.ma-row { border-top: 0; list-style: none; color: var(--text-primary); font-size: 14px; padding: 9px 0; }
+.ma-done > summary::-webkit-details-marker { display: none; }
+.ma-done > summary .ma-big::after { content: "▾"; margin-left: 8px; font-size: 12px; color: var(--text-muted); }
+.ma-done[open] > summary .ma-big::after { content: "▴"; }
+.ma-inside { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 14px; }
