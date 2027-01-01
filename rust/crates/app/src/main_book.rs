@@ -383,6 +383,11 @@ fn on_tick(x: f64) -> f64 {
     ((x / TICK).round() * TICK * 100.0).round() / 100.0
 }
 
+/// A trade that goes by the index's levels, and the index has no price now: its orders wait for one.
+fn needs_index(legs: usize, model: &str, v: &Levels, spot: f64) -> bool {
+    legs == 1 && model != "multiday" && v.stop > 0.0 && v.target > 0.0 && !(spot > 0.0)
+}
+
 /// What the option would cost with the index at its stop and at its target, by the volatility its price holds now. The stop is
 /// never beyond the option's own price stop, nor beyond the planned risk.
 fn at_levels(l: &Leg, v: &Levels, risk: f64, spot: f64, now: i64) -> Option<(f64, f64)> {
@@ -402,7 +407,7 @@ fn at_levels(l: &Leg, v: &Levels, risk: f64, spot: f64, now: i64) -> Option<(f64
 /// `floor` and `target`: the P and L at which the trade is closed.
 #[allow(clippy::too_many_arguments)]
 fn guards(legs: &[Leg], model: &str, floor: f64, target: f64, risk: f64, levels: &Levels, spot: f64, now: i64) -> Option<Vec<Guard>> {
-    if legs.is_empty() || legs.iter().any(|l| !(l.now > 0.0 && l.inn > 0.0)) {
+    if legs.is_empty() || legs.iter().any(|l| !(l.now > 0.0 && l.inn > 0.0)) || needs_index(legs.len(), model, levels, spot) {
         return None;
     }
     let pnl: f64 = legs.iter().map(|l| l.q as f64 * (l.now - l.inn)).sum();
@@ -982,6 +987,9 @@ impl Book {
         }
         // no trade without a stop and a target that can wait at the broker
         if !self.replay {
+            if needs_index(legs.len(), &s.model, &s.levels, feed.spot) {
+                return Say::Wait("no index price".into());
+            }
             let held: Vec<Leg> = legs.iter().zip(&fills).map(|(l, f)| Leg { q: l.q * lots, inn: *f, now: *f, ..l.clone() }).collect();
             let n = lots as f64;
             let set = guards(&held, &s.model, -s.risk1 * n, s.target1 * n, s.risk1 * n, &s.levels, feed.spot, now);

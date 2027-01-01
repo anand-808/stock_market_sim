@@ -653,6 +653,17 @@ fn a_btst_s_orders_are_its_index_levels_in_the_option_s_price() {
     let g = b.trades[0].guards[0];
     // 100 points down a put at the money gains more than half of them, 300 up it loses most of its price
     assert!(g.sl > 170.0 && g.sl < 195.0 && g.target > 10.0 && g.target < 60.0, "{g:?}");
+    // the index has no price yet, as in a desk's first seconds: no order is made up, and no trade taken, until it has one
+    let mut early = Book::default();
+    beat(&mut early, &at(0.0, 120.0, 25_200.0, 0, now), now);
+    assert!(early.trades.is_empty() && early.in_a_hurry());
+    beat(&mut early, &at(25_300.0, 120.0, 25_200.0, 0, now + 2), now + 2);
+    early.trades[0].guards.clear();
+    let shut = t(2, 1, 9, 0);
+    early.beat(&at(0.0, 120.0, 25_200.0, 0, shut).0, shut, false, &sessions);
+    assert!(early.trades[0].guards.is_empty());
+    early.beat(&at(25_300.0, 120.0, 25_200.0, 0, shut + 20).0, shut + 20, false, &sessions);
+    assert!(early.trades[0].guards[0].target > 10.0);
     // further away than the planned risk (Rs 5,000 on 65, sold at 119.90): that one counts, or the option's own price stop
     let mut far = Book::default();
     beat(&mut far, &at(25_300.0, 120.0, 24_900.0, 0, now), now);
