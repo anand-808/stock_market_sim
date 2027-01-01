@@ -91,3 +91,5 @@ button.ma-day { cursor: pointer; }
   .ma .sl-pay .sl-days { margin: 0; border-width: 1px; border-radius: 10px; overflow: hidden; }
   .ma .sl-pay .bk-facts { grid-column: 2; grid-row: 2 / span 3; align-self: center; gap: 18px 14px; }
 }
+.ma-opt { white-space: nowrap; }
+@media (max-width: 700px) { .ma-legs { font-size: 12.5px; } .ma-legs td { padding-left: 6px; } .ma-legs .apos-side { min-width: 0; padding: 2px 4px; font-size: 10px; } }

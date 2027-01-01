@@ -25,7 +25,6 @@
   const left = (iso, now) => Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(key(now) + "T00:00:00Z")) / 864e5);
 
   const full = (t) => `${wday(t)}, ${hm(t)}`;
-  const expiry = (iso) => new Date(iso + "T12:00:00+05:30").toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric" });
   // "Short strangle 24950 PE + 25500 CE"; one option is named by its words already
   const titled = (t) => `${esc(t.index)} · ${esc(t.words)}${t.legs.length > 1 ? ` ${[...t.legs].sort((a, b) => a.x - b.x).map((l) => `${esc(l.x)} ${esc(l.k)}`).join(" + ")}` : ""}`;
   const sized = (t) => `${esc(t.model_words)} · ${t.lots} lot${t.lots === 1 ? "" : "s"} · ${dated(t.expiry)} expiry`;
@@ -34,7 +33,7 @@
   function legTable(t) {
     const rows = t.legs.map((l) => {
       const to = t.open ? l.now : l.out, pl = to === null || l.in === null ? null : l.q * (to - l.in);
-      return `<tr><td><span class="apos-side ${l.q > 0 ? "buy" : "sell"}">${l.q > 0 ? "BUY" : "SELL"}</span> <b>${esc(l.x)} ${esc(l.k)}</b><div class="note">${esc(t.index)} · expiry ${expiry(l.e)}<br>${t.lots} lot${t.lots === 1 ? "" : "s"} × ${num(Math.abs(l.q) / t.lots)} = ${num(Math.abs(l.q))} units</div></td><td>${px(l.in)}</td><td><b>${px(to)}</b></td><td class="${cls(pl)}">${pl === null ? "—" : signed(pl)}</td></tr>`;
+      return `<tr><td><span class="apos-side ${l.q > 0 ? "buy" : "sell"}">${l.q > 0 ? "BUY" : "SELL"}</span> <span class="ma-opt">${num(Math.abs(l.q))} × <b>${num(l.x)} ${esc(l.k)}</b> ${dated(l.e)}</span></td><td>${px(l.in)}</td><td><b>${px(to)}</b></td><td class="${cls(pl)}">${pl === null ? "—" : signed(pl)}</td></tr>`;
     }).join("");
     return `<table class="ma-legs"><thead><tr><th>Option</th><th>Entry</th><th>${t.open ? "Live" : "Exit"}</th><th>P&amp;L</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
@@ -44,19 +43,15 @@
   function guards(t) {
     const v = t.levels || {}, name = esc(t.index), r0 = (x) => Math.round(x).toLocaleString("en-IN");
     if (t.model === "multiday") {
-      const from = signed(t.trail_from), behind = rs(t.trail_behind), best = signed(t.peak);
-      const far = `Starts at ${from}, then the stop stays ${behind} behind the best`;
+      const from = signed(t.trail_from), behind = `${rs(t.trail_behind)} behind the best`, sl = signed(t.trailing ? t.floor : -t.risk);
       return [
-        ["SL", t.trailing ? signed(t.floor) : signed(-t.risk), t.trailing ? `${signed(t.floor)}, moved up by the trail from ${signed(-t.risk)}` : `P and L at ${signed(-t.risk)}`],
-        ["Target", signed(t.target), `P and L at ${signed(t.target)}`],
-        ["Trail", t.trailing ? `on, ${signed(t.floor)} kept` : t.open ? `from ${from}` : "did not start",
-          t.trailing ? `${t.open ? "On" : "Was on"}: best ${best}, stop ${behind} behind it at ${signed(t.floor)}` : t.open ? `Not on yet. ${far}` : `Did not start: the best was ${best}, it starts at ${from}`]];
+        ["SL", sl, t.trailing ? `${sl} (was ${signed(-t.risk)})` : sl],
+        ["Target", signed(t.target), signed(t.target)],
+        ["Trail", t.trailing ? "on" : t.open ? "not yet" : "did not start", t.trailing ? `${t.open ? "On" : "Was on"}, ${behind}` : t.open ? `Not yet, starts at ${from}` : `Did not start, needed ${from}`]];
     }
-    const stops = [v.stop && `${name} at ${px(v.stop)}`, v.prem_stop && `the option at ${px(v.prem_stop)}`].filter(Boolean);
-    return [
-      ["SL", v.stop ? `${name} ${r0(v.stop)}` : v.prem_stop ? `option ${px(v.prem_stop)}` : "—", stops.join(", or ") || "—"],
-      ["Target", v.target ? `${name} ${r0(v.target)}` : "—", v.target ? `${name} at ${px(v.target)}` : "—"],
-      ["Trail", v.moved ? "stop moved" : v.trail ? "not moved yet" : "none", v.moved ? `On: the stop has moved with ${name}` : v.trail ? `The stop follows ${name} once it has gone far enough` : "None: this model keeps its stop where it is"]];
+    const sl = v.stop ? `${name} ${r0(v.stop)}` : "", opt = v.prem_stop ? `option ${px(v.prem_stop)}` : "", tg = v.target ? `${name} ${r0(v.target)}` : "—";
+    const trail = v.moved ? "on, stop moved" : v.trail ? "not yet" : "none";
+    return [["SL", sl || opt || "—", [sl, opt].filter(Boolean).join(" or ") || "—"], ["Target", tg, tg], ["Trail", trail, trail[0].toUpperCase() + trail.slice(1)]];
   }
   const guardLine = (t) => `<div class="note ma-guard">${guards(t).map(([k, s]) => `<span>${k} <b>${s}</b></span>`).join("")}</div>`;
   const guardBox = (t) => `<div class="ma-guards">${guards(t).map(([k, , f]) => [k, 0, f.replace(/([−+])₹/g, "$1\u2060₹")]).map(([k, , f]) => `<span class="k">${k === "SL" ? "Stop loss" : k === "Trail" ? "Trailing" : k}</span><span>${f}</span>`).join("")}${t.open ? "" : `<span class="k">Ended by</span><span>${esc(t.reason_words)}</span>`}</div>`;
@@ -120,7 +115,7 @@
     const span = t.target - t.floor, at = span > 0 ? Math.max(0, Math.min(100, (100 * (t.pnl - t.floor)) / span)) : 50;
     const old = d.market_open && d.now - t.priced_ts > 120, days = left(t.expiry, d.now);
     const spot = (d.indices.find((x) => x.key === t.ix) || {}).spot, moved = spot && v.spot_in ? spot - v.spot_in : null;
-    return `<article class="apos"><div class="apos-top"><div class="apos-name"><b>${titled(t)}</b><div class="note">${sized(t)}${t.recorded ? " · entered at the recorded price" : ""}</div>${guardLine(t)}</div><div class="apos-pnl ${cls(t.pnl)}">${signed(t.pnl)}<div class="note">${!d.market_open ? "last price" : old ? "old price" : "live"}</div></div></div>
+    return `<article class="apos"><div class="apos-top"><div class="apos-name"><b>${titled(t)}</b><div class="note">${esc(t.model_words)} · ${t.lots} lot${t.lots === 1 ? "" : "s"}${multi ? ` · day ${t.day} of 3` : ""}</div></div><div class="apos-pnl ${cls(t.pnl)}">${signed(t.pnl)}<div class="note">${!d.market_open ? "last price" : old ? "old price" : "live"}</div></div></div>
       ${legTable(t)}
       ${rangeBar(t)}
       ${multi ? `<div class="apos-meter"><div class="apos-track"><span class="apos-mark" style="left:${at.toFixed(1)}%"></span></div><div class="apos-ends"><span class="${cls(t.floor)}">${t.trailing ? "Trailing stop" : "Stop"} ${signed(t.floor)}</span><span class="pos">Target ${signed(t.target)}</span></div></div>
@@ -136,11 +131,10 @@
         rangeBar(t) ? null : ["Best so far", t.peak > 0 ? signed(t.peak) : "—"],
         ["Margin", rs(t.margin)],
         ["Planned risk", rs(t.risk)],
-        ["Expiry", `${dated(t.expiry)}, ${days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"}`}`],
+        ["Expires", days === 0 ? "Today" : `In ${days} day${days === 1 ? "" : "s"}`],
         ["Model score", t.score === null ? "—" : t.score.toFixed(2)],
         ["Price read", when(t.priced_ts, d.now), old ? "ma-old" : ""],
       ])}
-      ${multi ? `<div class="apos-when">Day ${t.day} of 3</div>` : ""}
       <div data-pay="${t.id}"></div>
       ${old ? `<div class="note warn">No new price since ${hm(t.priced_ts)}</div>` : ""}
       <details data-ticket="${t.id}"><summary>Order a broker would get</summary><div class="note">${t.ticket.map((o) => `${o.side} ${num(o.qty)} × ${esc(o.contract.split("|").slice(1).join(" "))}, limit ${px(o.limit)}`).join("<br>")}<br>Written down only. Nothing is sent to Groww.</div></details></article>`;
@@ -156,7 +150,6 @@
         ["Held", held(t.exit_ts - t.entry_ts)],
         [`${esc(t.index)} at entry`, px(v.spot_in)],
         [`${esc(t.index)} at exit`, `${px(v.spot_out)}${moved === null ? "" : ` (${moved < 0 ? "−" : "+"}${Math.abs(moved).toFixed(0)})`}`],
-        ["Expiry", expiry(t.expiry)],
         ["Before charges", signed(t.gross), cls(t.gross)],
         ["Charges", rs(t.costs)],
         ["After charges", signed(t.net), cls(t.net)],
@@ -165,7 +158,7 @@
         ["Planned risk", rs(t.risk)],
         ["Result against risk", t.risk ? `${t.net < 0 ? "−" : "+"}${Math.abs(t.net / t.risk).toFixed(2)}×` : "—", cls(t.net)],
         ["Model score", t.score === null ? "—" : t.score.toFixed(2)],
-      ])}${t.recorded ? '<div class="note">Entered or left at a recorded price, not a live one.</div>' : ""}</div></details>`;
+      ])}${t.recorded ? '<div class="note">At recorded prices, not live ones.</div>' : ""}</div></details>`;
   }
   const lookRow = (l) => `<div class="ma-row"><div><b>${esc(l.index)} · ${esc(l.name)}</b><div class="note">${hm(l.ts)} · ${esc(l.model_words)} · score ${l.score === null ? "—" : l.score.toFixed(2)}</div></div><span class="ma-tag ${l.taken ? "ok" : /^(Margin|Risk|Hard|Missed|Its)/.test(l.why) ? "warn" : ""}">${esc(l.why)}</span></div>`;
 
