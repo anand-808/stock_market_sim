@@ -126,7 +126,7 @@
     const lot = lotSize();
     return (r.legs || []).filter((g) => g.leg_spec && g.leg_spec.expiry).map((g) => ({
       kind: g.leg_spec.kind, side: g.leg_spec.side, strike: Number(g.leg_spec.strike), expiry: g.leg_spec.expiry,
-      units: Math.max(1, Math.round(Number(g.leg_spec.qty || 0) / lot)),
+      units: Number(g.leg_spec.lots) || Math.max(1, Math.round(Number(g.leg_spec.qty || 0) / lot)),
       entry: has(g.now) ? Number(g.now) : Number(g.in),
     }));
   }

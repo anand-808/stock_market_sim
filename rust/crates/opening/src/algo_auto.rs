@@ -416,6 +416,8 @@ pub struct AlgoEngine {
     pub charges: Charges,
     pub slippage: Slippage,
     pub lot_size: i64,
+    /// units in one lot by expiry, from the exchange's contract list (`AlgoAuto::know_lots`); `lot_size` for the rest
+    pub lots: HashMap<NaiveDate, i64>,
     /// the last bar a decision was made on (minutes since the epoch)
     pub last_decision: Option<i64>,
     /// today's signals and what was done with each
@@ -451,6 +453,7 @@ impl AlgoEngine {
             charges: DEFAULT_CHARGES,
             slippage: DEFAULT_SLIPPAGE,
             lot_size: lot_size(),
+            lots: HashMap::new(),
             last_decision: None,
             decisions: vec![],
             held: HashMap::new(),
@@ -991,8 +994,8 @@ impl AlgoEngine {
             _ => "swing".to_string(),
         };
         let mut plan = TradePlan::new(&src.name, &style, side, buying, q.mid, loss, gain);
-        plan.lot_size = self.lot_size;
-        plan.margin_per_lot = if buying { 0.0 } else { SELL_MARGIN_SHARE * spot * self.lot_size as f64 };
+        plan.lot_size = self.lots.get(&expiry).copied().unwrap_or(self.lot_size);
+        plan.margin_per_lot = if buying { 0.0 } else { SELL_MARGIN_SHARE * spot * plan.lot_size as f64 };
         plan.expected_r = src.expected_r;
         plan.until = chrono::DateTime::from_timestamp(self.last_ts(now, src) + IST, 0).map(|d| d.naive_utc());
         let info = PlanInfo {
@@ -1012,7 +1015,7 @@ impl AlgoEngine {
     fn open(&self, now: &Dt, src: &Source, plan: &TradePlan, info: &PlanInfo, lots: i64, shadow: bool) -> PyResult<Row> {
         let buying = plan.buying;
         let side = plan.side as f64;
-        let qty = lots * self.lot_size;
+        let qty = lots * plan.lot_size;
         let mid = info.quote.mid;
         let p_in = self.slippage.fill(mid, buying, false);
         let (u_in, stop_dist) = (info.spot, info.stop_dist);
@@ -1777,6 +1780,10 @@ pub trait AlgoDesk: Send + Sync {
     fn fno_code(&self, _expiry: NaiveDate, _strike: f64, _kind: Kind) -> Option<String> {
         None
     }
+    /// Units in one lot of the index's options of an expiry, by the exchange's contract list.
+    fn lot_of(&self, _expiry: NaiveDate) -> Option<i64> {
+        None
+    }
     /// `state._ensure_live_frame_for_simlab()`: the live chain, if any.
     fn live_frame(&self) -> PyResult<Option<ChainFrame>>;
     /// Prices of options that open trades hold and [`AlgoDesk::live_frame`] does not have: strikes the index has moved
@@ -2369,6 +2376,30 @@ impl AlgoAuto {
         Ok(())
     }
 
+    /// The lot of every expiry new trades can be on, by the exchange's contract list: it changes from one expiry to the
+    /// next (Sensex 20 until 31 Dec 2026, 25 after). What was read before stays while the broker is away.
+    pub fn know_lots(&self, state: &dyn AlgoDesk, expiries: Option<&[NaiveDate]>) -> PyResult<()> {
+        self.ensure_engine(state)?;
+        let mut all: BTreeSet<NaiveDate> = expiries.unwrap_or_default().iter().copied().collect();
+        all.extend(self.frame().iter().flat_map(|f| f.expiries()));
+        let read: Vec<(NaiveDate, i64)> = all.iter().filter_map(|e| Some((*e, state.lot_of(*e).filter(|l| *l > 0)?))).collect();
+        let lots = {
+            let mut live = self.live(state)?;
+            let mut lots = live.lots.clone();
+            lots.extend(read);
+            if live.lots != lots {
+                let said: Vec<String> = all.iter().map(|e| format!("{} {}", date_iso(*e), lots.get(e).map_or(format!("not in the contract list, {} used", lot_size()), i64::to_string))).collect();
+                log::info!("algo: units in a lot by expiry: {}", said.join(", "));
+                live.lots = lots.clone();
+            }
+            lots
+        };
+        if let Some(e) = self.engine.lock().as_mut() {
+            e.lots = lots;
+        }
+        Ok(())
+    }
+
     /// `_option_bars_fn`: today's 1-minute candles of a contract from INDstocks (for the premium stop), or None
     /// without a token.
     pub fn option_bars_fn(&self, state: &Arc<dyn AlgoDesk>, now: &Dt) -> Option<BoxedOptionBarsFn> {
@@ -2502,6 +2533,7 @@ impl AlgoAuto {
             return Ok(());
         }
         self.hold(&**state, now, &*quote)?;
+        self.know_lots(&**state, expiries.as_deref())?;
         if let Err(err) = self.look_back(state, now) {
             log::error!("algo: the time without prices was not gone through: {}", err.described());
         }

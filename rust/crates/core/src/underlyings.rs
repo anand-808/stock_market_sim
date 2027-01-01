@@ -48,7 +48,8 @@ pub struct Underlying {
     /// INDstocks NIDX scrip id of the index ("40000001", "40000003")
     pub indstocks_id: &'static str,
     pub strike_step: f64,
-    /// today's lot, used for every live and backtest trade
+    /// the lot the models were trained and tested with. New profile trades use their expiry's own, from the exchange's
+    /// contract list, and this one only where the list does not say
     pub lot: i64,
     /// point-sized settings (spread wings, smallest stop) relative to Nifty
     pub points_scale: f64,
@@ -269,7 +270,8 @@ pub static BANKNIFTY: Lazy<Underlying> = Lazy::new(|| Underlying {
 
 static MONTHLY_FROM_NOV_2024: Lazy<NaiveDate> = Lazy::new(|| NaiveDate::from_ymd_opt(2024, 11, 19).unwrap());
 
-/// Sensex (BSE): weekly Thursday options, lot 20, strikes 100 apart.
+/// Sensex (BSE): weekly Thursday options, strikes 100 apart. Lot 20 until the 31 Dec 2026 expiry and 25 from January 2027;
+/// 20 stays here because its models were trained with it.
 pub static SENSEX: Lazy<Underlying> = Lazy::new(|| Underlying {
     key: "sensex",
     name: "SENSEX",

@@ -214,6 +214,35 @@ fn midcap_goes_to_the_strikes_that_trade_and_sensex_by_the_real_lot() {
 }
 
 #[test]
+fn a_trade_already_on_the_real_lot_is_not_scaled_again() {
+    let now = t(4, 11, 1, 4);
+    let of = |lot: i64, margin1: f64, real: f64| {
+        let mut r = row(1, "p5m", "multiday", now, 0.5, 2, 75.0 * lot as f64, margin1, SOON, &[(-lot, "CE", 83_500.0, 145.0, 145.0), (-lot, "PE", 82_500.0, 140.0, 140.0)]);
+        r["real_lot"] = json!(real);
+        Signal::from("sensex", &r).unwrap()
+    };
+    let (old, new) = (of(20, 200_000.0, 1.25), of(25, 250_000.0, 1.0));
+    assert_eq!(format!("{new:?}"), format!("{old:?}")); // (no closing price yet: NaN)
+    assert_eq!((new.legs[0].q, new.legs[1].q, new.risk1, new.margin1), (-25, -25, 1875.0, 250_000.0));
+    // a strangle's margin of 2.8 lakh on 20 is 3.5 lakh on 25: still a margin, not a sold put's whole loss
+    assert_eq!(of(25, 350_000.0, 1.0).margin1, of(20, 280_000.0, 1.25).margin1);
+    assert_eq!(of(25, 350_000.0, 1.0).margin1, 350_000.0);
+    assert!(approx(of(25, 2_000_000.0, 1.0).margin1, 180_000.0) && approx(of(20, 1_600_000.0, 1.25).margin1, 180_000.0));
+    // the lot a trade was opened with: its strategy's multiplier, where a leg may be two options a lot
+    assert_eq!(app::main_book::lot_of_row(&json!({"lots": 3, "legs": [{"q": -150, "mult": 25}]})), Some(25));
+    assert_eq!(app::main_book::lot_of_row(&json!({"lots": 3, "legs": [{"q": -60}]})), Some(20));
+    assert_eq!(app::main_book::lot_of_row(&json!({"lots": 3, "legs": []})), None);
+    // and its message counts lots by it, whatever the lot is today
+    let said = |legs: Value| {
+        let r = json!({"name": "short_strangle", "lots": 3, "legs": legs.to_string()});
+        opening::algo_live::alert_trade(r.as_object().unwrap()).1
+    };
+    assert!(said(json!([{"q": -150, "k": "CE", "x": 83_500.0, "in": 10.0, "mult": 25}])).starts_with("Sell 6 × "));
+    assert!(said(json!([{"q": -75, "k": "CE", "x": 83_500.0, "in": 10.0}])).starts_with("Sell 3 × "));
+    assert!(said(json!([{"q": -60, "k": "CE", "x": 83_500.0, "in": 10.0}])).starts_with("Sell 3 × "));
+}
+
+#[test]
 fn stop_target_trail_and_the_third_day() {
     let src = || strangle(1, t(1, 11, 1, 4), 0.16);
     // (the strangle came in at 69.90 in all; a rupee is Rs 65)
@@ -342,6 +371,63 @@ impl DeskFeed for LiveFeed {
         let market = [((strike_key(25_550.0), Kind::Upper), one(30.0)), ((strike_key(25_050.0), Kind::Lower), one(40.0))].into_iter().collect();
         Some(Arc::new(ChainExtra { market, at: self.0.ts.timestamp(), ..Default::default() }))
     }
+}
+
+/// The exchange's list has another lot than the desk's table: 80 for one expiry, and nothing on the others.
+struct NewLot(LiveFeed);
+
+impl DeskFeed for NewLot {
+    fn name(&self) -> String {
+        self.0.name()
+    }
+    fn fetch_frame(&self, now: &Dt) -> FeedResult<ChainFrame> {
+        self.0.fetch_frame(now)
+    }
+    fn status(&self) -> Value {
+        self.0.status()
+    }
+    fn lot_of(&self, expiry: NaiveDate) -> Option<f64> {
+        (dcore::clock::date_iso(expiry) == SOON).then_some(80.0)
+    }
+}
+
+#[test]
+fn the_contract_list_s_lot_reaches_the_books_and_each_row_says_how_far_off_it_is() {
+    let dir = TmpDir::new("real_lot");
+    let clock = TestClock::new(at(2027, 1, 1, 11, 1));
+    let d = desk_with(&dir, 7, app::state::DeskOptions { skip_broker_restore: true, ..clock.options() });
+    get(&d, "/data/algo"); // makes the books' tables
+    for (id, q) in [(1, 195), (2, 240)] {
+        let legs = json!([{"q": -q, "k": "CE", "x": 25550.0, "e": SOON, "in": 31.0, "now": 31.0, "mult": q / 3}]).to_string();
+        d.store
+            .conn()
+            .execute(
+                "INSERT INTO live_trades (id, sim, piece, style, kind, side, name, legs, lots, entry_ts, risk, margin, pred, pnl_target, status, expiry, checked_ts) \
+                 VALUES (?, 'p5m', 'multiday', 'multiday', 'strategy', 0, 'short_call', ?, 3, ?, 4875.0, 420000.0, 0.16, 9750.0, 'open', ?, ?)",
+                rusqlite::params![id, legs, t(1, 11, 1, 4), SOON, t(1, 11, 1, 4)],
+            )
+            .unwrap();
+    }
+    let mut frame = ChainFrame::new(clock.now(), 25_300.0);
+    frame.source = "indstocks".into();
+    d.with_inner(|g| {
+        g.live_frame = Some(Arc::new(frame.clone()));
+        g.live_feed = Some(Arc::new(NewLot(LiveFeed(frame.clone()))));
+    });
+    // a trade opened on 65 is 80/65 short of the real one, a trade opened on 80 is it already
+    let rows = get(&d, "/data/main_feed")["rows"].clone();
+    assert_eq!((rows[0]["real_lot"].as_f64(), rows[1]["real_lot"].as_f64()), (Some(80.0 / 65.0), Some(1.0)));
+    for r in rows.as_array().unwrap() {
+        assert_eq!(Signal::from("nifty", r).unwrap().legs[0].q, -80);
+    }
+    // what new trades are sized with: the list's lot where it has one
+    let (soon, later) = (dcore::clock::parse_date(SOON).unwrap(), NaiveDate::from_ymd_opt(2027, 1, 25).unwrap());
+    d.algo_auto.know_lots(&app::background::AlgoAdapter(d.clone()), Some(&[soon, later])).unwrap();
+    assert_eq!(d.algo_auto.engine.lock().as_ref().unwrap().lots, [(soon, 80)].into());
+    // the broker is away for a moment: what it said still holds
+    d.with_inner(|g| g.live_feed = None);
+    d.algo_auto.know_lots(&app::background::AlgoAdapter(d.clone()), Some(&[soon, later])).unwrap();
+    assert_eq!(d.algo_auto.engine.lock().as_ref().unwrap().lots, [(soon, 80)].into());
 }
 
 #[derive(Clone, Default)]

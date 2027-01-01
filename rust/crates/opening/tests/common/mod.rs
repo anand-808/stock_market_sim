@@ -282,12 +282,19 @@ pub fn source_for(rule: &str, passed: bool, expected_r: f64) -> Source {
 
 /// tests/test_algo_auto.run_engine: the paper loop minute by minute over `m`, stub estimator and clock.
 pub fn run_engine(m: &Minutes, src: Source, limits: Option<RiskLimits>, events: &[EventTime], off_after: Option<NaiveDateTime>) -> AlgoEngine {
+    run_engine_lots(m, src, limits, events, off_after, Default::default())
+}
+
+/// The same with the contract list's lots by expiry.
+pub fn run_engine_lots(m: &Minutes, src: Source, limits: Option<RiskLimits>, events: &[EventTime], off_after: Option<NaiveDateTime>,
+                       lots: std::collections::HashMap<NaiveDate, i64>) -> AlgoEngine {
     let conn = Arc::new(Mutex::new(Connection::open_in_memory().unwrap()));
     let mut eng = AlgoEngine::new(conn, &cfg(), Some(vec![src]), limits, Some(Arc::new(StubEstimator)), Some(Arc::new(StubClock)),
                                   Holidays::default())
         .unwrap();
     eng.charges = Charges::default();
     eng.slippage = no_slip();
+    eng.lots = lots;
     let exp = [expiry()];
     for j in 1..m.ts.len() {
         let start = from_minutes(m.ts[j]);

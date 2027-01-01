@@ -119,6 +119,10 @@ impl AlgoDesk for AlgoAdapter {
         let m = feed.fno_contracts()?;
         m.get(&(expiry, strike_key(strike), kind)).and_then(|c| c.get("rest_code")).map(misc::util::py_str)
     }
+    fn lot_of(&self, expiry: NaiveDate) -> Option<i64> {
+        let feed = self.0.inner.lock().live_feed.clone()?;
+        feed.lot_of(expiry).map(|l| l.round() as i64)
+    }
     fn live_frame(&self) -> PyResult<Option<ChainFrame>> {
         if self.0.inner.lock().live_feed.is_none() {
             return Err(PyErr::new("BrokerConfigError", "No live broker connected. Connect your data broker in Settings first."));

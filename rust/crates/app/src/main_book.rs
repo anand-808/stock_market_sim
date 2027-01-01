@@ -167,10 +167,16 @@ pub struct Signal {
     pub checked: i64,
 }
 
+/// Units in one lot as a row's trade was opened with: its strategy's own multiplier, else its quantity over its lots.
+pub fn lot_of_row(v: &Value) -> Option<i64> {
+    let (leg, lots) = (v["legs"].as_array()?.first()?, v["lots"].as_i64().filter(|n| *n > 0)?);
+    leg["mult"].as_i64().or_else(|| Some(leg["q"].as_i64()?.abs() / lots)).filter(|n| *n > 0)
+}
+
 impl Signal {
     /// From a row of an index's answer (the index desk's `live_trades`, with its legs for all its lots). `real_lot`: what
-    /// the exchange's lot of this expiry is over the one the models' books count with (Sensex: 25 over 20 since January
-    /// 2027; 0 or unknown: the same).
+    /// the exchange's lot of this expiry is over the one the trade was opened with ([`lot_of_row`]). Sensex trades opened
+    /// with the old fixed 20 on January's 25: 1.25. 0 or unknown: the same.
     pub fn from(ix: &str, v: &Value) -> Option<Signal> {
         let model = model_of(ix, v["sim"].as_str()?, v["piece"].as_str()?, v["style"].as_str().unwrap_or(""))?;
         let lots = v["lots"].as_i64().filter(|n| *n > 0)?;
@@ -182,7 +188,10 @@ impl Signal {
         let one = |k: &str| num(v.get(k)) / lots as f64 * bigger;
         // a single sold put is stored with its whole possible loss as margin: a broker asks about 9% of that
         let mut margin1 = one("margin");
-        if margin1 > 300_000.0 * bigger {
+        // (three lakh is for a lot of the desk's table; the trade's may be larger)
+        let table = dcore::underlyings::get(ix).map(|u| u.lot as f64).unwrap_or(f64::NAN);
+        let larger = lot_of_row(v).map(|own| own as f64 * bigger / table).filter(|x| x.is_finite()).unwrap_or(bigger);
+        if margin1 > 300_000.0 * larger {
             margin1 *= 0.09;
         }
         Some(Signal {

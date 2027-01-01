@@ -109,6 +109,22 @@ fn events_keep_the_book_out_but_not_the_shadows() {
     assert!(logged.iter().any(|t| t.contains("event blackout: RBI policy")));
 }
 
+#[test]
+fn a_trade_has_the_lot_of_its_own_expiry() {
+    let m = minutes("m4");
+    let run = |lots: &[(NaiveDate, i64)]| {
+        run_engine_lots(&m, source_for("ema_cross_5m", false, 0.0), None, &[], None, lots.iter().copied().collect()).rows("shadow = 1", &[]).unwrap()
+    };
+    let (table, listed, other) = (run(&[]), run(&[(expiry(), 80)]), run(&[(expiry() + Duration::days(7), 80)]));
+    assert!(!table.is_empty() && table.len() == listed.len());
+    assert_eq!(table, other); // another expiry's lot is nothing to it
+    for (a, b) in table.iter().zip(&listed) {
+        assert_eq!((a["qty"].as_i64(), b["qty"].as_i64()), (Some(65), Some(80)));
+        assert!((f(&b["risk"]) - f(&a["risk"]) * 80.0 / 65.0).abs() < 1e-6);
+        assert_eq!((&a["entry_ts"], &a["exit_ts"], &a["strike"]), (&b["entry_ts"], &b["exit_ts"], &b["strike"]));
+    }
+}
+
 /// Just enough of the desk for AlgoAuto's checks and alerts.
 struct FakeDesk {
     store: TelemetryStore,
