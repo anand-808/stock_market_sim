@@ -170,18 +170,18 @@ impl DeskState {
             (g.live_feed.clone(), g.live_frame.clone())
         };
         let ix = dcore::underlyings::active().key;
-        let mut lots: HashMap<String, f64> = HashMap::new();
-        let mut real_lot = |expiry: &str| -> f64 {
-            *lots.entry(expiry.to_string()).or_insert_with(|| {
-                let lot = dcore::clock::parse_date(expiry).and_then(|e| feed.as_ref()?.lot_of(e));
-                lot.map(|l| l / dcore::underlyings::active().lot as f64).unwrap_or(1.0)
-            })
+        let mut lots: HashMap<String, Option<f64>> = HashMap::new();
+        // over the lot this very trade was opened with: 1 for a trade already on the exchange's own
+        let mut real_lot = |r: &Value| -> f64 {
+            let expiry = r["expiry"].as_str().unwrap_or("");
+            let lot = *lots.entry(expiry.to_string()).or_insert_with(|| dcore::clock::parse_date(expiry).and_then(|e| feed.as_ref()?.lot_of(e)));
+            lot.zip(mb::lot_of_row(r)).map(|(l, own)| l / own as f64).unwrap_or(1.0)
         };
         let from = now.timestamp() - (now.timestamp() + 19_800).rem_euclid(86_400);
         let mut rows = self.main_rows(from, follow).map_err(db_err)?;
         let mut wanted = held.to_vec();
         for r in &mut rows {
-            r["real_lot"] = json!(real_lot(r["expiry"].as_str().unwrap_or("")));
+            r["real_lot"] = json!(real_lot(r));
             if let Some(s) = Signal::from(ix, r).filter(|s| s.open && s.ts >= from) {
                 wanted.extend(s.own_legs().iter().map(|l| l.key()));
             }

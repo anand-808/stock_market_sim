@@ -42,7 +42,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use strat::strategies::{build, extremes, StrategyBuild, FULL_LIBRARY};
 
-/// `LOT`: the underlying's lot (Nifty 65, Bank Nifty 30).
+/// `LOT`: the underlying's lot (Nifty 65, Bank Nifty 30), which the models were trained with. A trade is sized with the
+/// lot of its own expiry ([`Ctx::lot_of`]).
 pub fn lot() -> i64 {
     dcore::underlyings::active().lot
 }
@@ -821,6 +822,8 @@ pub struct Ctx<'a> {
     pub today: NaiveDate,
     pub naive: NaiveDateTime,
     pub vix: f64,
+    /// units in one lot by expiry, from the exchange's contract list
+    pub lots: HashMap<NaiveDate, i64>,
     inputs: std::cell::OnceCell<HashMap<String, f64>>,
 }
 
@@ -865,8 +868,14 @@ impl<'a> Ctx<'a> {
             cfg,
             cal_events,
             vix,
+            lots: HashMap::new(),
             inputs: std::cell::OnceCell::new(),
         }
+    }
+
+    /// Units in one lot of an expiry's options: the contract list's, or [`lot`] when it does not say.
+    pub fn lot_of(&self, expiry: NaiveDate) -> i64 {
+        self.lots.get(&expiry).copied().unwrap_or(lot())
     }
 
     fn m1(&self) -> &'a Bars {
@@ -926,9 +935,10 @@ pub struct Leg {
 }
 
 impl Leg {
-    /// The leg as stored (the Python dict's keys in order), its quantity times `lots` and the multiplier.
-    fn stored(&self, lots: i64) -> Value {
-        let q = self.q * lots * self.mult.filter(|m| *m != 0).unwrap_or(lot());
+    /// The leg as stored (the Python dict's keys in order), its quantity times `lots` and the multiplier (`lot` for a
+    /// leg without its own).
+    fn stored(&self, lots: i64, lot: i64) -> Value {
+        let q = self.q * lots * self.mult.filter(|m| *m != 0).unwrap_or(lot);
         let mut m = Map::new();
         m.insert("q".into(), json!(q));
         m.insert("k".into(), json!(self.k));
@@ -952,6 +962,8 @@ impl Leg {
 pub struct Variant {
     pub inst: String,
     pub legs: Arc<Vec<Leg>>,
+    /// units in one lot of its expiry; every amount in rupees below is for one such lot
+    pub lot: i64,
     pub target_r: f64,
     /// None for the multi-day strategies (no such key in the Python dict)
     pub trail: Option<bool>,
@@ -971,6 +983,18 @@ pub struct Variant {
     pub family: String,
     pub costs: f64,
     pub hedged: bool,
+}
+
+impl Variant {
+    /// A rupee amount of this lot on the lot the models were trained with: what they are asked about must not move when
+    /// the exchange changes the lot.
+    fn on_trained_lot(&self, rupees: f64) -> f64 {
+        if self.lot == lot() {
+            rupees
+        } else {
+            rupees * lot() as f64 / self.lot as f64
+        }
+    }
 }
 
 /// A candidate: a signal (rule, side, style, stop in ATRs) and its variants, scored.
@@ -1028,6 +1052,7 @@ fn legs_of(ctx: &Ctx, spec: &[(i64, f64, bool)], expiry: NaiveDate, tau: f64) ->
 /// trade_lab.sim_directional's choices (instrument x target x trailing) priced on the live chain.
 pub fn directional_variants(ctx: &Ctx, side: i64, dist: f64, expiry: NaiveDate, tau: f64) -> Vec<Variant> {
     let u = ctx.spot;
+    let lot = ctx.lot_of(expiry);
     let (kc, kp) = (strike_at(ctx, tau, true, 0.5), strike_at(ctx, tau, false, 0.5));
     let mut out = vec![];
     let up = side > 0;
@@ -1044,27 +1069,27 @@ pub fn directional_variants(ctx: &Ctx, side: i64, dist: f64, expiry: NaiveDate, 
         };
         let Some(legs) = legs_of(ctx, &spec, expiry, tau) else { continue };
         let net_delta = py_sum(legs.iter().map(|g| g.q as f64 * g.delta.unwrap_or(0.0))).abs();
-        let mut risk = net_delta * dist * lot() as f64;
+        let mut risk = net_delta * dist * lot as f64;
         let prem = py_sum(legs.iter().map(|g| g.q as f64 * g.fill));
         let (max_profit, margin);
         match inst {
             "buy" => {
                 max_profit = f64::INFINITY;
-                margin = prem * lot() as f64;
+                margin = prem * lot as f64;
             }
             "sell" => {
-                max_profit = -prem * lot() as f64;
-                margin = SELL_MARGIN_SHARE * u * lot() as f64;
+                max_profit = -prem * lot as f64;
+                margin = SELL_MARGIN_SHARE * u * lot as f64;
             }
             "debit_spread" => {
-                max_profit = (width() - prem) * lot() as f64;
-                margin = prem * lot() as f64;
-                risk = py_min(risk, prem * lot() as f64);
+                max_profit = (width() - prem) * lot as f64;
+                margin = prem * lot as f64;
+                risk = py_min(risk, prem * lot as f64);
             }
             _ => {
-                let max_loss = (width() + prem) * lot() as f64;
-                max_profit = -prem * lot() as f64;
-                margin = max_loss + EXPOSURE_MARGIN * u * lot() as f64;
+                let max_loss = (width() + prem) * lot as f64;
+                max_profit = -prem * lot as f64;
+                margin = max_loss + EXPOSURE_MARGIN * u * lot as f64;
                 risk = py_min(risk, max_loss);
             }
         }
@@ -1073,11 +1098,12 @@ pub fn directional_variants(ctx: &Ctx, side: i64, dist: f64, expiry: NaiveDate, 
         }
         let legs = Arc::new(legs);
         for r in TARGETS {
-            let rr = py_min(r * net_delta * dist * lot() as f64, max_profit) / risk;
+            let rr = py_min(r * net_delta * dist * lot as f64, max_profit) / risk;
             for trail in [false, true] {
                 out.push(Variant {
                     inst: inst.to_string(),
                     legs: legs.clone(),
+                    lot,
                     target_r: r,
                     trail: Some(trail),
                     tshare: Some(0.0),
@@ -1104,6 +1130,7 @@ pub fn directional_variants(ctx: &Ctx, side: i64, dist: f64, expiry: NaiveDate, 
 
 pub fn neutral_variants(ctx: &Ctx, expiry: NaiveDate, tau: f64) -> Vec<Variant> {
     let u = ctx.spot;
+    let lot = ctx.lot_of(expiry);
     let mut out = vec![];
     for (name, wing) in neutrals() {
         let (kc, kp) = if name == "iron_butterfly" {
@@ -1118,14 +1145,15 @@ pub fn neutral_variants(ctx: &Ctx, expiry: NaiveDate, tau: f64) -> Vec<Variant> 
         if credit <= 0.5 {
             continue;
         }
-        let (max_profit, max_loss) = (credit * lot() as f64, (wing - credit) * lot() as f64);
-        let margin = max_loss + EXPOSURE_MARGIN * u * lot() as f64;
+        let (max_profit, max_loss) = (credit * lot as f64, (wing - credit) * lot as f64);
+        let margin = max_loss + EXPOSURE_MARGIN * u * lot as f64;
         let legs = Arc::new(legs);
         for (share, r) in NEUTRAL_EXITS {
             let tgt = share * max_profit;
             out.push(Variant {
                 inst: name.to_string(),
                 legs: legs.clone(),
+                lot,
                 target_r: r,
                 trail: Some(false),
                 tshare: Some(share),
@@ -1175,7 +1203,7 @@ pub fn design_rows(ctx: &Ctx, cand: &Cand, variants: &[Variant], features: &[Str
                 "trail" => Some(v.trail.unwrap_or(false) as i64 as f64),
                 "tshare" => Some(v.tshare.unwrap_or(f64::NAN)),
                 "days_left" => Some(v.days_left),
-                "risk_pct" => Some(100.0 * v.risk / capital()),
+                "risk_pct" => Some(100.0 * v.on_trained_lot(v.risk) / capital()),
                 "planned_rr" => Some(v.rr),
                 "prem_pct" => Some(v.prem_pct),
                 s if s.starts_with("inst_") && ALL_INST.contains(&&s[5..]) => Some((v.inst == s[5..]) as i64 as f64),
@@ -1724,7 +1752,7 @@ impl Models {
         let mut variants: Vec<Variant> = vec![];
         for (k, key) in keys.iter().enumerate() {
             let Some(tpl) = FULL_LIBRARY.get(key) else { continue };
-            let b = match build(tpl, &priced, Some(expiry), 1, Some(lot()), "mid", ctx.cfg) {
+            let b = match build(tpl, &priced, Some(expiry), 1, Some(ctx.lot_of(expiry)), "mid", ctx.cfg) {
                 Ok(b) => b,
                 Err(_) => continue,
             };
@@ -1762,6 +1790,7 @@ impl Models {
             variants.push(Variant {
                 inst: key.clone(),
                 legs: Arc::new(legs),
+                lot: b.multiple,
                 target_r: 2.0,
                 trail: None,
                 tshare: None,
@@ -1980,6 +2009,8 @@ pub struct LiveSims {
     pub caught: Option<dcore::gaps::Report>,
     /// prices of options the open trades hold whose strikes the models' chain does not reach (`AlgoAuto::hold`)
     pub held: HashMap<crate::catch_up::Contract, Quote>,
+    /// units in one lot by expiry, from the exchange's contract list (`AlgoAuto::know_lots`); only new trades use them
+    pub lots: HashMap<NaiveDate, i64>,
 }
 
 impl LiveSims {
@@ -2015,6 +2046,7 @@ impl LiveSims {
             gap: None,
             caught: None,
             held: HashMap::new(),
+            lots: HashMap::new(),
         })
     }
 
@@ -2335,7 +2367,7 @@ impl LiveSims {
                     if seen.contains(&v.inst.as_str()) {
                         continue;
                     }
-                    let legs = Value::Array(v.legs.iter().map(|g| g.stored(1)).collect());
+                    let legs = Value::Array(v.legs.iter().map(|g| g.stored(1, v.lot)).collect());
                     let directional = c.piece != "multiday" && c.style != "neutral";
                     st.execute(rusqlite::params![
                         ts,
@@ -2438,9 +2470,12 @@ impl LiveSims {
                 } else {
                     vs.retain(|v| mode == "all" || (v.hedged && (mode == "hedged" || v.family == "buying")));
                 }
-                // the model is asked for the best strategy it can trade: one whose lot stays within 2% of the capital
-                if multiday_v2() && vs.iter().any(|v| v.pred.is_finite() && v.model_risk <= 0.02 * capital()) {
-                    vs.retain(|v| v.model_risk <= 0.02 * capital());
+                // the model is asked for the best strategy it can trade: one whose lot stays within 2% of the capital. An
+                // independent book is refused nothing for its size, so it keeps choosing as tested, on the trained lot
+                // (the Main algo follows it)
+                let fits = |v: &Variant| (if is_independent(s) { v.on_trained_lot(v.model_risk) } else { v.model_risk }) <= 0.02 * capital();
+                if multiday_v2() && vs.iter().any(|v| v.pred.is_finite() && fits(v)) {
+                    vs.retain(|v| fits(v));
                 }
             } else if let Some(allowed) = allowed {
                 vs.retain(|v| allowed.contains(&v.inst.as_str()));
@@ -2796,9 +2831,9 @@ impl LiveSims {
             side: c.side,
             buying: v.inst == "buy" || v.inst == "debit_spread",
             premium: prem,
-            loss_per_unit: v.risk / lot() as f64,
-            gain_per_unit: v.rr * v.risk / lot() as f64,
-            lot_size: lot(),
+            loss_per_unit: v.risk / v.lot as f64,
+            gain_per_unit: v.rr * v.risk / v.lot as f64,
+            lot_size: v.lot,
             margin_per_lot: v.margin,
             expected_r: v.pred,
             until: Some(ist(c.last_ts)),
@@ -2816,7 +2851,7 @@ impl LiveSims {
         } else {
             "directional"
         };
-        let legs = Value::Array(v.legs.iter().map(|g| g.stored(lots)).collect());
+        let legs = Value::Array(v.legs.iter().map(|g| g.stored(lots, v.lot)).collect());
         let now_ts = ctx.now.timestamp();
         let lf = lots as f64;
         let mut row = Row::new();
@@ -2877,7 +2912,7 @@ impl LiveSims {
             self.insert(&twin)?;
         }
         row.insert("id".into(), json!(id));
-        let stored: Vec<Map<String, Value>> = v.legs.iter().filter_map(|g| g.stored(lots).as_object().cloned()).collect();
+        let stored: Vec<Map<String, Value>> = v.legs.iter().filter_map(|g| g.stored(lots, v.lot).as_object().cloned()).collect();
         self.record_fills(&s.id, id, "entry", c.piece, &stored, "mid0", "in", false, ctx);
         Ok(row)
     }
@@ -3641,6 +3676,16 @@ fn report_trade(r: &Row) -> PyResult<Value> {
     })
 }
 
+/// A stored leg's lots, by the lot its own trade was opened with (the exchange may have changed it since).
+fn leg_lots(r: &Row, g: &Map<String, Value>) -> i64 {
+    match g.get("mult").and_then(Value::as_i64).filter(|m| *m > 0) {
+        Some(m) => (gf(g, "q").abs() / m as f64).round() as i64,
+        // the other models' legs are one option a lot
+        None => ri(r, "lots").unwrap_or(1),
+    }
+    .max(1)
+}
+
 fn card(r: &Row) -> PyResult<Value> {
     let legs = LiveSims::parse_legs(r)?;
     let legs: Vec<Value> = legs
@@ -3655,7 +3700,7 @@ fn card(r: &Row) -> PyResult<Value> {
                    // the leg as the order gateway takes it, to copy the trade to Groww or the simulator
                    "leg_spec": {"kind": if g.get("k").and_then(|v| v.as_str()) == Some("CE") { "U" } else { "L" },
                                 "side": if q > 0.0 { "direct" } else { "inverse" }, "strike": g.get("x"), "expiry": e,
-                                "qty": (q as i64).abs()}})
+                                "qty": (q as i64).abs(), "lots": leg_lots(r, g)}})
         })
         .collect();
     let round_int = |k: &str| json!(py_round_int(rf0(r, k)));
@@ -3725,10 +3770,11 @@ pub fn live_step(
         }
     });
     let p = shared_feature_panel(m1, vix_cut.as_deref(), daily);
-    let ctx = Ctx::new(
+    let mut ctx = Ctx::new(
         now, Some(m1), Some(&p), m1.len() - 1, spot, quote, expiries, frame, est, clock, daily, daily_rows, risk_events, holidays, cfg,
         cal_events,
     );
+    ctx.lots = sims_.lots.clone();
     let out = sims_.step(&ctx)?;
     sims_.status = json!({"at": dt_iso_seconds(&now), "bar": from_minutes(m1.ts[m1.len() - 1]).format("%Y-%m-%dT%H:%M").to_string(),
                           "opened": out.opened.len(), "closed": out.closed.len()});
@@ -3763,13 +3809,12 @@ pub fn exit_check(
 pub fn alert_trade(r: &Row) -> (String, String) {
     let name = inst_name(rs(r, "name"));
     let sym = dcore::underlyings::active().fo_symbol;
-    let lot = dcore::underlyings::active().lot.max(1) as f64;
     let legs = LiveSims::parse_legs(r).unwrap_or_default();
     let parts: Vec<String> = legs
         .iter()
         .map(|g| {
             let q = gf(g, "q");
-            let lots = (q.abs() / lot).round().max(1.0) as i64;
+            let lots = leg_lots(r, g);
             let px = gf(g, "in");
             let at = if px.is_finite() { format!(" @ {}", dcore::tgfmt::price(px)) } else { String::new() };
             format!(
