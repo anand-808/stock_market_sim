@@ -203,7 +203,7 @@ impl DeskState {
         }
         let ids: Vec<String> = follow.iter().map(i64::to_string).collect();
         let mut st = c.prepare(&format!(
-            "SELECT id, sim, piece, style, name, lots, entry_ts, pred, risk, margin, pnl_target, status, reason, exit_ts, last_ts, checked_ts, expiry, legs
+            "SELECT id, sim, piece, style, name, lots, entry_ts, pred, risk, margin, pnl_target, status, reason, exit_ts, last_ts, COALESCE(priced_ts, checked_ts), expiry, legs
              FROM live_trades WHERE sim IN ('p5m', 'p5s', 'p5b', 'p5v', 'p5i') AND (entry_ts >= ?1 OR id IN ({})) ORDER BY id",
             ids.join(",")
         ))?;

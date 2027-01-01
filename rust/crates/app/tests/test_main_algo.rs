@@ -254,6 +254,26 @@ fn stop_target_trail_and_the_third_day() {
 }
 
 #[test]
+fn without_a_chain_price_the_model_s_own_price_stands_in_by_the_time_it_was_read() {
+    let mut b = with_strangle();
+    let now = t(1, 11, 0, 0);
+    // looked at by the model at 9:21, priced ten seconds ago: used
+    let mut r = strangle(1, t(1, 9, 21, 4), 0.3);
+    r["legs"][0]["now"] = json!(20.0);
+    r["legs"][1]["now"] = json!(30.0);
+    r["priced_ts"] = json!(now - 10);
+    beat(&mut b, &Market4::new(now).signal("nifty", r.clone()), now);
+    assert_eq!(b.trades[0].priced_ts, now);
+    let made = b.trades[0].pnl;
+    assert!(made > 1000.0, "{made}");
+    // a price of an hour ago says nothing about now
+    let later = now + 3600;
+    r["legs"][0]["now"] = json!(90.0);
+    beat(&mut b, &Market4::new(later).signal("nifty", r), later);
+    assert!(b.trades[0].open && b.trades[0].pnl == made && b.trades[0].priced_ts == now);
+}
+
+#[test]
 fn a_btst_without_margin_takes_the_place_of_a_trade_in_profit() {
     let now = t(1, 15, 21, 6);
     let try_at = |ce: f64, pe: f64| {

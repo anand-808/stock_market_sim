@@ -202,7 +202,8 @@ impl Signal {
             open: v["status"].as_str() == Some("open"),
             exit_ts: v["exit_ts"].as_i64().unwrap_or(0),
             reason: text(v, "reason"),
-            checked: v["checked_ts"].as_i64().unwrap_or(0),
+            // when its leg prices were read (older rows only have the time the model last looked at the trade)
+            checked: v["priced_ts"].as_i64().or(v["checked_ts"].as_i64()).unwrap_or(0),
         })
     }
 
