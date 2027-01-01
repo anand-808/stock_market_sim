@@ -1,0 +1,57 @@
+/* The Main algo page (main.js). */
+.ma { display: none; gap: 14px; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; }
+.ma.page-on { display: grid !important; }
+.ma > .wide { grid-column: 1 / -1; }
+.ma-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ma-ix { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.ma-ix > div { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.ma-ix .n { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.ma-ix .p { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ma-ix .s { font-size: 12px; color: var(--text-muted); }
+.ma-ix .in { border-color: var(--accent-text); background: var(--accent-wash); }
+.ma-ix .in .s { color: var(--accent-text); font-weight: 600; }
+.ma-bar { display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: var(--grid); }
+.ma-bar span { background: var(--series-1); }
+.ma-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.ma-row:first-child { border-top: 0; }
+.ma-row > div { min-width: 0; }
+.ma-row .note { font-size: 12px; color: var(--text-muted); }
+.ma-tag { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; white-space: nowrap; background: var(--wash); color: var(--text-secondary); }
+.ma-tag.ok { background: var(--accent-wash); color: var(--accent-text); }
+.ma-tag.warn { background: var(--warn-wash); color: var(--warn); }
+.ma-big { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ma .pos { color: var(--good-text); } .ma .neg { color: var(--critical); }
+.ma-days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.ma-days i { height: 5px; border-radius: 3px; background: var(--grid); } .ma-days i.on { background: var(--series-1); }
+.ma-split { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--text-secondary); }
+@media (max-width: 959px) { .ma { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .ma-ix { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ma-ix > div:first-child { grid-column: 1 / -1; } }
+.app[data-current="main"] .desk-select { display: none; }
+.ma-top { display: none; flex-direction: column; gap: 7px; }
+.ma-top b { color: var(--text-primary); }
+@media (max-width: 959px) { .ma-top { display: flex; } .ma-side { display: none; } .ma .stat.free { display: none; } .ma .stat-row { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; } }
+.ma-actions { display: flex; align-items: center; gap: 8px; }
+.ma details > summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); padding-top: 4px; }
+.ma .silent { opacity: .6; }
+.ma .ah-big { white-space: nowrap; }
+.ma-row .ma-tag { white-space: normal; text-align: center; border-radius: 12px; max-width: 58%; }
+@media (max-width: 700px) { .ma-more { display: none; } .ma-row .ma-tag { max-width: 50%; } }
+.ma-cal > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; list-style: none; padding-top: 0 !important; }
+.ma-cal > summary::-webkit-details-marker { display: none; }
+.ma-cal > summary .h2 { color: var(--text-primary); }
+.ma-cal > summary .h2::after { content: "▾"; margin-left: 8px; font-size: 13px; color: var(--text-muted); }
+.ma-cal[open] > summary .h2::after { content: "▴"; }
+.ma-cal > summary .ma-big { font-size: 15px; }
+.ma-month { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 8px; }
+.ma-grid { display: grid; gap: 6px; margin-bottom: 10px; }
+.ma-dow { font-size: 12px; color: var(--text-muted); text-align: center; }
+.ma-day { min-height: 52px; border: 1px solid var(--border); border-radius: 10px; padding: 5px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; color: inherit; font: inherit; }
+.ma-day span { font-size: 12px; color: var(--text-muted); }
+.ma-day b { font-size: 14px; font-variant-numeric: tabular-nums; }
+button.ma-day { cursor: pointer; }
+.ma-day.up { background: var(--accent-wash); } .ma-day.up b { color: var(--good-text); }
+.ma-day.down { background: rgba(235, 91, 60, 0.12); } .ma-day.down b { color: var(--critical); }
+.ma-day.off { opacity: .45; }
+.ma-day.now { border-color: var(--text-muted); }
+.ma-day.on { outline: 2px solid var(--series-1); }
+.ma-of { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }

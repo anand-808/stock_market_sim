@@ -569,10 +569,27 @@ struct Counters {
     /// key -> (time, insertion order)
     recent: HashMap<String, (f64, u64)>,
     seq: u64,
+    delays: VecDeque<Delay>,
+}
+
+/// How long one message took from being made to being accepted by Telegram.
+#[derive(Clone, Debug)]
+pub struct Delay {
+    pub key: String,
+    /// when it was accepted (epoch seconds)
+    pub at: i64,
+    pub seconds: f64,
+}
+
+/// A message on its way, with its key and when it was made.
+struct Item {
+    text: String,
+    key: String,
+    made: Instant,
 }
 
 struct Queue {
-    items: VecDeque<String>,
+    items: VecDeque<Item>,
     unfinished: usize,
     stop: bool,
     finished: bool,
@@ -619,6 +636,7 @@ impl Notifier {
                 last_sent_at: None,
                 recent: HashMap::new(),
                 seq: 0,
+                delays: VecDeque::new(),
             }),
             times: Mutex::new(VecDeque::new()),
             queue: Mutex::new(Queue { items: VecDeque::new(), unfinished: 0, stop: false, finished: sync }),
@@ -748,9 +766,9 @@ impl Notifier {
                 }
             }
         }
-        let message = inner.prefixed(text);
+        let item = Item { text: inner.prefixed(text), key: key.to_string(), made: Instant::now() };
         if inner.opts.sync {
-            inner.deliver(&message);
+            inner.send(&item);
             return true;
         }
         let mut q = inner.queue.lock();
@@ -759,10 +777,18 @@ impl Notifier {
             inner.state.lock().dropped += 1;
             return false;
         }
-        q.items.push_back(message);
+        q.items.push_back(item);
         q.unfinished += 1;
         inner.cond.notify_all();
         true
+    }
+
+    /// How long the messages whose key starts with `prefix` took, each told once.
+    pub fn take_delays(&self, prefix: &str) -> Vec<Delay> {
+        let mut st = self.inner.state.lock();
+        let (taken, kept): (Vec<Delay>, Vec<Delay>) = std::mem::take(&mut st.delays).into_iter().partition(|d| d.key.starts_with(prefix));
+        st.delays = kept.into();
+        taken
     }
 
     /// Send at once and fail with the error (the test message).
@@ -880,6 +906,18 @@ impl Inner {
         }
     }
 
+    /// [`Inner::deliver`], noting how long it took.
+    fn send(&self, item: &Item) {
+        if !self.deliver(&item.text) {
+            return;
+        }
+        let mut st = self.state.lock();
+        st.delays.push_back(Delay { key: item.key.clone(), at: chrono::Utc::now().timestamp(), seconds: item.made.elapsed().as_secs_f64() });
+        if st.delays.len() > 100 {
+            st.delays.pop_front();
+        }
+    }
+
     fn deliver_one(&self, message: &str) -> bool {
         let retries = self.opts.retries;
         let mut plain = false;
@@ -943,7 +981,7 @@ impl Inner {
                 }
             };
             let Some(message) = message else { break };
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.deliver(&message))).is_err() {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.send(&message))).is_err() {
                 log::error!("telegram notifier failed");
             }
             let mut q = self.queue.lock();

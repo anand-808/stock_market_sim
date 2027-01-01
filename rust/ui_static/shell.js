@@ -9,12 +9,13 @@
   const placeKept = (fn) => (window.deskKeepPlace ? window.deskKeepPlace(fn) : fn)();
   const PAGES = {
     today: "Today", market: "Market", strategies: "Strategies", positions: "Journal", simulation: "Simulation",
-    models: "Models", charts: "Charts", algo: "Algo",
+    models: "Models", charts: "Charts", main: "Main algo", algo: "Algo",
     orders: "Groww orders", footprint: "Footprint", opening: "Opening prices", news: "News", settings: "Settings",
     breakouts: "Breakouts", optiontrades: "Option trades", stockalgo: "Stock algo", stockchain: "Option chain", stock: "Stock",
   };
   // The two areas of the desk. Every other page has a version for each side: the switch stays on it and shows the other.
-  const AREAS = { stocks: ["breakouts", "optiontrades", "stockalgo", "stockchain", "stock"], fno: ["market", "strategies", "algo", "opening", "footprint"] };
+  const AREAS = { stocks: ["breakouts", "optiontrades", "stockalgo", "stockchain", "stock"], fno: ["market", "strategies", "algo", "opening", "footprint", "main"] };
+  window.deskPages = PAGES;   // main.js names the profiles' page
   const AREA_KEY = "desk-area";
   const PAGE_MODE = { simulation: "simlab", orders: "groww" };
   const MARKET_MODES = ["synthetic", "live", "stored"];

@@ -70,7 +70,7 @@ pub fn stays_here(target: &str) -> bool {
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     // the market calendar, the brokers' login and the stops at Groww are one for every index; so are the stocks behind the
     // indices, read in one call for all of them
-    path.starts_with("/data/upkeep/") || matches!(path, "/data/fno_stocks" | "/data/stock_chain" | "/data/stock_chart" | "/data/stock_picks" | "/data/index_map") || query.split('&').any(|kv| kv == "book=stocks")
+    path.starts_with("/data/upkeep/") || matches!(path, "/data/fno_stocks" | "/data/stock_chain" | "/data/stock_chart" | "/data/stock_picks" | "/data/index_map" | "/data/main_algo") || query.split('&').any(|kv| kv == "book=stocks")
 }
 
 /// Groww's connection, orders and positions, which only this desk has: its token opens real orders, so it is kept on one
@@ -186,7 +186,13 @@ pub fn read_limit(method: &str, target: &str) -> Duration {
 
 /// Forwards one request and reads the whole answer (the engine closes the connection after it).
 pub fn fetch(host: &str, port: u16, method: &str, target: &str, headers: &[(String, String)], body: &[u8], key: &str) -> io::Result<Upstream> {
-    let s = open(host, port, method, target, headers, body, key, read_limit(method, target))?;
+    fetch_within(host, port, method, target, headers, body, key, read_limit(method, target))
+}
+
+/// [`fetch`] that gives up when the engine is silent for `limit`.
+#[allow(clippy::too_many_arguments)]
+pub fn fetch_within(host: &str, port: u16, method: &str, target: &str, headers: &[(String, String)], body: &[u8], key: &str, limit: Duration) -> io::Result<Upstream> {
+    let s = open(host, port, method, target, headers, body, key, limit)?;
     let mut r = BufReader::new(s);
     let (status, mut headers) = read_head(&mut r)?;
     let length = headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("content-length")).and_then(|(_, v)| v.parse::<usize>().ok());
@@ -210,7 +216,7 @@ mod tests {
 
     #[test]
     fn the_stocks_side_is_one_desk() {
-        for t in ["/data/simlab?book=stocks", "/data/simlab?x=1&book=stocks", "/data/stock_picks", "/data/stock_picks?refresh=1", "/data/stock_chain?symbol=TCS", "/data/fno_stocks", "/data/quote?code=NFO:1&book=stocks", "/data/upkeep/days", "/data/index_map?index=banknifty"] {
+        for t in ["/data/simlab?book=stocks", "/data/simlab?x=1&book=stocks", "/data/stock_picks", "/data/stock_picks?refresh=1", "/data/stock_chain?symbol=TCS", "/data/fno_stocks", "/data/quote?code=NFO:1&book=stocks", "/data/upkeep/days", "/data/index_map?index=banknifty", "/data/main_algo"] {
             assert!(stays_here(t), "{t}");
         }
         for t in ["/data/simlab", "/data/simlab?source_mode=live", "/data/view", "/data/algo", "/data/simlab?book=fno"] {

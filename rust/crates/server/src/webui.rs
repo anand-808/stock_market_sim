@@ -200,6 +200,18 @@ pub trait Desk: Send + Sync + 'static {
         Err(DeskError::bad("not available on this desk"))
     }
     fn algo_view(&self) -> DeskResult;
+    /// GET /data/main_algo: the Main algo, one paper book over every index (`app::main_algo`).
+    fn main_algo(&self) -> DeskResult {
+        Err(DeskError::bad("the main algo is not available on this desk"))
+    }
+    /// POST /data/main_algo: {"action": "pause"} or {"action": "resume"} its new trades.
+    fn main_algo_action(&self, _req: &Value) -> DeskResult {
+        Err(DeskError::bad("the main algo is not available on this desk"))
+    }
+    /// GET /data/main_feed?c=&follow=: this index's signals and option prices, for the Main algo.
+    fn main_feed(&self, _query: &Query) -> DeskResult {
+        Err(DeskError::bad("the main algo is not available on this desk"))
+    }
     /// GET /data/algo/report?sim=p5m: one profile book's full report (`sim` as given; the desk cuts it to 16
     /// characters, as DeskState.algo_report does).
     fn algo_report(&self, sim_id: &str) -> DeskResult;
@@ -488,6 +500,8 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
                 return Ok((200, state.stock_picks(refresh)?));
             }
             "/data/algo" => return Ok((200, state.algo_view()?)),
+            "/data/main_algo" => return Ok((200, state.main_algo()?)),
+            "/data/main_feed" => return Ok((200, state.main_feed(&query)?)),
             "/data/recorder" => return Ok((200, state.recorder("", &query)?)),
             p if p.starts_with("/data/recorder/") => return Ok((200, state.recorder(&p["/data/recorder/".len()..], &query)?)),
             p if p.starts_with("/data/models/") => return Ok((200, state.model_cards(&p["/data/models/".len()..], &query)?)),
@@ -536,6 +550,7 @@ fn route<D: Desk + ?Sized>(state: &D, method: &str, raw_path: &str, body: &[u8],
             "/data/notify" => return Ok((200, state.notify_action(&read_json()?)?)),
             "/data/opening" => return Ok((200, state.opening_action(&read_json()?)?)),
             "/data/algo" => return Ok((200, state.algo_action(&read_json()?)?)),
+            "/data/main_algo" => return Ok((200, state.main_algo_action(&read_json()?)?)),
             "/data/day_rules" => return Ok((200, state.day_rules_save(&read_json()?)?)),
             p if p.starts_with("/data/upkeep/") => return Ok((200, state.upkeep(&p["/data/upkeep/".len()..], Some(&read_json()?))?)),
             "/data/import" => {

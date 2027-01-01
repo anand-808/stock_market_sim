@@ -1311,6 +1311,22 @@ pub struct ChainExtra {
     pub prev_close: HashMap<(i64, Kind), f64>,
     /// the previous day's open interest by strike key and kind
     pub prev_oi: HashMap<(i64, Kind), f64>,
+    /// the market each option had in this answer, by strike key and kind. A row of the frame loses its bid and ask once the
+    /// stream has a last price for the option (the models were trained that way); this keeps them.
+    pub market: HashMap<(i64, Kind), Market>,
+    /// when it was fetched (epoch seconds)
+    pub at: i64,
+}
+
+/// The best bid and ask of an option, what waits at them and what traded today (units; NaN: not sent).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Market {
+    pub bid: f64,
+    pub ask: f64,
+    pub bid_qty: f64,
+    pub ask_qty: f64,
+    pub volume: f64,
+    pub ltp: f64,
 }
 
 type FnoMap = HashMap<(NaiveDate, i64, Kind), Arc<Instrument>>;
@@ -1556,6 +1572,14 @@ impl IndstocksFeed {
     /// The last fetch's far strikes and previous closes of one expiry.
     pub fn chain_extra(&self, expiry: NaiveDate) -> Option<Arc<ChainExtra>> {
         self.sh.st.lock().chain_extra.get(&expiry).cloned()
+    }
+    /// Units in one lot of this index's options of an expiry, by the exchange's own contract list.
+    pub fn lot_of(&self, expiry: NaiveDate) -> Option<f64> {
+        let map = self.sh.st.lock().fno_contracts.clone();
+        map.iter().filter(|(k, _)| k.0 == expiry).find_map(|(_, i)| match &**i {
+            Instrument::Master(m) => m.lot_size,
+            Instrument::Dict(_) => None,
+        })
     }
     pub fn token(&self) -> String {
         self.sh.st.lock().token.clone()
@@ -2605,6 +2629,17 @@ impl IndstocksFeed {
             if finite(oi_before) && oi_before > 0.0 {
                 extra.prev_oi.insert((strike_key(strike_val), kind), oi_before);
             }
+            extra.market.insert(
+                (strike_key(strike_val), kind),
+                Market {
+                    bid: first_number(item, &["top_bid_price", "bid", "bid_price", "best_bid_price"]),
+                    ask: first_number(item, &["top_ask_price", "ask", "ask_price", "best_ask_price"]),
+                    bid_qty: first_number(item, &["top_bid_quantity", "bid_qty", "best_bid_quantity"]),
+                    ask_qty: first_number(item, &["top_ask_quantity", "ask_qty", "best_ask_quantity"]),
+                    volume: first_number(item, &["volume", "vol", "volume_traded"]),
+                    ltp: first_number(item, &["ltp", "last_price", "live_price"]),
+                },
+            );
             let z = |x: f64| if finite(x) { x } else { 0.0 };
             rows_out.push(ChainRow {
                 expiry,
@@ -2684,7 +2719,7 @@ impl IndstocksFeed {
                 Err(e) => return Err(e),
             };
             let mut got: Vec<ChainRow> = vec![];
-            let mut extra = ChainExtra::default();
+            let mut extra = ChainExtra { at: now.timestamp(), ..ChainExtra::default() };
             let (s, f, v) = self.extract_chain_payload(&body, *expiry, &mut got, &mut watch_contracts, &mut extra, None)?;
             if self.sh.display_each_side > self.sh.strikes_each_side {
                 let wide = (2 * self.sh.display_each_side + 1) as usize;

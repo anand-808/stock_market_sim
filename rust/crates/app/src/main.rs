@@ -378,6 +378,7 @@ fn cmd_ui(config: Option<&str>, argv: &[String]) {
                 let d = desk.clone();
                 e.watch(move |key, text| d.notify_text("alerts", text, Some(key), None));
                 app::stock_book::start_gathering(&desk, e.hosted.clone());
+                app::main_algo::start(&desk, e.hosted.clone());
                 Some(e)
             }
             Err(e) => {

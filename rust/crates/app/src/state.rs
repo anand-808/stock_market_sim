@@ -228,6 +228,8 @@ pub struct DeskState {
     pub(crate) groww_factory: GrowwFactory,
     pub opening_auto: Arc<OpeningAuto>,
     pub algo_auto: Arc<AlgoAuto>,
+    /// the Main algo: one book over every index (`crate::main_algo`)
+    pub(crate) main: crate::main_algo::MainAlgo,
     pub option_minutes: Arc<OptionMinutesAuto>,
     pub credit_shadow: Arc<CreditShadow>,
     pub(crate) credit_lock: Arc<Mutex<()>>,
@@ -394,6 +396,7 @@ impl DeskState {
                 a.set_rank_kit(Arc::new(crate::algo_kit::DeskRankKit));
                 Arc::new(a)
             },
+            main: Default::default(),
             option_minutes: Arc::new(OptionMinutesAuto::new(&cfg, Some(boxed(&clock)))),
             credit_shadow: Arc::new(CreditShadow::new(&cfg, Some(boxed(&clock)))),
             credit_lock: Arc::new(Mutex::new(())),

@@ -115,6 +115,13 @@ printf '[Service]\nEnvironment=OPTIONSELLING_INDICES=%s\nEnvironment=OPTIONSELLI
 # by the old exits, from the stop and target they have.
 printf '[Service]\nEnvironment=OPTIONDESK_MASTER_WATCH=1\n' >"/etc/systemd/system/$SERVICE.service.d/70-master-watch.conf"
 
+# the Main algo: one paper book over every index, on this desk alone (rust/crates/app/src/main_algo.rs). Its Telegram
+# messages and the phone widget take the place of the profiles'. MAIN_ALGO=0 leaves it off; its book stays in the database.
+MAIN_CONF="/etc/systemd/system/$SERVICE.service.d/90-main-algo.conf"
+HAD_MAIN=0
+[ -f "$MAIN_CONF" ] && HAD_MAIN=1
+if [ "${MAIN_ALGO:-1}" = 1 ]; then printf '[Service]\nEnvironment=OPTIONSELLING_MAIN_ALGO=1\n' >"$MAIN_CONF"; else rm -f "$MAIN_CONF"; fi
+
 # the guarded login, on this desk alone: every login saved and told on Telegram, and none without the browser's location
 # (rust/crates/misc/src/login_guard.rs). LOGIN_GUARD=0 leaves it off. Bharat's desk is another unit and is not touched.
 GUARD_CONF="/etc/systemd/system/$SERVICE.service.d/80-login-guard.conf"
@@ -260,6 +267,7 @@ ROLLBACK="sudo install -m 755 $BIN_PATH.bak-$STAMP $BIN_PATH"
 if [ "$HAD_ONE_DESK" = 1 ]; then ROLLBACK="$ROLLBACK && sudo cp -p $DATA_DIR/backup-$STAMP/60-one-desk.conf $ONE_DESK"; else ROLLBACK="$ROLLBACK && sudo rm -f $ONE_DESK"; fi
 ROLLBACK="$ROLLBACK && sudo rm -f /etc/systemd/system/$SERVICE.service.d/70-master-watch.conf"
 [ "$HAD_GUARD" = 1 ] || ROLLBACK="$ROLLBACK && sudo rm -f $GUARD_CONF"
+[ "$HAD_MAIN" = 1 ] || ROLLBACK="$ROLLBACK && sudo rm -f $MAIN_CONF"
 [ "$BN_WAS_ON" = 1 ] && ROLLBACK="$ROLLBACK && sudo cp -rp $DATA_DIR/backup-$STAMP/$BN_SERVICE.service* /etc/systemd/system/"
 [ "$CADDY_CHANGED" = 1 ] && ROLLBACK="$ROLLBACK && sudo cp -p $CADDYFILE.bak-$STAMP $CADDYFILE"
 ROLLBACK="$ROLLBACK && sudo systemctl daemon-reload && sudo systemctl restart $SERVICE"

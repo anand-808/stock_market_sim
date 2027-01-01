@@ -136,10 +136,11 @@ impl AlgoDesk for AlgoAdapter {
         Ok(())
     }
     fn sends_day_report(&self) -> bool {
-        !DeskState::is_engine()
+        // the Main algo sends its own
+        !DeskState::is_engine() && !self.0.main_on()
     }
     fn paper_digest(&self) -> bool {
-        !DeskState::is_engine() && !self.0.paper_each() && self.0.notifier.lock().as_ref().is_some_and(|n| n.wants("algo"))
+        !DeskState::is_engine() && !self.0.main_on() && !self.0.paper_each() && self.0.notifier.lock().as_ref().is_some_and(|n| n.wants("algo"))
     }
     fn other_indices_algo(&self) -> Vec<(String, Result<Value, String>)> {
         let Some(hosted) = self.0.hosted.lock().clone() else { return vec![] };

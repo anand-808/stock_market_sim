@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/main.css">
 <!-- the saved light or dark choice, before anything is drawn, so a dark page never flashes white -->
 <script>try{const t=localStorage.getItem("desk-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
@@ -35,6 +36,7 @@
       </div>
       <div data-area-nav="fno">
       <div class="nav-group only-phone">F&amp;O</div>
+      <button type="button" class="nav-item" data-go="main" id="nav-main" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"/></svg><span>Main algo</span></button>
       <button type="button" class="nav-item" data-go="market"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><path d="M14 6h6v6"/></svg><span>Market</span></button>
       <button type="button" class="nav-item" data-go="strategies"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>Strategies</span></button>
       <button type="button" class="nav-item" data-go="algo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"/></svg><span>Algo</span></button>
@@ -578,6 +580,7 @@
       <section id="brk-page" data-page="breakouts" aria-label="Breakouts"></section>
       <section id="trd-page" data-page="optiontrades" aria-label="Option trades"></section>
       <section id="sa-page" data-page="stockalgo" aria-label="Stock algo"></section>
+      <div class="ma" id="ma-page" data-page="main" aria-label="Main algo"></div>
 
       <section class="card" id="flow-card" data-page="market" hidden></section>
       <section class="card" data-page="market">
@@ -1689,6 +1692,7 @@
 <script src="/journal.js"></script>
 <script src="/algo.js"></script>
 <script src="/stockalgo.js"></script>
+<script src="/main.js"></script>
 <script src="/risk.js"></script>
 <script src="/upkeep.js"></script>
 <script src="/backups.js"></script>

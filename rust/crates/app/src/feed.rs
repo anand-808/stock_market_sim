@@ -87,6 +87,10 @@ pub trait DeskFeed: Send + Sync {
     fn chain_extra(&self, _expiry: NaiveDate) -> Option<Arc<ChainExtra>> {
         None
     }
+    /// Units in one lot of the index's options of an expiry, by the exchange's contract list.
+    fn lot_of(&self, _expiry: NaiveDate) -> Option<f64> {
+        None
+    }
     /// `feed.available_expiries(now)`
     fn available_expiries(&self, _now: &Dt) -> Option<FeedResult<Vec<NaiveDate>>> {
         None
@@ -279,6 +283,9 @@ impl DeskFeed for IndDesk {
     }
     fn chain_extra(&self, expiry: NaiveDate) -> Option<Arc<ChainExtra>> {
         self.feed.chain_extra(expiry)
+    }
+    fn lot_of(&self, expiry: NaiveDate) -> Option<f64> {
+        self.feed.lot_of(expiry)
     }
     fn available_expiries(&self, now: &Dt) -> Option<FeedResult<Vec<NaiveDate>>> {
         Some(self.feed.available_expiries(now))

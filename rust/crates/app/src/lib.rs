@@ -22,6 +22,8 @@ pub mod desk_impl;
 pub mod algo_kit;
 pub mod risk;
 pub mod indices;
+pub mod main_algo;
+pub mod main_book;
 pub mod stock_chains;
 pub mod stock_picks;
 pub mod stock_book;

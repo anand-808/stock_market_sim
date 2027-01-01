@@ -99,6 +99,15 @@ impl Desk for DeskState {
     fn model_cards(&self, what: &str, query: &Query) -> DeskResult {
         self.model_cards_impl(what, query)
     }
+    fn main_algo(&self) -> DeskResult {
+        self.main_algo_impl()
+    }
+    fn main_algo_action(&self, req: &Value) -> DeskResult {
+        self.main_algo_action_impl(req)
+    }
+    fn main_feed(&self, query: &Query) -> DeskResult {
+        self.main_feed_impl(query)
+    }
     fn algo_view(&self) -> DeskResult {
         self.algo_view_impl()
     }
@@ -138,12 +147,18 @@ impl Desk for DeskState {
         Ok(server::widget::WidgetStatus {
             market_open: dcore::clock::in_session(&now, &self.cfg, &holidays),
             desk_running: self.is_background(),
-            fno: self.fno_everywhere().map(|t| server::widget::FnoSummary {
-                total_pnl: (t.booked_pnl + t.open_pnl).round() as i64,
-                today_pnl: t.today_pnl.round() as i64,
-                open_positions: t.open,
-                closed_today: t.closed_today,
-            }),
+            // the Main algo's book where it runs, else every book of every index added up
+            fno: match self.main_totals() {
+                Some((total, today, open_positions, closed_today)) => {
+                    Some(server::widget::FnoSummary { total_pnl: total.round() as i64, today_pnl: today.round() as i64, open_positions, closed_today })
+                }
+                None => self.fno_everywhere().map(|t| server::widget::FnoSummary {
+                    total_pnl: (t.booked_pnl + t.open_pnl).round() as i64,
+                    today_pnl: t.today_pnl.round() as i64,
+                    open_positions: t.open,
+                    closed_today: t.closed_today,
+                }),
+            },
             updated_at: dcore::clock::dt_iso_seconds(&now),
         })
     }
