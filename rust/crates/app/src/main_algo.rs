@@ -360,7 +360,8 @@ impl DeskState {
                     Err(e) => log::error!("main algo: the book was not saved, trying again: {e}"),
                 }
             }
-            (told, if r.book.in_a_hurry() { HURRY_EVERY } else if trading { OPEN_EVERY } else { SHUT_EVERY })
+            // the models decide in the first seconds of a minute: then it looks every second
+            (told, if r.book.in_a_hurry() || (trading && at.rem_euclid(60) < 30) { HURRY_EVERY } else if trading { OPEN_EVERY } else { SHUT_EVERY })
         };
         for (key, text) in &told {
             self.notify_text("algo", text, Some(key), None);
