@@ -467,7 +467,7 @@ fn the_desk_runs_saves_tells_and_shows_it() {
             .unwrap();
     };
     put(1, "p5m", t(1, 11, 1, 4));
-    d.store.conn().execute("UPDATE live_trades SET spot_in = 25290.5, stop = 25100.0, target = 25600.0 WHERE id = 1", []).unwrap();
+    d.store.conn().execute("UPDATE live_trades SET spot_in = 25290.5, stop = 25100.0, target = 25600.0, trail = 1 WHERE id = 1", []).unwrap();
     put(2, "p4", t(1, 11, 1, 4));
     put(3, "p5m", t(1, 11, 1, 4) - 86_400);
     let mut frame = ChainFrame::new(clock.now(), 25_300.0);
@@ -504,6 +504,10 @@ fn the_desk_runs_saves_tells_and_shows_it() {
     let v = get(&d, "/data/main_algo");
     assert_eq!((v["open"][0]["levels"]["spot_in"].as_f64(), v["open"][0]["levels"]["stop"].as_f64()), (Some(25_290.5), Some(25_100.0)));
     assert!(v["open"][0]["costs_now"].as_f64().unwrap() > 0.0);
+    // the trail of a multi-day trade is on its own P and L: from 1.5 times its risk, half of that behind the best
+    let (o, risk) = (&v["open"][0], v["open"][0]["risk"].as_f64().unwrap());
+    assert_eq!((o["levels"]["trail"].as_bool(), o["levels"]["moved"].as_bool(), o["trailing"].as_bool()), (Some(true), Some(false), Some(false)));
+    assert_eq!((o["trail_from"].as_f64(), o["trail_behind"].as_f64(), o["floor"].as_f64()), (Some(1.5 * risk), Some(0.75 * risk), Some(-risk)));
     assert_eq!((v["n_open"].as_i64(), v["used"].as_f64(), v["free"].as_f64()), (Some(1), Some(140_000.0), Some(CAPITAL - 140_000.0)));
     assert_eq!((v["open"][0]["words"].as_str(), v["open"][0]["day"].as_i64(), v["looks"][0]["why"].as_str()), (Some("Short strangle"), Some(1), Some("Taken, 1 lot")));
     assert_eq!(v["open"][0]["ticket"][0], json!({"side": "SELL", "contract": "2027-01-05|25550|CE", "qty": 65, "limit": 30.0}));

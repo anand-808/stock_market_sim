@@ -203,7 +203,7 @@ impl DeskState {
         }
         let ids: Vec<String> = follow.iter().map(i64::to_string).collect();
         let mut st = c.prepare(&format!(
-            "SELECT id, sim, piece, style, name, lots, entry_ts, pred, risk, margin, pnl_target, status, reason, exit_ts, last_ts, COALESCE(priced_ts, checked_ts), expiry, legs, spot_in, spot_out, stop, target, prem_stop
+            "SELECT id, sim, piece, style, name, lots, entry_ts, pred, risk, margin, pnl_target, status, reason, exit_ts, last_ts, COALESCE(priced_ts, checked_ts), expiry, legs, spot_in, spot_out, stop, target, prem_stop, trail, moved
              FROM live_trades WHERE sim IN ('p5m', 'p5s', 'p5b', 'p5v', 'p5i') AND (entry_ts >= ?1 OR id IN ({})) ORDER BY id",
             ids.join(",")
         ))?;
@@ -216,7 +216,7 @@ impl DeskState {
                       "entry_ts": int(r, 6)?, "pred": real(r, 7)?, "risk": real(r, 8)?, "margin": real(r, 9)?, "pnl_target": real(r, 10)?,
                       "status": text(r, 11)?, "reason": text(r, 12)?, "exit_ts": int(r, 13)?, "last_ts": int(r, 14)?, "checked_ts": int(r, 15)?,
                       "expiry": text(r, 16)?, "legs": legs, "spot_in": real(r, 18)?, "spot_out": real(r, 19)?, "stop": real(r, 20)?, "target": real(r, 21)?,
-                      "prem_stop": real(r, 22)?}))
+                      "prem_stop": real(r, 22)?, "trail": int(r, 23)?, "moved": int(r, 24)?}))
         })?;
         got.collect()
     }
@@ -445,10 +445,14 @@ impl DeskState {
             v["words"] = json!(mb::trade_words(&t.name, &t.legs));
             v["index"] = json!(mb::label(&t.ix));
             v["model_words"] = json!(mb::model_words(&t.model));
+            v["floor"] = json!(t.floor());
+            v["trailing"] = json!(t.trailing());
+            if t.model == "multiday" {
+                v["trail_from"] = json!(mb::TRAIL_FROM * t.risk);
+                v["trail_behind"] = json!(mb::TRAIL_BEHIND * t.risk);
+            }
             if t.open {
                 v["day"] = json!(day_no(t));
-                v["floor"] = json!(t.floor());
-                v["trailing"] = json!(t.trailing());
                 v["ticket"] = json!(mb::tickets(t));
                 v["costs_now"] = json!(Some(t.costs_now()).filter(|x| x.is_finite()));
             } else {

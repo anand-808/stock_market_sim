@@ -24,51 +24,124 @@
   const held = (s) => { const m = Math.max(1, Math.round(s / 60)), h = Math.floor(m / 60); return m < 60 ? `${m} min` : h < 24 ? `${h} h ${m % 60} min` : `${Math.floor(h / 24)} d ${h % 24} h`; };
   const left = (iso, now) => Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(key(now) + "T00:00:00Z")) / 864e5);
 
+  const full = (t) => `${wday(t)}, ${hm(t)}`;
+  const expiry = (iso) => new Date(iso + "T12:00:00+05:30").toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  // "Short strangle 24950 PE + 25500 CE"; one option is named by its words already
+  const titled = (t) => `${esc(t.index)} · ${esc(t.words)}${t.legs.length > 1 ? ` ${[...t.legs].sort((a, b) => a.x - b.x).map((l) => `${esc(l.x)} ${esc(l.k)}`).join(" + ")}` : ""}`;
+  const sized = (t) => `${esc(t.model_words)} · ${t.lots} lot${t.lots === 1 ? "" : "s"} · ${dated(t.expiry)} expiry`;
+
   // the legs of a trade: what was paid or got, the price now (or at the end), and what each leg made
   function legTable(t) {
     const rows = t.legs.map((l) => {
       const to = t.open ? l.now : l.out, pl = to === null || l.in === null ? null : l.q * (to - l.in);
-      return `<tr><td><span class="apos-side ${l.q > 0 ? "buy" : "sell"}">${l.q > 0 ? "BUY" : "SELL"}</span> <b>${esc(l.x)} ${esc(l.k)}</b><div class="note">${num(Math.abs(l.q))} units</div></td><td>${px(l.in)}</td><td><b>${px(to)}</b></td><td class="${cls(pl)}">${pl === null ? "—" : signed(pl)}</td></tr>`;
+      return `<tr><td><span class="apos-side ${l.q > 0 ? "buy" : "sell"}">${l.q > 0 ? "BUY" : "SELL"}</span> <b>${esc(l.x)} ${esc(l.k)}</b><div class="note">${esc(t.index)} · expiry ${expiry(l.e)}<br>${t.lots} lot${t.lots === 1 ? "" : "s"} × ${num(Math.abs(l.q) / t.lots)} = ${num(Math.abs(l.q))} units</div></td><td>${px(l.in)}</td><td><b>${px(to)}</b></td><td class="${cls(pl)}">${pl === null ? "—" : signed(pl)}</td></tr>`;
     }).join("");
     return `<table class="ma-legs"><thead><tr><th>Option</th><th>Entry</th><th>${t.open ? "Live" : "Exit"}</th><th>P&amp;L</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
   const facts = (l) => `<div class="apos-facts ma-facts">${l.filter(Boolean).map(([k, v, c]) => `<div><span class="k">${k}</span><span class="v ${c || ""}">${v}</span></div>`).join("")}</div>`;
-  // what closes a trade that its model closes: the index's two levels, and the option's own price
-  function exits(t) {
-    const v = t.levels || {}, name = esc(t.index), out = [];
-    if (v.stop) out.push(`${name} at ${px(v.stop)} (stop)`);
-    if (v.target) out.push(`${name} at ${px(v.target)} (target)`);
-    if (v.prem_stop) out.push(`the option at ${px(v.prem_stop)} (stop)`);
-    return out.length ? `Closes early with ${out.length > 1 ? out.slice(0, -1).join(", ") + " or " + out[out.length - 1] : out[0]}.` : "";
+  // The stop, the target and the trail of a trade: [name, short words for the list, full words]. A multi-day trade has them on
+  // its own P and L; a BTST and an intraday trade have their model's, on the index and on the option's own price.
+  function guards(t) {
+    const v = t.levels || {}, name = esc(t.index), r0 = (x) => Math.round(x).toLocaleString("en-IN");
+    if (t.model === "multiday") {
+      const from = signed(t.trail_from), behind = rs(t.trail_behind), best = signed(t.peak);
+      const far = `Starts at ${from}, then the stop stays ${behind} behind the best`;
+      return [
+        ["SL", t.trailing ? signed(t.floor) : signed(-t.risk), t.trailing ? `${signed(t.floor)}, moved up by the trail from ${signed(-t.risk)}` : `P and L at ${signed(-t.risk)}`],
+        ["Target", signed(t.target), `P and L at ${signed(t.target)}`],
+        ["Trail", t.trailing ? `on, ${signed(t.floor)} kept` : t.open ? `from ${from}` : "did not start",
+          t.trailing ? `${t.open ? "On" : "Was on"}: best ${best}, stop ${behind} behind it at ${signed(t.floor)}` : t.open ? `Not on yet. ${far}` : `Did not start: the best was ${best}, it starts at ${from}`]];
+    }
+    const stops = [v.stop && `${name} at ${px(v.stop)}`, v.prem_stop && `the option at ${px(v.prem_stop)}`].filter(Boolean);
+    return [
+      ["SL", v.stop ? `${name} ${r0(v.stop)}` : v.prem_stop ? `option ${px(v.prem_stop)}` : "—", stops.join(", or ") || "—"],
+      ["Target", v.target ? `${name} ${r0(v.target)}` : "—", v.target ? `${name} at ${px(v.target)}` : "—"],
+      ["Trail", v.moved ? "stop moved" : v.trail ? "not moved yet" : "none", v.moved ? `On: the stop has moved with ${name}` : v.trail ? `The stop follows ${name} once it has gone far enough` : "None: this model keeps its stop where it is"]];
   }
+  const guardLine = (t) => `<div class="note ma-guard">${guards(t).map(([k, s]) => `<span>${k} <b>${s}</b></span>`).join("")}</div>`;
+  const guardBox = (t) => `<div class="ma-guards">${guards(t).map(([k, , f]) => [k, 0, f.replace(/([−+])₹/g, "$1\u2060₹")]).map(([k, , f]) => `<span class="k">${k === "SL" ? "Stop loss" : k === "Trail" ? "Trailing" : k}</span><span>${f}</span>`).join("")}${t.open ? "" : `<span class="k">Ended by</span><span>${esc(t.reason_words)}</span>`}</div>`;
+
+  // between the worst and the best the trade has been at: where it is now, or where it was closed (all before charges). The
+  // line is nil. A trade from before the worst was written down has no bar.
+  function rangeBar(t) {
+    const now = t.open ? t.pnl : t.gross;
+    if ([t.low, t.peak, now].some((x) => x === null || x === undefined)) return "";
+    const lo = Math.min(t.low, now, 0), hi = Math.max(t.peak, now, 0), at = (v) => (hi > lo ? (100 * (v - lo)) / (hi - lo) : 50).toFixed(1);
+    const word = t.open ? "Now" : "At exit";
+    return `<div class="ma-range" role="img" aria-label="Worst ${signed(lo)}, ${word.toLowerCase()} ${signed(now)}, best ${signed(hi)}"><div class="ma-track" style="--nil:${at(0)}%"><i class="ma-nil"></i><i class="ma-at ${cls(now)}" style="left:${at(now)}%"></i></div>
+      <div class="ma-rends"><span>Worst ${signed(lo)}</span><span>${word} ${signed(now)}</span><span>Best ${signed(hi)}</span></div></div>`;
+  }
+
+  // ---- the payoff of an open trade: the simulator's own panel (payoff.js), fed from the trade
+  const P = window.deskPayoff, pays = new Map();   // trade -> its panel, kept through every redraw
+  let touched = 0, down = false;
+  // the volatility at which the desk's formula gives the option its price of now
+  function ivOf(l, spot, ms) {
+    const at = (iv) => P.valueOn({ legs: [{ ...l, side: "direct", qty: 1, entry: 0, iv }] }, { off: 0 }, spot, ms);
+    let lo = 0.005, hi = 4;
+    if (!(l.now > at(lo))) return lo;
+    if (!(l.now < at(hi))) return hi;
+    for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (at(mid) < l.now) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+  }
+  function payoffOf(t, d) {
+    const spot = (d.indices.find((x) => x.key === t.ix) || {}).spot, ms = d.now * 1000;
+    if (!(spot > 0) || t.legs.some((l) => !(l.now > 0))) return { note: `The payoff shows once ${t.index} and its options have a price.` };
+    const legs = t.legs.map((l) => {
+      const g = { side: l.q > 0 ? "direct" : "short", qty: Math.abs(l.q), option_type: l.k, strike: l.x, entry: l.in, expiry: l.e, status: "open", now: l.now };
+      return { ...g, iv: ivOf(g, spot, ms) };
+    });
+    const xs = Array.from({ length: 201 }, (_, i) => spot * (0.9 + i * 0.001));
+    const exp = xs.map((x) => legs.reduce((a, l) => a + (l.side === "direct" ? 1 : -1) * l.qty * (Math.max(0, l.option_type === "CE" ? x - l.strike : l.strike - x) - l.entry), 0));
+    return { start: ms, now_ms: ms, label: t.index, spot, xs, now: xs.map((x) => P.valueOn({ legs }, { off: 0 }, x, ms)), exp, legs, pnl: t.pnl };
+  }
+  function putPayoffs(d) {
+    if (!P) return;
+    for (const id of pays.keys()) if (!d.open.some((t) => t.id === id)) pays.delete(id);
+    for (const t of d.open) {
+      const place = page.querySelector(`[data-pay="${t.id}"]`);
+      if (!place) continue;
+      let box = pays.get(t.id);
+      if (!box) { box = P.make(`main|${t.id}`); pays.set(t.id, box); box.querySelector(".bk-head").click(); }   // open at first
+      place.append(box);
+      P.update(box, payoffOf(t, d));
+      box.payoff.toDay(false);      // taken out and put back, its strip of days is at its start again
+    }
+  }
+  // the page is not drawn again under a finger on the slider or the days
+  const busy = () => down || Date.now() - touched < 1500;
+  const inPay = (e) => !!(e.target.closest && e.target.closest(".sl-pay"));
+  page.addEventListener("pointerdown", (e) => { if (inPay(e)) down = true; });
+  for (const k of ["pointerup", "pointercancel"]) window.addEventListener(k, () => { if (down) { down = false; touched = Date.now(); } });
+  for (const k of ["touchmove", "keydown"]) page.addEventListener(k, (e) => { if (inPay(e)) touched = Date.now(); }, { passive: true });
 
   function openCard(t, d) {
     const multi = t.model === "multiday", v = t.levels || {};
     const span = t.target - t.floor, at = span > 0 ? Math.max(0, Math.min(100, (100 * (t.pnl - t.floor)) / span)) : 50;
     const old = d.market_open && d.now - t.priced_ts > 120, days = left(t.expiry, d.now);
     const spot = (d.indices.find((x) => x.key === t.ix) || {}).spot, moved = spot && v.spot_in ? spot - v.spot_in : null;
-    const early = multi ? "" : exits(t);
-    return `<article class="apos"><div class="apos-top"><div class="apos-name"><b>${esc(t.index)} · ${esc(t.words)}</b><div class="note">${esc(t.model_words)} · ${t.lots} lot${t.lots === 1 ? "" : "s"}${t.recorded ? " · entered at the recorded price" : ""}</div></div><div class="apos-pnl ${cls(t.pnl)}">${signed(t.pnl)}<div class="note">${!d.market_open ? "last price" : old ? "old price" : "live"}</div></div></div>
+    return `<article class="apos"><div class="apos-top"><div class="apos-name"><b>${titled(t)}</b><div class="note">${sized(t)}${t.recorded ? " · entered at the recorded price" : ""}</div>${guardLine(t)}</div><div class="apos-pnl ${cls(t.pnl)}">${signed(t.pnl)}<div class="note">${!d.market_open ? "last price" : old ? "old price" : "live"}</div></div></div>
       ${legTable(t)}
+      ${rangeBar(t)}
       ${multi ? `<div class="apos-meter"><div class="apos-track"><span class="apos-mark" style="left:${at.toFixed(1)}%"></span></div><div class="apos-ends"><span class="${cls(t.floor)}">${t.trailing ? "Trailing stop" : "Stop"} ${signed(t.floor)}</span><span class="pos">Target ${signed(t.target)}</span></div></div>
       <div class="ma-days" aria-hidden="true">${[1, 2, 3].map((n) => `<i class="${n <= t.day ? "on" : ""}"></i>`).join("")}</div>` : ""}
+      ${guardBox(t)}
       ${facts([
-        ["Entered", when(t.entry_ts, d.now)],
-        ["Planned close", multi ? "15:20 on day 3" : t.last_ts ? `${wday(t.last_ts)}, ${hm(t.last_ts)}` : "—"],
+        ["Entered", full(t.entry_ts)],
+        ["Planned close", multi ? "15:20 on day 3" : t.last_ts ? full(t.last_ts) : "—"],
         [`${esc(t.index)} at entry`, px(v.spot_in)],
         [`${esc(t.index)} now`, `${px(spot)}${moved === null ? "" : ` (${moved < 0 ? "−" : "+"}${Math.abs(moved).toFixed(0)})`}`],
         ["If closed now", t.costs_now === null || t.costs_now === undefined ? "—" : signed(t.pnl - t.costs_now), cls(t.pnl - (t.costs_now || 0))],
         ["Charges", rs(t.costs_now)],
-        ["Best so far", t.peak > 0 ? signed(t.peak) : "—"],
-        t.low === null || t.low === undefined ? null : ["Lowest so far", signed(t.low)],
+        rangeBar(t) ? null : ["Best so far", t.peak > 0 ? signed(t.peak) : "—"],
         ["Margin", rs(t.margin)],
         ["Planned risk", rs(t.risk)],
         ["Expiry", `${dated(t.expiry)}, ${days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"}`}`],
         ["Model score", t.score === null ? "—" : t.score.toFixed(2)],
         ["Price read", when(t.priced_ts, d.now), old ? "ma-old" : ""],
       ])}
-      ${early ? `<div class="apos-when">${early}</div>` : ""}
       ${multi ? `<div class="apos-when">Day ${t.day} of 3</div>` : ""}
+      <div data-pay="${t.id}"></div>
       ${old ? `<div class="note warn">No new price since ${hm(t.priced_ts)}</div>` : ""}
       <details data-ticket="${t.id}"><summary>Order a broker would get</summary><div class="note">${t.ticket.map((o) => `${o.side} ${num(o.qty)} × ${esc(o.contract.split("|").slice(1).join(" "))}, limit ${px(o.limit)}`).join("<br>")}<br>Written down only. Nothing is sent to Groww.</div></details></article>`;
   }
@@ -76,19 +149,18 @@
   function doneRow(t, d, from) {
     const v = t.levels || {}, moved = v.spot_in && v.spot_out ? v.spot_out - v.spot_in : null;
     const one = t.legs.length === 1 ? ` · ${px(t.legs[0].in)} → ${px(t.legs[0].out)}` : "";
-    return `<details class="ma-done" data-ticket="${from}-${t.id}"><summary class="ma-row"><div><b>${esc(t.index)} · ${esc(t.words)}</b><div class="note">${esc(t.model_words)} · ${t.lots} lot${t.lots === 1 ? "" : "s"}${one}</div><div class="note">${when(t.entry_ts, d.now)} → ${when(t.exit_ts, d.now)} · ${esc(t.reason_words)}</div></div><span class="ma-big ${cls(t.net)}">${signed(t.net)}</span></summary>
-      <div class="ma-inside">${legTable(t)}${facts([
-        ["Entered", when(t.entry_ts, d.now)],
-        ["Closed", when(t.exit_ts, d.now)],
+    return `<details class="ma-done" data-ticket="${from}-${t.id}"><summary class="ma-row"><div><b>${titled(t)}</b><div class="note">${sized(t)}${one}</div><div class="note">${when(t.entry_ts, d.now)} → ${when(t.exit_ts, d.now)} · ${esc(t.reason_words)}</div>${guardLine(t)}</div><span class="ma-big ${cls(t.net)}">${signed(t.net)}</span></summary>
+      <div class="ma-inside">${legTable(t)}${rangeBar(t)}${guardBox(t)}${facts([
+        ["Entered", full(t.entry_ts)],
+        ["Closed", full(t.exit_ts)],
         ["Held", held(t.exit_ts - t.entry_ts)],
         [`${esc(t.index)} at entry`, px(v.spot_in)],
         [`${esc(t.index)} at exit`, `${px(v.spot_out)}${moved === null ? "" : ` (${moved < 0 ? "−" : "+"}${Math.abs(moved).toFixed(0)})`}`],
-        ["Expiry", dated(t.expiry)],
+        ["Expiry", expiry(t.expiry)],
         ["Before charges", signed(t.gross), cls(t.gross)],
         ["Charges", rs(t.costs)],
         ["After charges", signed(t.net), cls(t.net)],
-        ["Best it reached", t.peak > 0 ? signed(t.peak) : "—"],
-        t.low === null || t.low === undefined ? null : ["Lowest it went", signed(t.low)],
+        rangeBar(t) ? null : ["Best it reached", t.peak > 0 ? signed(t.peak) : "—"],
         ["Margin", rs(t.margin)],
         ["Planned risk", rs(t.risk)],
         ["Result against risk", t.risk ? `${t.net < 0 ? "−" : "+"}${Math.abs(t.net / t.risk).toFixed(2)}×` : "—", cls(t.net)],
@@ -132,7 +204,7 @@
     const d = data;
     if (!d) return;
     if (d.failed) { if (!page.childElementCount) page.innerHTML = `<section class="card wide">${empty(esc(d.failed))}</section>`; return; }
-    const focus = page.contains(document.activeElement) ? document.activeElement.id : "";
+    const active = document.activeElement, focus = page.contains(active) ? active.id : "", slider = active && active.closest && active.closest(".sl-pay") ? active : null;
     const opened = new Set([...page.querySelectorAll("details[open]")].map((e) => e.dataset.ticket));
     const today = d.booked_today + d.open_pnl, used = (100 * d.used) / d.capital, late = d.now - d.beat > 90;
     const state = d.paused ? ["warn", "Paused"] : late ? ["bad", "Not running"] : ["ok", d.market_open ? "Running" : "Market closed"];
@@ -143,7 +215,7 @@
     page.innerHTML = `
     <section class="card ah-card wide">
       <div class="ah-top"><div><div class="ah-label">Today <span class="ah-paper">Paper</span></div>
-        <div class="ah-big ${cls(today)}">${signed(today)}</div><div class="ah-sub">Closed ${signed(d.booked_today)} · open ${signed(d.open_pnl)}</div></div>
+        <div class="ah-big ${cls(today)}">${signed(today)}</div><div class="ah-sub">Closed <span class="ma-nb">${signed(d.booked_today)}</span> · open <span class="ma-nb">${signed(d.open_pnl)}</span></div></div>
         <div class="ma-actions"><span class="status-pill ${state[0]}">${state[1]}</span>${window.DESK_GUEST ? "" : `<button type="button" class="btn" id="ma-pause">${d.paused ? "Resume" : "Pause"}<span class="ma-more">&nbsp;new trades</span></button>`}</div></div>
       <div class="ma-top"><div class="ma-split"><b>Shared margin</b><span>${rs(d.used)} of ${rs(d.capital)}</span></div>${split}
         <div class="ma-split"><span>Free ${rs(d.free)}</span><span>BTST place: ${d.btst_open ? "taken" : "free"}</span></div></div>
@@ -170,6 +242,8 @@
       <section class="card">${head("Telegram")}<div class="note">${last ? `Each trade is sent at once. The last message reached Telegram in ${last.seconds.toFixed(1)} s (${when(last.at, d.now)}).` : "Each trade is sent at once. No message yet."}</div></section>
     </div>`;
     for (const e of page.querySelectorAll("details")) if (opened.has(e.dataset.ticket)) e.open = true;
+    putPayoffs(d);
+    if (slider && page.contains(slider)) slider.focus({ preventScroll: true });
     const more = document.getElementById("ma-all"), pause = document.getElementById("ma-pause");
     for (const [id, by] of [["ma-prev", -1], ["ma-next", 1]]) document.getElementById(id).addEventListener("click", () => { month = step(month || key(d.now).slice(0, 7), by); picked = null; keep(draw); });
     for (const b of page.querySelectorAll("[data-day]")) b.addEventListener("click", () => { picked = picked === b.dataset.day ? null : b.dataset.day; keep(draw); });
@@ -187,7 +261,7 @@
     } catch (e) { data = { failed: "The desk did not answer. This page looks again by itself." }; }
   }
   async function send(action) { sending = true; keep(draw); await ask({ action }); sending = false; keep(draw); }
-  async function load() { await ask(); if (data && (data.on || data.failed)) keep(draw); }
+  async function load() { await ask(); if (data && (data.on || data.failed) && !busy()) keep(draw); }
   const on = () => document.getElementById("app").dataset.current === "main";
   const show = () => { load(); clearInterval(timer); timer = setInterval(() => (on() ? !document.hidden && !sending && load() : clearInterval(timer)), 5000); };
   if (window.deskOnShow) window.deskOnShow.main = show;

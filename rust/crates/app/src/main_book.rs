@@ -154,15 +154,19 @@ pub struct Levels {
     pub target: f64,
     /// the option's own price at which it is closed
     pub prem: f64,
+    /// its stop follows the index once it has gone far enough, and whether it has moved
+    pub trail: bool,
+    pub moved: bool,
 }
 
 impl Levels {
     fn from(v: &Value) -> Levels {
         let n = |k: &str| num(v.get(k));
-        Levels { spot_in: n("spot_in"), spot_out: n("spot_out"), stop: n("stop"), target: n("target"), prem: n("prem_stop") }
+        let on = |k: &str| v.get(k).is_some_and(|x| x.as_bool().unwrap_or(x.as_i64().is_some_and(|i| i != 0)));
+        Levels { spot_in: n("spot_in"), spot_out: n("spot_out"), stop: n("stop"), target: n("target"), prem: n("prem_stop"), trail: on("trail"), moved: on("moved") }
     }
     fn json(&self) -> Value {
-        json!({"spot_in": fin(self.spot_in), "spot_out": fin(self.spot_out), "stop": fin(self.stop), "target": fin(self.target), "prem_stop": fin(self.prem)})
+        json!({"spot_in": fin(self.spot_in), "spot_out": fin(self.spot_out), "stop": fin(self.stop), "target": fin(self.target), "prem_stop": fin(self.prem), "trail": self.trail, "moved": self.moved})
     }
 }
 
